@@ -55,6 +55,13 @@ jobs:
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
           sudo loginctl enable-linger "$USER"
           bash outils/epreuve_moteur.sh
+      - name: Ce que le noyau a noté
+        if: failure()
+        run: |
+          id; cat /proc/sys/kernel/seccomp/actions_logged; sudo auditctl -s || true
+          systemctl is-active auditd systemd-journald-audit.socket || true
+          sudo journalctl --no-pager --since=-5min --grep='type=1326|SECCOMP|syscall=42' | tail -20
+          sudo dmesg | grep -i audit | tail -20
       - name: L'import d'un ancien disque
         run: cargo build --release --locked -p abib-migration --example importer && sudo python3 outils/epreuve_migration.py
       - name: La sauvegarde avec le vrai restic

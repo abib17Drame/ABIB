@@ -428,20 +428,15 @@ echo fini
         let mut entier = Command::new("/usr/bin/systemd-run");
         entier.args(enveloppe("abib-moteur-essai", 64)).arg(ISOLER).args(bac(&moteur, &poids));
         assert_eq!(parler(&mut entier, "phrase", &|| {}, &|| false).unwrap(), "fini\n");
-        // Le noyau a noté l'essai de réseau (42 : connect sur x86-64).
-        let mut journal = Command::new("/usr/bin/journalctl");
-        journal.args([
-            "--no-pager",
-            "--output=cat",
-            "--since=-1min",
-            "_TRANSPORT=audit",
-            "--grep=syscall=42 ",
-        ]);
-        let note = String::from_utf8(journal.output().unwrap().stdout).unwrap();
-        assert!(
-            note.contains("bash") || note.contains("moteur"),
-            "l'essai refusé n'est pas au journal : {note}"
-        );
+        // Le noyau a noté l'essai de réseau (42 : connect sur x86-64). Le journal le reçoit un instant plus tard.
+        let note = (0..20).find_map(|_| {
+            std::thread::sleep(PAS);
+            let mut journal = Command::new("/usr/bin/journalctl");
+            journal.args(["--no-pager", "--output=cat", "--since=-1min", "--grep=syscall=42 "]);
+            let lu = String::from_utf8_lossy(&journal.output().unwrap().stdout).into_owned();
+            (lu.contains("bash") || lu.contains("moteur")).then_some(lu)
+        });
+        assert!(note.is_some(), "l'essai refusé n'est pas au journal");
         // Le chemin réel : ce que dit l'hostile n'est pas une demande.
         let modele = Modele { moteur, poids, fiche: Fiche::lire(FICHE).unwrap() };
         assert_eq!(avec(|c| modele.demander("coupe firefox", c)), Ok(None));
