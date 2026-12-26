@@ -7,6 +7,11 @@ if [ "${1-}" != "--prete" ] && [ -n "${SHELL-}" ]; then
 fi
 set -u
 export XDG_CURRENT_DESKTOP=COSMIC XDG_SESSION_DESKTOP=COSMIC XDG_SESSION_TYPE=wayland DCONF_PROFILE=cosmic
+# Première session : ce que la personne a choisi à l'accueil devient ses réglages (ACC-003).
+if [ -n "${ABIB_ACCUEIL-}" ]; then
+  /usr/libexec/abib-reglages poser
+  unset ABIB_ACCUEIL
+fi
 # La langue choisie dans les Réglages. Une valeur inconnue du système casserait toutes les applications.
 langue="$(head -c 32 "${XDG_CONFIG_HOME:-$HOME/.config}/abib/langue" 2> /dev/null)"
 case "$langue" in fr_FR.UTF-8 | en_US.UTF-8) export LANG="$langue" LANGUAGE="${langue%%_*}" ;; esac

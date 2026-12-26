@@ -9,7 +9,7 @@ use cosmic::iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, S
 use cosmic::iced::{Color, Length, Point, Rectangle, Size, Vector, mouse};
 
 use crate::dessin::{arrondi, centre, ecrit, mesurer, plier, poser, px, teinte, tenir};
-use crate::fenetre::{COTE, ENTREE, Endroit, Fenetre, Interne, RANG_MENU, Vue, couper};
+use crate::fenetre::{COTE, ENTREE, Endroit, Fenetre, Interne, PANNEAU, RANG_MENU, Vue, couper};
 use crate::page::{BANDEAU, BASCULE, Bouton, Forme, GLISSIERE, MARGE, PASTILLE, Piece, TETE, Ton};
 
 /// Entre le décor et le bord de la page.
@@ -489,6 +489,20 @@ impl<F: Fenetre> Peinture<'_, F> {
         }
     }
 
+    /// Le panneau de l'accueil : la Barre, qui a pris la forme d'une question.
+    fn laque(&self, c: &mut Frame, p: &Palette) {
+        let (x, y) = (px(self.0.gauche()), px(self.0.sommet()));
+        let (l, h) = (px(self.0.taille.0.min(PANNEAU)), px(self.0.panneau.valeur()));
+        for i in 0..8_u8 {
+            let d = f32::from(i) * 5.0;
+            let ombre = teinte(p.sur_ici, 0.035);
+            c.fill(&arrondi(x - d, y - d + 18.0, l + 2.0 * d, h + 2.0 * d, 26.0 + d), ombre);
+        }
+        c.fill(&arrondi(x, y, l, h, 26.0), teinte(p.plan, 1.0));
+        let filet = Stroke::default().with_width(1.0).with_color(teinte(p.encre, 0.12));
+        c.stroke(&arrondi(x + 0.5, y + 0.5, l - 1.0, h - 1.0, 26.0), filet);
+    }
+
     fn titre(&self, c: &mut Frame, p: &Palette) {
         let vue = self.0;
         let Some(tete) = vue.pieces.iter().find(|p| p.forme == Forme::Tete) else { return };
@@ -523,20 +537,27 @@ impl<F: Fenetre> Peinture<'_, F> {
     }
 
     fn corps(&self, rendu: &cosmic::Renderer, taille: Size) -> Vec<Geometry> {
-        let (vue, p, e) = (self.0, self.0.palette(), self.echelle());
+        let laquee = self.0.palette().sur_laque();
+        let (vue, e) = (self.0, self.echelle());
+        let p = if F::PLEINE { &laquee } else { vue.palette() };
         let (large, haut) = (taille.width, taille.height);
         let mut dessus = Frame::new(rendu, taille);
         let bord = if vue.apparence.contraste == Contraste::Eleve { 1.0 } else { 0.14 };
         let filet = Stroke::default().with_width(1.0).with_color(teinte(p.encre, bord));
-        dessus.stroke(&arrondi(0.5, 0.5, large - 1.0, haut - 1.0, self.rayon()), filet);
+        if !F::PLEINE {
+            dessus.stroke(&arrondi(0.5, 0.5, large - 1.0, haut - 1.0, self.rayon()), filet);
+        }
         dessus.scale(e);
+        if F::PLEINE {
+            self.laque(&mut dessus, p);
+        }
         self.titre(&mut dessus, p);
         if !F::PLEINE {
             self.poignee(&mut dessus, p);
         }
         self.ascenseur(&mut dessus, p);
         let mut couches = vec![dessus.into_geometry()];
-        let tete = px(TETE);
+        let tete = px(vue.sommet());
         let zone = |x: f32, y: f32, l: f32| {
             Rectangle::new(Point::new(x * e, y * e), Size::new(l * e, (haut - y * e - 4.0).max(0.0)))
         };
@@ -555,7 +576,8 @@ impl<F: Fenetre> Peinture<'_, F> {
             couches.push(c.into_geometry());
         }
         let gauche = px(vue.gauche());
-        let mut c = Frame::with_bounds(rendu, zone(gauche, px(vue.bandeau()), large / e - gauche - 10.0));
+        let dedans = if F::PLEINE { px(vue.taille.0.min(PANNEAU)) } else { large / e - gauche - 10.0 };
+        let mut c = Frame::with_bounds(rendu, zone(gauche, px(vue.bandeau()), dedans));
         c.scale(e);
         c.translate(Vector::new(gauche, tete - px(vue.defil.valeur())));
         let (mut rang, mut dernier) = (0, f64::MIN);
@@ -606,16 +628,23 @@ impl<F: Fenetre> Widget<Interne<F::Message>, cosmic::Theme, cosmic::Renderer> fo
     ) {
         let vue = self.0;
         let sans_tete = !vue.pieces.iter().any(|p| p.forme == Forme::Tete);
-        if sans_tete || vue.apparence.contraste == Contraste::Eleve {
+        if sans_tete && !F::PLEINE || vue.apparence.contraste == Contraste::Eleve {
             return;
         }
         let peinture = Peinture(vue, Plan::Fond);
         let e = peinture.echelle();
-        let (x, y, l, h) = peinture.panneau();
+        let (x, y, l, h) = if F::PLEINE {
+            (0.0, 0.0, place.bounds().width / e, place.bounds().height / e)
+        } else {
+            peinture.panneau()
+        };
         let coin = place.bounds().position();
         let zone = Rectangle::new(Point::new(coin.x + x * e, coin.y + y * e), Size::new(l * e, h * e));
-        let entier = (BANDEAU - f64::from(BORD)) * f64::from(e);
-        let (dx, dy, dl, dh) = vue.decor.cadre(f64::from(zone.width), entier);
+        let entier =
+            if F::PLEINE { f64::from(zone.height) } else { (BANDEAU - f64::from(BORD)) * f64::from(e) };
+        let large = f64::from(zone.width);
+        let (dx, dy, dl, dh) =
+            if F::PLEINE { vue.decor.plein(large, entier) } else { vue.decor.cadre(large, entier) };
         // Le mur ne se replie pas : le bandeau le découvre.
         let glisse = (zone.height - px(entier)) * 0.4;
         let ou =
@@ -682,7 +711,8 @@ impl<F: Fenetre> canvas::Program<Interne<F::Message>, cosmic::Theme, cosmic::Ren
             Plan::Menu if self.0.menu.is_some() => {
                 let mut c = Frame::new(rendu, bords.size());
                 c.scale(self.echelle());
-                self.menu(&mut c, self.0.palette());
+                let laquee = self.0.palette().sur_laque();
+                self.menu(&mut c, if F::PLEINE { &laquee } else { self.0.palette() });
                 vec![c.into_geometry()]
             }
             Plan::Menu => Vec::new(),

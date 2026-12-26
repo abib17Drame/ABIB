@@ -19,3 +19,4 @@ disable systemd-resolved-llmnr.socket
 disable cups.service
 enable abib-majd.service
 enable abib-temoind.service
+enable abib-accueil.socket

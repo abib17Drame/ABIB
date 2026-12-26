@@ -57,19 +57,48 @@ def exiger(m, mode, requete=None):
         raise Echec(f"attendu {mode} {requete!r}, trouvé {trouve}")
 
 
+def accueil(m):
+    """Le premier démarrage, au clavier seul : ACC-S1. Le compte vient de l'accueil, pas de l'épreuve."""
+    code, sortie = m.executer("for i in $(seq 90); do pgrep -f 'abib-reglages accueil' > /dev/null && exit 0; sleep 1; done; "
+                              "journalctl -b --no-pager -t abib-accueil -t greetd -u cosmic-greeter | tail -40; exit 1", 120)
+    if code:
+        raise Echec(f"l'accueil ne s'ouvre pas : {sortie}")
+    time.sleep(8)
+    m.photo(ICI / "ecran-0-accueil.png")
+    m.touches("tab")
+    m.touches("ret")
+    time.sleep(3)
+    m.photo(ICI / "ecran-0-clavier.png")
+    m.touches("ret")
+    time.sleep(3)
+    m.taper("essai")
+    m.touches("ret")
+    m.taper("soleil")
+    m.photo(ICI / "ecran-0-nom.png")
+    m.touches("ret")
+    time.sleep(4)
+    m.photo(ICI / "ecran-0-reseau.png")
+    m.touches("ret")
+    time.sleep(3)
+    debut = time.monotonic()
+    m.touches("ret")
+    code, sortie = m.executer("for i in $(seq 60); do id essai > /dev/null 2>&1 && [ ! -e /var/lib/abib/accueil-en-cours ] && exit 0; sleep 0.5; done; "
+                              "journalctl -b --no-pager -t abib-accueil -u 'abib-accueil*' -u cosmic-greeter | tail -40; "
+                              "ausearch -m avc -ts boot 2> /dev/null | tail -20; exit 1", 60)
+    if code:
+        m.photo(ICI / "ecran-0-rate.png")
+        raise Echec(f"l'accueil ne crée pas le compte : {sortie}")
+    etape("compte de l'accueil", m.executer("id essai; stat -c '%a %U %C' /var/home/essai; cat /etc/locale.conf /etc/vconsole.conf")[1])
+    return debut
+
+
 def ouvrir_session(m):
-    # L'assistant de COSMIC s'ouvre au premier démarrage. ABIB a le sien (abib-accueil) : l'épreuve l'écarte.
-    m.executer("""useradd -m -G wheel essai
-        mkdir -p /home/essai/.config/autostart
-        touch /home/essai/.config/cosmic-initial-setup-done
-        for f in $(rpm -ql cosmic-initial-setup | grep 'autostart/.*desktop$'); do
-          printf '[Desktop Entry]\\nType=Application\\nName=x\\nHidden=true\\n' > /home/essai/.config/autostart/$(basename $f)
-        done
-        chown -R essai: /home/essai/.config; restorecon -R /home/essai; systemctl restart cosmic-greeter""")
+    debut = accueil(m)
     code, sortie = m.executer("for i in $(seq 90); do [ -S /run/user/$(id -u essai)/wayland-1 ] && exit 0; sleep 1; done; "
                               "journalctl -b --no-pager | tail -40; exit 1", 120)
     if code:
         raise Echec(f"la session ne s'ouvre pas : {sortie}")
+    etape("de l'accueil au bureau, en secondes", round(time.monotonic() - debut, 1))
     time.sleep(12)
     unites = m.executer(f"{SESSION} systemctl --user --no-legend --plain list-units 'abib-*' 'graphical*' --all; "
                         f"{SESSION} systemctl --user --no-legend --plain --failed list-units; journalctl -b --no-pager -o cat _SYSTEMD_USER_UNIT=abib-compositeur.service | tail -5")[1]

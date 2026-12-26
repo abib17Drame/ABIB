@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// L'accueil enregistre un Wi-Fi avant qu'un compte existe. L'écran de connexion partage ce compte de service.
+polkit.addRule(function (action, subject) {
+  if (subject.user === "cosmic-greeter" && subject.local && action.id === "org.freedesktop.NetworkManager.settings.modify.system") {
+    return polkit.Result.YES;
+  }
+});

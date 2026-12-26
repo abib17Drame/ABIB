@@ -20,6 +20,8 @@ use crate::page::{BANDEAU, Cadre, Forme, MARGE, Page, Piece, RUBRIQUE, Rubrique,
 use crate::peinture::{Mur, Peinture, Plan};
 
 pub(crate) const COTE: f64 = 226.0;
+/// Largeur du panneau d'une fenêtre plein écran.
+pub(crate) const PANNEAU: f64 = 500.0;
 const LARGE_COTE: f64 = 206.0;
 /// En dessous, les rubriques passent dans un menu en haut de la page.
 const SERREE: f64 = 640.0;
@@ -130,6 +132,10 @@ pub trait Fenetre: Sized + 'static {
     }
     /// Une étape qu'on ne quitte pas : le premier démarrage.
     const PLEINE: bool = false;
+    /// Le ciel, de 0 l'aube à 3 la nuit. Sans valeur : celui de l'heure.
+    fn ciel(&self) -> Option<f64> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -215,6 +221,8 @@ pub(crate) struct Vue<F: Fenetre> {
     pub active: bool,
     pub grande: bool,
     pub decor: Decor,
+    /// Hauteur du panneau d'une fenêtre plein écran.
+    pub panneau: Mobile,
     avant: Option<Instant>,
     lecteur: Option<accesskit_unix::Adapter>,
 }
@@ -260,7 +268,18 @@ impl<F: Fenetre> Vue<F> {
     }
 
     pub(crate) fn gauche(&self) -> f64 {
-        if self.n_cote == 0 || self.serree() { 0.0 } else { COTE }
+        if F::PLEINE {
+            ((self.taille.0 - PANNEAU) / 2.0).max(0.0)
+        } else if self.n_cote == 0 || self.serree() {
+            0.0
+        } else {
+            COTE
+        }
+    }
+
+    /// Où commence la page. En plein écran, un panneau centré qui change de taille avec son contenu.
+    pub(crate) fn sommet(&self) -> f64 {
+        if F::PLEINE { ((self.taille.1 - self.panneau.valeur()) / 2.0).max(0.0) } else { TETE }
     }
 
     /// Où la pièce se trouve dans la fenêtre, défilement compris.
@@ -268,9 +287,9 @@ impl<F: Fenetre> Vue<F> {
         let Some(piece) = self.pieces.get(i) else { return (0.0, 0.0, 0.0, 0.0) };
         let (x, y, l, h) = piece.cadre;
         if i < self.n_cote {
-            (x, y + TETE - self.defil_cote, l, h)
+            (x, y + self.sommet() - self.defil_cote, l, h)
         } else {
-            (x + self.gauche(), y + TETE - self.defil.valeur(), l, h)
+            (x + self.gauche(), y + self.sommet() - self.defil.valeur(), l, h)
         }
     }
 
@@ -319,7 +338,11 @@ impl<F: Fenetre> Vue<F> {
             }
             self.n_cote = pieces.len();
         }
-        let mut page = Page::nouvelle(self.taille.0 - self.gauche(), mesurer);
+        let large = if F::PLEINE { self.taille.0.min(PANNEAU) } else { self.taille.0 - self.gauche() };
+        let mut page = Page::nouvelle(large, mesurer);
+        if F::PLEINE {
+            page.haut = MARGE;
+        }
         if serree && !rubriques.is_empty() {
             let ici = rubriques.iter().position(|r| r.ici);
             let options: Vec<_> = rubriques.iter().map(|r| r.nom.clone()).collect();
@@ -338,10 +361,15 @@ impl<F: Fenetre> Vue<F> {
         }
         self.app.page(&mut page);
         self.haut_page = page.haut + 24.0;
+        if self.panneau.cible() > 0.0 {
+            self.panneau.viser(self.haut_page, self.apparence.mouvements);
+        } else {
+            self.panneau = Mobile::pose(self.haut_page, Ressort::Souple);
+        }
         pieces.extend(page.pieces);
         self.pieces = pieces;
         let lieu = self.app.lieu();
-        self.decor.viser(lieu, self.apparence.ambiance, self.apparence.mouvements);
+        self.decor.viser(lieu, self.apparence.ambiance, self.app.ciel(), self.apparence.mouvements);
         if std::mem::replace(&mut self.lieu, lieu) != lieu {
             self.entree = Duration::ZERO;
             self.defil = Mobile::pose(0.0, Ressort::Souple);
@@ -380,12 +408,12 @@ impl<F: Fenetre> Vue<F> {
         if self.pieces.iter().any(|p| p.forme == Forme::Tete) {
             (BANDEAU - self.defil.valeur()).max(TETE)
         } else {
-            TETE
+            self.sommet()
         }
     }
 
     fn visible(&self) -> f64 {
-        self.taille.1 - TETE
+        if F::PLEINE { self.taille.1 } else { self.taille.1 - TETE }
     }
 
     fn defiler(&mut self, de: f64) {
@@ -415,6 +443,7 @@ impl<F: Fenetre> Vue<F> {
             && self.defil.au_repos()
             && self.enfonce.au_repos()
             && self.decor.au_repos()
+            && self.panneau.au_repos()
             && self.soufre.is_none_or(|s| s.au_repos())
             && self.bascules.iter().all(|(_, m)| m.au_repos())
             && self.menu.as_ref().is_none_or(|m| m.ouverture.au_repos())
@@ -433,6 +462,7 @@ impl<F: Fenetre> Vue<F> {
         self.defil.avancer(ecoule);
         self.enfonce.avancer(ecoule);
         self.decor.avancer(ecoule);
+        self.panneau.avancer(ecoule);
         if let Some(soufre) = &mut self.soufre {
             soufre.avancer(ecoule);
         }
@@ -460,10 +490,7 @@ impl<F: Fenetre> Vue<F> {
                 .filter(|i| *i < menu.gardees().len())
                 .map(Endroit::Menu);
         }
-        if y < TETE {
-            if F::PLEINE {
-                return None;
-            }
+        if !F::PLEINE && y < TETE {
             let bouton = self.boutons_tete().into_iter().find(|(_, c)| dans(*c, x, y));
             return Some(bouton.map_or(Endroit::Tete, |(e, _)| e));
         }
@@ -1018,6 +1045,7 @@ impl<F: Fenetre> Application for Vue<F> {
             active: true,
             grande: F::PLEINE,
             decor: Decor::pose(0, Ambiance::Jour),
+            panneau: Mobile::pose(0.0, Ressort::Souple),
             avant: None,
             lecteur: None,
         };
@@ -1029,7 +1057,7 @@ impl<F: Fenetre> Application for Vue<F> {
             None => Task::none(),
         };
         let pleine = match vue.core.main_window_id() {
-            Some(id) if F::PLEINE => window::maximize(id, true),
+            Some(id) if F::PLEINE => window::set_mode(id, window::Mode::Fullscreen),
             _ => Task::none(),
         };
         let ecoute = Task::stream(cosmic::iced::futures::StreamExt::map(recus, cosmic::Action::App));

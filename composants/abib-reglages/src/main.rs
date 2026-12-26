@@ -3,8 +3,12 @@
 //!
 //!     abib-reglages             ouvre la première rubrique
 //!     abib-reglages versions    ouvre celle-là
+//!     abib-reglages accueil     le premier démarrage
+//!     abib-reglages poser       pose les choix de l'accueil dans la session neuve
+mod accueil;
 mod catalogue;
 mod ecran;
+mod greetd;
 mod machine;
 mod ouvrier;
 mod reglages;
@@ -14,5 +18,12 @@ mod services;
 abib_textes::textes!("reglages");
 
 fn main() -> abib_widgets::Resultat {
-    abib_widgets::lancer::<reglages::Reglages>()
+    match std::env::args().nth(1).as_deref() {
+        Some("accueil") => abib_widgets::lancer::<accueil::Accueil>(),
+        Some("poser") => {
+            accueil::poser();
+            Ok(())
+        }
+        _ => abib_widgets::lancer::<reglages::Reglages>(),
+    }
 }

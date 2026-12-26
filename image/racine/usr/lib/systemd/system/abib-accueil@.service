@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Crée le premier compte
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/libexec/abib-accueil
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# Une demande par connexion : l'écran la refait, pas systemd.
+Restart=no
+StateDirectory=abib
+StateDirectoryMode=0755
+# useradd écrit /etc et crée le dossier personnel : root, et rien de plus.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE CAP_MAC_ADMIN CAP_SYS_CHROOT
+PrivateTmp=yes
+PrivateDevices=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectClock=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+MemoryHigh=100M
+RuntimeMaxSec=120

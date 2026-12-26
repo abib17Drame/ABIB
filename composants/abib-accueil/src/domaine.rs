@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Ce qu'un premier compte a le droit d'être. Sans disque ni commande.
+use serde::Deserialize;
+
+/// Ce que l'écran d'accueil demande. Jamais écrit dans un journal : le mot de passe y est.
+#[derive(Deserialize)]
+pub(crate) struct Demande {
+    pub(crate) nom: String,
+    pub(crate) passe: String,
+    pub(crate) langue: String,
+    pub(crate) clavier: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refus {
+    Nom,
+    Passe,
+    Langue,
+    Clavier,
+    DejaFait,
+}
+
+impl Refus {
+    /// La clé du texte montré à l'écran.
+    pub(crate) const fn cle(self) -> &'static str {
+        match self {
+            Self::Nom => "rate-nom",
+            Self::Passe => "rate-passe",
+            Self::Langue | Self::Clavier => "rate",
+            Self::DejaFait => "rate-deja",
+        }
+    }
+}
+
+const LANGUES: [&str; 2] = ["fr_FR.UTF-8", "en_US.UTF-8"];
+
+impl Demande {
+    /// Ce programme tourne en root et l'écran, non : tout ce qui en vient se vérifie.
+    pub(crate) fn verifier(&self) -> Result<(), Refus> {
+        let imprimable = |t: &str| !t.chars().any(char::is_control);
+        if self.nom.trim().is_empty() || self.nom.chars().count() > 60 || !imprimable(&self.nom) {
+            return Err(Refus::Nom);
+        }
+        if self.passe.is_empty() || self.passe.len() > 512 || !imprimable(&self.passe) {
+            return Err(Refus::Passe);
+        }
+        if !LANGUES.contains(&self.langue.as_str()) {
+            return Err(Refus::Langue);
+        }
+        let (disposition, variante) = self.disposition();
+        let sur = |t: &str| t.len() <= 16 && t.bytes().all(|b| b.is_ascii_lowercase());
+        if disposition.is_empty() || !sur(disposition) || !sur(variante) {
+            return Err(Refus::Clavier);
+        }
+        Ok(())
+    }
+
+    /// `us-intl` : la disposition, puis la variante.
+    pub(crate) fn disposition(&self) -> (&str, &str) {
+        self.clavier.split_once('-').unwrap_or((&self.clavier, ""))
+    }
+
+    /// Le nom affiché. `/etc/passwd` sépare ses champs par des deux-points et des virgules.
+    pub(crate) fn affiche(&self) -> String {
+        self.nom.trim().replace([':', ','], " ")
+    }
+}
+
+fn simple(c: char) -> &'static str {
+    match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => "a",
+        'ç' => "c",
+        'è' | 'é' | 'ê' | 'ë' => "e",
+        'ì' | 'í' | 'î' | 'ï' => "i",
+        'ñ' | 'ŋ' => "n",
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' => "o",
+        'ù' | 'ú' | 'û' | 'ü' => "u",
+        'ý' | 'ÿ' => "y",
+        'œ' => "oe",
+        'æ' => "ae",
+        'ß' => "ss",
+        _ => "",
+    }
+}
+
+/// « Aïssatou N'Diaye » devient `aissatou`. Le prénom suffit, et un nom pris reçoit un chiffre.
+pub(crate) fn identifiant(nom: &str, pris: &[String]) -> String {
+    let mut base = String::new();
+    for mot in nom.split_whitespace() {
+        for c in mot.to_lowercase().chars() {
+            if c.is_ascii_alphanumeric() { base.push(c) } else { base.push_str(simple(c)) }
+        }
+        if !base.is_empty() {
+            break;
+        }
+    }
+    let base: String = base.trim_start_matches(|c: char| c.is_ascii_digit()).chars().take(24).collect();
+    let base = if base.is_empty() { "moi".to_owned() } else { base };
+    let libre = |n: &String| !pris.contains(n);
+    std::iter::once(base.clone()).chain((2..).map(|i: u32| format!("{base}{i}"))).find(libre).unwrap_or(base)
+}
+
+/// Les comptes d'un fichier `passwd` : nom et numéro.
+pub(crate) fn comptes(passwd: &str) -> Vec<(String, u32)> {
+    let lire = |ligne: &str| {
+        let mut champs = ligne.split(':');
+        Some((champs.next()?.to_owned(), champs.nth(1)?.parse().ok()?))
+    };
+    passwd.lines().filter_map(lire).collect()
+}
+
+/// Une personne, pas un service.
+pub(crate) const fn personne(numero: u32) -> bool {
+    numero >= 1000 && numero < 60_000
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    fn demande(nom: &str, passe: &str, langue: &str, clavier: &str) -> Demande {
+        let [nom, passe, langue, clavier] = [nom, passe, langue, clavier].map(str::to_owned);
+        Demande { nom, passe, langue, clavier }
+    }
+
+    #[test]
+    fn un_identifiant_se_deduit_de_tout_nom() {
+        let pris = ["root".to_owned(), "awa".to_owned(), "awa2".to_owned()];
+        for (nom, attendu) in [
+            ("Aïssatou N'Diaye", "aissatou"),
+            ("  Zoé ", "zoe"),
+            ("Awa", "awa3"),
+            ("Root", "root2"),
+            ("李雷", "moi"),
+            ("42 Bis", "moi"),
+            ("O'Brien", "obrien"),
+            ("Œdipe", "oedipe"),
+        ] {
+            assert_eq!(identifiant(nom, &pris), attendu, "{nom}");
+        }
+    }
+
+    #[test]
+    fn acc_s1_nom_et_mot_de_passe_suffisent() {
+        assert_eq!(demande("Awa", "x", "fr_FR.UTF-8", "fr").verifier(), Ok(()));
+        assert_eq!(demande(" ", "x", "fr_FR.UTF-8", "fr").verifier(), Err(Refus::Nom));
+        assert_eq!(demande("Awa", "", "fr_FR.UTF-8", "fr").verifier(), Err(Refus::Passe));
+    }
+
+    #[test]
+    fn rien_ne_s_injecte_dans_un_fichier_du_systeme() {
+        assert_eq!(demande("Awa\nroot", "x", "fr_FR.UTF-8", "fr").verifier(), Err(Refus::Nom));
+        assert_eq!(demande("Awa", "x\nroot:y", "fr_FR.UTF-8", "fr").verifier(), Err(Refus::Passe));
+        assert_eq!(demande("Awa", "x", "../../x", "fr").verifier(), Err(Refus::Langue));
+        assert_eq!(demande("Awa", "x", "fr_FR.UTF-8", "--help").verifier(), Err(Refus::Clavier));
+        assert_eq!(demande("A:0:0,b", "x", "fr_FR.UTF-8", "fr").affiche(), "A 0 0 b");
+    }
+
+    #[test]
+    fn les_comptes_de_service_ne_sont_pas_des_personnes() {
+        let lus = comptes(
+            "root:x:0:0::/root:/bin/sh\nnobody:x:65534:65534::/:/x\nabime\nawa:x:1000:1000::/home/awa:/x",
+        );
+        assert_eq!(
+            lus.iter().filter(|(_, n)| personne(*n)).map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            ["awa"]
+        );
+    }
+}

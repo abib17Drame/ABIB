@@ -38,6 +38,12 @@ def main():
     # Une seule session proposée. Celle de COSMIC n'a pas la Barre et n'en dirait rien.
     for session in Path("/usr/share/wayland-sessions").glob("cosmic*.desktop"):
         session.unlink()
+    # L'accueil d'ABIB passe avant l'écran de connexion tant que personne n'a de compte.
+    porte = Path("/etc/greetd/cosmic-greeter.toml")
+    texte, n = re.subn(r'(?m)^command = "[^"]*cosmic-greeter-start"', 'command = "/usr/libexec/abib-porte"', porte.read_text(encoding="utf-8"))
+    if n != 1:
+        raise SystemExit("la commande de l'écran de connexion a changé de forme")
+    porte.write_text(texte, encoding="utf-8")
     # L'assistant de COSMIC s'ouvrirait par-dessus abib-accueil.
     for depart in Path("/etc/xdg/autostart").glob("*InitialSetup*.desktop"):
         depart.unlink()

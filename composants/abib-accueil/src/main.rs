@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Crée le premier compte pour l'écran d'accueil (ACC-007, CPT-002). Une demande par connexion, puis s'arrête.
+//!
+//! systemd ouvre la prise et la réserve à l'écran d'accueil. Dès qu'une personne a son compte, toute demande est
+//! refusée.
+mod domaine;
+
+use std::fs::{File, Permissions, read_to_string, remove_file, set_permissions};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use domaine::{Demande, Refus, comptes, identifiant, personne};
+
+/// Présent : ce compte n'est pas fini. Il part au prochain essai.
+const EN_COURS: &str = "/var/lib/abib/accueil-en-cours";
+const DOSSIER: &str = "/var/lib/abib";
+const PASSWD: &str = "/etc/passwd";
+
+type Issue<T> = Result<T, &'static str>;
+
+#[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
+fn journal(texte: &str) {
+    eprintln!("{texte}");
+}
+
+fn rate<E: std::fmt::Display>(etape: &'static str) -> impl Fn(E) -> &'static str {
+    move |e| {
+        journal(&format!("{etape} : {e}"));
+        "rate"
+    }
+}
+
+fn lancer(mut commande: Command, arguments: &[&str], entree: &str) -> Result<(), String> {
+    let mut enfant = commande
+        .args(arguments)
+        .env_clear()
+        .env("LC_ALL", "C.UTF-8")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(mut tuyau) = enfant.stdin.take() {
+        tuyau.write_all(entree.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let issue = enfant.wait().map_err(|e| e.to_string())?;
+    if issue.success() { Ok(()) } else { Err(issue.to_string()) }
+}
+
+fn effacer_marque() -> std::io::Result<()> {
+    remove_file(EN_COURS)?;
+    File::open(DOSSIER)?.sync_all()
+}
+
+/// Un compte commencé puis coupé n'a jamais ouvert de session : la marque part avant la réponse.
+fn defaire() -> Issue<()> {
+    let inacheve = match read_to_string(EN_COURS) {
+        Ok(nom) => nom.trim().to_owned(),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(rate("marque illisible")(e)),
+    };
+    let passwd = read_to_string(PASSWD).map_err(rate("comptes"))?;
+    if comptes(&passwd).iter().any(|(nom, n)| *nom == inacheve && personne(*n)) {
+        lancer(Command::new("/usr/sbin/userdel"), &["--remove", "--", &inacheve], "")
+            .map_err(rate("userdel"))?;
+        journal("compte inachevé retiré");
+    }
+    effacer_marque().map_err(rate("marque"))
+}
+
+fn creer(demande: &Demande) -> Issue<String> {
+    demande.verifier().map_err(Refus::cle)?;
+    defaire()?;
+    let passwd = read_to_string(PASSWD).map_err(rate("comptes"))?;
+    let mut connus = comptes(&passwd);
+    if connus.iter().any(|(_, n)| personne(*n)) {
+        return Err(Refus::DejaFait.cle());
+    }
+    // Les comptes de service de l'image, hors de /etc.
+    connus.extend(comptes(&read_to_string("/usr/lib/passwd").unwrap_or_default()));
+    let pris: Vec<String> = connus.into_iter().map(|(nom, _)| nom).collect();
+    let nom = identifiant(&demande.nom, &pris);
+
+    abib_etat::ecrire(Path::new(EN_COURS), nom.as_bytes()).map_err(rate("marque"))?;
+    let affiche = demande.affiche();
+    let compte =
+        ["--create-home", "--groups", "wheel", "--shell", "/usr/bin/bash", "--comment", &affiche, "--", &nom];
+    lancer(Command::new("/usr/sbin/useradd"), &compte, "").map_err(rate("useradd"))?;
+    lancer(Command::new("/usr/sbin/chpasswd"), &[], &format!("{nom}:{}\n", demande.passe))
+        .map_err(rate("chpasswd"))?;
+    set_permissions(Path::new("/var/home").join(&nom), Permissions::from_mode(0o700))
+        .map_err(rate("dossier"))?;
+
+    // La langue et le clavier de l'écran de connexion. Un raté se corrige dans les Réglages : le compte reste.
+    let (disposition, variante) = demande.disposition();
+    let langue = format!("LANG={}", demande.langue);
+    let clavier = ["set-x11-keymap", disposition, "", variante];
+    for (etape, ordre) in [("langue", ["set-locale", &langue].as_slice()), ("clavier", &clavier)] {
+        if let Err(e) = lancer(Command::new("/usr/bin/localectl"), ordre, "") {
+            journal(&format!("{etape} : {e}"));
+        }
+    }
+    // Tout sur le disque, puis la marque part : à partir d'ici le compte existe en entier.
+    lancer(Command::new("/usr/bin/sync"), &[], "").map_err(rate("sync"))?;
+    effacer_marque().map_err(rate("marque"))?;
+    Ok(nom)
+}
+
+fn main() {
+    let mut ligne = String::new();
+    let lue = BufReader::new(std::io::stdin().take(8192)).read_line(&mut ligne);
+    let issue = match (lue, serde_json::from_str::<Demande>(&ligne)) {
+        (Ok(_), Ok(demande)) => creer(&demande),
+        // Le contenu n'est pas répété : il porte un mot de passe.
+        _ => Err(rate("demande")("illisible")),
+    };
+    let reponse = match issue {
+        Ok(nom) => serde_json::json!({ "compte": nom }),
+        Err(cle) => serde_json::json!({ "erreur": cle }),
+    };
+    if let Err(e) = writeln!(std::io::stdout(), "{reponse}") {
+        journal(&format!("réponse : {e}"));
+    }
+}

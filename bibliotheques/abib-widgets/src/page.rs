@@ -340,7 +340,7 @@ impl<Q> Page<Q> {
     }
 
     pub fn champ(&mut self, nom: &str, valeur: &str, indice: &str, secret: bool, quoi: Q) {
-        let large = (self.large - 2.0 * MARGE).min(420.0);
+        let large = (self.large - 2.0 * MARGE).min(440.0);
         self.haut += self.poser_texte(nom, Style::TexteFort, Ton::Encre, MARGE, self.haut, large) + 4.0;
         let forme = Forme::Champ { valeur: valeur.to_owned(), secret, indice: indice.to_owned() };
         self.piece(forme, nom.to_owned(), (MARGE, self.haut, large, 44.0), Some(quoi)).detail =

@@ -64,12 +64,18 @@ impl Decor {
         Self { x: mobile(x), y: mobile(y), zoom: mobile(zoom * 1.12), heure: mobile(heure) }
     }
 
-    pub(crate) fn viser(&mut self, lieu: usize, ambiance: Ambiance, mouvements: Mouvements) {
+    pub(crate) fn viser(
+        &mut self,
+        lieu: usize,
+        ambiance: Ambiance,
+        ciel: Option<f64>,
+        mouvements: Mouvements,
+    ) {
         let (x, y, zoom) = vue(lieu);
         self.x.viser(x, mouvements);
         self.y.viser(y, mouvements);
         self.zoom.viser(zoom, mouvements);
-        self.heure.viser(heure(ambiance), mouvements);
+        self.heure.viser(ciel.unwrap_or_else(|| heure(ambiance)), mouvements);
     }
 
     pub(crate) fn au_repos(&self) -> bool {
@@ -91,6 +97,13 @@ impl Decor {
         let x = (max * self.x.valeur()).clamp(0.0, l - large);
         let y = ((h - haut) * self.y.valeur()).clamp(0.0, (h - haut).max(0.0));
         (-x, -y, l, h)
+    }
+
+    /// Plein écran : tout le décor, sans place à garder pour un titre.
+    pub(crate) fn plein(&self, large: f64, haut: f64) -> (f64, f64, f64, f64) {
+        let echelle = (large / TAILLE.0).max(haut / TAILLE.1) * (0.96 + 0.1 * self.zoom.valeur()).max(1.0);
+        let (l, h) = (TAILLE.0 * echelle, TAILLE.1 * echelle);
+        (-(l - large) * self.x.valeur().clamp(0.0, 1.0), -(h - haut) * self.y.valeur().clamp(0.0, 1.0), l, h)
     }
 
     /// Largeur du mur nu, à gauche de l'objet : le titre s'y tient.

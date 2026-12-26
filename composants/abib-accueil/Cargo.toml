@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "abib-accueil"
+description = "Crée le premier compte, entier ou pas du tout"
+license = "GPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+abib-etat.workspace = true
+serde.workspace = true
+serde_json.workspace = true

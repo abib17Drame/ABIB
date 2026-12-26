@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Création du premier compte
+
+[Socket]
+ListenStream=/run/abib-accueil.sock
+SocketUser=cosmic-greeter
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target
