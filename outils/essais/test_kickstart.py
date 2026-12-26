@@ -21,13 +21,13 @@ class Kickstart(unittest.TestCase):
         return lecteur.handler
 
     def test_la_phrase_arrive_entiere(self):
-        for nom in ("entier", "a-cote"):
+        for nom in ("entier", "a-cote", "reprise"):
             chiffree = [p for p in self.lire(nom).partition.partitions if p.encrypted]
             self.assertEqual([p.passphrase for p in chiffree], ['été "à\\ côté" %end'])
             self.assertEqual(chiffree[0].luks_version, "luks2")
 
     def test_la_machine_demarre_sur_un_ecran(self):
-        for nom in ("entier", "a-cote", "garder"):
+        for nom in ("entier", "a-cote", "reprise", "garder"):
             self.assertTrue(self.lire(nom).xconfig.startX, nom)
 
     def test_a_cote_garde_la_partition_de_demarrage(self):
@@ -36,13 +36,19 @@ class Kickstart(unittest.TestCase):
         self.assertEqual((esp.onPart, esp.format), ("nvme0n1p1", False))
         self.assertEqual(lu.clearpart.type, CLEARPART_TYPE_NONE)
 
+    def test_reprendre_ne_refait_que_les_deux_partitions_d_abib(self):
+        lu = self.lire("reprise")
+        self.assertEqual([(p.onPart, p.format, p.grow) for p in lu.partition.partitions],
+                         [("nvme0n1p1", False, False), ("nvme0n1p4", True, False), ("nvme0n1p5", True, False)])
+        self.assertEqual(lu.clearpart.type, CLEARPART_TYPE_NONE)
+
     def test_reinstaller_garde_home_et_l_esp(self):
         lu = self.lire("garder")
         self.assertEqual([(p.onPart, p.format) for p in lu.partition.partitions], [("nvme0n1p1", False), ("nvme0n1p2", True)])
         self.assertEqual({b.name: b.preexist for b in lu.btrfs.btrfsList if b.subvol}, {"racine": False, "var": False, "home": True})
 
     def test_un_seul_disque(self):
-        for nom in ("entier", "a-cote", "garder"):
+        for nom in ("entier", "a-cote", "reprise", "garder"):
             self.assertEqual(self.lire(nom).ignoredisk.onlyuse, ["nvme0n1"])
 
 

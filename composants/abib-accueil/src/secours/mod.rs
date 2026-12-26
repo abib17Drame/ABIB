@@ -140,7 +140,10 @@ impl Malade {
 
     /// Le dossier du système le plus récent, dans `ostree`.
     fn systeme(&self) -> Option<PathBuf> {
-        deploiement(&self.racine.as_ref()?.0.join("racine"))
+        let lieu = &self.racine.as_ref()?.0;
+        // Une réinstallation coupée a laissé l'ancien de côté : c'est lui qui a les comptes.
+        let [(ici, la), _] = PAIRES;
+        deploiement(&lieu.join(la)).or_else(|| deploiement(&lieu.join(ici)))
     }
 
     fn parts(&self) -> Issue<Vec<Part>> {
@@ -544,18 +547,7 @@ impl Secours {
         let ouvrir = || {
             Montage::nouveau(&source, "systeme", "rw,nosuid,nodev,noexec,subvolid=5").ok_or("rate-ecriture")
         };
-        let paires = [("racine", "racine-avant"), ("var", "var-avant")];
-        let bouger = |m: &Montage, sens: bool| {
-            for (ici, la) in paires {
-                let (de, vers) = if sens { (ici, la) } else { (la, ici) };
-                if let Err(e) = std::fs::rename(m.0.join(de), m.0.join(vers)) {
-                    journal(&format!("{de} : {e}"));
-                    return Err("rate-ecriture");
-                }
-            }
-            Ok(())
-        };
-        bouger(&ouvrir()?, true)?;
+        ecarter(&ouvrir()?.0, &jeter).map_err(ecriture)?;
         let pose = installation::poser_systeme(texte, None, &mut |cle, part| {
             #[allow(clippy::cast_possible_truncation, reason = "une barre d'avancement")]
             dire(&Reponse::Etape(cle.into(), part.map(|p| p as f32)));
@@ -563,10 +555,7 @@ impl Secours {
         let m = ouvrir()?;
         if pose.is_err() {
             // L'ancien système reprend sa place. Les documents n'ont pas été touchés.
-            for (ici, _) in paires {
-                jeter(&m.0.join(ici));
-            }
-            let _ = bouger(&m, false);
+            let _ = revenir(&m.0, &jeter).map_err(ecriture);
             return Err("rate-reinstaller");
         }
         dire(&Reponse::Etape("garder-apres".into(), None));
@@ -583,11 +572,53 @@ impl Secours {
             journal(&format!("comptes : {e}"));
             "rate-comptes"
         })?;
-        for (_, ancien) in paires {
-            jeter(&m.0.join(ancien));
-        }
-        Ok(())
+        oublier(&m.0, &jeter).map_err(ecriture)
     }
+}
+
+/// Le système et ses données, et où les anciens attendent pendant une réinstallation.
+const PAIRES: [(&str, &str); 2] = [("racine", "racine-avant"), ("var", "var-avant")];
+
+fn ecriture(e: std::io::Error) -> &'static str {
+    journal(&format!("sous-volumes : {e}"));
+    "rate-ecriture"
+}
+
+fn fini(ancien: &str) -> String {
+    format!("{ancien}-fini")
+}
+
+/// Met l'ancien système de côté. Un ancien déjà de côté vient d'une réinstallation coupée : il reste, et c'est le
+/// système à moitié posé qui part.
+fn ecarter(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
+    for (ici, la) in PAIRES {
+        jeter(&lieu.join(fini(la)));
+        if lieu.join(la).is_dir() {
+            jeter(&lieu.join(ici));
+        } else {
+            std::fs::rename(lieu.join(ici), lieu.join(la))?;
+        }
+    }
+    Ok(())
+}
+
+fn revenir(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
+    for (ici, la) in PAIRES {
+        jeter(&lieu.join(ici));
+        std::fs::rename(lieu.join(la), lieu.join(ici))?;
+    }
+    Ok(())
+}
+
+/// Tous changent de nom d'abord : coupé pendant l'effacement, l'ancien ne passe pas pour un système à reprendre.
+fn oublier(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
+    for (_, ancien) in PAIRES {
+        std::fs::rename(lieu.join(ancien), lieu.join(fini(ancien)))?;
+    }
+    for (_, ancien) in PAIRES {
+        jeter(&lieu.join(fini(ancien)));
+    }
+    Ok(())
 }
 
 fn jeter(sous_volume: &Path) {
@@ -695,6 +726,50 @@ mod essais {
         assert_eq!(s.reparer().err(), Some("rate-ferme"));
         assert_eq!(s.precedente().err(), Some("rate-ferme"));
         assert_eq!(s.copier(&[], "sdb1").err(), Some("rate-ferme"));
+    }
+
+    #[test]
+    fn sec_s4_une_reinstallation_coupee_recommence_sans_perdre_l_ancien_systeme() {
+        let lieu = std::env::temp_dir().join(format!("abib-ecarter-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lieu);
+        let jeter = |p: &Path| {
+            let _ = std::fs::remove_dir_all(p);
+        };
+        let poser = |nom: &str, quoi: &str| {
+            std::fs::create_dir_all(lieu.join(nom)).unwrap();
+            std::fs::write(lieu.join(nom).join("quoi"), quoi).unwrap();
+        };
+        let lu = |nom: &str| read_to_string(lieu.join(nom).join("quoi")).unwrap_or_default();
+        for nom in ["racine", "var", "home"] {
+            poser(nom, "ancien");
+        }
+        // Coupée entre les deux changements de nom.
+        std::fs::rename(lieu.join("racine"), lieu.join("racine-avant")).unwrap();
+        ecarter(&lieu, &jeter).unwrap();
+        assert_eq!((lu("racine-avant"), lu("var-avant")), ("ancien".into(), "ancien".into()));
+        // Coupée pendant la copie : la moitié posée part, l'ancien reste.
+        poser("racine", "moitié");
+        poser("var", "moitié");
+        ecarter(&lieu, &jeter).unwrap();
+        assert!(!lieu.join("racine").exists() && !lieu.join("var").exists());
+        assert_eq!((lu("racine-avant"), lu("var-avant")), ("ancien".into(), "ancien".into()));
+        // Ratée : l'ancien revient.
+        poser("racine", "moitié");
+        revenir(&lieu, &jeter).unwrap();
+        assert_eq!((lu("racine"), lu("var")), ("ancien".into(), "ancien".into()));
+        // Réussie, avec un reste d'effacement coupé.
+        poser("racine-avant-fini", "reste");
+        ecarter(&lieu, &jeter).unwrap();
+        poser("racine", "neuf");
+        poser("var", "neuf");
+        oublier(&lieu, &jeter).unwrap();
+        let mut noms: Vec<_> = read_dir(&lieu).unwrap().map(|e| e.unwrap().file_name()).collect();
+        noms.sort();
+        assert_eq!(
+            (noms, lu("racine"), lu("home")),
+            (vec!["home".into(), "racine".into(), "var".into()], "neuf".into(), "ancien".into())
+        );
+        std::fs::remove_dir_all(&lieu).unwrap();
     }
 
     #[test]
