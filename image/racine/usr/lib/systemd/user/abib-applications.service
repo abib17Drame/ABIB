@@ -5,6 +5,7 @@ ConditionACPower=true
 
 [Service]
 Type=oneshot
+ExecCondition=/usr/libexec/abib-econome
 ExecStart=/usr/libexec/abib-reglages mettre-a-jour-applications
 Slice=background.slice
 Nice=10

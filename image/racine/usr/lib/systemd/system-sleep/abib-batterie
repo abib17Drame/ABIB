@@ -1,0 +1,30 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# En veille sur batterie, un réveil court la contrôle : presque vide, la machine s'éteint proprement (ENE-004, ENE-010).
+marque=/run/abib-reveil
+pile=$(grep -lx Battery /sys/class/power_supply/*/type 2> /dev/null | head -n 1)
+[ -n "$pile" ] || exit 0
+pile=${pile%/type}
+part=$(cat "$pile/capacity")
+debranche() { [ "$(cat "$pile/status")" = Discharging ]; }
+if [ "$1" = pre ]; then
+  rm -f "$marque"
+  debranche || exit 0
+  # Plus la charge est basse, plus on regarde souvent. 1,5 % par heure au pire (ENE-002).
+  if [ "$part" -gt 40 ]; then dans=14400; elif [ "$part" -gt 12 ]; then dans=3600; else dans=1200; fi
+  quand=$(($(date +%s) + dans))
+  echo 0 > /sys/class/rtc/rtc0/wakealarm
+  echo "$quand" > /sys/class/rtc/rtc0/wakealarm && echo "$quand" > "$marque"
+  exit 0
+fi
+[ -e "$marque" ] || exit 0
+quand=$(cat "$marque")
+rm -f "$marque"
+echo 0 > /sys/class/rtc/rtc0/wakealarm
+ecart=$(($(date +%s) - quand))
+# Réveillée par une personne, ou rebranchée : elle reste debout.
+if [ "$ecart" -lt -2 ] || [ "$ecart" -gt 20 ] || ! debranche; then exit 0; fi
+if [ "$part" -le 4 ]; then
+  exec systemctl --no-block poweroff --ignore-inhibitors
+fi
+exec systemd-run --quiet --collect --on-active=2 systemctl suspend --ignore-inhibitors

@@ -4,6 +4,7 @@ Description=Efface les anciens de la corbeille, si la personne l'a demandé (FIC
 
 [Service]
 Type=oneshot
+ExecCondition=/usr/libexec/abib-econome
 ExecStart=/usr/libexec/abib-reglages corbeille
 MemoryHigh=80M
 PrivateNetwork=yes

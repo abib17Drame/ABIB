@@ -1,0 +1,4 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Profil économie : ce qui peut attendre attend (ENE-009). Échoue, donc systemd remet le travail à plus tard.
+[ "$(busctl --json=short get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2> /dev/null)" != '{"type":"s","data":"power-saver"}' ]

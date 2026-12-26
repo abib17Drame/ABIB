@@ -60,6 +60,7 @@ version = "0.0.0"
 dependencies = [
  "abib-etat",
  "abib-machine",
+ "abib-textes",
  "chrono",
  "serde",
  "serde_json",

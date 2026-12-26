@@ -283,3 +283,12 @@ Deux surfaces portent la lumière du bureau dans la fenêtre. La colonne des rub
 ## ADR-0NN : titre
 Choix. Raison. Écarté. Coût accepté. On change d'avis si.
 ```
+
+### ADR-035 : la batterie et les prises, sans nouveau composant
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+- **Fin de batterie** (ENE-004) : `abib-echeance` prévient à 10 %, à 5 % et à 3 %, puis éteint après 60 s. Il parle dans la langue de la session. UPower garde un filet à 2 %, pour une machine sans session ouverte.
+- **Veille sur batterie** (ENE-010) : le réveil passe par l'horloge matérielle, toutes les 4 h au-dessus de 40 %, toutes les heures jusqu'à 12 %, puis toutes les 20 min. Un réveil fait par une personne laisse la machine debout.
+- **Prises USB** (PER-003) : écran verrouillé, le noyau n'autorise plus d'appareil neuf (`authorized_default`). `abib-accueil usb` décide des deux exceptions. USBGuard fait plus, mais demande une liste d'appareils à tenir. Limite : un clavier neuf est lu pendant 1,2 s au plus quand il n'en reste aucun, le temps de vérifier qu'il n'est que cela.
+- **Limite connue** : Thunderbolt n'est pas couvert ici. L'accès direct à la mémoire dépend de l'IOMMU et de `bolt`. Non vérifié sur une vraie prise.

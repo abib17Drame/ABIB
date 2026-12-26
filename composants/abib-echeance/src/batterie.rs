@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! La fin de la batterie : prévenir, laisser le temps d'enregistrer, éteindre proprement (ENE-004).
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use abib_machine::Outil;
+
+abib_textes::textes!("batterie");
+
+const COMPTE: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Acte {
+    /// À 10 %.
+    Bas,
+    /// À 5 % : le travail non enregistré sera perdu (ENE-011).
+    Tresbas,
+    /// À 3 %, puis à mi-chemin : secondes avant l'extinction.
+    Compte(u64),
+    /// Le secteur est revenu pendant le compte.
+    Sauve,
+    Eteindre,
+}
+
+/// Ce qui a déjà été dit depuis le dernier branchement.
+#[derive(Debug, Default)]
+pub(crate) struct Garde {
+    dit: u8,
+    compte: Option<Instant>,
+    rappele: bool,
+}
+
+impl Garde {
+    pub(crate) fn pas(&mut self, part: u8, secteur: bool, maintenant: Instant) -> Option<Acte> {
+        if secteur {
+            let comptait = self.compte.is_some();
+            *self = Self::default();
+            return comptait.then_some(Acte::Sauve);
+        }
+        if let Some(debut) = self.compte {
+            let passe = maintenant.saturating_duration_since(debut);
+            if passe >= COMPTE {
+                return Some(Acte::Eteindre);
+            }
+            if passe >= COMPTE / 2 && !self.rappele {
+                self.rappele = true;
+                return Some(Acte::Compte(30));
+            }
+            return None;
+        }
+        let palier = match part {
+            0..=3 => 3,
+            4..=5 => 2,
+            6..=10 => 1,
+            _ => 0,
+        };
+        if palier <= self.dit {
+            return None;
+        }
+        self.dit = palier;
+        match palier {
+            3 => {
+                self.compte = Some(maintenant);
+                Some(Acte::Compte(COMPTE.as_secs()))
+            }
+            2 => Some(Acte::Tresbas),
+            _ => Some(Acte::Bas),
+        }
+    }
+
+    fn attente(&self) -> Duration {
+        match (self.compte.is_some(), self.dit) {
+            (true, _) => Duration::from_secs(1),
+            (_, 0) => Duration::from_secs(60),
+            _ => Duration::from_secs(20),
+        }
+    }
+}
+
+/// Un avis remplace le précédent : la batterie n'en laisse qu'un.
+fn aviser(bus: &zbus::Connection, avant: u32, titre: &str, texte: &str, grave: bool) -> u32 {
+    let urgence = zbus::Variant::from(if grave { 2_u8 } else { 1_u8 });
+    let options = HashMap::from([("urgency", urgence)]);
+    let corps = (
+        "ABIB",
+        avant,
+        "battery-caution",
+        titre,
+        texte,
+        Vec::<&str>::new(),
+        options,
+        if grave { 0 } else { -1_i32 },
+    );
+    let envoi = bus.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "Notify",
+        &corps,
+    );
+    zbus::block_on(envoi).ok().and_then(|r| r.body().deserialize().ok()).unwrap_or(avant)
+}
+
+/// ENE-006 : « Charger à 100 % cette fois » vaut jusqu'au prochain débranchement.
+fn une_fois() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join("abib-charge-une-fois"))
+}
+
+fn remettre_la_limite() {
+    let Some(marque) = une_fois() else { return };
+    let Ok(objet) = std::fs::read_to_string(&marque) else { return };
+    let ordre = ["call", "org.freedesktop.UPower", objet.trim(), "org.freedesktop.UPower.Device"];
+    if Outil::Busctl.faire(&[&ordre[..], &["EnableChargeThreshold", "b", "true"]].concat()).is_ok() {
+        let _ = std::fs::remove_file(marque);
+    }
+}
+
+#[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
+pub(crate) fn garder(bus: &zbus::Connection) {
+    let (mut garde, mut avis) = (Garde::default(), 0);
+    let t = textes();
+    // Une machine de bureau n'a rien à surveiller.
+    while let Some(part) = abib_machine::batterie() {
+        let secteur = abib_machine::secteur();
+        if !secteur {
+            remettre_la_limite();
+        }
+        match garde.pas(part, secteur, Instant::now()) {
+            Some(Acte::Bas) => {
+                let texte = t.dire("bas-dit", &[("n", u32::from(part).into())]);
+                avis = aviser(bus, avis, &t.dire("bas", &[]), &texte, false);
+            }
+            Some(Acte::Tresbas) => {
+                avis = aviser(bus, avis, &t.dire("tres-bas", &[]), &t.dire("tres-bas-dit", &[]), true);
+            }
+            Some(Acte::Compte(n)) => {
+                let titre = t.dire("compte", &[("n", u32::try_from(n).unwrap_or(0).into())]);
+                avis = aviser(bus, avis, &titre, &t.dire("compte-dit", &[]), true);
+            }
+            Some(Acte::Sauve) => {
+                avis = aviser(bus, avis, &t.dire("sauve", &[]), &t.dire("sauve-dit", &[]), false);
+            }
+            Some(Acte::Eteindre) => {
+                eprintln!("batterie à {part} % : extinction");
+                if let Err(e) = Outil::Systemctl.faire(&["poweroff", "--ignore-inhibitors"]) {
+                    eprintln!("extinction : {e}");
+                }
+                std::thread::sleep(Duration::from_secs(30));
+            }
+            None => {}
+        }
+        std::thread::sleep(garde.attente());
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn ene_s2_le_secteur_annule_l_extinction() {
+        let (mut g, t0) = (Garde::default(), Instant::now());
+        let s = Duration::from_secs;
+        assert_eq!(g.pas(11, false, t0), None);
+        assert_eq!(g.pas(10, false, t0), Some(Acte::Bas));
+        assert_eq!(g.pas(9, false, t0), None, "une seule fois");
+        assert_eq!(g.pas(5, false, t0), Some(Acte::Tresbas));
+        assert_eq!(g.pas(3, false, t0), Some(Acte::Compte(60)));
+        assert_eq!(g.pas(3, false, t0 + s(31)), Some(Acte::Compte(30)));
+        assert_eq!(g.pas(3, true, t0 + s(59)), Some(Acte::Sauve));
+        assert_eq!(g.pas(3, false, t0 + s(61)), Some(Acte::Compte(60)), "débranché encore : tout le compte");
+        assert_eq!(g.pas(2, false, t0 + s(121)), Some(Acte::Eteindre));
+    }
+
+    #[test]
+    fn un_reveil_a_deux_pour_cent_laisse_la_minute_entiere() {
+        let mut g = Garde::default();
+        assert_eq!(g.pas(2, false, Instant::now()), Some(Acte::Compte(60)));
+    }
+}

@@ -20,6 +20,7 @@ mod comptes;
 mod connexions;
 mod copies;
 mod ecran;
+mod energie;
 mod flatpak;
 mod greetd;
 mod installateur;

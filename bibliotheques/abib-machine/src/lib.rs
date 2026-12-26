@@ -191,6 +191,19 @@ fn sorties(texte: &str) -> Vec<String> {
         .collect()
 }
 
+/// Une source de courant alimente la machine. Vrai aussi quand aucune ne se déclare : un ordinateur de bureau.
+pub fn secteur() -> bool {
+    let Ok(alimentations) = read_dir("/sys/class/power_supply") else { return true };
+    let sources = alimentations.flatten().map(|d| d.path()).filter(|d| {
+        let genre = read_to_string(d.join("type")).unwrap_or_default();
+        let portee = read_to_string(d.join("scope")).unwrap_or_default();
+        ["Mains", "USB", "Wireless"].contains(&genre.trim()) && portee.trim() != "Device"
+    });
+    let etats: Vec<bool> =
+        sources.map(|d| read_to_string(d.join("online")).is_ok_and(|o| o.trim() != "0")).collect();
+    etats.is_empty() || etats.contains(&true)
+}
+
 /// Charge de la batterie, en pour cent. `None` sur une machine de bureau.
 pub fn batterie() -> Option<u8> {
     let alimentations = read_dir("/sys/class/power_supply").ok()?;

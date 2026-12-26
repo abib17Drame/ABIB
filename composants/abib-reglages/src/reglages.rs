@@ -17,6 +17,7 @@ use crate::comptes::{self, Comptes};
 use crate::connexions::{self, Connexions};
 use crate::copies::{self, Copies};
 use crate::ecran::Affichage;
+use crate::energie::{self, Energie};
 use crate::ouvrier::{self, Etat, Ordre};
 use crate::reprise::{self, Reprise};
 use crate::services::{Cle, Reseau, Secret};
@@ -67,6 +68,7 @@ pub(crate) enum Quoi {
     Connexions(connexions::Quoi),
     Comptes(comptes::Quoi),
     Cles(cles::Quoi),
+    Energie(energie::Quoi),
     Aide(aide::Quoi),
 }
 
@@ -96,6 +98,7 @@ pub(crate) struct Reglages {
     connexions: Connexions,
     comptes: Comptes,
     cles: Cles,
+    energie: Energie,
     /// Pour les fils qui travaillent longtemps sans la voie commune.
     voix: Dire<Message>,
     aide: Aide,
@@ -125,6 +128,7 @@ pub(crate) enum Message {
     Connexions(connexions::Reponse),
     Comptes(comptes::Reponse),
     Cles(cles::Reponse),
+    Energie(energie::Reponse),
     Aide(aide::Reponse),
 }
 
@@ -561,6 +565,10 @@ impl Reglages {
         if ici == Rubrique::Stockage {
             Cles::lire(&self.voix);
         }
+        self.energie = Energie::default();
+        if ici == Rubrique::Energie {
+            Energie::suivre(&self.voix);
+        }
         if ici == Rubrique::Reseau {
             Connexions::lire(&self.voix);
         }
@@ -730,6 +738,7 @@ impl Reglages {
             | Quoi::Connexions(_)
             | Quoi::Comptes(_)
             | Quoi::Cles(_)
+            | Quoi::Energie(_)
             | Quoi::Aide(_)
             | Quoi::Oublier(_) => {}
         }
@@ -800,6 +809,9 @@ impl Fenetre for Reglages {
         if ici == Rubrique::Stockage {
             Cles::lire(&dire);
         }
+        if ici == Rubrique::Energie {
+            Energie::suivre(&dire);
+        }
         let applis = if ici == Rubrique::Applications {
             Applis::lire(&dire);
             Applis::nouvelles(etranger.as_deref())
@@ -826,6 +838,7 @@ impl Fenetre for Reglages {
             connexions: Connexions::default(),
             comptes: Comptes::default(),
             cles: Cles::default(),
+            energie: Energie::default(),
             voix: dire,
             aide,
             ici,
@@ -991,6 +1004,7 @@ impl Fenetre for Reglages {
                 }
             }
             Rubrique::Clavier => page.note(&t.dire("langue-dit", &[])),
+            Rubrique::Energie => page.dans(Quoi::Energie, |p| self.energie.page(p)),
             Rubrique::Avis => self.avis(page),
             Rubrique::Applications => self.applications(page),
             Rubrique::Comptes => {
@@ -1014,6 +1028,7 @@ impl Fenetre for Reglages {
         }
         match self.ici {
             Rubrique::Aide => self.aide.annonce(),
+            Rubrique::Energie if self.mot.is_empty() => self.energie.annonce().to_owned(),
             Rubrique::Comptes if self.mot.is_empty() => self.comptes.annonce().to_owned(),
             Rubrique::Reseau if self.mot.is_empty() => self.connexions.annonce().to_owned(),
             Rubrique::Applications if self.mot.is_empty() => self.applis.annonce().to_owned(),
@@ -1031,6 +1046,9 @@ impl Fenetre for Reglages {
             (Quoi::Recherche, Geste::Ecrire(texte)) => self.cherche = texte,
             (Quoi::Copies(quoi), geste) => {
                 return self.copies.geste(quoi, geste, &self.vers_copies).vers(Quoi::Copies);
+            }
+            (Quoi::Energie(quoi), geste) => {
+                return self.energie.geste(quoi, &geste, &self.voix).vers(Quoi::Energie);
             }
             (Quoi::Cles(quoi), geste) => {
                 return self.cles.geste(quoi, &geste, &self.voix).vers(Quoi::Cles);
@@ -1098,6 +1116,7 @@ impl Fenetre for Reglages {
                 }
                 return suite.vers(Quoi::Copies);
             }
+            Message::Energie(reponse) => return self.energie.recevoir(reponse).vers(Quoi::Energie),
             Message::Cles(reponse) => return self.cles.recevoir(reponse).vers(Quoi::Cles),
             Message::Comptes(reponse) => return self.comptes.recevoir(reponse).vers(Quoi::Comptes),
             Message::Connexions(reponse) => {

@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// « Veille quand même » (ENE-005) et la limite de charge (ENE-006) : la personne assise devant la machine suffit.
+polkit.addRule(function (action, subject) {
+  var permis = [
+    "org.freedesktop.login1.suspend-ignore-inhibit",
+    "org.freedesktop.login1.power-off-ignore-inhibit",
+    "org.freedesktop.UPower.enable-charging-limit",
+  ];
+  if (subject.local && subject.active && permis.indexOf(action.id) >= 0) {
+    return polkit.Result.YES;
+  }
+});

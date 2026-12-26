@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `sn.abib.Echeance1` : un réglage pour un moment, puis le retour.
+mod batterie;
 mod domaine;
 mod essais;
 mod monde;
@@ -101,6 +102,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .build(),
     )?;
     let sortie = SignalEmitter::new(&bus, "/sn/abib/Echeance1")?;
+    let ligne = bus.clone();
+    std::thread::spawn(move || batterie::garder(&ligne));
     loop {
         for suite in suites {
             let (id, etat) = match suite {

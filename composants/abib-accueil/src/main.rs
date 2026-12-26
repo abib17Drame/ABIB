@@ -4,6 +4,7 @@
 //!     abib-accueil              crée le premier compte (ACC-007, CPT-002)
 //!     abib-accueil installer    installe ABIB, sur la clé seulement (INS)
 //!     abib-accueil comptes      ajoute ou retire un compte, avec l'accord de polkit (CPT)
+//!     abib-accueil usb          retient les appareils neufs, écran verrouillé (PER-003)
 //!     abib-accueil secours      répare, depuis la clé ou le menu de démarrage (SEC)
 //!
 //! systemd ouvre la prise et la réserve à l'écran d'accueil. Dès qu'une personne a son compte, toute demande est
@@ -13,6 +14,7 @@ mod domaine;
 mod installation;
 mod kickstart;
 mod secours;
+mod usb;
 
 use std::fs::{File, Permissions, read_to_string, remove_file, set_permissions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
@@ -145,6 +147,8 @@ fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("installer") => return installation::repondre(),
         Some("comptes") => return comptes::repondre(),
+        Some("usb") => std::process::exit(i32::from(usb::garder() != std::process::ExitCode::SUCCESS)),
+        Some("usb-rouvrir") => return usb::rouvrir(),
         Some("secours") => return secours::repondre(),
         _ => {}
     }
