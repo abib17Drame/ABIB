@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Reprend les comptes de l'état le plus récent
+DefaultDependencies=no
+RequiresMountsFor=/etc /var/lib/abib
+After=systemd-remount-fs.service
+Before=systemd-sysusers.service systemd-tmpfiles-setup.service sysinit.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/abib-identites appliquer
+[Install]
+WantedBy=sysinit.target

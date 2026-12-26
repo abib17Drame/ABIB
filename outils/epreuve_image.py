@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Épreuve F1 : installer, démarrer, mettre à jour, refuser, revenir.
 
-    epreuve_image.py VERSION   sur une machine jetable, après image.py construire VERSION
+    epreuve_image.py VERSION                     sur une machine jetable, après image.py construire VERSION
+    epreuve_image.py VERSION coupures N GRAINE   N coupures de courant pendant une mise à jour (MAJ-S1)
 """
 import json
 import os
+import random
 import shlex
 import subprocess
 import sys
@@ -110,7 +112,66 @@ def refus(m, nom):
     etape(f"refus, {nom}", sortie[-300:])
 
 
-def main(version):
+def identites(m):
+    """STO-S5 : compte supprimé et mot de passe changé, puis retour à la version d'avant."""
+    m.executer("useradd -m partant; echo 'root:premier' | chpasswd; sleep 3")
+    avant = marque(m)
+    yield avant
+    m.executer("userdel -r partant; echo 'root:second' | chpasswd; sleep 3")
+    attendu = m.executer("grep '^root:' /etc/shadow")[1]
+    code, sortie = m.executer("bootc rollback 2>&1", 120)
+    if code:
+        raise Echec(f"retour refusé : {sortie}")
+    redemarrer(m)
+    revenu = marque(m)
+    absent = m.executer("getent passwd partant")[0] != 0
+    garde = m.executer("grep '^root:' /etc/shadow")[1] == attendu
+    etape("retour choisi, comptes", {"version": revenu, "compte supprimé absent": absent, "nouveau mot de passe gardé": garde})
+    if revenu != avant or not absent or not garde:
+        raise Echec("le retour a ramené d'anciens comptes")
+
+
+def sain(m):
+    m.executer("systemctl is-system-running --wait", 240)
+    return set(m.executer("systemctl --failed --no-legend --plain | cut -d' ' -f1")[1].split())
+
+
+def coupures(m, version, nombre, graine):
+    """Coupe à un instant tiré au sort, de la première couche téléchargée au bureau de la version suivante."""
+    hasard = random.Random(graine)
+    preparer(version, "B")
+    base = sain(m)
+    publier("B")
+    debut = time.monotonic()
+    mettre_a_jour(m, "B")
+    duree = time.monotonic() - debut
+    m.executer("mkdir -p /home/temoins")
+    versions, courante, fautes = {"A": 0, "B": 0}, "B", []
+    for i in range(nombre):
+        autre = "A" if courante == "B" else "B"
+        publier(autre)
+        m.executer(f"head -c 200000 /dev/urandom > /home/temoins/{i}; sync /home/temoins/{i}; "
+                   f"cd /home/temoins; sha256sum {i} >> liste; sync liste /home/temoins")
+        m.executer("systemd-run --collect sh -c 'bootc upgrade && systemctl reboot'")
+        attente = hasard.uniform(0, duree)
+        time.sleep(attente)
+        m.couper()
+        m.demarrer()
+        m.attendre(420)
+        courante = marque(m)
+        code, perdus = m.executer("cd /home/temoins && sha256sum --quiet -c liste 2>&1 | tail -5; exit ${PIPESTATUS[0]}")
+        nouvelles = sain(m) - base
+        if courante not in versions or code or nouvelles:
+            fautes.append({"coupure": i, "à": round(attente, 1), "version": courante, "documents": perdus, "unités": sorted(nouvelles)})
+            print("FAUTE", fautes[-1], flush=True)
+        versions[courante] = versions.get(courante, 0) + 1
+        print(f"coupure {i} à {attente:.1f} s : version {courante}", flush=True)
+    etape("coupures", {"nombre": nombre, "fenêtre s": round(duree), "versions au réveil": versions, "fautes": fautes})
+    if fautes:
+        raise Echec(f"{len(fautes)} coupures avec faute")
+
+
+def main(version, mode="", nombre="20", graine="1"):
     exiger_jetable()
     ESSAI.mkdir(parents=True, exist_ok=True)
     confiance()
@@ -123,13 +184,22 @@ def main(version):
     try:
         m.demarrer()
         m.attendre(480)
+        if mode == "coupures":
+            coupures(m, version, int(nombre), int(graine))
+            return
         bilan(m)
         time.sleep(15)
         m.photo(ESSAI / "ecran-A.png")
         for suivante in "BC":
             preparer(version, suivante)
-            publier(suivante)
-            mettre_a_jour(m, suivante)
+        publier("B")
+        mettre_a_jour(m, "B")
+        comptes = identites(m)
+        next(comptes)
+        publier("C")
+        mettre_a_jour(m, "C")
+        next(comptes, None)
+        mettre_a_jour(m, "C")
         preparer(version, "D")
         publier("D", None)
         refus(m, "image non signée")
@@ -162,10 +232,10 @@ def main(version):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 5):
         sys.exit(__doc__)
     os.umask(0o022)
     try:
-        main(sys.argv[1])
+        main(*sys.argv[1:])
     except (Echec, subprocess.CalledProcessError) as e:
         sys.exit(f"ÉCHEC {e}")

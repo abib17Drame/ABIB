@@ -7,5 +7,5 @@ ARG CASSE=non
 COPY essais/machine/racine/ /
 COPY sortie/essai/confiance/ /
 RUN mkdir -p /usr/share/abib-essai && echo "$MARQUE" > /usr/share/abib-essai/marque \
- && chmod 0755 /usr/libexec/abib-essai && systemctl enable abib-essai.service \
+ && chmod 0755 /usr/libexec/abib-essai /usr/libexec/abib-identites && systemctl enable abib-essai.service abib-identites-appliquer.service abib-identites-noter.path \
  && if [ "$CASSE" = oui ]; then install -D -m 0755 /dev/stdin /usr/lib/greenboot/check/required.d/99-casse.sh <<< $'#!/bin/bash\nexit 1'; fi

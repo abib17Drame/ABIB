@@ -1,0 +1,45 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# STO-009 : les comptes restent ceux de l'état le plus récent, même après un retour arrière.
+#   noter      garde une copie numérotée si les comptes ont changé
+#   appliquer  au tout début du démarrage, reprend la copie si /etc est plus ancien
+set -euo pipefail
+umask 077
+garde=/var/lib/abib/identites repere=/etc/abib-identites
+fichiers=(passwd shadow group gshadow subuid subgid)
+lire() { cat "$1" 2>/dev/null || echo 0; }
+ici=$(lire $repere) la=$(lire $garde/courant/numero)
+
+reperer() {
+  echo "$1" > $repere.nouveau && sync $repere.nouveau && mv $repere.nouveau $repere && sync /etc
+}
+
+noter() {
+  local f change=non n=$(((ici > la ? ici : la) + 1))
+  for f in "${fichiers[@]}"; do cmp -s "/etc/$f" "$garde/courant/$f" || change=oui; done
+  [ $change = oui ] || return 0
+  rm -rf "$garde/$n" && mkdir -p "$garde/$n"
+  for f in "${fichiers[@]}"; do cp --preserve=mode,ownership "/etc/$f" "$garde/$n/$f"; done
+  echo "$n" > "$garde/$n/numero"
+  sync "$garde/$n"/*
+  ln -sfn "$n" $garde/suivant && mv -T $garde/suivant $garde/courant && sync $garde
+  reperer "$n"
+  # On garde aussi la précédente, au cas où.
+  find $garde -mindepth 1 -maxdepth 1 -type d ! -name "$n" ! -name "$la" -exec rm -rf {} +
+}
+
+appliquer() {
+  local f
+  if [ "$la" -le "$ici" ]; then noter; return; fi
+  for f in "${fichiers[@]}"; do
+    cp --preserve=mode,ownership "$garde/courant/$f" "/etc/$f.abib"
+    restorecon "/etc/$f.abib" || true
+    chcon --reference="/etc/$f" "/etc/$f.abib"
+    sync "/etc/$f.abib"
+  done
+  for f in "${fichiers[@]}"; do mv "/etc/$f.abib" "/etc/$f"; done
+  reperer "$la"
+  echo "comptes repris de l'état $la, /etc portait l'état $ici"
+}
+
+case ${1:-} in noter | appliquer) "$1" ;; *) sed -n '3,5p' "$0"; exit 64 ;; esac
