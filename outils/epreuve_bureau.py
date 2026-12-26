@@ -108,7 +108,7 @@ def lecteur(m):
     m.taper("ter")
     time.sleep(2)
     code, sortie = m.executer(f"timeout 30 {SESSION} /usr/bin/python3 /usr/libexec/abib-lire epreuve-f2")
-    etape("lecteur d'écran, Barre", sortie if code == 0 else f"échec : {sortie[-600:]}")
+    seuil("lecteur d'écran, Barre", sortie[-1500:], code == 0 and "'Recherche'" in sortie and "'ter'" in sortie)
     m.touches("up")
     time.sleep(2)
     m.touches("esc")
@@ -125,7 +125,8 @@ def lecteur(m):
         etape(f"lecteur d'écran, {nom}", m.executer(f"timeout 30 {SESSION} /usr/bin/python3 /usr/libexec/abib-lire {nom}")[1])
         m.photo(ICI / f"ecran-6-{nom}.png")
         m.executer(f"pkill -x {nom}")
-    etape("phrases d'Orca", m.executer("grep -a 'SPEECH OUTPUT' /home/essai/orca*.txt | tail -40; tail -c 600 /home/essai/orca.err")[1])
+    dites = m.executer("grep -a 'SPEECH OUTPUT' /home/essai/orca*.txt | tail -40; tail -c 600 /home/essai/orca.err")[1]
+    seuil("phrases d'Orca, dont la Recherche et son résultat", dites, "Recherche" in dites and "Terminal" in dites)
     m.executer("pkill -f orca")
     time.sleep(2)
 
