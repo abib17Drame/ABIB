@@ -126,6 +126,10 @@ def premier_demarrage(m, phrase):
         m.attendre(300)
     except Echec:
         m.photo(ICI / "ecran-rate.png")
+        # Échap retire l'image du démarrage et montre les messages.
+        m.touches("esc")
+        time.sleep(2)
+        m.photo(ICI / "ecran-rate-messages.png")
         raise
     etape("disques", m.executer("lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS; btrfs subvolume list /sysroot; findmnt -t btrfs")[1])
     etape("version", m.executer("bootc status --format yaml | grep -E 'image:|transport|signature|version' | head")[1])
@@ -152,7 +156,8 @@ def main(version):
     registre.ouvrir()
     lancer("podman", "build", "-q", "--build-arg", f"ORIGINE=localhost/abib:{version}", "-t", "localhost/essai:f2",
            "-f", RACINE / "essais/epreuves/f2/Containerfile", RACINE)
-    iso = construire(version, "localhost/essai:f2", registre.pour_la_cle("localhost/essai:f2"), "console=ttyS0")
+    # Sans « console= » : Anaconda le recopierait sur le disque, et la phrase se demanderait sur une prise série.
+    iso = construire(version, "localhost/essai:f2", registre.pour_la_cle("localhost/essai:f2"))
     etape("taille de la clé, en Go", round(iso.stat().st_size / 1e9, 2))
     disque = ICI / "disque.raw"
     lancer("truncate", "-s", "60G", disque)
