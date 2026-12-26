@@ -112,6 +112,13 @@ def lecteur(m):
     m.touches("up")
     time.sleep(2)
     m.touches("esc")
+    etape("état de l'accès", m.executer(f"""
+        for p in IsEnabled ScreenReaderEnabled; do {SESSION} busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status $p; done 2>&1
+        {SESSION} gsettings get org.gnome.desktop.a11y.applications screen-reader-enabled 2>&1; rpm -q dconf
+        {SESSION} busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress 2>&1
+        ps -u essai -o pid,args | grep -E 'at-spi|orca|dconf' | grep -v grep
+        {SESSION} python3 /usr/libexec/abib-lire 2>&1 | head -20
+        journalctl -b --no-pager -o cat | grep -iE 'a11y|at-spi|avc' | tail -15""", 60)[1])
     for nom in ("cosmic-settings", "cosmic-files"):
         m.executer(f"nohup {SESSION} {nom} > /dev/null 2>&1 &")
         time.sleep(8)
