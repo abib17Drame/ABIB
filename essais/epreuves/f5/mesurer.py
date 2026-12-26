@@ -13,6 +13,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "outils"))
+from machine import exiger_jetable
+
 TEMOIN, RACINE = sys.argv[1], pathlib.Path(sys.argv[2]) / "abib-f5"
 EPINGLES = pathlib.Path("/sys/fs/bpf/abib-temoin")
 SERVEUR = "10.77.0.2"
@@ -109,7 +112,7 @@ def nettoyer():
 
 
 def main():
-    assert os.geteuid() == 0
+    exiger_jetable()
     nettoyer()
     a, b, enfant = RACINE / "app-a.scope", RACINE / "app-b.scope", RACINE / "app-a.scope" / "enfant"
     for d in (a, b, enfant):

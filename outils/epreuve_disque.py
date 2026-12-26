@@ -257,7 +257,7 @@ def main(coupures, graine):
     r |= compteur | {"disques menteurs pris": f"{pris} sur {len(menteurs)}", "coupures avec faute": len(fautes)}
     (ICI / "mesures.json").write_text(json.dumps(r | {"fautes": fautes}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(r, ensure_ascii=False, indent=1))
-    if menteurs and not pris:
+    if pris * 2 < len(menteurs):
         raise Echec("le banc ne voit pas un disque qui ment : ses résultats ne prouvent rien")
     if fautes:
         raise Echec(f"{len(fautes)} coupures sur {len(instants)} laissent une faute")
