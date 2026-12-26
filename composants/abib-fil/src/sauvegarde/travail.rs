@@ -30,6 +30,10 @@ impl Suivi {
         let mut etat = self.partage.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(operation) = &mut etat.operation {
             operation.pid = pid;
+            // L'arrêt a pu être demandé juste avant que restic ne parte.
+            if operation.annulee {
+                operation.interrompre();
+            }
         }
     }
 
@@ -72,7 +76,10 @@ impl Suivi {
                     voir(v);
                 }
             },
-        )?;
+        );
+        // Ce numéro peut resservir à un autre programme : on ne le garde pas.
+        self.partir(0);
+        let issue = issue?;
         if self.annulee() { Err("annulee") } else { Ok(issue) }
     }
 }

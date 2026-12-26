@@ -41,6 +41,16 @@ struct Operation {
     annulee: bool,
 }
 
+impl Operation {
+    fn interrompre(&self) {
+        let pid = i32::try_from(self.pid).ok().and_then(rustix::process::Pid::from_raw);
+        if let Some(pid) = pid {
+            // INT et non KILL : restic rend son verrou.
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::INT);
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct Etat {
     registre: Registre,
@@ -220,11 +230,7 @@ impl Service {
         let operation = etat.operation.as_mut().filter(|o| o.numero == op);
         let operation = operation.ok_or_else(|| Erreur::OperationInconnue(op.to_string()))?;
         operation.annulee = true;
-        let pid = i32::try_from(operation.pid).ok().and_then(rustix::process::Pid::from_raw);
-        if let Some(pid) = pid {
-            // INT et non KILL : restic rend son verrou.
-            let _ = rustix::process::kill_process(pid, rustix::process::Signal::INT);
-        }
+        operation.interrompre();
         Ok(())
     }
 
