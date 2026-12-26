@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MPL-2.0
+[package]
+name = "abib-widgets"
+description = "Les fenêtres d'ABIB : mise en page, dessin, clavier, lecteur d'écran et mouvement"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+# Avec la Barre : libcosmic ne se compile qu'une fois.
+workspace = "../../composants/abib-barre"
+
+[dependencies]
+abib-jetons = { path = "../abib-jetons" }
+abib-mouvement = { path = "../abib-mouvement" }
+abib-textes = { path = "../abib-textes" }
+libcosmic.workspace = true
+accesskit.workspace = true
+chrono.workspace = true
+accesskit_unix.workspace = true
+
+[lints]
+workspace = true

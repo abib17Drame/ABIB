@@ -80,6 +80,20 @@ pub struct Palette {
     pub sur_ici: Couleur,
 }
 
+impl Palette {
+    /// Les mêmes rôles sur la laque de la Barre : la colonne des fenêtres, un volet.
+    #[must_use]
+    pub const fn sur_laque(&self) -> Self {
+        Self {
+            plan: self.barre,
+            champ: self.barre_forme,
+            encre: self.barre_texte,
+            encre_2: self.barre_texte,
+            ..*self
+        }
+    }
+}
+
 const ENCRE_JOUR: Couleur = Couleur::hexa(0x0C_18_20);
 const ENCRE_NUIT: Couleur = Couleur::hexa(0xF0_F5_F7);
 

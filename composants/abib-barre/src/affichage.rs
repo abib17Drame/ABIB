@@ -36,7 +36,7 @@ const EPINGLEES: &[&str] = &[
     "org.mozilla.firefox",
     "com.system76.CosmicEdit",
     "com.system76.CosmicTerm",
-    "com.system76.CosmicSettings",
+    "io.github.abib17drame.Abib.Reglages",
     "foot",
     "debian-xterm",
 ];
@@ -162,7 +162,8 @@ impl Bureau {
     }
 
     pub fn ouvrir_reglages(&self) -> Task<Message> {
-        self.trouver("com.system76.CosmicSettings").map_or_else(Task::none, |i| self.toucher_ou_ouvrir(i))
+        self.trouver("io.github.abib17drame.Abib.Reglages")
+            .map_or_else(Task::none, |i| self.toucher_ou_ouvrir(i))
     }
 
     pub fn lancer_application(&self, i: usize) -> Task<Message> {

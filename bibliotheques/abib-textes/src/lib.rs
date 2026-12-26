@@ -3,8 +3,9 @@
 use std::sync::OnceLock;
 
 use chrono::{DateTime, Datelike, Local, NaiveDate};
+pub use fluent_bundle::FluentValue;
 use fluent_bundle::concurrent::FluentBundle;
-use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
+use fluent_bundle::{FluentArgs, FluentResource};
 use unic_langid::LanguageIdentifier;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

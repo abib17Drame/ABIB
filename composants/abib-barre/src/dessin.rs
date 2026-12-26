@@ -2,13 +2,12 @@
 //! La Barre peinte. Toute valeur visuelle vient des jetons.
 use std::path::PathBuf;
 
-use abib_jetons::{Ambiance, Contraste, Couleur, Palette, Rayon, Style, palette};
+use abib_jetons::{Ambiance, Contraste, Palette, Rayon, Style, palette};
 use cosmic::iced::advanced::svg;
 use cosmic::iced::core::image;
-use cosmic::iced::font::{Family, Stretch, Weight};
 use cosmic::iced::widget::canvas::gradient::Linear;
-use cosmic::iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Text};
-use cosmic::iced::{Color, Font, Point, Rectangle, Size, Vector, mouse};
+use cosmic::iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path};
+use cosmic::iced::{Point, Rectangle, Size, Vector, mouse};
 
 use crate::affichage::Message;
 use crate::barre::{Barre, CHAMP, ETATS, LIGNE, Mode, TUILE, Zone};
@@ -17,57 +16,7 @@ use crate::textes::TEXTES;
 use crate::trouve::Trouve;
 use crate::volets::tenir;
 
-const POLICES: [&[u8]; 4] = [
-    include_bytes!("../polices/MonaSans-Regular.ttf"),
-    include_bytes!("../polices/MonaSans-SemiBold.ttf"),
-    include_bytes!("../polices/MonaSansCondensed-Bold.ttf"),
-    include_bytes!("../polices/MonaSansSemiCondensed-Medium.ttf"),
-];
-/// Avant toute surface : la tâche `font::load` se perd tant que le moteur n'existe pas.
-pub fn charger_polices() {
-    let mut moteur = cosmic::iced::advanced::graphics::text::font_system()
-        .write()
-        .expect("aucun fil n'a paniqué en l'écrivant");
-    for octets in POLICES {
-        moteur.load_font(octets.into());
-    }
-}
-
-fn police(style: Style) -> Font {
-    let valeurs = style.valeurs();
-    Font {
-        family: Family::Name(match valeurs.largeur_millieme {
-            750 => "Mona Sans Condensed",
-            875 => "Mona Sans SemiCondensed",
-            _ => "Mona Sans",
-        }),
-        weight: match valeurs.graisse {
-            500 => Weight::Medium,
-            600 => Weight::Semibold,
-            700 => Weight::Bold,
-            _ => Weight::Normal,
-        },
-        stretch: match valeurs.largeur_millieme {
-            750 => Stretch::Condensed,
-            875 => Stretch::SemiCondensed,
-            _ => Stretch::Normal,
-        },
-        style: cosmic::iced::font::Style::Normal,
-    }
-}
-
-fn corps(style: Style) -> f32 {
-    f32::from(style.valeurs().taille_px)
-}
-
-pub fn teinte(couleur: Couleur, opacite: f32) -> Color {
-    couleur.rvba(opacite).into()
-}
-
-#[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran tiennent dans un f32")]
-pub const fn px(valeur: f64) -> f32 {
-    valeur as f32
-}
+pub use abib_widgets::dessin::{arrondi, charger_polices, ecrit, mesurer, px, teinte};
 
 #[derive(Clone, Debug)]
 pub enum Icone {
@@ -85,25 +34,6 @@ impl Icone {
     }
 }
 
-/// Largeur d'un texte, mesurée par le moteur qui le peindra.
-pub fn mesurer(texte: &str, style: Style) -> f64 {
-    use cosmic::iced::advanced::graphics::text::Paragraph;
-    use cosmic::iced::advanced::text::{self, Paragraph as _};
-    let texte = text::Text {
-        content: texte,
-        bounds: Size::INFINITE,
-        size: corps(style).into(),
-        line_height: text::LineHeight::default(),
-        font: police(style),
-        align_x: text::Alignment::Left,
-        align_y: cosmic::iced::alignment::Vertical::Top,
-        shaping: text::Shaping::Advanced,
-        wrapping: text::Wrapping::None,
-        ellipsize: text::Ellipsize::None,
-    };
-    f64::from(Paragraph::with_text(texte).min_width()).ceil()
-}
-
 pub fn largeur_nom(nom: &str) -> f64 {
     mesurer(nom, Style::Barre).min(220.0)
 }
@@ -113,27 +43,6 @@ pub struct Peinture<'a> {
     pub icones: &'a [Option<Icone>],
     pub heure: &'a str,
     pub etats: &'a Etats,
-}
-
-pub fn ecrit(cadre: &mut Frame, texte: &str, position: Point, style: Style, couleur: Color) {
-    cadre.fill_text(Text {
-        content: texte.to_owned(),
-        position,
-        color: couleur,
-        size: corps(style).into(),
-        font: police(style),
-        align_y: cosmic::iced::alignment::Vertical::Center,
-        shaping: cosmic::iced::advanced::text::Shaping::Advanced,
-        ..Text::default()
-    });
-}
-
-pub fn arrondi(x: f32, y: f32, l: f32, h: f32, rayon: f32) -> Path {
-    Path::rounded_rectangle(
-        Point::new(x, y),
-        Size::new(l.max(0.0), h.max(0.0)),
-        rayon.min(l / 2.0).min(h / 2.0).max(0.0).into(),
-    )
 }
 
 /// Le Cran : deux demi-cercles autour d'un trait, la pièce de droite descendue.

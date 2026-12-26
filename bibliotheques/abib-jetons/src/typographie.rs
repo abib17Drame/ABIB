@@ -19,6 +19,8 @@ impl Famille {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Style {
+    /// Le nom d'une page de fenêtre, venu du prototype (ADR-024).
+    Page,
     Titre,
     Section,
     Texte,
@@ -47,6 +49,7 @@ impl Style {
     #[must_use]
     pub const fn valeurs(self) -> StyleTexte {
         let (largeur_millieme, graisse, taille_px, ligne_px) = match self {
+            Self::Page => (1000, 600, 34, 40),
             Self::Titre => (750, 700, 26, 30),
             Self::Section => (750, 700, 18, 24),
             Self::Texte => (1000, 400, 15, 22),

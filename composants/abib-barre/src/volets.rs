@@ -9,6 +9,8 @@ use cosmic::iced::{Point, Rectangle, Size};
 use crate::affichage::{Bureau, Message};
 use crate::barre::{Barre, Mode, Zone};
 use crate::clavier::Frappe;
+pub use abib_widgets::dessin::{centre, tenir};
+
 use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
 use crate::feuille::Onglet;
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
@@ -222,11 +224,6 @@ pub fn poser(cadre: &mut Frame, quoi: Option<&'static [u8]>, ou: Rectangle, coul
     }
 }
 
-pub fn centre(cadre: &mut Frame, texte: &str, milieu: Point, style: Style, couleur: cosmic::iced::Color) {
-    let gauche = milieu.x - px(mesurer(texte, style)) / 2.0;
-    ecrit(cadre, texte, Point::new(gauche, milieu.y), style, couleur);
-}
-
 impl Peinture<'_> {
     /// `dans` : la taille de la Barre pendant qu'elle se transforme. Le volet reste centré dedans.
     pub fn volet(&self, cadre: &mut Frame, dans: Size, mode: Mode, opacite: f32) {
@@ -403,20 +400,4 @@ impl Peinture<'_> {
             );
         }
     }
-}
-
-/// Raccourcit un nom trop long, avec des points de suspension.
-pub fn tenir(texte: &str, large: f64, style: Style) -> String {
-    if mesurer(texte, style) <= large {
-        return texte.to_owned();
-    }
-    let mut court: Vec<char> = texte.chars().collect();
-    while court.len() > 1 {
-        court.pop();
-        let essai = format!("{}…", court.iter().collect::<String>().trim_end());
-        if mesurer(&essai, style) <= large {
-            return essai;
-        }
-    }
-    String::from("…")
 }

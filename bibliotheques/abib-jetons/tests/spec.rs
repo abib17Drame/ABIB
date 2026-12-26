@@ -163,6 +163,14 @@ fn styles_identiques_a_la_spec() {
     }
 }
 
+/// Absent de `jetons.md` : le prototype l'apporte.
+#[test]
+fn style_page_identique_a_la_decision() {
+    let s = Style::Page.valeurs();
+    let dit = format!("`page` : {} / {}, graisse {}", s.taille_px, s.ligne_px, s.graisse);
+    assert!(DECISIONS.contains(&dit), "{dit}");
+}
+
 #[test]
 fn mesures_identiques_a_la_spec() {
     let lignes = tableau("## Espace, forme, durée");

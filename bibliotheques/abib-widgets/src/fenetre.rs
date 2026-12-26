@@ -1,0 +1,1102 @@
+// SPDX-License-Identifier: MPL-2.0
+//! La fenêtre vivante : elle reçoit la souris, le clavier et le lecteur d'écran, et anime la page décrite.
+use std::fmt::Debug;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use abib_jetons::{Ambiance, Contraste, Palette, Ressort, palette};
+use abib_mouvement::{Coulee, Mobile, Mouvements};
+use cosmic::app::{Core, Settings, Task};
+use cosmic::iced::futures::channel::mpsc;
+use cosmic::iced::keyboard::{self, Key, Modifiers, key::Named};
+use cosmic::iced::widget::canvas::Canvas;
+use cosmic::iced::{Color, Event, Length, Limits, Size, Subscription, event, window};
+use cosmic::{Application, Element, iced::clipboard};
+
+use crate::acces::{self, DuLecteur};
+use crate::decor::Decor;
+use crate::dessin::{charger_polices, mesurer};
+use crate::page::{BANDEAU, Cadre, Forme, MARGE, Page, Piece, RUBRIQUE, Rubrique, TETE};
+use crate::peinture::{Mur, Peinture, Plan};
+
+pub(crate) const COTE: f64 = 226.0;
+const LARGE_COTE: f64 = 206.0;
+/// En dessous, les rubriques passent dans un menu en haut de la page.
+const SERREE: f64 = 640.0;
+pub(crate) const RANG_MENU: f64 = 40.0;
+const MENU_HAUT: f64 = 340.0;
+/// La page finit d'entrer : après, plus rien à dessiner.
+pub(crate) const ENTREE: Duration = Duration::from_millis(700);
+
+/// Ce qu'un fil du programme dit à la fenêtre.
+pub struct Dire<M>(Arc<dyn Fn(M) + Send + Sync>);
+
+impl<M> Clone for Dire<M> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<M> Debug for Dire<M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Dire")
+    }
+}
+
+impl<M> Dire<M> {
+    pub fn dire(&self, message: M) {
+        (self.0)(message);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Apparence {
+    pub ambiance: Ambiance,
+    pub contraste: Contraste,
+    pub mouvements: Mouvements,
+    /// Taille du texte, en pour cent.
+    pub echelle: u16,
+}
+
+impl Default for Apparence {
+    fn default() -> Self {
+        Self {
+            ambiance: Ambiance::Jour,
+            contraste: Contraste::Normal,
+            mouvements: Mouvements::Vivants,
+            echelle: 100,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Geste {
+    Toucher,
+    Choisir(usize),
+    /// La part d'un curseur, de 0 à 100.
+    Regler(u8),
+    Ecrire(String),
+    /// Entrée dans un champ.
+    Valider,
+    /// Clic secondaire, ou `Maj+Entrée`.
+    Menu,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Suite<Q> {
+    Rien,
+    Fermer,
+    /// Donne le clavier à cette pièce.
+    Tenir(Q),
+    Copier(String),
+    /// Ouvre un menu sous la pièce touchée. Le choix revient par `Geste::Choisir`.
+    Proposer(Q, Vec<String>),
+}
+
+pub trait Fenetre: Sized + 'static {
+    type Quoi: Clone + PartialEq + Debug + Send + 'static;
+    type Message: Clone + Debug + Send + 'static;
+    /// Nom de l'application pour Wayland : celui du fichier `.desktop`.
+    const ID: &'static str;
+    /// Largeur et hauteur à l'ouverture.
+    const TAILLE: (f64, f64) = (920.0, 680.0);
+
+    fn ouvrir(dire: Dire<Self::Message>) -> Self;
+    fn nom(&self) -> String;
+    fn apparence(&self) -> Apparence {
+        Apparence::default()
+    }
+    /// Change quand on change de page : la nouvelle entre alors en mouvement.
+    fn lieu(&self) -> usize {
+        0
+    }
+    fn rubriques(&self) -> Vec<Rubrique<Self::Quoi>> {
+        Vec::new()
+    }
+    /// Le champ au-dessus des rubriques : sa valeur, son indice.
+    fn recherche(&self) -> Option<(String, String, Self::Quoi)> {
+        None
+    }
+    fn page(&self, page: &mut Page<Self::Quoi>);
+    /// Lu à voix haute à chaque changement.
+    fn annonce(&self) -> String {
+        String::new()
+    }
+    fn geste(&mut self, quoi: Self::Quoi, geste: Geste) -> Suite<Self::Quoi>;
+    fn recevoir(&mut self, message: Self::Message) -> Suite<Self::Quoi>;
+    /// La personne ferme. `false` : la fenêtre reste.
+    fn fermer(&mut self) -> bool {
+        true
+    }
+    /// Une étape qu'on ne quitte pas : le premier démarrage.
+    const PLEINE: bool = false;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Endroit {
+    Piece(usize),
+    Menu(usize),
+    Reduire,
+    Agrandir,
+    Fermer,
+    Tete,
+}
+
+#[derive(Clone, Debug)]
+pub enum Interne<M> {
+    App(M),
+    Image(Instant),
+    Survol(f64, f64),
+    Appui(f64, f64),
+    Lache(f64, f64),
+    Second(f64, f64),
+    Molette(f64),
+    Sortie,
+    Touche(Key, Option<String>, Modifiers),
+    Taille(window::Id, Size),
+    Tenue(bool),
+    Fermeture(window::Id),
+    Colle(Option<String>),
+    AccesPret,
+    Acces(DuLecteur),
+}
+
+pub(crate) struct Menu<Q> {
+    pub quoi: Q,
+    pub options: Vec<String>,
+    pub ici: Option<usize>,
+    /// Rang parmi les options gardées par le filtre.
+    pub choix: usize,
+    pub filtre: String,
+    pub cadre: Cadre,
+    pub ouverture: Mobile,
+    pub defil: f64,
+    /// Le menu des rubriques, quand la fenêtre est étroite.
+    pub rubriques: bool,
+}
+
+impl<Q> Menu<Q> {
+    pub(crate) fn gardees(&self) -> Vec<usize> {
+        let cherche = self.filtre.to_lowercase();
+        let garde = |i: &usize| self.options.get(*i).is_some_and(|o| o.to_lowercase().contains(&cherche));
+        (0..self.options.len()).filter(garde).collect()
+    }
+}
+
+pub(crate) struct Vue<F: Fenetre> {
+    core: Core,
+    app: F,
+    voie: mpsc::UnboundedSender<Interne<F::Message>>,
+    pub nom: String,
+    pub apparence: Apparence,
+    pub taille: (f64, f64),
+    /// Les rubriques d'abord, la page ensuite. Le même ordre au clavier.
+    pub pieces: Vec<Piece<F::Quoi>>,
+    pub n_cote: usize,
+    pub haut_page: f64,
+    pub haut_cote: f64,
+    pub defil: Mobile,
+    pub defil_cote: f64,
+    pub soufre: Option<Coulee>,
+    /// La position animée de chaque bascule.
+    pub bascules: Vec<(F::Quoi, Mobile)>,
+    pub entree: Duration,
+    lieu: usize,
+    pub tenue: Option<F::Quoi>,
+    /// L'anneau n'apparaît qu'au clavier.
+    pub anneau: bool,
+    pub survol: Option<Endroit>,
+    pub appui: Option<Endroit>,
+    pub enfonce: Mobile,
+    tire: Option<F::Quoi>,
+    /// Rang du curseur de texte, en lettres, dans le champ tenu.
+    pub curseur: usize,
+    pub menu: Option<Menu<F::Quoi>>,
+    pub active: bool,
+    pub grande: bool,
+    pub decor: Decor,
+    avant: Option<Instant>,
+    lecteur: Option<accesskit_unix::Adapter>,
+}
+
+fn dans((x, y, l, h): Cadre, px: f64, py: f64) -> bool {
+    px >= x && px < x + l && py >= y && py < y + h
+}
+
+fn lettres(texte: &str) -> usize {
+    texte.chars().count()
+}
+
+/// `texte` coupé au rang de lettre `n`.
+pub(crate) fn couper(texte: &str, n: usize) -> (&str, &str) {
+    texte.split_at(texte.char_indices().nth(n).map_or(texte.len(), |(i, _)| i))
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "borné entre 0 et 100")]
+fn part(x: f64, large: f64) -> u8 {
+    (x / large.max(1.0) * 100.0).round().clamp(0.0, 100.0) as u8
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "un rang d'écran, positif et petit"
+)]
+fn rang(y: f64, pas: f64) -> usize {
+    (y / pas).floor().max(0.0) as usize
+}
+
+fn compte(n: usize) -> f64 {
+    f64::from(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+impl<F: Fenetre> Vue<F> {
+    pub(crate) fn palette(&self) -> &'static Palette {
+        palette(self.apparence.ambiance, self.apparence.contraste)
+    }
+
+    pub(crate) fn serree(&self) -> bool {
+        self.taille.0 < SERREE
+    }
+
+    pub(crate) fn gauche(&self) -> f64 {
+        if self.n_cote == 0 || self.serree() { 0.0 } else { COTE }
+    }
+
+    /// Où la pièce se trouve dans la fenêtre, défilement compris.
+    pub(crate) fn cadre(&self, i: usize) -> Cadre {
+        let Some(piece) = self.pieces.get(i) else { return (0.0, 0.0, 0.0, 0.0) };
+        let (x, y, l, h) = piece.cadre;
+        if i < self.n_cote {
+            (x, y + TETE - self.defil_cote, l, h)
+        } else {
+            (x + self.gauche(), y + TETE - self.defil.valeur(), l, h)
+        }
+    }
+
+    /// Relit l'application et garde ce qui bouge en mouvement.
+    fn rafraichir(&mut self) {
+        self.apparence = self.app.apparence();
+        self.nom = self.app.nom();
+        let rubriques = self.app.rubriques();
+        let mut pieces = Vec::new();
+        self.n_cote = 0;
+        self.haut_cote = 4.0;
+        let faire = |forme, nom: String, cadre, quoi| Piece {
+            forme,
+            nom,
+            detail: String::new(),
+            cadre,
+            quoi: Some(quoi),
+            eteint: None,
+        };
+        let serree = self.serree();
+        if !rubriques.is_empty() && !serree {
+            if let Some((valeur, indice, quoi)) = self.app.recherche() {
+                let forme = Forme::Champ { valeur, secret: false, indice: indice.clone() };
+                pieces.push(faire(forme, indice, (10.0, 4.0, LARGE_COTE, RUBRIQUE), quoi));
+                self.haut_cote += RUBRIQUE + 10.0;
+            }
+            for r in &rubriques {
+                let cadre = (10.0, self.haut_cote, LARGE_COTE, RUBRIQUE);
+                if r.ici {
+                    let (a, b) = (self.haut_cote, self.haut_cote + RUBRIQUE);
+                    match &mut self.soufre {
+                        Some(soufre) => soufre.couler_vers(a, b, self.apparence.mouvements),
+                        None => self.soufre = Some(Coulee::pose(a, b)),
+                    }
+                }
+                pieces.push(faire(
+                    Forme::Rubrique { ici: r.ici, icone: r.icone },
+                    r.nom.clone(),
+                    cadre,
+                    r.quoi.clone(),
+                ));
+                self.haut_cote += RUBRIQUE + 2.0;
+            }
+            if !rubriques.iter().any(|r| r.ici) {
+                self.soufre = None;
+            }
+            self.n_cote = pieces.len();
+        }
+        let mut page = Page::nouvelle(self.taille.0 - self.gauche(), mesurer);
+        if serree && !rubriques.is_empty() {
+            let ici = rubriques.iter().position(|r| r.ici);
+            let options: Vec<_> = rubriques.iter().map(|r| r.nom.clone()).collect();
+            let valeur = ici.and_then(|i| options.get(i)).cloned().unwrap_or_default();
+            if let Some(premiere) = rubriques.first() {
+                let large = page.large - 2.0 * MARGE;
+                let forme = Forme::Choix { valeur: valeur.clone(), options, ici };
+                page.pieces.push(faire(
+                    forme,
+                    valeur,
+                    (MARGE, page.haut, large, 40.0),
+                    premiere.quoi.clone(),
+                ));
+                page.haut += 54.0;
+            }
+        }
+        self.app.page(&mut page);
+        self.haut_page = page.haut + 24.0;
+        pieces.extend(page.pieces);
+        self.pieces = pieces;
+        let lieu = self.app.lieu();
+        self.decor.viser(lieu, self.apparence.ambiance, self.apparence.mouvements);
+        if std::mem::replace(&mut self.lieu, lieu) != lieu {
+            self.entree = Duration::ZERO;
+            self.defil = Mobile::pose(0.0, Ressort::Souple);
+        }
+        if self.apparence.mouvements == Mouvements::Reduits {
+            self.entree = ENTREE;
+        }
+        let vues: Vec<(F::Quoi, f64)> = self
+            .pieces
+            .iter()
+            .filter_map(|p| match (&p.forme, &p.quoi) {
+                (Forme::Bascule { oui, .. }, Some(q)) => Some((q.clone(), f64::from(u8::from(*oui)) * 20.0)),
+                _ => None,
+            })
+            .collect();
+        self.bascules.retain(|(q, _)| vues.iter().any(|(v, _)| v == q));
+        for (quoi, cible) in vues {
+            match self.bascules.iter_mut().find(|(q, _)| *q == quoi) {
+                Some((_, m)) => m.viser(cible, self.apparence.mouvements),
+                None => self.bascules.push((quoi, Mobile::pose(cible, Ressort::Vif))),
+            }
+        }
+        if self.tenue.as_ref().is_some_and(|q| self.piece_de(q).is_none()) {
+            self.tenue = None;
+        }
+        self.defiler(0.0);
+        self.reveiller();
+    }
+
+    fn piece_de(&self, quoi: &F::Quoi) -> Option<usize> {
+        self.pieces.iter().position(|p| p.quoi.as_ref() == Some(quoi))
+    }
+
+    /// Hauteur du décor. Il se replie sous la poignée quand la page défile.
+    pub(crate) fn bandeau(&self) -> f64 {
+        if self.pieces.iter().any(|p| p.forme == Forme::Tete) {
+            (BANDEAU - self.defil.valeur()).max(TETE)
+        } else {
+            TETE
+        }
+    }
+
+    fn visible(&self) -> f64 {
+        self.taille.1 - TETE
+    }
+
+    fn defiler(&mut self, de: f64) {
+        let max = (self.haut_page - self.visible()).max(0.0);
+        self.defil.viser((self.defil.cible() + de).clamp(0.0, max), self.apparence.mouvements);
+        self.reveiller();
+    }
+
+    fn montrer(&mut self, i: usize) {
+        let Some(piece) = self.pieces.get(i) else { return };
+        let (_, y, _, h) = piece.cadre;
+        if i < self.n_cote {
+            let max = (self.haut_cote - self.visible()).max(0.0);
+            let bas = y + h + 12.0 - self.visible();
+            self.defil_cote = self.defil_cote.clamp(bas.min(y), y.max(0.0)).clamp(0.0, max);
+        } else {
+            let cible = self.defil.cible();
+            // Près du début, le titre revient avec la ligne.
+            let haut = if y < 260.0 { 0.0 } else { y - 40.0 };
+            let voulue = cible.clamp((y + h + 24.0 - self.visible()).min(haut), haut);
+            self.defiler(voulue - cible);
+        }
+    }
+
+    fn reveiller(&mut self) {
+        let immobile = self.entree >= ENTREE
+            && self.defil.au_repos()
+            && self.enfonce.au_repos()
+            && self.decor.au_repos()
+            && self.soufre.is_none_or(|s| s.au_repos())
+            && self.bascules.iter().all(|(_, m)| m.au_repos())
+            && self.menu.as_ref().is_none_or(|m| m.ouverture.au_repos())
+            && !self.pieces.iter().any(|p| p.forme == Forme::Progres(None));
+        if immobile || self.apparence.mouvements == Mouvements::Reduits && self.entree >= ENTREE {
+            self.avant = None;
+        } else {
+            self.avant.get_or_insert_with(Instant::now);
+        }
+    }
+
+    fn avancer(&mut self, maintenant: Instant) {
+        let ecoule = self.avant.map_or(Duration::ZERO, |a| maintenant.saturating_duration_since(a));
+        let ecoule = ecoule.min(Duration::from_millis(50));
+        self.entree += ecoule;
+        self.defil.avancer(ecoule);
+        self.enfonce.avancer(ecoule);
+        self.decor.avancer(ecoule);
+        if let Some(soufre) = &mut self.soufre {
+            soufre.avancer(ecoule);
+        }
+        for (_, m) in &mut self.bascules {
+            m.avancer(ecoule);
+        }
+        if let Some(menu) = &mut self.menu {
+            menu.ouverture.avancer(ecoule);
+        }
+        self.avant = Some(maintenant);
+        self.reveiller();
+    }
+
+    pub(crate) fn boutons_tete(&self) -> [(Endroit, Cadre); 3] {
+        let place = |i: f64| (self.taille.0 - 18.0 - 28.0 - i * 35.0, 16.0, 28.0, 28.0);
+        [(Endroit::Fermer, place(0.0)), (Endroit::Agrandir, place(1.0)), (Endroit::Reduire, place(2.0))]
+    }
+
+    fn endroit(&self, x: f64, y: f64) -> Option<Endroit> {
+        if let Some(menu) = &self.menu {
+            let (mx, my, _, _) = menu.cadre;
+            let _ = mx;
+            return dans(menu.cadre, x, y)
+                .then(|| rang(y - my - 6.0 + menu.defil, RANG_MENU))
+                .filter(|i| *i < menu.gardees().len())
+                .map(Endroit::Menu);
+        }
+        if y < TETE {
+            if F::PLEINE {
+                return None;
+            }
+            let bouton = self.boutons_tete().into_iter().find(|(_, c)| dans(*c, x, y));
+            return Some(bouton.map_or(Endroit::Tete, |(e, _)| e));
+        }
+        // Sous le décor, une ligne qui défile ne se touche plus.
+        let cache = |i: usize| i >= self.n_cote && y < self.bandeau();
+        let touchable = |i: &usize| self.pieces.get(*i).is_some_and(|p| p.quoi.is_some()) && !cache(*i);
+        (0..self.pieces.len())
+            .rev()
+            .filter(touchable)
+            .find(|i| {
+                let (cx, cy, l, h) = self.cadre(*i);
+                // CMO-004 : une pastille de 34 px se touche sur toute la hauteur de sa ligne.
+                let marge = ((44.0 - h) / 2.0).max(0.0);
+                dans((cx, cy - marge, l, h + 2.0 * marge), x, y)
+            })
+            .map(Endroit::Piece)
+    }
+
+    fn suivre(&mut self, suite: Suite<F::Quoi>) -> Task<Interne<F::Message>> {
+        let ancre = self.tenue.as_ref().and_then(|q| self.piece_de(q));
+        self.rafraichir();
+        match suite {
+            Suite::Rien => {}
+            Suite::Fermer => return self.quitter(),
+            Suite::Tenir(quoi) => {
+                if let Some(i) = self.piece_de(&quoi) {
+                    self.tenir(i);
+                }
+            }
+            Suite::Copier(texte) => return clipboard::write(texte),
+            Suite::Proposer(quoi, options) => {
+                self.ouvrir_menu(ancre.unwrap_or(self.n_cote), quoi, options, None, false);
+            }
+        }
+        Task::none()
+    }
+
+    fn quitter(&mut self) -> Task<Interne<F::Message>> {
+        if !self.app.fermer() {
+            self.rafraichir();
+            return Task::none();
+        }
+        self.core.main_window_id().map_or_else(cosmic::iced::exit, window::close)
+    }
+
+    fn tenir(&mut self, i: usize) {
+        let Some(piece) = self.pieces.get(i) else { return };
+        if self.tenue != piece.quoi {
+            self.tenue.clone_from(&piece.quoi);
+            if let Forme::Champ { valeur, .. } = &piece.forme {
+                self.curseur = lettres(valeur);
+            }
+        }
+        self.montrer(i);
+    }
+
+    fn ouvrir_menu(
+        &mut self,
+        i: usize,
+        quoi: F::Quoi,
+        options: Vec<String>,
+        ici: Option<usize>,
+        rubriques: bool,
+    ) {
+        let (x, y, l, h) = self.cadre(i);
+        let texte = options.iter().map(|o| mesurer(o, abib_jetons::Style::Texte)).fold(0.0, f64::max);
+        let large = (texte + 60.0).max(l.min(320.0)).max(180.0).min(self.taille.0 - 16.0);
+        let haut = (compte(options.len()) * RANG_MENU + 12.0).min(MENU_HAUT).min(self.taille.1 - 16.0);
+        // Sous le contrôle, aligné sur son bord droit. Au-dessus s'il manque la place.
+        let gauche = (x + l - large).clamp(8.0, (self.taille.0 - large - 8.0).max(8.0));
+        let dessous = y + h + 6.0;
+        let y = if dessous + haut > self.taille.1 - 8.0 { (y - haut - 6.0).max(8.0) } else { dessous };
+        let mut ouverture = Mobile::pose(0.0, Ressort::Souple);
+        ouverture.viser(100.0, self.apparence.mouvements);
+        let choix = ici.unwrap_or(0);
+        let cadre = (gauche, y, large, haut);
+        let filtre = String::new();
+        self.menu = Some(Menu { quoi, options, ici, choix, filtre, cadre, ouverture, defil: 0.0, rubriques });
+        self.suivre_menu();
+        self.reveiller();
+    }
+
+    fn suivre_menu(&mut self) {
+        let Some(menu) = &mut self.menu else { return };
+        let y = compte(menu.choix) * RANG_MENU;
+        let vue = menu.cadre.3 - 12.0;
+        menu.defil = menu.defil.clamp((y + RANG_MENU - vue).max(0.0), y);
+    }
+
+    fn choisir_menu(&mut self, rang: usize) -> Task<Interne<F::Message>> {
+        let Some(menu) = self.menu.take() else { return Task::none() };
+        let Some(i) = menu.gardees().get(rang).copied() else { return Task::none() };
+        let suite = if menu.rubriques {
+            let Some(r) = self.app.rubriques().into_iter().nth(i) else { return Task::none() };
+            self.app.geste(r.quoi, Geste::Toucher)
+        } else if menu.ici == Some(i) {
+            Suite::Rien
+        } else {
+            self.app.geste(menu.quoi, Geste::Choisir(i))
+        };
+        self.suivre(suite)
+    }
+
+    fn activer(&mut self, i: usize) -> Task<Interne<F::Message>> {
+        let Some(piece) = self.pieces.get(i) else { return Task::none() };
+        let Some(quoi) = piece.quoi.clone().filter(|_| piece.eteint.is_none()) else { return Task::none() };
+        match &piece.forme {
+            Forme::Choix { options, ici, .. } => {
+                let (options, ici) = (options.clone(), *ici);
+                let rubriques = self.serree() && i == 0 && !self.app.rubriques().is_empty();
+                self.ouvrir_menu(i, quoi, options, ici, rubriques);
+                Task::none()
+            }
+            Forme::Champ { .. } | Forme::Curseur(..) => Task::none(),
+            _ => {
+                let suite = self.app.geste(quoi, Geste::Toucher);
+                self.suivre(suite)
+            }
+        }
+    }
+
+    fn tirer(&mut self, x: f64) -> Task<Interne<F::Message>> {
+        let Some(quoi) = self.tire.clone() else { return Task::none() };
+        let Some(i) = self.piece_de(&quoi) else { return Task::none() };
+        let valeur = part(x - self.cadre(i).0, crate::page::GLISSIERE);
+        if matches!(self.pieces.get(i).map(|p| &p.forme), Some(Forme::Curseur(v, _)) if *v == valeur) {
+            return Task::none();
+        }
+        let suite = self.app.geste(quoi, Geste::Regler(valeur));
+        self.suivre(suite)
+    }
+
+    /// Remplace le texte du champ tenu et place le curseur.
+    fn ecrire(&mut self, faire: impl FnOnce(&str, &str) -> (String, usize)) -> Task<Interne<F::Message>> {
+        let Some(i) = self.tenue.as_ref().and_then(|q| self.piece_de(q)) else { return Task::none() };
+        let Some(Piece { forme: Forme::Champ { valeur, .. }, quoi: Some(quoi), eteint: None, .. }) =
+            self.pieces.get(i)
+        else {
+            return Task::none();
+        };
+        let (avant, apres) = couper(valeur, self.curseur);
+        let (texte, curseur) = faire(avant, apres);
+        let change = texte != *valeur;
+        let quoi = quoi.clone();
+        self.curseur = curseur;
+        if !change {
+            return Task::none();
+        }
+        let suite = self.app.geste(quoi, Geste::Ecrire(texte));
+        self.suivre(suite)
+    }
+
+    fn inserer(&mut self, texte: &str) -> Task<Interne<F::Message>> {
+        let propre: String = texte.chars().filter(|c| !c.is_control()).collect();
+        self.ecrire(|a, b| (format!("{a}{propre}{b}"), lettres(a) + lettres(&propre)))
+    }
+
+    /// L'ordre de tabulation : une seule étape pour toutes les rubriques, celle où l'on est.
+    fn suivante(&mut self, avant: bool) {
+        let arret =
+            |p: &Piece<F::Quoi>| p.quoi.is_some() && !matches!(p.forme, Forme::Rubrique { ici: false, .. });
+        let arrets: Vec<usize> =
+            self.pieces.iter().enumerate().filter(|(_, p)| arret(p)).map(|(i, _)| i).collect();
+        let tenue = self.tenue.as_ref().and_then(|q| self.piece_de(q));
+        let place = tenue.and_then(|t| arrets.iter().position(|i| *i == t));
+        let n = arrets.len();
+        let voulue = match (place, avant) {
+            (Some(p), true) => (p + 1) % n.max(1),
+            (Some(p), false) => (p + n - 1) % n.max(1),
+            (None, true) => arrets.iter().position(|i| *i >= self.n_cote).unwrap_or(0),
+            (None, false) => n.saturating_sub(1),
+        };
+        if let Some(i) = arrets.get(voulue) {
+            self.tenir(*i);
+        }
+    }
+
+    /// Haut et bas dans les rubriques, les options et les listes.
+    fn voisine(&mut self, bas: bool) -> Option<usize> {
+        let ici = self.tenue.as_ref().and_then(|q| self.piece_de(q))?;
+        let genre = std::mem::discriminant(&self.pieces.get(ici)?.forme);
+        let pareille = |i: &usize| {
+            self.pieces.get(*i).is_some_and(|p| p.quoi.is_some() && std::mem::discriminant(&p.forme) == genre)
+        };
+        if bas { (ici + 1..self.pieces.len()).find(pareille) } else { (0..ici).rev().find(pareille) }
+    }
+
+    fn touche_menu(&mut self, touche: &Key, texte: Option<&str>) -> Task<Interne<F::Message>> {
+        let Some(menu) = &mut self.menu else { return Task::none() };
+        let n = menu.gardees().len();
+        match touche.as_ref() {
+            Key::Named(Named::Escape | Named::Tab) => self.menu = None,
+            Key::Named(Named::Enter) => {
+                let choix = menu.choix;
+                return self.choisir_menu(choix);
+            }
+            Key::Named(Named::ArrowDown) => menu.choix = (menu.choix + 1).min(n.saturating_sub(1)),
+            Key::Named(Named::ArrowUp) => menu.choix = menu.choix.saturating_sub(1),
+            Key::Named(Named::Home) => menu.choix = 0,
+            Key::Named(Named::End) => menu.choix = n.saturating_sub(1),
+            Key::Named(Named::Backspace) => {
+                menu.filtre.pop();
+                menu.choix = 0;
+            }
+            _ => {
+                if let Some(t) = texte.filter(|t| !t.chars().any(char::is_control)) {
+                    menu.filtre.push_str(t);
+                    if menu.gardees().is_empty() {
+                        menu.filtre.pop();
+                    } else {
+                        menu.choix = 0;
+                    }
+                }
+            }
+        }
+        self.suivre_menu();
+        Task::none()
+    }
+
+    fn touche(&mut self, touche: &Key, texte: Option<&str>, avec: Modifiers) -> Task<Interne<F::Message>> {
+        if self.menu.is_some() {
+            return self.touche_menu(touche, texte);
+        }
+        let tenue = self.tenue.as_ref().and_then(|q| self.piece_de(q));
+        let forme = tenue.and_then(|i| self.pieces.get(i)).map(|p| p.forme.clone());
+        let champ = matches!(forme, Some(Forme::Champ { .. }));
+        if avec.control() {
+            return match touche.as_ref() {
+                Key::Character("w" | "q") if !F::PLEINE => self.quitter(),
+                Key::Character("f") => {
+                    if let Some((_, _, quoi)) = self.app.recherche()
+                        && let Some(i) = self.piece_de(&quoi)
+                    {
+                        self.anneau = true;
+                        self.tenir(i);
+                    }
+                    Task::none()
+                }
+                Key::Character("v") if champ => {
+                    clipboard::read().map(|t| cosmic::Action::App(Interne::Colle(t)))
+                }
+                Key::Character("a") if champ => {
+                    self.curseur = usize::MAX;
+                    self.ecrire(|a, b| (format!("{a}{b}"), lettres(a) + lettres(b)))
+                }
+                Key::Character("u") if champ => self.ecrire(|_, b| (b.to_owned(), 0)),
+                Key::Named(Named::Backspace) if champ => self.ecrire(|a, b| {
+                    let garde = a.trim_end().rfind(' ').map_or("", |i| a.get(..=i).unwrap_or(""));
+                    (format!("{garde}{b}"), lettres(garde))
+                }),
+                _ => Task::none(),
+            };
+        }
+        self.anneau = self.anneau || !champ || matches!(touche, Key::Named(Named::Tab));
+        match touche.as_ref() {
+            Key::Named(Named::Tab) => self.suivante(!avec.shift()),
+            Key::Named(Named::Escape) => {
+                if let Some(Forme::Champ { valeur, .. }) = &forme
+                    && !valeur.is_empty()
+                {
+                    self.curseur = 0;
+                    return self.ecrire(|_, _| (String::new(), 0));
+                }
+                self.tenue = None;
+            }
+            // Maj+Entrée, Maj+F10 ou la touche Menu : ce que fait le clic droit.
+            Key::Named(nom @ (Named::Enter | Named::F10 | Named::ContextMenu))
+                if avec.shift() || nom == Named::ContextMenu =>
+            {
+                if let Some(quoi) = self.tenue.clone() {
+                    let suite = self.app.geste(quoi, Geste::Menu);
+                    return self.suivre(suite);
+                }
+            }
+            Key::Named(Named::Enter) if champ => {
+                if let Some(quoi) = self.tenue.clone() {
+                    let suite = self.app.geste(quoi, Geste::Valider);
+                    return self.suivre(suite);
+                }
+            }
+            Key::Named(Named::Enter) | Key::Character(" ") if !champ => {
+                return tenue.map_or_else(Task::none, |i| self.activer(i));
+            }
+            Key::Named(fleche @ (Named::ArrowUp | Named::ArrowDown)) => {
+                let bas = fleche == Named::ArrowDown;
+                if let Some(i) = self.voisine(bas) {
+                    self.tenir(i);
+                    if matches!(forme, Some(Forme::Rubrique { .. })) {
+                        return self.activer(i);
+                    }
+                } else if matches!(forme, Some(Forme::Choix { .. })) {
+                    return tenue.map_or_else(Task::none, |i| self.activer(i));
+                } else {
+                    self.defiler(if bas { 60.0 } else { -60.0 });
+                }
+            }
+            Key::Named(sens @ (Named::ArrowLeft | Named::ArrowRight)) => {
+                let plus = sens == Named::ArrowRight;
+                match forme {
+                    Some(Forme::Curseur(v, _)) => {
+                        let v = if plus { v.saturating_add(5).min(100) } else { v.saturating_sub(5) };
+                        if let Some(quoi) = self.tenue.clone() {
+                            let suite = self.app.geste(quoi, Geste::Regler(v));
+                            return self.suivre(suite);
+                        }
+                    }
+                    Some(Forme::Champ { valeur, .. }) => {
+                        let n = if plus { self.curseur + 1 } else { self.curseur.saturating_sub(1) };
+                        self.curseur = n.min(lettres(&valeur));
+                    }
+                    _ => {}
+                }
+            }
+            Key::Named(Named::PageDown) => self.defiler(self.visible() * 0.8),
+            Key::Named(Named::PageUp) => self.defiler(self.visible() * -0.8),
+            Key::Named(Named::Home) if champ => self.curseur = 0,
+            Key::Named(Named::End) if champ => {
+                return self.ecrire(|a, b| (format!("{a}{b}"), lettres(a) + lettres(b)));
+            }
+            Key::Named(Named::Backspace) if champ => {
+                return self.ecrire(|a, b| {
+                    let mut a = a.to_owned();
+                    a.pop();
+                    let n = lettres(&a);
+                    (a + b, n)
+                });
+            }
+            Key::Named(Named::Delete) if champ => {
+                return self.ecrire(|a, b| (format!("{a}{}", couper(b, 1).1), lettres(a)));
+            }
+            _ if champ => {
+                if let Some(texte) = texte {
+                    return self.inserer(texte);
+                }
+            }
+            // Taper n'importe où cherche.
+            _ => {
+                let lisible = |t: &&str| t.chars().all(|c| !c.is_control() && !c.is_whitespace());
+                if let Some(texte) = texte.filter(|t| !t.is_empty()).filter(lisible)
+                    && let Some((_, _, quoi)) = self.app.recherche()
+                    && let Some(i) = self.piece_de(&quoi)
+                {
+                    self.tenir(i);
+                    return self.inserer(texte);
+                }
+            }
+        }
+        Task::none()
+    }
+
+    fn appuyer(&mut self, x: f64, y: f64) -> Task<Interne<F::Message>> {
+        let ou = self.endroit(x, y);
+        if self.menu.is_some() && ou.is_none() {
+            self.menu = None;
+            return Task::none();
+        }
+        self.appui = ou;
+        self.anneau = false;
+        self.enfonce = Mobile::pose(0.0, Ressort::Net);
+        self.enfonce.viser(100.0, self.apparence.mouvements);
+        let fenetre = self.core.main_window_id();
+        match ou {
+            Some(Endroit::Tete) => return fenetre.map_or_else(Task::none, window::drag),
+            Some(Endroit::Piece(i)) => {
+                self.tenir(i);
+                match self.pieces.get(i).map(|p| (&p.forme, p.eteint.is_none())) {
+                    Some((Forme::Curseur(..), true)) => {
+                        self.tire.clone_from(&self.tenue);
+                        return self.tirer(x);
+                    }
+                    Some((Forme::Champ { valeur, secret, .. }, true)) => {
+                        let vu = if *secret { "•".repeat(lettres(valeur)) } else { valeur.clone() };
+                        let x = x - self.cadre(i).0 - 14.0;
+                        let large = |n: &usize| mesurer(couper(&vu, *n).0, abib_jetons::Style::Texte);
+                        self.curseur =
+                            (0..lettres(&vu)).find(|n| large(&(n + 1)) > x + 4.0).unwrap_or(lettres(&vu));
+                    }
+                    _ => {}
+                }
+            }
+            None => self.tenue = None,
+            _ => {}
+        }
+        Task::none()
+    }
+
+    fn lacher(&mut self, x: f64, y: f64) -> Task<Interne<F::Message>> {
+        let appui = self.appui.take();
+        self.enfonce.viser(0.0, self.apparence.mouvements);
+        if self.tire.take().is_some() {
+            return Task::none();
+        }
+        let ou = self.endroit(x, y);
+        if ou != appui {
+            return Task::none();
+        }
+        let fenetre = self.core.main_window_id();
+        match (ou, fenetre) {
+            (Some(Endroit::Piece(i)), _) => self.activer(i),
+            (Some(Endroit::Menu(i)), _) => self.choisir_menu(i),
+            (Some(Endroit::Fermer), _) => self.quitter(),
+            (Some(Endroit::Agrandir), Some(id)) => {
+                self.grande = !self.grande;
+                window::toggle_maximize(id)
+            }
+            (Some(Endroit::Reduire), Some(id)) => window::minimize(id, true),
+            _ => Task::none(),
+        }
+    }
+
+    fn traiter(&mut self, message: Interne<F::Message>) -> Task<Interne<F::Message>> {
+        match message {
+            Interne::App(message) => {
+                let suite = self.app.recevoir(message);
+                return self.suivre(suite);
+            }
+            Interne::Image(t) => self.avancer(t),
+            Interne::Survol(x, _) if self.tire.is_some() => return self.tirer(x),
+            Interne::Survol(x, y) => {
+                self.survol = self.endroit(x, y);
+                if let (Some(Endroit::Menu(i)), Some(menu)) = (self.survol, &mut self.menu) {
+                    menu.choix = i;
+                }
+            }
+            Interne::Sortie => self.survol = None,
+            Interne::Appui(x, y) => return self.appuyer(x, y),
+            Interne::Lache(x, y) => return self.lacher(x, y),
+            Interne::Second(x, y) => {
+                if let Some(Endroit::Piece(i)) = self.endroit(x, y)
+                    && self.menu.is_none()
+                {
+                    self.tenir(i);
+                    if let Some(quoi) = self.tenue.clone() {
+                        let suite = self.app.geste(quoi, Geste::Menu);
+                        return self.suivre(suite);
+                    }
+                }
+            }
+            Interne::Molette(de) => {
+                if let Some(menu) = &mut self.menu {
+                    let max = (compte(menu.gardees().len()) * RANG_MENU + 12.0 - menu.cadre.3).max(0.0);
+                    menu.defil = (menu.defil + de).clamp(0.0, max);
+                } else if matches!(self.survol, Some(Endroit::Piece(i)) if i < self.n_cote) {
+                    let max = (self.haut_cote - self.visible()).max(0.0);
+                    self.defil_cote = (self.defil_cote + de).clamp(0.0, max);
+                } else {
+                    self.defiler(de);
+                }
+            }
+            Interne::Touche(touche, texte, avec) => return self.touche(&touche, texte.as_deref(), avec),
+            Interne::Taille(id, taille) if self.core.main_window_id() == Some(id) => {
+                let e = f64::from(self.apparence.echelle) / 100.0;
+                self.taille = (f64::from(taille.width) / e, f64::from(taille.height) / e);
+                self.menu = None;
+                self.rafraichir();
+            }
+            Interne::Taille(..) => {}
+            Interne::Tenue(oui) => self.active = oui,
+            Interne::Fermeture(id) if self.core.main_window_id() == Some(id) => return self.quitter(),
+            Interne::Fermeture(_) => {}
+            Interne::Colle(texte) => return texte.map_or_else(Task::none, |t| self.inserer(&t)),
+            Interne::AccesPret => {
+                let voie = self.voie.clone();
+                self.lecteur = Some(acces::brancher(move |d| drop(voie.unbounded_send(Interne::Acces(d)))));
+            }
+            Interne::Acces(DuLecteur::Lire) => {}
+            Interne::Acces(DuLecteur::Toucher(n)) => {
+                self.anneau = true;
+                return match acces::endroit(self.pieces.len(), n) {
+                    Some(Endroit::Menu(i)) => self.choisir_menu(i),
+                    Some(Endroit::Piece(i)) => {
+                        self.tenir(i);
+                        self.activer(i)
+                    }
+                    Some(Endroit::Fermer) => self.quitter(),
+                    _ => Task::none(),
+                };
+            }
+            Interne::Acces(DuLecteur::Tenir(n)) => {
+                if let Some(Endroit::Piece(i)) = acces::endroit(self.pieces.len(), n) {
+                    self.anneau = true;
+                    self.tenir(i);
+                }
+            }
+            Interne::Acces(DuLecteur::Valeur(n, valeur)) => {
+                if let Some(Endroit::Piece(i)) = acces::endroit(self.pieces.len(), n)
+                    && let Some(quoi) = self.pieces.get(i).and_then(|p| p.quoi.clone())
+                {
+                    let suite = self.app.geste(quoi, Geste::Regler(valeur));
+                    return self.suivre(suite);
+                }
+            }
+        }
+        self.reveiller();
+        Task::none()
+    }
+
+    fn dire_a_voix(&mut self) {
+        let Some(mut lecteur) = self.lecteur.take() else { return };
+        lecteur.update_if_active(|| acces::arbre(self, &self.app.annonce()));
+        lecteur.update_window_focus_state(self.active);
+        self.lecteur = Some(lecteur);
+    }
+}
+
+impl<F: Fenetre> Application for Vue<F> {
+    type Executor = cosmic::executor::Default;
+    type Flags = ();
+    type Message = Interne<F::Message>;
+    const APP_ID: &'static str = F::ID;
+
+    fn core(&self) -> &Core {
+        &self.core
+    }
+
+    fn core_mut(&mut self) -> &mut Core {
+        &mut self.core
+    }
+
+    fn init(mut core: Core, (): ()) -> (Self, Task<Self::Message>) {
+        core.window.show_headerbar = false;
+        core.window.content_container = false;
+        core.window.show_context = false;
+        let (voie, recus) = mpsc::unbounded();
+        let vers = voie.clone();
+        let app = F::ouvrir(Dire(Arc::new(move |m| drop(vers.unbounded_send(Interne::App(m))))));
+        let mut vue = Self {
+            core,
+            lieu: app.lieu(),
+            app,
+            voie,
+            nom: String::new(),
+            apparence: Apparence::default(),
+            taille: F::TAILLE,
+            pieces: Vec::new(),
+            n_cote: 0,
+            haut_page: 0.0,
+            haut_cote: 0.0,
+            defil: Mobile::pose(0.0, Ressort::Souple),
+            defil_cote: 0.0,
+            soufre: None,
+            bascules: Vec::new(),
+            entree: Duration::ZERO,
+            tenue: None,
+            anneau: false,
+            survol: None,
+            appui: None,
+            enfonce: Mobile::pose(0.0, Ressort::Net),
+            tire: None,
+            curseur: 0,
+            menu: None,
+            active: true,
+            grande: F::PLEINE,
+            decor: Decor::pose(0, Ambiance::Jour),
+            avant: None,
+            lecteur: None,
+        };
+        vue.apparence = vue.app.apparence();
+        vue.decor = Decor::pose(vue.lieu, vue.apparence.ambiance);
+        vue.rafraichir();
+        let titre = match vue.core.main_window_id() {
+            Some(id) => vue.core.set_title(Some(id), vue.nom.clone()),
+            None => Task::none(),
+        };
+        let pleine = match vue.core.main_window_id() {
+            Some(id) if F::PLEINE => window::maximize(id, true),
+            _ => Task::none(),
+        };
+        let ecoute = Task::stream(cosmic::iced::futures::StreamExt::map(recus, cosmic::Action::App));
+        (vue, Task::batch([titre, pleine, ecoute, Task::done(cosmic::Action::App(Interne::AccesPret))]))
+    }
+
+    fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
+        let voix = !matches!(message, Interne::Image(_) | Interne::Survol(..) | Interne::Sortie);
+        let suite = self.traiter(message);
+        if voix {
+            self.dire_a_voix();
+        }
+        suite
+    }
+
+    fn on_close_requested(&self, id: window::Id) -> Option<Self::Message> {
+        Some(Interne::Fermeture(id))
+    }
+
+    fn subscription(&self) -> Subscription<Self::Message> {
+        let mut tout = vec![event::listen_with(|evenement, _, id| match evenement {
+            Event::Window(window::Event::Opened { size, .. } | window::Event::Resized(size)) => {
+                Some(Interne::Taille(id, size))
+            }
+            Event::Window(window::Event::Focused) => Some(Interne::Tenue(true)),
+            Event::Window(window::Event::Unfocused) => Some(Interne::Tenue(false)),
+            Event::Keyboard(keyboard::Event::KeyPressed { key, text, modifiers, .. }) => {
+                Some(Interne::Touche(key, text.map(|t| t.to_string()), modifiers))
+            }
+            _ => None,
+        })];
+        if self.avant.is_some() {
+            tout.push(window::frames().map(|(_, instant)| Interne::Image(instant)));
+        }
+        Subscription::batch(tout)
+    }
+
+    fn style(&self) -> Option<cosmic::iced::theme::Style> {
+        let encre = self.palette().encre.rvba(1.0).into();
+        Some(cosmic::iced::theme::Style {
+            background_color: Color::TRANSPARENT,
+            text_color: encre,
+            icon_color: encre,
+        })
+    }
+
+    fn view(&self) -> Element<'_, Self::Message> {
+        // Dans un même plan, le texte passe devant les formes. Chaque plan a donc sa toile.
+        let toile =
+            |plan| Element::from(Canvas::new(Peinture(self, plan)).width(Length::Fill).height(Length::Fill));
+        let mut plans: Vec<_> = Plan::TOUS.map(toile).into();
+        plans.insert(1, Element::new(Mur(self)));
+        cosmic::iced::widget::Stack::with_children(plans).into()
+    }
+}
+
+/// Ouvre la fenêtre et rend la main quand elle se ferme.
+pub fn lancer<F: Fenetre>() -> cosmic::iced::Result {
+    crate::rendu::choisir();
+    charger_polices();
+    let (l, h) = F::TAILLE;
+    let taille = Size::new(crate::dessin::px(l), crate::dessin::px(h));
+    let reglages = Settings::default()
+        .antialiasing(true)
+        .client_decorations(!F::PLEINE)
+        .size(taille)
+        .size_limits(Limits::NONE.min_width(320.0).min_height(320.0))
+        .transparent(true);
+    cosmic::app::run::<Vue<F>>(reglages, ())
+}

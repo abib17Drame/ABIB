@@ -25,6 +25,7 @@ dependencies = [
  "abib-jetons",
  "abib-mouvement",
  "abib-textes",
+ "abib-widgets",
  "accesskit 0.25.2",
  "accesskit_unix 0.24.2",
  "chrono",
@@ -37,7 +38,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "abib-etat"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "abib-jetons"
+version = "0.0.0"
+
+[[package]]
+name = "abib-machine"
 version = "0.0.0"
 
 [[package]]
@@ -48,12 +61,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "abib-reglages"
+version = "0.0.0"
+dependencies = [
+ "abib-etat",
+ "abib-jetons",
+ "abib-machine",
+ "abib-mouvement",
+ "abib-textes",
+ "abib-widgets",
+ "chrono",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "abib-textes"
 version = "0.0.0"
 dependencies = [
  "chrono",
  "fluent-bundle",
  "unic-langid",
+]
+
+[[package]]
+name = "abib-widgets"
+version = "0.0.0"
+dependencies = [
+ "abib-jetons",
+ "abib-mouvement",
+ "abib-textes",
+ "accesskit 0.25.2",
+ "accesskit_unix 0.24.2",
+ "chrono",
+ "libcosmic",
 ]
 
 [[package]]

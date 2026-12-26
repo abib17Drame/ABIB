@@ -183,6 +183,16 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Coût accepté.** Un langage de plus, tenu dans un fichier. La construction demande `clang` et les en-têtes de `libbpf`.
 **On change d'avis si** `bpf-linker` accepte le LLVM de Fedora.
 
+## ADR-024 : une seule description par fenêtre, d'après le prototype
+
+**Choix.** Les fenêtres maison se décrivent en pièces (`bibliotheques/abib-widgets`). Le dessin, le clavier, le lecteur d'écran et le mouvement se déduisent de cette description. La forme suit le prototype : nom à gauche, valeur à droite, pastilles, soufre qui coule entre les rubriques. Un style s'ajoute à la table : `page` : 34 / 40, graisse 600.
+Deux surfaces portent la lumière du bureau dans la fenêtre. La colonne des rubriques est de la laque de la Barre, de jour comme de nuit. En tête de page, un bandeau de 172 montre le Cran en relief, très agrandi et coupé, sous le ciel de l'heure : aube, jour, soir, nuit. La caméra vole d'une page à l'autre. Sur le bandeau, une ligne dit ce qui est vrai maintenant : « Connecté à UCAD », « Batterie à 82 % ». Il se replie sous la poignée quand on fait défiler. Contraste élevé : mur nu. Moins de mouvement : la caméra saute.
+**Raison.** Les réglages, l'accueil, le diagnostic, la sauvegarde, la migration et l'installateur ont les mêmes besoins. Une pièce visible mais muette pour un lecteur d'écran devient impossible (C8, CMO-003). Une première version, blanche et à plat, a été refusée par le fondateur le 26 décembre 2026 : elle ressemblait à un formulaire.
+**Remplace.** La ligne de réglage bordée de `composants.md` et les images de `design/reference/`, qui montrent le premier design refusé. Les exigences numérotées ne changent pas.
+**Écarté.** Les composants de libcosmic : ils portent le dessin de COSMIC et n'envoient rien au lecteur d'écran (ADR-017).
+**Coût accepté.** La saisie de texte est à nous : pas encore de méthode d'entrée pour les écritures composées comme le chinois.
+**On change d'avis si** libcosmic envoie son arbre et accepte nos jetons.
+
 ## Gabarit
 
 ```text

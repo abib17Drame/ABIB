@@ -183,6 +183,32 @@ fn sorties(texte: &str) -> Vec<String> {
         .collect()
 }
 
+/// Charge de la batterie, en pour cent. `None` sur une machine de bureau.
+pub fn batterie() -> Option<u8> {
+    let alimentations = read_dir("/sys/class/power_supply").ok()?;
+    let lue = |d: PathBuf| {
+        let genre = read_to_string(d.join("type")).ok()?;
+        let portee = read_to_string(d.join("scope")).unwrap_or_default();
+        // Une souris sans fil a aussi sa batterie.
+        (genre.trim() == "Battery" && portee.trim() != "Device").then_some(())?;
+        read_to_string(d.join("capacity")).ok()?.trim().parse().ok()
+    };
+    alimentations.flatten().find_map(|d| lue(d.path()))
+}
+
+/// Chaque sortie de son : son identifiant stable, puis son nom d'usage.
+pub fn sorties_nommees() -> Vec<(String, String)> {
+    let etat = Outil::Wpctl.lire(&["status"]).unwrap_or_default();
+    let nommer = |numero: &String| {
+        let texte = Outil::Wpctl.lire(&["inspect", numero])?;
+        let nom = nom_de_noeud(&texte)?;
+        let usage = texte.lines().find_map(|l| l.split_once("node.description = ")).map(|(_, v)| v.trim());
+        let usage = usage.map_or(nom.as_str(), |v| v.trim_matches('"')).to_owned();
+        Some((nom, usage))
+    };
+    sorties(&etat).iter().filter_map(nommer).collect()
+}
+
 /// nmcli écrit « yes:Nom », et « \: » pour un deux-points dans le nom.
 fn reseau(texte: &str) -> Option<String> {
     let nom = texte.lines().find_map(|l| l.strip_prefix("yes:"))?.replace("\\:", ":").replace("\\\\", "\\");
