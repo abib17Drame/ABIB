@@ -263,3 +263,6 @@ avis-attend = { $nom } asks for more access
 
 # Texte d'un avis. 120.
 avis-attend-dit = The new version waits for your say in Settings, Applications.
+
+# Fiche d'une application X11 (AFF-006). 160.
+floue = This app uses an older display method. When the screen is at 125, 150 or 175%, it may look blurry.

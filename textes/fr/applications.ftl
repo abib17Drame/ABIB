@@ -263,3 +263,6 @@ avis-attend = { $nom } demande un accès en plus
 
 # Texte d'un avis. 120.
 avis-attend-dit = La nouvelle version attend ton accord dans Réglages, Applications.
+
+# Fiche d'une application X11 (AFF-006). 160.
+floue = Cette application utilise un affichage ancien. Quand l'écran est à 125, 150 ou 175 %, elle peut paraître floue.

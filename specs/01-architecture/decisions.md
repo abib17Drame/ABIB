@@ -445,3 +445,17 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 CHI-S5 interdit de préparer une version dont le shim n'est signé que par le certificat de 2023, quand le micrologiciel ne le connaît pas. Préparer une version ne touche pas au shim : seul `bootloader-update.service` le remplace, au démarrage suivant. La garde est donc là. `abib-chargeur-sur` lit les certificats du micrologiciel et ceux du shim neuf. Il refuse la pose si aucun ne correspond et si Secure Boot est actif. La version s'installe, l'ancien shim continue de démarrer, et la page « Mises à jour » dit quoi faire.
 
 Écarté : refuser toute la version, ce qui priverait la machine de ses correctifs de sécurité. Coût accepté : une révocation de l'ancien shim par le fabricant arrêterait le démarrage. Le Secours reste alors la sortie.
+
+## ADR-055 : la lumière chaude attend l'amont, et le soir s'assombrit
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+AFF-007 demande une lumière chaude. `cosmic-comp` 1.12, lu dans son code, ne sait pas la faire : il n'offre aucun protocole de gamma, il remet `GAMMA_LUT` à zéro sur chaque écran, et ses filtres de couleur sont quatre, tous d'accessibilité. Lui seul tient la carte graphique, donc aucun autre programme ne peut la régler.
+
+**Choix.** La page Écran le dit, et offre ce qui marche : le thème sombre et une lumière basse, ensemble, jusqu'à 7 h. Une seule échéance les ramène. Rien n'est promis sur le sommeil.
+
+**Écarté.** Un voile orangé posé sur tout l'écran : il éclaircit les noirs, donc baisse le contraste, il teinte les captures et les partages, et il oblige la carte à tout recomposer. Un `cosmic-comp` modifié par nous : C5 l'interdit.
+
+**On change d'avis si** l'amont ajoute un réglage de température. L'échéance est déjà là, il suffira d'un réglage de plus dans `abib-machine`.
+
+**Écran noir (AFF-009).** `Super+Ctrl+Maj+B` interroge de nouveau les prises. Une seconde pression en moins de 30 s pose une définition courante. Le même secours part seul quand le compositeur n'a plus aucun écran allumé. La détection demande les droits de l'administrateur : une unité système ne fait que cela, et polkit la permet à la personne assise devant.

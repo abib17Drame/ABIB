@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `sn.abib.Echeance1` : un réglage pour un moment, puis le retour.
+//!
+//!     abib-echeance                   le service
+//!     abib-echeance ecran-noir        la personne ne voit plus rien : Super+Ctrl+Maj+B
+//!     abib-echeance reveiller-ecrans  le même secours, quand aucune prise n'envoie d'image
 mod batterie;
 mod domaine;
 mod ecrans;
@@ -165,6 +169,17 @@ fn ouvrir<T>(chemin: &std::path::Path, lire: impl Fn() -> std::io::Result<T>) ->
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    match std::env::args().nth(1).as_deref() {
+        Some("ecran-noir") => {
+            ecrans::reveiller(true);
+            return Ok(());
+        }
+        Some("reveiller-ecrans") => {
+            ecrans::reveiller(false);
+            return Ok(());
+        }
+        _ => {}
+    }
     let echeances = registre();
     let mut moteur = ouvrir(&echeances, || Moteur::ouvrir(monde::Reel, echeances.clone()))?;
     // Avant de répondre à qui que ce soit : la Barre ne doit pas montrer une valeur périmée (ECH-004).

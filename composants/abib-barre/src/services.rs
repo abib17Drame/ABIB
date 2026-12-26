@@ -507,6 +507,7 @@ fn raccourcis() -> Feuille {
         ("Super ␣".to_owned(), "clavier"),
         (impr.to_owned(), "capture"),
         ("Super Alt S".to_owned(), "lecteur"),
+        (format!("Super Ctrl {maj} B"), "ecran-noir"),
     ];
     Feuille {
         onglet: Onglet::Raccourcis,

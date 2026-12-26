@@ -10,6 +10,7 @@
     (modifiers: [Super], key: "l"): System(LockScreen),
     (modifiers: [Super], key: "space"): System(InputSourceSwitch),
     (modifiers: [Super, Alt], key: "s"): System(ScreenReader),
+    (modifiers: [Super, Ctrl, Shift], key: "b"): Spawn("/usr/libexec/abib-echeance ecran-noir"),
     (modifiers: [Super, Shift], key: "Escape"): System(LogOut),
     (modifiers: [Ctrl, Alt], key: "Delete"): System(LogOut),
     (modifiers: [Ctrl, Shift], key: "Escape"): Spawn("/usr/libexec/abib-reglages applications"),

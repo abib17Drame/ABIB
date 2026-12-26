@@ -126,6 +126,7 @@ Rebranche le câble des deux côtés, puis choisis la bonne entrée sur l'écran
 2. Appuie sur le bouton source de l'écran.
 3. Essaie un autre câble ou un autre adaptateur.
 4. Active l'écran dans Réglages, Écran.
+5. Si tout est noir, tape Super+Ctrl+Maj+B. Recommence pour une image simple.
 
 Une prise USB-C ne transporte pas toujours l'image. Cherche le symbole DP à côté.
 
