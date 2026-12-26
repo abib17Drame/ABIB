@@ -8,6 +8,10 @@ use super::*;
 mod note;
 
 pub(crate) fn avec<R>(faire: impl FnOnce(&Contexte<'_>) -> R) -> R {
+    a_l_heure(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap().and_hms_opt(14, 0, 0).unwrap(), faire)
+}
+
+pub(crate) fn a_l_heure<R>(maintenant: NaiveDateTime, faire: impl FnOnce(&Contexte<'_>) -> R) -> R {
     let app = |cle: &str, nom: &str| Application { cle: cle.into(), nom: nom.into() };
     let applications = [
         app("org.mozilla.firefox", "Firefox"),
@@ -28,7 +32,6 @@ pub(crate) fn avec<R>(faire: impl FnOnce(&Contexte<'_>) -> R) -> R {
         Some(v.to_owned())
     };
     let savoir = crate::domaine::savoir().unwrap();
-    let maintenant = NaiveDate::from_ymd_opt(2027, 1, 15).unwrap().and_hms_opt(14, 0, 0).unwrap();
     faire(&Contexte { applications: &applications, maintenant, lire: &lire, savoir: &savoir })
 }
 

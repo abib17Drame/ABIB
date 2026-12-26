@@ -142,6 +142,18 @@ def langues(racine):
         yield Path("textes") / ("en" if (f, c) in fr else "fr") / f, 1, "C7", f"clé absente : {c}"
 
 
+def genere(racine):
+    """ASS-009 : la réponse d'un modèle porte la mention « généré », posée juste avant elle."""
+    page = racine / "composants/abib-reglages/src/enligne.rs"
+    if not re.search(r'page\.note\(&dire\("genere"\)\);\s*page\.texte\(&self\.reponse\);', page.read_text(encoding="utf-8")):
+        yield page.relative_to(racine), 1, "ASS-009", "une réponse s'affiche sans la mention « généré »"
+    for langue, mot in (("fr", "généré"), ("en", "generated")):
+        fichier = racine / "textes" / langue / "enligne.ftl"
+        dits = {m[2]: m[3] for m in messages_fluent(fichier.read_text(encoding="utf-8"))}
+        if mot not in dits.get("genere", "").lower():
+            yield fichier.relative_to(racine), 1, "ASS-009", f"la mention ne dit pas « {mot} »"
+
+
 def suivis():
     sortie = subprocess.run(["git", "-C", str(RACINE), "ls-files", "-co", "--exclude-standard", "-z"], check=True, capture_output=True, text=True).stdout
     return [Path(p) for p in sortie.split("\0") if p]
@@ -159,6 +171,7 @@ def main(args):
             continue
         constats += [(c, *x) for x in controler(c, texte)]
     constats += langues(RACINE)
+    constats += genere(RACINE)
     for c, n, regle, message in constats:
         print(f"{c}:{n} {regle} {message}")
     print(f"{len(chemins)} fichiers, {len(constats)} constat(s)")

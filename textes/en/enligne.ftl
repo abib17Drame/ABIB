@@ -134,3 +134,9 @@ rate-envoi = The service does not answer. Check the address and the connection.
 
 # Échec. 90.
 rate-reponse = The service answered something other than text.
+
+# Trop tôt : la page lit ou envoie encore. 90.
+occupe = Saving waits until the page is done. Try again in a moment.
+
+# Échec. 100.
+rate-lecture = The Assistant file can't be read. Fill in the fields, then save.

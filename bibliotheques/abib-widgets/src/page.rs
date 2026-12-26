@@ -158,7 +158,8 @@ fn nombre(n: usize) -> f64 {
 }
 
 impl<Q> Page<Q> {
-    pub(crate) const fn nouvelle(large: f64, mesure: Mesure) -> Self {
+    #[must_use]
+    pub const fn nouvelle(large: f64, mesure: Mesure) -> Self {
         Self { pieces: Vec::new(), large, haut: 8.0, mesure }
     }
 

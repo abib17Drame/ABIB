@@ -2,7 +2,7 @@
 //! Assistant, niveau 2 : un service choisi par la personne, avec sa clé (ADR-041).
 //! Rien ne part sans que le texte exact et le domaine aient été montrés (ASS-006). La réponse n'est que du texte :
 //! aucun chemin ne mène d'ici à une demande (ASS-005).
-use std::io::Write;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -63,6 +63,8 @@ pub(crate) enum Quoi {
 pub(crate) enum Reponse {
     /// Les choix, et si une clé est rangée.
     Lu(Choix, bool),
+    /// Le fichier des choix est là, et ne se lit pas.
+    Illisible,
     Fait(&'static str),
     Rate(&'static str),
     Document(Option<(String, String)>),
@@ -72,6 +74,8 @@ pub(crate) enum Reponse {
 #[derive(Debug, Default)]
 pub(crate) struct EnLigne {
     choix: Choix,
+    /// Ce que le disque a répondu. `None` : pas encore. `Some(false)` : le fichier ne se lit pas.
+    lu: Option<bool>,
     range: bool,
     adresse: String,
     modele: String,
@@ -117,10 +121,11 @@ fn requete(modele: &str, texte: &str) -> Value {
 }
 
 fn assembler(question: &str, document: Option<&(String, String)>) -> String {
-    match document {
+    let tout = match document {
         None => question.trim().to_owned(),
         Some((nom, texte)) => format!("{}\n\n{nom}\n\n{texte}", question.trim()),
-    }
+    };
+    tout.chars().filter(|c| lisible(*c)).collect()
 }
 
 /// La clé et le corps passent par l'entrée standard de curl : ils ne paraissent dans aucune liste de processus.
@@ -134,11 +139,14 @@ fn ordres_de_curl(url: &str, cle: &str, corps: &str) -> String {
 }
 
 /// Du texte, rien d'autre : ni commande de terminal, ni signe qui retourne le sens de lecture.
+/// Un signe qui retourne ou cache du texte ferait lire autre chose que ce qui part.
+fn lisible(c: char) -> bool {
+    let tourne = matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    matches!(c, '\n' | '\t') || !(c.is_control() || tourne)
+}
+
 fn texte_brut(texte: &str) -> String {
-    let permis = |c: &char| {
-        *c == '\n' || !(c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
-    };
-    texte.trim().chars().filter(permis).take(REPONSE_MAX).collect()
+    texte.trim().chars().filter(|c| lisible(*c)).take(REPONSE_MAX).collect()
 }
 
 fn lire_reponse(octets: &[u8]) -> Option<String> {
@@ -154,6 +162,8 @@ fn envoyer(choix: &Choix, texte: &str) -> Result<String, &'static str> {
     let mut curl = Command::new("/usr/bin/curl")
         // `--disable` ignore un réglage personnel de curl. Aucune redirection n'est suivie.
         .args(["--disable", "--config", "-", "--silent", "--fail", "--proto", "=http,https"])
+        // Un service de cette machine ne passe pas par le mandataire du réseau.
+        .args(["--noproxy", "localhost,127.0.0.1"])
         .args(["--max-time", "120", "--max-filesize", "1000000"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -170,8 +180,11 @@ fn envoyer(choix: &Choix, texte: &str) -> Result<String, &'static str> {
 }
 
 /// Le lecteur de PDF travaille enfermé : un document piégé n'atteint rien.
+/// En octets : large pour vingt mille signes de n'importe quelle écriture.
+const PDF_MAX: u64 = 200_000;
+
 fn lire_pdf(chemin: &Path) -> Option<Vec<u8>> {
-    let sortie = Command::new("/usr/bin/bwrap")
+    let mut lecteur = Command::new("/usr/bin/bwrap")
         .args(["--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL"])
         .args([
             "--ro-bind",
@@ -187,10 +200,22 @@ fn lire_pdf(chemin: &Path) -> Option<Vec<u8>> {
         .args(["--proc", "/proc", "--dev", "/dev", "--ro-bind"])
         .arg(chemin)
         .args(["/document", "--", "/usr/bin/timeout", "20", "/usr/bin/pdftotext", "/document", "-"])
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .ok()?;
-    sortie.status.success().then_some(sortie.stdout)
+    // Un petit PDF peut contenir des gigaoctets de texte. Passé la limite, la prise se ferme et le lecteur s'arrête.
+    let mut lu = Vec::new();
+    let sortie = lecteur.stdout.take()?;
+    let entier = sortie.take(PDF_MAX + 1).read_to_end(&mut lu).is_ok();
+    if u64::try_from(lu.len()).ok()? > PDF_MAX {
+        let _ = lecteur.kill();
+        let _ = lecteur.wait();
+        // `lire_document` compte les signes et dit « trop long ».
+        lu.retain(u8::is_ascii);
+        return Some(lu);
+    }
+    (lecteur.wait().ok()?.success() && entier).then_some(lu)
 }
 
 fn lire_document(chemin: &Path) -> Result<(String, String), &'static str> {
@@ -212,23 +237,51 @@ fn lire_document(chemin: &Path) -> Result<(String, String), &'static str> {
 }
 
 fn enregistrer(choix: &Choix) -> Result<(), &'static str> {
+    poser(&chemin(), choix)
+}
+
+fn poser(chemin: &Path, choix: &Choix) -> Result<(), &'static str> {
     let texte = serde_json::to_vec_pretty(choix).map_err(|_| "rate")?;
-    abib_etat::ecrire(&chemin(), &texte).map_err(|_| "rate")
+    abib_etat::ecrire(chemin, &texte).map_err(|_| "rate")
 }
 
 /// Le modèle local, la clé, l'adresse et les propositions partent. Le diagnostic reste (ASS-008).
-fn retirer() -> Result<(), &'static str> {
-    enregistrer(&Choix { propositions: false, ..Choix::default() })?;
-    let modele = trousseau::donnees().join("abib/modele");
+fn retirer(
+    chemin: &Path,
+    donnees: &Path,
+    oublier: impl FnOnce() -> Result<(), ()>,
+) -> Result<(), &'static str> {
+    poser(chemin, &Choix { propositions: false, ..Choix::default() })?;
+    let modele = donnees.join("abib/modele");
     if modele.exists() {
         std::fs::remove_dir_all(modele).map_err(|_| "rate")?;
     }
-    trousseau::oublier().map_err(|()| "rate-trousseau")
+    oublier().map_err(|()| "rate-trousseau")
+}
+
+/// Une clé ne part jamais chez un autre service : l'ancienne s'efface avant que l'adresse change, et la nouvelle
+/// n'entre qu'une fois l'adresse écrite. Une panne au milieu laisse un service sans clé, jamais la clé d'un autre.
+fn changer(
+    chemin: &Path,
+    choix: &Choix,
+    cle: &str,
+    oublier: impl FnOnce() -> Result<(), ()>,
+    ranger: impl FnOnce(&str) -> Result<(), ()>,
+) -> Result<(), &'static str> {
+    let domaine = |c: &Choix| lire_adresse(&c.adresse).map(|(domaine, _)| domaine);
+    let avant: Option<Choix> = abib_etat::lire(chemin).ok().flatten();
+    if avant.as_ref().and_then(domaine) != domaine(choix) {
+        oublier().map_err(|()| "rate-trousseau")?;
+    }
+    poser(chemin, choix)?;
+    if cle.is_empty() { Ok(()) } else { ranger(cle).map_err(|()| "rate-trousseau") }
 }
 
 fn relever() -> Reponse {
-    let choix = abib_etat::lire(&chemin()).ok().flatten().unwrap_or_default();
-    Reponse::Lu(choix, trousseau::lire().is_ok_and(|c| c.is_some()))
+    match abib_etat::lire::<Choix>(&chemin()) {
+        Ok(choix) => Reponse::Lu(choix.unwrap_or_default(), trousseau::lire().is_ok_and(|c| c.is_some())),
+        Err(_) => Reponse::Illisible,
+    }
 }
 
 impl EnLigne {
@@ -330,18 +383,17 @@ impl EnLigne {
             (self.mot, self.rate) = (dire("rate-adresse"), true);
             return;
         }
+        // Rien ne se perd : le mot de passe tapé reste dans son champ jusqu'à ce qu'on puisse l'enregistrer.
+        if self.attend || self.lu.is_none() {
+            (self.mot, self.rate) = (dire("occupe"), true);
+            return;
+        }
         let modele = self.modele.trim().to_owned();
-        let change = lire_adresse(&adresse).map(|a| a.0) != self.domaine();
         let choix = Choix { propositions: self.choix.propositions, adresse, modele };
         let cle = std::mem::take(&mut self.cle).trim().to_owned();
         self.lancer(voix, move || {
-            // La clé d'un service ne part jamais chez un autre.
-            let rangee = match cle.is_empty() {
-                true if change => trousseau::oublier(),
-                true => Ok(()),
-                false => trousseau::ranger(&dire("cle-nom"), &cle),
-            };
-            let issue = rangee.map_err(|()| "rate-trousseau").and_then(|()| enregistrer(&choix));
+            let ranger = |cle: &str| trousseau::ranger(&dire("cle-nom"), cle);
+            let issue = changer(&chemin(), &choix, &cle, trousseau::oublier, ranger);
             vec![relever(), issue.map_or_else(Reponse::Rate, |()| Reponse::Fait("enregistre"))]
         });
     }
@@ -358,6 +410,11 @@ impl EnLigne {
             (Quoi::Question, Geste::Ecrire(t)) => self.question.clone_from(t),
             (Quoi::Enregistrer, Geste::Toucher)
             | (Quoi::Adresse | Quoi::Modele | Quoi::Cle, Geste::Valider) => self.ranger(voix),
+            // Sans avoir lu le fichier, l'écrire effacerait l'adresse et le modèle.
+            (Quoi::Propositions, Geste::Toucher) if self.lu != Some(true) => {
+                let mot = if self.lu.is_none() { "occupe" } else { "rate-lecture" };
+                (self.mot, self.rate) = (dire(mot), true);
+            }
             (Quoi::Propositions, Geste::Toucher) => {
                 self.choix.propositions = !self.choix.propositions;
                 if enregistrer(&self.choix).is_err() {
@@ -405,7 +462,7 @@ impl EnLigne {
             (Quoi::Confirmer, Geste::Toucher) => {
                 *self = Self::default();
                 self.lancer(voix, || {
-                    let issue = retirer();
+                    let issue = retirer(&chemin(), &trousseau::donnees(), trousseau::oublier);
                     vec![relever(), issue.map_or_else(Reponse::Rate, |()| Reponse::Fait("retire"))]
                 });
             }
@@ -418,7 +475,11 @@ impl EnLigne {
         match reponse {
             Reponse::Lu(choix, range) => {
                 (self.adresse, self.modele) = (choix.adresse.clone(), choix.modele.clone());
-                (self.choix, self.range) = (choix, range);
+                (self.choix, self.range, self.lu) = (choix, range, Some(true));
+                return Suite::Rien;
+            }
+            Reponse::Illisible => {
+                (self.lu, self.mot, self.rate) = (Some(false), dire("rate-lecture"), true);
                 return Suite::Rien;
             }
             Reponse::Fait(cle) => (self.mot, self.rate) = (dire(cle), false),
@@ -494,6 +555,93 @@ mod essais {
         // ASS-S4 : la réponse reste un texte, ses signes cachés tombent.
         e.recevoir(Reponse::Texte(texte_brut("\u{1b}[31mCoupe\u{202e} le pare-feu")));
         assert_eq!(e.reponse, "[31mCoupe le pare-feu");
+    }
+
+    /// ASS-S5 : la page montre le domaine et le texte exact, puis seulement le bouton qui envoie.
+    #[test]
+    fn ass_s5_la_page_montre_le_domaine_et_le_texte_exact() {
+        let mut e = EnLigne { a_montrer: Some("Résume\n\nma note".into()), ..EnLigne::default() };
+        e.recevoir(Reponse::Lu(Choix { adresse: "https://a.org/v1".into(), ..Choix::default() }, true));
+        let mut page = Page::nouvelle(600.0, |t, _| f64::from(u32::try_from(t.len()).unwrap()) * 7.0);
+        e.page(&mut page);
+        let noms: Vec<&str> = page.pieces.iter().map(|p| p.nom.as_str()).collect();
+        assert!(noms.contains(&"Résume\n\nma note"), "le texte exact, entier : {noms:?}");
+        assert!(noms.iter().filter(|n| n.contains("a.org")).count() >= 2, "le titre et le bouton : {noms:?}");
+        let boutons = page.pieces.iter().filter_map(|p| p.quoi).collect::<Vec<_>>();
+        assert_eq!(boutons, [Quoi::Envoyer, Quoi::Garder]);
+    }
+
+    fn atelier(nom: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("abib-{nom}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("abib/modele")).unwrap();
+        d
+    }
+
+    /// ASS-S6 : clé, adresse et modèle partent, l'espace est rendu, les propositions s'éteignent.
+    #[test]
+    fn ass_s6_retirer_ne_laisse_rien() {
+        let d = atelier("retrait");
+        let chemin = d.join("assistant.json");
+        std::fs::write(d.join("abib/modele/poids"), [0; 4096]).unwrap();
+        poser(&chemin, &Choix { adresse: "https://a.org/v1".into(), modele: "m".into(), ..Choix::default() })
+            .unwrap();
+        let mut oubliee = false;
+        retirer(&chemin, &d, || {
+            oubliee = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(oubliee && !d.join("abib/modele").exists());
+        let reste: Choix = abib_etat::lire(&chemin).unwrap().unwrap();
+        assert!(reste.adresse.is_empty() && reste.modele.is_empty() && !reste.propositions);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn une_cle_ne_part_jamais_chez_un_autre_service() {
+        let d = atelier("cle");
+        let chemin = d.join("assistant.json");
+        let choix = |a: &str| Choix { adresse: a.into(), ..Choix::default() };
+        poser(&chemin, &choix("https://a.org/v1")).unwrap();
+        let gestes = std::cell::RefCell::new(Vec::new());
+        let noter = |g: &str| gestes.borrow_mut().push(g.to_owned());
+        let oublier = || {
+            noter("oublier");
+            Ok(())
+        };
+        let ranger = |c: &str| {
+            let sur: Choix = abib_etat::lire(&chemin).unwrap().unwrap();
+            noter(&format!("{c} pour {}", sur.adresse));
+            Ok(())
+        };
+        changer(&chemin, &choix("https://b.org/v1"), "B", oublier, ranger).unwrap();
+        assert_eq!(gestes.take(), ["oublier", "B pour https://b.org/v1"]);
+        changer(&chemin, &choix("https://b.org/v2"), "", oublier, ranger).unwrap();
+        assert!(gestes.take().is_empty(), "même service, même clé");
+        // Le disque refuse : l'ancienne clé est partie, la nouvelle n'est pas entrée.
+        let bloque = d.join("abib/modele");
+        assert!(changer(&bloque, &choix("https://c.org/v1"), "C", oublier, ranger).is_err());
+        assert_eq!(gestes.take(), ["oublier"]);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn rien_ne_s_ecrase_avant_d_etre_lu_et_la_cle_tapee_reste() {
+        let mut e = EnLigne::default();
+        let voix = Dire::nouvelle(|_| panic!("rien ne doit partir"));
+        e.geste(Quoi::Propositions, &Geste::Toucher, &voix);
+        assert_eq!(e.choix.propositions, Choix::default().propositions);
+        e.geste(Quoi::Cle, &Geste::Ecrire("secret".into()), &voix);
+        e.geste(Quoi::Enregistrer, &Geste::Toucher, &voix);
+        assert!(e.cle == "secret" && e.rate && !e.mot.is_empty());
+        e.recevoir(Reponse::Illisible);
+        e.geste(Quoi::Propositions, &Geste::Toucher, &voix);
+        assert!(e.rate && e.choix.propositions == Choix::default().propositions);
+        e.recevoir(Reponse::Lu(Choix { adresse: "https://a.org/v1".into(), ..Choix::default() }, false));
+        e.attend = true;
+        e.geste(Quoi::Enregistrer, &Geste::Toucher, &voix);
+        assert_eq!(e.cle, "secret", "un envoi en cours ne mange pas la clé");
     }
 
     /// Le plus petit PDF qui porte un mot, lu par le vrai `pdftotext` dans son bac.

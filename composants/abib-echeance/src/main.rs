@@ -153,12 +153,25 @@ fn rappeler(bus: &zbus::Connection, partage: &Mutex<Rappels>) {
     }
 }
 
+/// Un registre abîmé se met de côté, il n'arrête pas le service : sans lui, plus aucun rappel ni retour de réglage.
+#[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
+fn ouvrir<T>(chemin: &std::path::Path, lire: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    lire().or_else(|e| {
+        let cote = chemin.with_extension("illisible");
+        eprintln!("{} ne se lit pas ({e}), gardé dans {}", chemin.display(), cote.display());
+        std::fs::rename(chemin, cote)?;
+        lire()
+    })
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut moteur = Moteur::ouvrir(monde::Reel, registre())?;
+    let echeances = registre();
+    let mut moteur = ouvrir(&echeances, || Moteur::ouvrir(monde::Reel, echeances.clone()))?;
     // Avant de répondre à qui que ce soit : la Barre ne doit pas montrer une valeur périmée (ECH-004).
     let mut suites = moteur.reprendre();
     let partage = Arc::new(Mutex::new(moteur));
-    let rappels = Arc::new(Mutex::new(Rappels::ouvrir(registre().with_file_name("rappels.json"))?));
+    let chemin = registre().with_file_name("rappels.json");
+    let rappels = Arc::new(Mutex::new(ouvrir(&chemin, || Rappels::ouvrir(chemin.clone()))?));
     let bus = zbus::block_on(
         zbus::connection::Builder::session()
             .name("sn.abib.Echeance1")
@@ -189,5 +202,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         std::thread::sleep(Duration::from_secs(1));
         suites = prendre(&partage).battre();
+    }
+}
+
+#[cfg(test)]
+mod essais_du_registre {
+    use super::*;
+
+    #[test]
+    fn un_registre_abime_se_garde_et_le_service_demarre() {
+        let dossier = std::env::temp_dir().join(format!("abib-abime-{}", std::process::id()));
+        std::fs::create_dir_all(&dossier).unwrap();
+        let chemin = dossier.join("rappels.json");
+        std::fs::write(&chemin, "{\"coupé").unwrap();
+        let rappels = ouvrir(&chemin, || Rappels::ouvrir(chemin.clone())).unwrap();
+        assert!(rappels.lister(&monde::Reel.moment()).is_empty());
+        assert_eq!(std::fs::read_to_string(dossier.join("rappels.illisible")).unwrap(), "{\"coupé");
+        std::fs::remove_dir_all(dossier).unwrap();
     }
 }

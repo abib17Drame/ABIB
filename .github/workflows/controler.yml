@@ -10,6 +10,26 @@ concurrency:
   group: controler-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  interface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            composants/abib-barre/target
+          key: interface-${{ hashFiles('composants/abib-barre/Cargo.lock', 'rust-toolchain.toml') }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libwayland-dev pkg-config bubblewrap poppler-utils gnome-keyring dbus
+      - run: pip install --quiet rust-just==1.60.0
+      - run: just interface
+      - name: Le vrai trousseau et le vrai lecteur de PDF
+        # Ubuntu interdit les espaces de noms aux programmes ordinaires. Fedora, non.
+        run: |
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+          dbus-run-session -- bash outils/epreuve_enligne.sh
   controler:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

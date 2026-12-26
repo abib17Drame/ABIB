@@ -681,6 +681,22 @@ fn seconde(condition: &str, maintenant: NaiveDateTime) -> Option<i64> {
     }
 }
 
+/// « À 18 h » devient un moment daté dès la proposition. Acceptée trop tard, elle est refusée au lieu de viser demain.
+pub(crate) fn dater(demande: Demande, maintenant: NaiveDateTime) -> Demande {
+    let date = |condition: String| match seconde(&condition, maintenant) {
+        Some(dans) if condition.starts_with("heure:") => {
+            format!("date:{}", (maintenant + TimeDelta::seconds(dans)).format("%Y-%m-%dT%H:%M"))
+        }
+        _ => condition,
+    };
+    match demande {
+        Demande::Regler { cle, valeur, fin } => Demande::Regler { cle, valeur, fin: fin.map(date) },
+        Demande::Couper { application, fin } => Demande::Couper { application, fin: fin.map(date) },
+        Demande::Rappeler { texte, quand } => Demande::Rappeler { texte, quand: date(quand) },
+        autre => autre,
+    }
+}
+
 /// Les pages que l'on ouvre par leur nom, une fois chacune.
 pub(crate) fn pages() -> impl Iterator<Item = &'static str> {
     PAGES.iter().map(|(_, page)| *page).collect::<std::collections::BTreeSet<_>>().into_iter()

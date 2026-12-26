@@ -549,6 +549,8 @@ pub async fn servir(
     dire(Recu::Signes(s.signes.clone()));
     // Le Témoin prévient quand il change. Ce battement-ci ne sert qu'à voir qu'il est mort (TEM-S4).
     let mut battement = tokio::time::interval(Duration::from_secs(5));
+    // Une demande arrivée pendant qu'on en sautait une autre.
+    let mut suivante = None;
     loop {
         let systeme_dit = async {
             match &mut signaux_systeme {
@@ -557,8 +559,16 @@ pub async fn servir(
             }
         };
         tokio::select! {
-            demande = demandes.recv() => {
-                let Some(demande) = demande else { return Ok(()) };
+            demande = async { match suivante.take() { Some(d) => Some(d), None => demandes.recv().await } } => {
+                let Some(mut demande) = demande else { return Ok(()) };
+                // Une lettre de plus, et la phrase d'avant ne vaut plus la peine d'être comprise.
+                while matches!(demande, Demande::Comprendre(_)) {
+                    match demandes.try_recv() {
+                        Ok(neuve @ Demande::Comprendre(_)) => demande = neuve,
+                        Ok(autre) => { suivante = Some(autre); break }
+                        Err(_) => break,
+                    }
+                }
                 match demande {
                     Demande::Apercu(point) => {
                         if let Some(texte) = s.apercu(&point).await {

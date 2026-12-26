@@ -131,6 +131,8 @@ fn enveloppe(unite: &str, memoire: u32) -> Vec<String> {
         "OOMScoreAdjust=1000".into(),
         "Nice=10".into(),
         "NoNewPrivileges=yes".into(),
+        // ASS-S2 : le bac refuse, le noyau note l'essai au journal. bwrap lui-même n'appelle jamais `connect`.
+        "SystemCallLog=connect".into(),
         format!("RuntimeMaxSec={}", DELAI.as_secs()),
     ] {
         args.push(format!("--property={reglage}"));
@@ -426,6 +428,20 @@ echo fini
         let mut entier = Command::new("/usr/bin/systemd-run");
         entier.args(enveloppe("abib-moteur-essai", 64)).arg(ISOLER).args(bac(&moteur, &poids));
         assert_eq!(parler(&mut entier, "phrase", &|| {}, &|| false).unwrap(), "fini\n");
+        // Le noyau a noté l'essai de réseau (42 : connect sur x86-64).
+        let mut journal = Command::new("/usr/bin/journalctl");
+        journal.args([
+            "--no-pager",
+            "--output=cat",
+            "--since=-1min",
+            "_TRANSPORT=audit",
+            "--grep=syscall=42 ",
+        ]);
+        let note = String::from_utf8(journal.output().unwrap().stdout).unwrap();
+        assert!(
+            note.contains("bash") || note.contains("moteur"),
+            "l'essai refusé n'est pas au journal : {note}"
+        );
         // Le chemin réel : ce que dit l'hostile n'est pas une demande.
         let modele = Modele { moteur, poids, fiche: Fiche::lire(FICHE).unwrap() };
         assert_eq!(avec(|c| modele.demander("coupe firefox", c)), Ok(None));

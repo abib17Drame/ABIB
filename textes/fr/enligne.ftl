@@ -134,3 +134,9 @@ rate-envoi = Le service ne répond pas. Vérifie l'adresse et la connexion.
 
 # Échec. 90.
 rate-reponse = Le service a répondu autre chose qu'un texte.
+
+# Trop tôt : la page lit ou envoie encore. 90.
+occupe = L'enregistrement attend que la page ait fini. Réessaie dans un instant.
+
+# Échec. 100.
+rate-lecture = Le fichier de l'Assistant ne se lit pas. Remplis les champs puis enregistre.

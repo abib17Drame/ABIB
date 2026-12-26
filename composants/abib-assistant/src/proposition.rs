@@ -8,7 +8,7 @@ use abib_textes::{Langue, Textes};
 use chrono::Local;
 use zbus::Connection;
 
-use crate::demande::{Application, Contexte, Demande, comprendre, effet, secondes, valide};
+use crate::demande::{Application, Contexte, Demande, comprendre, dater, effet, secondes, valide};
 use crate::domaine::Savoir;
 use crate::local;
 use crate::moteur::{Modele, dire};
@@ -78,7 +78,7 @@ impl Propositions {
         let mut etat = self.etat.lock().unwrap_or_else(PoisonError::into_inner);
         etat.derniere = etat.derniere.checked_add(1).unwrap_or(1);
         let numero = etat.derniere;
-        etat.demandes.insert(numero, demande);
+        etat.demandes.insert(numero, dater(demande, Local::now().naive_local()));
         while etat.demandes.len() > GARDEES {
             etat.demandes.pop_first();
         }
@@ -136,7 +136,22 @@ pub(crate) async fn faire(
 
 #[cfg(test)]
 mod essais {
+    use chrono::NaiveDateTime;
+
     use super::*;
+
+    /// « Jusqu'à 18 h » acceptée à 18 h 01 ne coupe pas le réseau vingt-quatre heures.
+    #[test]
+    fn une_heure_proposee_ne_glisse_pas_au_lendemain() {
+        let a = |t: &str| NaiveDateTime::parse_from_str(t, "%Y-%m-%dT%H:%M").unwrap();
+        let couper =
+            Demande::Couper { application: "org.mozilla.firefox".into(), fin: Some("heure:18:00".into()) };
+        let datee = dater(couper, a("2026-12-26T17:55"));
+        let Demande::Couper { fin, .. } = &datee else { unreachable!() };
+        assert_eq!(fin.as_deref(), Some("date:2026-12-26T18:00"));
+        crate::demande::essais::a_l_heure(a("2026-12-26T17:59"), |c| assert!(valide(&datee, c)));
+        crate::demande::essais::a_l_heure(a("2026-12-26T18:01"), |c| assert!(!valide(&datee, c)));
+    }
 
     #[test]
     fn une_proposition_ne_sert_qu_une_fois() {
