@@ -13,12 +13,11 @@ use abib_widgets::page::Bouton;
 use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite};
 use serde::{Deserialize, Serialize};
 
-use crate::catalogue::{Genre, definition};
+use crate::catalogue::definition;
 use crate::services::{Cle, Reseau, Secret, Services};
-use crate::{greetd, machine};
+use crate::{communs, greetd, machine};
 
 const PRISE: &str = "/run/abib-accueil.sock";
-const LETTRES: [char; 3] = ['é', 'ç', 'œ'];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 enum Etape {
@@ -198,13 +197,6 @@ fn textes(langue: &str) -> Textes {
     )
 }
 
-fn options(id: &str) -> &'static [&'static str] {
-    match definition(id).map(|d| d.genre) {
-        Some(Genre::Choix(valeurs)) => valeurs,
-        _ => &[],
-    }
-}
-
 impl Accueil {
     fn t(&self, cle: &str) -> String {
         self.t.dire(cle, &[])
@@ -277,25 +269,6 @@ impl Accueil {
         Suite::Rien
     }
 
-    fn page_clavier(&self, page: &mut Page<Quoi>) {
-        page.titre(&self.t("clavier-titre"));
-        page.champ(&self.t("clavier-champ"), &self.essai, "", false, Quoi::Essai);
-        let reste: Vec<String> =
-            LETTRES.iter().filter(|c| !self.essai.contains(**c)).map(char::to_string).collect();
-        if reste.is_empty() {
-            page.texte(&self.t("clavier-bon"));
-        } else if self.essai.is_empty() {
-            page.note(&self.t("clavier-aide"));
-        } else {
-            page.note(&self.t.dire("clavier-reste", &[("lettres", reste.join(" ").into())]));
-        }
-        let valeurs = options("clavier");
-        let noms = valeurs.iter().map(|v| self.t(&format!("clavier-{v}"))).collect();
-        let ici = valeurs.iter().position(|v| *v == self.gardes.clavier);
-        page.ligne(Ligne::nouvelle(self.t("clavier-choix"), Controle::Choix(noms, ici), Quoi::Clavier));
-        self.boutons(page, "clavier-suite");
-    }
-
     fn page_nom(&self, page: &mut Page<Quoi>) {
         page.titre(&self.t("nom-titre"));
         page.champ(&self.t("nom"), &self.gardes.nom, "", false, Quoi::Nom);
@@ -348,7 +321,7 @@ impl Accueil {
     fn page_lire(&self, page: &mut Page<Quoi>) {
         page.titre(&self.t("lire-titre"));
         page.texte(&self.t("lire-exemple"));
-        let valeurs = options("texte");
+        let valeurs = communs::valeurs("texte");
         let noms = valeurs.iter().map(|v| format!("{v} %")).collect();
         let ici = valeurs.iter().position(|v| *v == self.gardes.texte);
         page.ligne(Ligne::nouvelle(self.t("lire-taille"), Controle::Choix(noms, ici), Quoi::Taille));
@@ -450,7 +423,11 @@ impl Fenetre for Accueil {
                 );
                 page.boutons([(self.t("lecteur"), Bouton::Lien, Quoi::Lecteur)]);
             }
-            Etape::Clavier => self.page_clavier(page),
+            Etape::Clavier => {
+                let quoi = (Quoi::Essai, Quoi::Clavier);
+                communs::clavier(page, &self.t, &self.essai, &self.gardes.clavier, quoi);
+                self.boutons(page, "clavier-suite");
+            }
             Etape::Nom => self.page_nom(page),
             Etape::Reseau => self.page_reseau(page),
             Etape::Lire => self.page_lire(page),
@@ -479,7 +456,7 @@ impl Fenetre for Accueil {
             (Quoi::Essai | Quoi::Passe, Geste::Valider) => return self.suite(),
             (Quoi::Cle, Geste::Valider) => return self.entrer(),
             (Quoi::Clavier, Geste::Choisir(i)) => {
-                if let Some(valeur) = options("clavier").get(i) {
+                if let Some(valeur) = communs::valeurs("clavier").get(i) {
                     (*valeur).clone_into(&mut self.gardes.clavier);
                     Self::regler("clavier", valeur);
                     self.essai.clear();
@@ -488,7 +465,7 @@ impl Fenetre for Accueil {
                 }
             }
             (Quoi::Taille, Geste::Choisir(i)) => {
-                if let Some(valeur) = options("texte").get(i) {
+                if let Some(valeur) = communs::valeurs("texte").get(i) {
                     (*valeur).clone_into(&mut self.gardes.texte);
                     self.garder();
                 }

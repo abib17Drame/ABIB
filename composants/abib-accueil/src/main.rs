@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Crée le premier compte pour l'écran d'accueil (ACC-007, CPT-002). Une demande par connexion, puis s'arrête.
+//! Les deux gestes d'administration d'avant le premier compte. Une demande par connexion, puis s'arrête.
+//!
+//!     abib-accueil              crée le premier compte (ACC-007, CPT-002)
+//!     abib-accueil installer    installe ABIB, sur la clé seulement (INS)
 //!
 //! systemd ouvre la prise et la réserve à l'écran d'accueil. Dès qu'une personne a son compte, toute demande est
 //! refusée.
 mod domaine;
+mod installation;
+mod kickstart;
 
 use std::fs::{File, Permissions, read_to_string, remove_file, set_permissions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
@@ -21,7 +26,7 @@ const PASSWD: &str = "/etc/passwd";
 type Issue<T> = Result<T, &'static str>;
 
 #[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
-fn journal(texte: &str) {
+pub(crate) fn journal(texte: &str) {
     eprintln!("{texte}");
 }
 
@@ -109,6 +114,9 @@ fn creer(demande: &Demande) -> Issue<String> {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("installer") {
+        return installation::repondre();
+    }
     let mut ligne = String::new();
     let lue = BufReader::new(std::io::stdin().take(8192)).read_line(&mut ligne);
     let issue = match (lue, serde_json::from_str::<Demande>(&ligne)) {

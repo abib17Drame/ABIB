@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Les ordres donnés à Anaconda, lus par l'analyseur de Fedora lui-même (INS-009)."""
+import unittest
+from pathlib import Path
+
+try:
+    from pykickstart.constants import CLEARPART_TYPE_NONE
+    from pykickstart.parser import KickstartParser
+    from pykickstart.version import makeVersion
+except ImportError:
+    KickstartParser = None
+
+EXEMPLES = Path(__file__).resolve().parents[2] / "composants/abib-accueil/essais"
+
+
+@unittest.skipUnless(KickstartParser, "pykickstart absent : pip install pykickstart==3.78")
+class Kickstart(unittest.TestCase):
+    def lire(self, nom):
+        lecteur = KickstartParser(makeVersion())
+        lecteur.readKickstart(str(EXEMPLES / f"{nom}.ks"))
+        return lecteur.handler
+
+    def test_la_phrase_arrive_entiere(self):
+        for nom in ("entier", "a-cote"):
+            chiffree = [p for p in self.lire(nom).partition.partitions if p.encrypted]
+            self.assertEqual([p.passphrase for p in chiffree], ['été "à\\ côté" %end'])
+            self.assertEqual(chiffree[0].luks_version, "luks2")
+
+    def test_a_cote_garde_la_partition_de_demarrage(self):
+        lu = self.lire("a-cote")
+        esp = lu.partition.partitions[0]
+        self.assertEqual((esp.onPart, esp.format), ("nvme0n1p1", False))
+        self.assertEqual(lu.clearpart.type, CLEARPART_TYPE_NONE)
+
+    def test_un_seul_disque(self):
+        for nom in ("entier", "a-cote"):
+            self.assertEqual(self.lire(nom).ignoredisk.onlyuse, ["nvme0n1"])
+
+
+if __name__ == "__main__":
+    unittest.main()

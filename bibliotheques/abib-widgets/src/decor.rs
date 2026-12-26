@@ -99,6 +99,13 @@ impl Decor {
         (-x, -y, l, h)
     }
 
+    /// Le premier ciel est déjà là : la fenêtre ne s'ouvre pas sur un éclair de jour.
+    pub(crate) fn poser_ciel(&mut self, ciel: Option<f64>) {
+        if let Some(ciel) = ciel {
+            self.heure = Mobile::pose(ciel, Ressort::Souple);
+        }
+    }
+
     /// Plein écran : tout le décor, sans place à garder pour un titre.
     pub(crate) fn plein(&self, large: f64, haut: f64) -> (f64, f64, f64, f64) {
         let echelle = (large / TAILLE.0).max(haut / TAILLE.1) * (0.96 + 0.1 * self.zoom.valeur()).max(1.0);

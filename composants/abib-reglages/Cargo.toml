@@ -14,6 +14,7 @@ abib-widgets = { path = "../../bibliotheques/abib-widgets" }
 abib-jetons = { path = "../../bibliotheques/abib-jetons" }
 abib-mouvement = { path = "../../bibliotheques/abib-mouvement" }
 abib-machine = { path = "../../bibliotheques/abib-machine" }
+abib-disques = { path = "../../bibliotheques/abib-disques" }
 abib-etat = { path = "../../bibliotheques/abib-etat" }
 abib-textes = { path = "../../bibliotheques/abib-textes" }
 chrono.workspace = true

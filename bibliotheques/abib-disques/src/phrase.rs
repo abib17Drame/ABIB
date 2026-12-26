@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MPL-2.0
+//! La phrase du disque et sa clé de secours. Le hasard vient du noyau.
+use rustix::rand::{GetRandomFlags, getrandom};
+
+/// CHI-002.
+pub const PHRASE_MIN: usize = 12;
+const MOTS: usize = 5;
+/// Ces lettres sont à la même place sur presque tous les claviers latins : la clé se tape même mal réglée.
+const LETTRES: &[u8; 16] = b"cbdefghijklnrtuv";
+
+fn hasard<const N: usize>() -> std::io::Result<[u8; N]> {
+    let mut octets = [0; N];
+    // Jusqu'à 256 octets, le noyau rend tout ou une erreur.
+    if getrandom(&mut octets, GetRandomFlags::empty())? == N {
+        Ok(octets)
+    } else {
+        Err(std::io::ErrorKind::UnexpectedEof.into())
+    }
+}
+
+/// Un rang tiré au sort, sans favoriser les premiers mots.
+fn rang(n: usize) -> std::io::Result<usize> {
+    let n = u32::try_from(n).map_err(std::io::Error::other)?.max(1);
+    let limite = u32::MAX - u32::MAX % n;
+    loop {
+        let tire = u32::from_ne_bytes(hasard::<4>()?);
+        if tire < limite {
+            return usize::try_from(tire % n).map_err(std::io::Error::other);
+        }
+    }
+}
+
+/// Cinq mots, dans la langue de la personne.
+pub fn phrase(francais: bool) -> std::io::Result<String> {
+    let liste = if francais { include_str!("../mots/fr.txt") } else { include_str!("../mots/en.txt") };
+    let mots: Vec<&str> = liste.lines().collect();
+    let tires: std::io::Result<Vec<&str>> =
+        (0..MOTS).map(|_| Ok(mots.get(rang(mots.len())?).copied().unwrap_or_default())).collect();
+    Ok(tires?.join(" "))
+}
+
+/// 128 bits, par groupes de quatre lettres. Les traits font partie de la clé.
+pub fn cle_de_secours() -> std::io::Result<String> {
+    let octets = hasard::<16>()?;
+    let lettre = |n: u8| char::from(LETTRES.get(usize::from(n)).copied().unwrap_or(b'c'));
+    let lettres: Vec<char> = octets.iter().flat_map(|o| [lettre(o >> 4), lettre(o & 15)]).collect();
+    Ok(lettres.chunks(4).map(|g| g.iter().collect::<String>()).collect::<Vec<_>>().join("-"))
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn une_phrase_tient_les_douze_signes_et_ne_se_repete_pas() {
+        for francais in [true, false] {
+            let (a, b) = (phrase(francais).unwrap(), phrase(francais).unwrap());
+            assert_eq!(a.split(' ').count(), MOTS);
+            assert!(a.len() >= PHRASE_MIN && a.is_ascii());
+            assert_ne!(a, b);
+        }
+    }
+
+    #[test]
+    fn la_cle_de_secours_se_note() {
+        let cle = cle_de_secours().unwrap();
+        assert_eq!(cle.len(), 39);
+        assert_eq!(cle.split('-').count(), 8);
+        assert!(cle.bytes().all(|b| b == b'-' || LETTRES.contains(&b)));
+    }
+}

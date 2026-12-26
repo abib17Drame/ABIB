@@ -948,7 +948,14 @@ impl<F: Fenetre> Vue<F> {
                 self.rafraichir();
             }
             Interne::Taille(..) => {}
-            Interne::Tenue(oui) => self.active = oui,
+            Interne::Tenue(oui) => {
+                // Demandé avant que la fenêtre existe, le plein écran se perd chez certains compositeurs.
+                let entrer = F::PLEINE && oui && !self.active;
+                self.active = oui;
+                if let Some(id) = self.core.main_window_id().filter(|_| entrer) {
+                    return window::set_mode(id, window::Mode::Fullscreen);
+                }
+            }
             Interne::Fermeture(id) if self.core.main_window_id() == Some(id) => return self.quitter(),
             Interne::Fermeture(_) => {}
             Interne::Colle(texte) => return texte.map_or_else(Task::none, |t| self.inserer(&t)),
@@ -1042,7 +1049,7 @@ impl<F: Fenetre> Application for Vue<F> {
             tire: None,
             curseur: 0,
             menu: None,
-            active: true,
+            active: !F::PLEINE,
             grande: F::PLEINE,
             decor: Decor::pose(0, Ambiance::Jour),
             panneau: Mobile::pose(0.0, Ressort::Souple),
@@ -1051,6 +1058,7 @@ impl<F: Fenetre> Application for Vue<F> {
         };
         vue.apparence = vue.app.apparence();
         vue.decor = Decor::pose(vue.lieu, vue.apparence.ambiance);
+        vue.decor.poser_ciel(vue.app.ciel());
         vue.rafraichir();
         let titre = match vue.core.main_window_id() {
             Some(id) => vue.core.set_title(Some(id), vue.nom.clone()),

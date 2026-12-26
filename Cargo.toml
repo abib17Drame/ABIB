@@ -37,6 +37,7 @@ strip = "debuginfo"
 
 [workspace.dependencies]
 abib-jetons = { path = "bibliotheques/abib-jetons" }
+abib-disques = { path = "bibliotheques/abib-disques" }
 abib-droits = { path = "bibliotheques/abib-droits" }
 abib-etat = { path = "bibliotheques/abib-etat" }
 abib-machine = { path = "bibliotheques/abib-machine" }

@@ -1,0 +1,262 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Titre du premier écran, avant de connaître la langue. 24.
+bonjour = Bonjour. Hello.
+
+# Nom d'une langue, dans cette langue. 16.
+francais = Français
+
+# Ce que choisir le français règle aussi. 40.
+francais-clavier = Clavier AZERTY
+
+# Nom d'une langue, dans cette langue. 16.
+anglais = English
+
+# Ce que choisir l'anglais règle aussi. 40.
+anglais-clavier = QWERTY keyboard
+
+# Lance le lecteur d'écran. 30.
+lecteur = Lecteur d'écran
+
+# Titre. 30.
+clavier-titre = Essaie ton clavier
+
+# Nom du champ d'essai. 40.
+clavier-champ = Tape é, ç et œ
+
+# Les lettres pas encore tapées. 40.
+clavier-reste = Il reste { $lettres }.
+
+# Les trois lettres sont tapées. 40.
+clavier-bon = Tout y est.
+
+# Aide sous le champ d'essai. 60.
+clavier-aide = Pour œ, tiens AltGr et tape o.
+
+# Nom du choix de disposition. 30.
+clavier-choix = Disposition
+
+# Continue. 30.
+clavier-suite = Ce clavier me va
+
+# Revient à l'étape d'avant. 16.
+retour = Retour
+
+# Refus général. 100.
+rate = Cela n'a pas marché. Rien n'a été écrit. Réessaie.
+
+# Disposition de clavier. 30.
+clavier-fr = Français AZERTY
+
+# Disposition de clavier. 30.
+clavier-fr-bepo = Français BÉPO
+
+# Disposition de clavier. 30.
+clavier-us = Américain QWERTY
+
+# Disposition de clavier. 30.
+clavier-us-intl = QWERTY avec accents
+
+# Disposition de clavier. 30.
+clavier-gb = Britannique
+
+# Disposition de clavier. 30.
+clavier-be = Belge
+
+# Disposition de clavier. 30.
+clavier-ch-fr = Suisse romand
+
+# Disposition de clavier. 30.
+clavier-ca = Canadien français
+
+# Titre après la langue. 30.
+quoi-titre = Que veux-tu faire ?
+
+# Un choix. 30.
+essayer = Essayer ABIB
+
+# Détail. 90.
+essayer-detail = Rien n'est écrit sur cet ordinateur. Tout s'oublie à l'arrêt.
+
+# Un choix. 30.
+installer = Installer ABIB
+
+# Détail. 90.
+installer-detail = Tu choisis le disque. Rien ne change avant ton accord.
+
+# Titre. 30.
+disque-titre = Sur quel disque ?
+
+# Pendant la lecture. 40.
+disque-cherche = Lecture des disques…
+
+# Titre d'une liste. 30.
+disque-externes = Disques externes
+
+# Aucun disque. 140.
+disque-aucun = Aucun disque trouvé. Regarde dans les réglages du micrologiciel si le stockage est en mode RAID ou RST. Choisis AHCI.
+
+# Détail d'un disque. 80.
+disque-vide = { $taille }, vide
+
+# Détail d'un disque. 120.
+disque-plein = { $taille }, contient { $contenus } sur { $occupe }
+
+# Contenu d'un disque. 30.
+contenu-windows = Windows
+
+# Contenu d'un disque. 30.
+contenu-bitlocker = des fichiers chiffrés par BitLocker
+
+# Contenu d'un disque. 30.
+contenu-linux = un système Linux
+
+# Contenu d'un disque. 30.
+contenu-fichiers = des fichiers
+
+# Contenu d'un disque. 30.
+contenu-raid = une grappe RAID
+
+# Contenu non reconnu. 40.
+contenu-autre = des partitions inconnues
+
+# Deux derniers contenus. 30.
+et = { $debut } et { $fin }
+
+# Titre. 30.
+place-titre = Quelle place ?
+
+# Un choix. 40.
+a-cote = À côté de l'existant
+
+# Détail. 120.
+a-cote-detail = Dans les { $libre } déjà libres. Aucune partition existante ne change.
+
+# Un choix. 40.
+entier = Tout le disque
+
+# Détail. 120.
+entier-detail = Efface tout ce que ce disque contient, pour toujours.
+
+# Rappel BitLocker. 160.
+bitlocker = Windows est chiffré. Note d'abord sa clé de récupération : il peut la demander au prochain démarrage.
+
+# Continue après le rappel. 30.
+bitlocker-suite = J'ai cette clé
+
+# Titre. 30.
+phrase-titre = Une phrase pour le disque
+
+# Explication. 160.
+phrase-note = Elle chiffre tes documents. Elle est demandée à chaque démarrage. Personne ne peut la retrouver pour toi.
+
+# Nom du champ. 24.
+phrase = Phrase
+
+# Trop court. 60.
+phrase-courte = Il faut au moins { $n } signes.
+
+# Tire d'autres mots. 24.
+phrase-autre = D'autres mots
+
+# Continue. 24.
+phrase-suite = Garder cette phrase
+
+# Continue. 24.
+cle-verifier = Vérifier la clé
+
+# Titre. 30.
+cle-titre = Note cette clé
+
+# Explication. 160.
+cle-note = Elle ouvre le disque si tu oublies la phrase. Elle n'est écrite nulle part. Garde-la loin de l'ordinateur.
+
+# Continue. 24.
+cle-suite = Je l'ai notée
+
+# Titre. 30.
+cle-retape-titre = Recopie la clé
+
+# Nom du champ. 40.
+cle = Clé de secours, d'après ta note
+
+# Remontre la clé. 24.
+cle-revoir = La revoir
+
+# La clé retapée est fausse. 60.
+cle-fausse = Ce n'est pas la même clé.
+
+# Titre. 30.
+resume-titre = Tout est prêt
+
+# Résumé d'un effacement. 200.
+resume-entier = { $nom }, { $detail }. Tout sera effacé. Cela ne s'annule pas.
+
+# Résumé d'un disque vide. 200.
+resume-vide = { $nom }, { $detail }. ABIB prendra tout le disque.
+
+# Résumé à côté. 200.
+resume-a-cote = { $nom }. ABIB ira dans { $libre } libres. Le reste ne change pas.
+
+# Nom du champ. 80.
+recopie = Pour effacer, recopie : { $nom }
+
+# Bouton qui efface. 30.
+effacer = Effacer et installer
+
+# Bouton sans perte. 30.
+poser = Installer
+
+# Titre. 30.
+copie-titre = ABIB s'installe
+
+# Explication pendant la copie. 120.
+copie-note = Laisse la clé USB et le chargeur branchés. Une coupure oblige à recommencer, rien de plus.
+
+# Étape de la copie. 40.
+copie-disque = Préparation du disque…
+
+# Étape de la copie. 40.
+copie-systeme = Copie du système…
+
+# Étape de la copie. 40.
+copie-fin = Dernières vérifications…
+
+# Titre. 30.
+fin-titre = C'est installé
+
+# Explication. 120.
+fin-note = Retire la clé USB, puis redémarre. Ta phrase sera demandée, puis ton prénom.
+
+# Bouton. 24.
+redemarrer = Redémarrer
+
+# Refus. 120.
+refus-change = Ce disque a changé depuis le résumé. Rien n'a été écrit. Choisis-le de nouveau.
+
+# Refus. 90.
+refus-support = ABIB démarre depuis ce disque en ce moment.
+
+# Refus. 90.
+refus-petit = Il faut au moins 40 Go.
+
+# Refus. 120.
+refus-raid = Une grappe RAID est là. Défais-la d'abord dans le micrologiciel.
+
+# Refus. 90.
+refus-a-cote = Il n'y a pas 40 Go libres d'un seul tenant.
+
+# Refus. 90.
+refus-recopie = Ce n'est pas le nom de ce disque.
+
+# Refus. 90.
+refus-phrase = Cette phrase ne convient pas. Prends-en une autre.
+
+# Refus. 90.
+refus-cle = Ce n'est pas la même clé.
+
+# Refus. 120.
+refus-support-abime = Cette clé USB est abîmée. Rien n'a été écrit. Recrée-la.
+
+# L'installation s'est arrêtée. 160.
+rate-installation = L'installation s'est arrêtée. Le disque choisi n'est pas utilisable. Tu peux recommencer d'ici.

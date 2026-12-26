@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Vérifie une dernière fois, écrit les ordres d'Anaconda en mémoire vive, le lance et raconte où il en est.
+use std::fs::{DirBuilder, OpenOptions, read_to_string, remove_dir_all};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use abib_disques::Choix;
+use serde_json::{Value, json};
+
+use crate::journal;
+use crate::kickstart::{SOURCE, kickstart};
+
+/// En mémoire vive, root seul : la phrase et la clé y passent.
+const DOSSIER: &str = "/run/abib-installation";
+/// Écrit par la clé au démarrage, une fois son empreinte vérifiée (INS-008).
+const SUPPORT_SAIN: &str = "/run/abib-support-sain";
+const CIBLE: &str = "/mnt/sysimage";
+
+fn dire(message: &Value) {
+    // L'écran est parti : l'installation continue, elle ne s'arrête pas au milieu d'un disque.
+    let mut sortie = std::io::stdout();
+    if let Err(e) = writeln!(sortie, "{message}").and_then(|()| sortie.flush()) {
+        journal(&format!("écran absent : {e}"));
+    }
+}
+
+fn poser(nom: &str, texte: &str) -> std::io::Result<()> {
+    let mut fichier =
+        OpenOptions::new().write(true).create_new(true).mode(0o600).open(Path::new(DOSSIER).join(nom))?;
+    fichier.write_all(texte.as_bytes())
+}
+
+fn preparer(choix: &Choix) -> Result<(), &'static str> {
+    let rate = |e: std::io::Error| {
+        journal(&format!("préparation : {e}"));
+        "rate"
+    };
+    let texte = kickstart(choix).ok_or("rate")?;
+    match remove_dir_all(DOSSIER) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(rate(e)),
+        _ => {}
+    }
+    DirBuilder::new().mode(0o700).create(DOSSIER).map_err(rate)?;
+    poser("ks", &texte)
+        .and_then(|()| poser("phrase", &choix.phrase))
+        .and_then(|()| poser("cle", &choix.cle))
+        .map_err(rate)
+}
+
+/// Les octets déjà posés sur la cible, tant qu'elle est montée.
+fn poses() -> Option<u64> {
+    let montee = read_to_string("/proc/mounts").ok()?.lines().any(|l| l.split(' ').nth(1) == Some(CIBLE));
+    let v = montee.then(|| rustix::fs::statvfs(CIBLE).ok()).flatten()?;
+    Some(v.f_blocks.saturating_sub(v.f_bfree).saturating_mul(v.f_frsize))
+}
+
+/// Quatre-vingt-quinze pour cent au plus : la fin ne se mesure pas, et une barre pleine qui attend ment.
+#[allow(clippy::cast_precision_loss, reason = "une barre d'avancement n'a pas besoin de l'octet près")]
+fn part(poses: u64, attendus: u64) -> f64 {
+    if attendus == 0 { 0.0 } else { (poses as f64 / attendus as f64).min(0.95) }
+}
+
+fn anaconda() -> Result<(), &'static str> {
+    let attendus: u64 =
+        read_to_string(format!("{SOURCE}.octets")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+    let lance = Command::new("/usr/bin/anaconda")
+        .args(["--cmdline", "--nosave=all", "--kickstart", "/run/abib-installation/ks"])
+        .env_clear()
+        .envs([("PATH", "/usr/sbin:/usr/bin"), ("HOME", "/root"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn();
+    let mut enfant = lance.map_err(|e| {
+        journal(&format!("anaconda : {e}"));
+        "rate"
+    })?;
+    if let Some(sortie) = enfant.stdout.take() {
+        std::thread::spawn(move || {
+            for ligne in BufReader::new(sortie).lines().map_while(Result::ok) {
+                journal(&ligne);
+            }
+        });
+    }
+    let mut avant = json!(null);
+    loop {
+        match enfant.try_wait() {
+            Ok(Some(issue)) if issue.success() => return Ok(()),
+            Ok(Some(issue)) => {
+                journal(&format!("anaconda : {issue}"));
+                return Err("rate-installation");
+            }
+            Ok(None) => {}
+            Err(e) => {
+                journal(&format!("anaconda : {e}"));
+                return Err("rate-installation");
+            }
+        }
+        let ici = poses().map_or(json!({ "etape": ["copie-disque", null] }), |n| {
+            let part = part(n, attendus);
+            json!({ "etape": [if part < 0.95 { "copie-systeme" } else { "copie-fin" }, part] })
+        });
+        if ici != avant {
+            dire(&ici);
+            avant = ici;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn installer(ligne: &str) -> Result<(), &'static str> {
+    // Le contenu n'est pas répété : il porte la phrase du disque.
+    let choix: Choix = serde_json::from_str(ligne).map_err(|_| "rate")?;
+    if !Path::new(SUPPORT_SAIN).exists() {
+        return Err("refus-support-abime");
+    }
+    let presents = abib_disques::lire().map_err(|e| {
+        journal(&format!("lsblk : {e}"));
+        "refus-change"
+    })?;
+    choix.verifier(&presents).map_err(abib_disques::Refus::cle)?;
+    journal(&format!("installation : {choix:?}"));
+    let issue = preparer(&choix).and_then(|()| anaconda());
+    if let Err(e) = remove_dir_all(DOSSIER) {
+        journal(&format!("ordres non effacés : {e}"));
+    }
+    issue
+}
+
+pub(crate) fn repondre() {
+    let mut ligne = String::new();
+    let lue = BufReader::new(std::io::stdin().take(65_536)).read_line(&mut ligne);
+    let issue = if lue.is_ok() { installer(&ligne) } else { Err("rate") };
+    dire(&match issue {
+        Ok(()) => json!("fini"),
+        Err(cle) => json!({ "erreur": cle }),
+    });
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn la_barre_ne_se_dit_jamais_pleine_avant_la_fin() {
+        assert!((part(50, 100) - 0.5).abs() < 1e-9);
+        assert!((part(300, 100) - 0.95).abs() < 1e-9);
+        assert!(part(5, 0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn une_demande_illisible_n_ecrit_rien() {
+        assert_eq!(installer("{}"), Err("rate"));
+    }
+}

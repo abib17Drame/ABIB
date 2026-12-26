@@ -6,7 +6,9 @@ version = 4
 name = "abib-accueil"
 version = "0.0.0"
 dependencies = [
+ "abib-disques",
  "abib-etat",
+ "rustix",
  "serde",
  "serde_json",
 ]
@@ -21,6 +23,15 @@ dependencies = [
  "serde",
  "serde_json",
  "zbus",
+]
+
+[[package]]
+name = "abib-disques"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

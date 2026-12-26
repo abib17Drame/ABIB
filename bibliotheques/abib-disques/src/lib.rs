@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MPL-2.0
+//! Ce que l'installateur et le Secours savent des disques. Cette bibliothèque lit et décide, elle n'écrit rien.
+mod choix;
+mod disque;
+mod phrase;
+
+pub use choix::{Choix, Mode, Refus};
+pub use disque::{Contenu, Disque, PLACE_MIN, lire};
+pub use phrase::{PHRASE_MIN, cle_de_secours, phrase};
