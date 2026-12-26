@@ -115,6 +115,7 @@ impl Bureau {
             Zone::Rangee(_) | Zone::Acte(_) | Zone::Onglet(_) | Zone::Annonce | Zone::FermerAnnonce => {
                 return self.toucher_feuille(zone);
             }
+            Zone::Film => return self.arreter_le_film(),
             Zone::Mois(sens) => self.barre.tiroir.decalage += sens,
             Zone::TousLesReglages => {
                 self.barre.refermer();

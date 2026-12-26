@@ -189,6 +189,42 @@ r-repetition = Répétition des touches
 # Mots de recherche, jamais montrés.
 m-repetition = vitesse délai touche
 
+# Nom d'un réglage. Il apparaît quand un champ attend du texte. 40.
+r-clavier-ecran = Clavier à l'écran
+
+# Mots de recherche, jamais montrés.
+m-clavier-ecran = tactile virtuel toucher osk tablette
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-tactile = Si l'écran se touche
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-toujours = Toujours
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-jamais = Jamais
+
+# Nom d'un réglage : composer des signes que le clavier n'a pas. Ctrl+Espace bascule. 40.
+r-saisie-complexe = Japonais ou chinois
+
+# Mots de recherche, jamais montrés.
+m-saisie-complexe = fcitx méthode saisie mozc pinyin kana ime
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-aucune = Non
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-japonais = Japonais
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-chinois = Chinois
+
+# Nom d'un réglage. Super+V l'ouvre. Éteint d'origine. 40.
+r-copies = Historique du presse-papiers
+
+# Mots de recherche, jamais montrés.
+m-copies = copier coller copies super v mot de passe
+
 # Nom d'un réglage. 40.
 r-tapoter = Toucher pour cliquer
 

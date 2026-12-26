@@ -355,6 +355,18 @@ page-aide = Help and diagnosis
 page-machine = This computer
 
 # Un résultat de la Recherche. 40.
+page-preter = Lend the computer
+
+# Un résultat de la Recherche. 40.
+page-ejecter = Eject a USB drive
+
+# Un résultat de la Recherche. 40.
+page-vpn = VPN
+
+# Lu par le lecteur d'écran, quand l'ordinateur est prêté. 60.
+voix-invite = ABIB Bar, Guest session
+
+# Un résultat de la Recherche. 40.
 panne-lenteur = Find out why it is slow
 
 # Un résultat de la Recherche. 40.
@@ -652,3 +664,112 @@ fil-oublie = Its past states are erased.
 
 # Après le marquage privé. 80.
 fil-prive-fait = Its past states are erased. It is no longer followed.
+
+### Captures (AUD-007 à AUD-010)
+
+# Titre du menu ouvert par Impr. 34.
+prise-titre = Take a picture
+
+# Titre du menu. La touche se nomme comme sur le clavier. 34.
+prise-titre-film = Record. Print Screen stops.
+
+# Menu. Suit « Prendre une image » ou « Filmer ». 34.
+prise-ecran = The whole screen
+
+# Menu, quand il y a plusieurs écrans. $nom : celui du câble, HDMI-A-1. 34.
+prise-ecran-nom = Screen { $nom }
+
+# Menu. 34.
+prise-zone = An area
+
+# Menu. $titre : le titre de la fenêtre. 60.
+prise-fenetre = Window: { $titre }
+
+# Menu : passer aux films. Rien n'est encore filmé. 34.
+prise-filmer = Record instead
+
+# Menu : revenir aux images. 34.
+prise-photo = Take a picture instead
+
+# Sous la zone. Les flèches la déplacent. 70.
+prise-zone-place = Arrows: move. Tab: resize. Enter: take.
+
+# Sous la zone. Les flèches changent sa taille. 70.
+prise-zone-taille = Arrows: resize. Tab: move. Enter: take.
+
+# Marque de la Barre, pendant un film. La toucher arrête. 20.
+prise-arreter = Stop recording
+
+# Annonce. 50.
+prise-rangee = Picture saved in Pictures
+
+# Sous l'annonce. La toucher ouvre l'image. 70.
+prise-rangee-dit = It is also in the clipboard. Touch here to open it.
+
+# Annonce. 50.
+prise-film-range = Recording saved in Pictures
+
+# Sous l'annonce. 70.
+prise-film-dit = It has no sound. Touch here to open it.
+
+# Annonce. 50.
+prise-ratee = The screen could not be taken
+
+# Sous l'annonce. 70.
+prise-ratee-dit = Nothing was saved. Try again with Print Screen.
+
+# Nom de fichier, sans son genre. $quand : 2026-12-26 18.30.12.
+prise-fichier = Screenshot { $quand }
+
+# Nom de fichier, sans son genre. $quand : 2026-12-26 18.30.12.
+prise-fichier-film = Recording { $quand }
+
+# Une ligne de « Ce qui sort », après le nom de l'application. 40.
+partage-ecran = is showing your screen
+
+# Bouton. 20.
+partage-arreter = Stop
+
+# Ce qui vient de se passer. 60.
+partage-fini = Your screen is no longer shown
+
+# L'arrêt a échoué. Fermer l'application y met fin. 70.
+partage-tenu = Sharing continues. Close the app to stop it.
+
+### Copies (SAI-010)
+
+# Titre du Tiroir. 34.
+copies-titre = Copies
+
+# Sous le titre. 70.
+copies-sous = Locking the screen erases them. Nothing is written to disk.
+
+# Sous le titre, historique éteint. 70.
+copies-eteint-dit = Settings turn it on, on the Keyboard page.
+
+# À la place de la liste. 60.
+copies-eteint = History is off
+
+# À la place de la liste. 60.
+copies-vide = No copies yet
+
+# Bouton : remettre dans le presse-papiers. 20.
+copies-reprendre = Copy
+
+# Bouton : retirer cette copie. 20.
+copies-oublier = Forget
+
+# Bouton : vider la liste. 20.
+copies-tout-oublier = Forget all
+
+# Ce qui vient de se passer. 60.
+copies-reprise = Copied. Ctrl+V pastes it.
+
+# Ce qui vient de se passer. 60.
+copies-ratee = The copy did not come back
+
+# Ce qui vient de se passer. 60.
+copies-oubliees = Everything is forgotten
+
+# Une ligne de la liste des raccourcis. 40.
+rac-copies = Open the copy history

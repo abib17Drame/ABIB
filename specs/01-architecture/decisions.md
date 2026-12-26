@@ -459,6 +459,42 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 
 Écarté : attendre sans fin la fenêtre qui demande d'enregistrer. Une machine rangée dans un sac doit s'éteindre, ou dire pourquoi elle ne le fait pas. Coût accepté : une demande abandonnée se refait. On change d'avis si une application courante met plus de 10 s à écrire un document sain.
 
+## ADR-051 : la Barre prend l'écran, le portail le lit, GStreamer l'écrit
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+`Impr` ouvre un menu de la Barre : écran, zone, fenêtre, image ou film. L'outil de COSMIC ne convenait pas. Il fige l'écran avant d'ouvrir son dialogue, donc avec la Barre et les avis dedans (AUD-008). Sa zone ne se règle pas au clavier, et il ne filme pas (AUD-007).
+
+**Lecture.** La Barre demande la source au portail de COSMIC, par l'interface `org.freedesktop.impl.portal.ScreenCast`. Elle lui rend un choix déjà fait, donc sans dialogue. Le geste de la personne est `Impr`, puis Entrée. Une application isolée n'a pas cette voie : elle passe par le portail public, qui demande.
+
+**Écriture.** `gst-launch-1.0` range une image PNG, ou un film VP8 dans WebM (AUD-012). Le film tourne dans son unité, `abib-film.service`, avec sa propre limite de mémoire. Il est muet.
+
+**La Barre se cache** 250 ms avant, et pendant tout un film de l'écran ou d'une zone. `Impr` arrête le film. La souris au bord de l'écran fait revenir la Barre, qui porte « Arrêter le film » : c'est la demande que prévoit AUD-008. Pour une fenêtre filmée, la Barre reste et porte la marque.
+
+**Partages.** L'onglet « Ce qui sort » lit les sessions ouvertes chez le portail et nomme l'application. « Arrêter » ferme la session. Le portail oublie alors la session, mais son flux continue : vu le 26 décembre 2026, 156 images de plus en sept secondes. La Barre retire donc le flux de PipeWire, puis vérifie qu'il est parti avant de dire « Ton écran n'est plus montré ». Rien ne relie un flux à sa session. Si deux partages tournent et que le portail en laisse un de trop, « Arrêter » les arrête tous les deux.
+
+**Secrets (AUD-010).** Un fichier de `$XDG_RUNTIME_DIR` existe tant que l'écran est pris, filmé ou partagé. Les Réglages retirent alors le mot de passe du Wi-Fi et son carré, en 100 ms au plus. Limite : quand une autre application commence un partage, les premières images peuvent encore les contenir. Une image prise par une application, avec l'accord de la personne, aussi.
+
+Écarté : écrire un outil de capture entier (C5, C11). Coût accepté : la Barre dépend du format privé de `restore_data`, « COSMIC » version 1. S'il change, le dialogue du portail s'ouvre à la place. On change d'avis si COSMIC sait cacher ses surfaces au moment de prendre l'écran.
+
+## ADR-052 : le clavier à l'écran est celui de COSMIC, avec ses limites
+
+**Choix.** `cosmic-osk` 1.12 est installé (SAI-008). Une unité le lance si la machine a un écran tactile, ou si la personne le demande dans les Réglages. Un seul réglage d'origine change : il apparaît quand un champ attend du texte.
+
+**Limites connues.** Il apparaît à l'arrivée dans un champ, que ce soit au doigt, à la souris ou au clavier. Il ne connaît pas l'appui long : les accents viennent des touches de l'agencement choisi, d'AltGr et des touches mortes. Une touche tenue ne se répète pas. La partie « accents par appui long » de SAI-008 n'est donc pas tenue.
+
+Écarté : écrire un clavier à l'écran (C5, C11). On change d'avis si l'amont refuse l'appui long, ou si un essai sur une vraie tablette montre que l'on ne peut pas écrire le français.
+
+## ADR-053 : l'historique des copies vit dans la Barre, et la saisie complexe dans Fcitx
+
+**Historique (SAI-010).** Il est éteint d'origine. Allumé, la Barre garde les vingt derniers textes copiés, en mémoire seulement. `wl-paste --watch` les lui donne. Ce qu'un gestionnaire de mots de passe marque comme secret, par `x-kde-passwordManagerHint` ou l'état `sensitive` de `wl-paste`, n'entre jamais. Tout s'efface au verrouillage, à l'extinction du réglage et à la fin de la session.
+
+**Limite.** Un gestionnaire qui ne marque pas ses copies n'est pas reconnu : son mot de passe entre dans la liste. « Oublier » le retire.
+
+**Saisie complexe (SAI-007).** Fcitx 5 avec Mozc et Pinyin entre dans l'image, éteint d'origine. Il parle au compositeur, qui parle aux applications par `text-input-v3`. Une application Flatpak n'a donc rien à régler. Une application qui ignore ce protocole, comme beaucoup d'applications X11, ne reçoit pas les signes composés.
+
+**Dépendances.** `fcitx5`, `fcitx5-chinese-addons` et `fcitx5-mozc`, de Fedora. Écarté : IBus, que COSMIC ne pilote pas par `input-method-v2` (non vérifié sur l'image).
+
 ## ADR-055 : la lumière chaude attend l'amont, et le soir s'assombrit
 
 Date : 26 décembre 2026. Statut : décidé par délégation.

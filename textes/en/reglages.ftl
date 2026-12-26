@@ -189,6 +189,42 @@ r-repetition = Key repeat
 # Search words, never shown.
 m-repetition = speed delay key
 
+# Nom d'un réglage. Il apparaît quand un champ attend du texte. 40.
+r-clavier-ecran = On-screen keyboard
+
+# Mots de recherche, jamais montrés.
+m-clavier-ecran = touch virtual osk tablet
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-tactile = If the screen is touch
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-toujours = Always
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-jamais = Never
+
+# Nom d'un réglage : composer des signes que le clavier n'a pas. Ctrl+Espace bascule. 40.
+r-saisie-complexe = Japanese or Chinese
+
+# Mots de recherche, jamais montrés.
+m-saisie-complexe = fcitx input method mozc pinyin kana ime
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-aucune = No
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-japonais = Japanese
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-chinois = Chinese
+
+# Nom d'un réglage. Super+V l'ouvre. Éteint d'origine. 40.
+r-copies = Clipboard history
+
+# Mots de recherche, jamais montrés.
+m-copies = copy paste copies super v password
+
 # Setting name. 40.
 r-tapoter = Tap to click
 

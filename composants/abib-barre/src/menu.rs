@@ -20,6 +20,10 @@ pub enum Geste {
     Reglages,
     /// Un réglage pour un moment : son rang dans `MOMENTS`.
     Moment(usize),
+    /// Une image, ou un film.
+    Prendre(crate::prise::Cible, bool),
+    /// Passer des images aux films, et retour.
+    Filmer(bool),
     /// Éteindre ou redémarrer sans attendre celles qui restent.
     FinirQuandMeme,
     /// Ne pas éteindre.
@@ -84,6 +88,9 @@ impl Bureau {
             self.arret.abandonner();
             return self.suivre_l_arret(Suite::Finir(quoi));
         }
+        if let Geste::Filmer(film) = geste {
+            return self.menu_de_prise(film);
+        }
         self.barre.refermer();
         let suite = match geste {
             Geste::Montrer(i) => {
@@ -110,9 +117,10 @@ impl Bureau {
             }
             Geste::Cote => self.changer_de_cote(),
             Geste::Reglages => self.ouvrir_reglages(),
+            Geste::Prendre(cible, film) => self.prendre(cible, film),
             Geste::Moment(i) => self.choisir_moment(i),
             // Refermer le menu a déjà oublié la demande.
-            Geste::FinirQuandMeme | Geste::Rester => Task::none(),
+            Geste::FinirQuandMeme | Geste::Rester | Geste::Filmer(_) => Task::none(),
         };
         Task::batch([self.accorder(), suite])
     }

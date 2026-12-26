@@ -22,6 +22,8 @@ const PLACE: f64 = 54.0;
 /// Largeur sous laquelle une icône ne se reconnaît plus.
 const PLACE_MIN: f64 = 32.0;
 const DEBUT: f64 = 64.0;
+/// L'épaisseur du bord qui fait revenir la Barre cachée.
+const BORD: f64 = 2.0;
 pub const ETATS: f64 = 146.0;
 const LARGEUR_RECHERCHE: f64 = 640.0;
 /// La plus petite largeur et la hauteur en plus quand un avis arrive.
@@ -71,6 +73,8 @@ pub enum Zone {
     Rangee(usize),
     Acte(usize),
     Onglet(Onglet),
+    /// Arrêter le film de l'écran.
+    Film,
     Annonce,
     FermerAnnonce,
     /// Dans un volet, entre ses éléments.
@@ -130,6 +134,10 @@ pub struct Barre {
     pub web: bool,
     pub tiroir: Tiroir,
     pub signes: Signes,
+    /// Rien ne se dessine : l'écran est en train d'être pris (AUD-008).
+    pub cachee: bool,
+    /// La personne filme son écran.
+    pub film: bool,
     pub annonce: Option<Annonce>,
     /// 0 cachée, 100 montrée.
     pub vue_annonce: Mobile,
@@ -215,6 +223,8 @@ impl Barre {
             web: false,
             tiroir: Tiroir::nouveau(chrono::Local::now().date_naive(), largeur_nom),
             signes: Signes::default(),
+            cachee: false,
+            film: false,
             annonce: None,
             vue_annonce: Mobile::pose(0.0, Ressort::Souple),
             soufre: Coulee::pose(DEBUT, DEBUT),
@@ -234,10 +244,17 @@ impl Barre {
     }
 
     /// Les marques à gauche du réseau : le mot, l'onglet qu'il ouvre, et si des données sortent.
-    pub fn marques(&self) -> Vec<(String, Onglet, bool)> {
+    pub fn marques(&self) -> Vec<(String, Zone, bool)> {
         let s = &self.signes;
         let textes = crate::services::textes();
-        let mut tout: Vec<_> = s.captures.iter().map(|c| (c.clone(), Onglet::Sort, true)).collect();
+        let mut tout = Vec::new();
+        let mut captures = s.captures.clone();
+        if self.film {
+            tout.push((textes.dire("prise-arreter", &[]), Zone::Film, true));
+            let deja = textes.dire("capture-ecran", &[]);
+            captures.retain(|c| *c != deja);
+        }
+        tout.extend(captures.into_iter().map(|c| (c, Zone::Onglet(Onglet::Sort), true)));
         for (nom, octets) in &s.envois {
             let nom = match nom.as_str() {
                 "systeme" => textes.dire("sort-systeme", &[]),
@@ -248,16 +265,16 @@ impl Barre {
                     .map_or(id, |a| &a.nom)
                     .to_owned(),
             };
-            tout.push((format!("↗ {nom} {}", textes.taille(*octets)), Onglet::Sort, true));
+            tout.push((format!("↗ {nom} {}", textes.taille(*octets)), Zone::Onglet(Onglet::Sort), true));
         }
         if s.temoin_arrete {
-            tout.push((textes.dire("sort-arrete-court", &[]), Onglet::Sort, false));
+            tout.push((textes.dire("sort-arrete-court", &[]), Zone::Onglet(Onglet::Sort), false));
         }
         if s.echeances > 0 {
-            tout.push((format!("╱╱ {}", s.echeances), Onglet::Echeances, false));
+            tout.push((format!("╱╱ {}", s.echeances), Zone::Onglet(Onglet::Echeances), false));
         }
         if s.avis > 0 {
-            tout.push((format!("● {}", s.avis), Onglet::Avis, false));
+            tout.push((format!("● {}", s.avis), Zone::Onglet(Onglet::Avis), false));
         }
         tout
     }
@@ -668,6 +685,15 @@ impl Barre {
         ((self.ecran - l) / 2.0, self.sommet(h), l, h)
     }
 
+    /// Ce qui reçoit la souris. Cachée, la Barre garde le bord de l'écran : le toucher la fait revenir.
+    pub fn sensible(&self) -> (f64, f64, f64, f64) {
+        if self.cachee {
+            let y = if self.en_haut { 0.0 } else { f64::from(HAUTEUR_SURFACE) - BORD };
+            return (0.0, y, self.ecran, BORD);
+        }
+        self.cadre_vise()
+    }
+
     pub fn zone(&self, x: f64, y: f64) -> Option<Zone> {
         let (gauche, haut, l, h) = self.cadre();
         let (x, y) = (x - gauche, y - haut);
@@ -704,10 +730,10 @@ impl Barre {
             return Some(Zone::Suite);
         }
         let mut marque = l - self.etats() + 8.0;
-        for (mot, onglet, _) in self.marques() {
+        for (mot, zone, _) in self.marques() {
             let suite = marque + self.largeur_marque(&mot);
             if (marque..suite).contains(&x) {
-                return Some(Zone::Onglet(onglet));
+                return Some(zone);
             }
             marque = suite;
         }

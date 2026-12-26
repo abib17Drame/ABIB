@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Applique les réglages de la saisie sans rouvrir la session
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --user --no-block restart abib-clavier-ecran.service abib-saisie-complexe.service
+ExecStart=-/usr/libexec/abib-barre copies-relire
+MemoryHigh=40M
+SystemCallArchitectures=native

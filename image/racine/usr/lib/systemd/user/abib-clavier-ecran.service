@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Clavier à l'écran (SAI-008)
+PartOf=graphical-session.target
+After=abib-compositeur.service
+
+[Service]
+# Sans écran tactile ni demande, il s'arrête aussitôt et ne coûte rien.
+ExecStart=/usr/libexec/abib-clavier-ecran
+Slice=session.slice
+Restart=on-failure
+RestartSec=1
+MemoryHigh=150M
+LockPersonality=yes
+SystemCallArchitectures=native
