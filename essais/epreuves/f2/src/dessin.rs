@@ -353,13 +353,24 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         let (x, y, l, h) = self.barre.cadre();
         let (x, y, l, h) = (px(x), px(y), px(l), px(h));
         let rayon = f32::from(Rayon::Barre.px());
-        // L'ombre : des contours de plus en plus larges et de plus en plus pâles.
-        for i in 0..11_u8 {
-            let e = f32::from(i);
-            cadre.fill(
-                &arrondi(x - e, y - e + 5.0, l + e * 2.0, h + e * 2.0, rayon + e),
-                teinte(p.sur_ici, 0.026),
-            );
+        // L'ombre : des anneaux, plus pâles en s'éloignant. Rien sous la Barre : empiler des aires pleines
+        // repeignait douze fois la surface à chaque image.
+        for i in 0..8_i16 {
+            let e = f32::from(i) * 2.0 - 5.0;
+            let opacite = 1.0 - (1.0 - 0.026_f32).powf((10.0 - e).min(11.0));
+            let anneau = Path::new(|c| {
+                for bord in [e + 1.0, e - 1.0] {
+                    let (l, h) = (l + bord * 2.0, h + bord * 2.0);
+                    c.rounded_rectangle(
+                        Point::new(x - bord, y - bord + 5.0),
+                        Size::new(l, h),
+                        (rayon + bord).into(),
+                    );
+                }
+            });
+            let fond =
+                canvas::Fill { style: teinte(p.sur_ici, opacite).into(), rule: canvas::fill::Rule::EvenOdd };
+            cadre.fill(&anneau, fond);
         }
         let laque = Linear::new(Point::new(0.0, y), Point::new(0.0, y + h))
             .add_stop(0.0, teinte(p.barre_forme, 1.0))

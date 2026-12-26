@@ -17,6 +17,8 @@ const CHAMP: NodeId = NodeId(3);
 const FRAPPE: NodeId = NodeId(4);
 const LISTE: NodeId = NodeId(5);
 const ANNONCE: NodeId = NodeId(6);
+const SUITE: NodeId = NodeId(7);
+const ETAT: NodeId = NodeId(8);
 const PLACES: u64 = 1_000;
 const LIGNES: u64 = 1_000_000;
 
@@ -46,8 +48,9 @@ fn champ(requete: &str) -> [(NodeId, Node); 2] {
     [(CHAMP, champ), (FRAPPE, frappe)]
 }
 
+/// `etat` : heure, réseau et batterie, tels que la Barre les montre.
 /// `parcouru` : la personne a bougé dans la liste, le choix se lit à la place du champ.
-pub fn arbre(barre: &Barre, parcouru: bool) -> TreeUpdate {
+pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
     let nom = |i: usize| barre.applications[i].nom.as_str();
     let mut noeuds = Vec::new();
     let mut racine = Node::new(Role::Window);
@@ -71,6 +74,14 @@ pub fn arbre(barre: &Barre, parcouru: bool) -> TreeUpdate {
                 enfants.push(numero(PLACES, place.application));
                 noeuds.push((numero(PLACES, place.application), noeud));
             }
+            if barre.reste > 0 {
+                enfants.push(SUITE);
+                noeuds.push((SUITE, bouton(&format!("{} applications de plus", barre.reste))));
+            }
+            let mut noeud = Node::new(Role::Status);
+            noeud.set_label(etat);
+            enfants.push(ETAT);
+            noeuds.push((ETAT, noeud));
             racine.set_children(enfants);
             RACINE
         }
@@ -111,6 +122,9 @@ pub fn arbre(barre: &Barre, parcouru: bool) -> TreeUpdate {
 pub fn zone(barre: &Barre, cible: NodeId) -> Option<Zone> {
     if cible == CRAN {
         return Some(Zone::Cran);
+    }
+    if cible == SUITE {
+        return Some(Zone::Suite);
     }
     barre
         .places
@@ -172,7 +186,7 @@ mod essais {
     fn chaque_enfant_annonce_existe_et_porte_un_nom() {
         let mut b = barre();
         for _ in 0..2 {
-            let a = arbre(&b, false);
+            let a = arbre(&b, "14:02", false);
             for (_, noeud) in &a.nodes {
                 for enfant in noeud.children() {
                     trouver(&a, *enfant);
@@ -189,11 +203,11 @@ mod essais {
         let mut b = barre();
         b.basculer();
         b.taper("ré");
-        let a = arbre(&b, false);
+        let a = arbre(&b, "14:02", false);
         assert_eq!(a.focus, CHAMP);
         assert_eq!(trouver(&a, FRAPPE).value(), Some("ré"));
         assert_eq!(trouver(&a, FRAPPE).character_lengths(), &[1, 2]);
         assert_eq!(trouver(&a, ANNONCE).label(), Some("Un résultat, Réglages"));
-        assert_eq!(zone(&b, arbre(&b, true).focus), Some(Zone::Ligne(0)));
+        assert_eq!(zone(&b, arbre(&b, "14:02", true).focus), Some(Zone::Ligne(0)));
     }
 }

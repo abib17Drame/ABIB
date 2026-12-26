@@ -49,6 +49,7 @@ pub struct Place {
     pub appui: Mobile,
     pub leve: Mobile,
     pub fenetres: usize,
+    pub epinglee: bool,
 }
 
 #[derive(Debug)]
@@ -97,6 +98,13 @@ pub fn plier(texte: &str) -> String {
         .collect()
 }
 
+impl Place {
+    /// Ouverte sans être épinglée, puis fermée : elle se replie et disparaît.
+    fn partante(&self) -> bool {
+        !self.epinglee && self.fenetres == 0
+    }
+}
+
 impl Barre {
     pub fn nouvelle(
         applications: Vec<Application>,
@@ -111,6 +119,7 @@ impl Barre {
                 appui: Mobile::pose(100.0, Ressort::Vif),
                 leve: Mobile::pose(0.0, Ressort::Vif),
                 fenetres: 0,
+                epinglee: true,
             })
             .collect();
         let mut barre = Self {
@@ -149,7 +158,7 @@ impl Barre {
         let active = self.active.filter(|a| self.places.iter().any(|p| p.application == *a));
         let nom = active.map_or(0.0, |a| self.largeur_active(a));
         let nombre = |n: usize| f64::from(u32::try_from(n).unwrap_or(u32::MAX));
-        let autres = self.places.len() - usize::from(active.is_some());
+        let autres = self.places.iter().filter(|p| !p.partante()).count() - usize::from(active.is_some());
         let libre = self.ecran - 2.0 * f64::from(MARGE_BARRE) - DEBUT - ETATS - nom;
         // Les noms se resserrent d'abord, puis une dernière place dit combien manquent (BUR-006).
         let place = (libre / nombre(autres.max(1))).clamp(PLACE_MIN, PLACE);
@@ -166,7 +175,7 @@ impl Barre {
             let largeur = if Some(p.application) == active {
                 allume = Some((x, x + nom - 6.0));
                 nom
-            } else if montrables > 0 {
+            } else if montrables > 0 && !p.partante() {
                 montrables -= 1;
                 place
             } else {
@@ -296,6 +305,7 @@ impl Barre {
                     appui: Mobile::pose(100.0, Ressort::Vif),
                     leve: Mobile::pose(0.0, Ressort::Vif),
                     fenetres: 0,
+                    epinglee: false,
                 });
             }
         }
@@ -333,6 +343,7 @@ impl Barre {
             p.appui.avancer(ecoule);
             p.leve.avancer(ecoule);
         }
+        self.places.retain(|p| !(p.partante() && p.largeur.au_repos()));
         for l in &mut self.lignes {
             let reste = ecoule.saturating_sub(l.retard);
             l.retard = l.retard.saturating_sub(ecoule);
@@ -461,6 +472,20 @@ mod essais {
             let (x, y, l, _) = b.cadre();
             assert!(x >= 0.0 && y >= 0.0 && x + l <= b.ecran);
         }
+    }
+
+    #[test]
+    fn une_application_non_epinglee_rend_sa_place_en_se_fermant() {
+        let applications = ["Fichiers", "Terminal"]
+            .map(|n| Application { id: n.into(), nom: n.into(), cherche: String::new() })
+            .to_vec();
+        let mut b = Barre::nouvelle(applications, &[0], |_| 60.0);
+        b.fenetres(&[(1, 1)], Some(1));
+        poser(&mut b);
+        assert_eq!(b.places.len(), 2);
+        b.fenetres(&[], None);
+        poser(&mut b);
+        assert_eq!(b.places.iter().map(|p| p.application).collect::<Vec<_>>(), [0]);
     }
 
     #[test]

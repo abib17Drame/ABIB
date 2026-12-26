@@ -26,6 +26,19 @@ impl Etats {
         Self::depuis(Path::new("/sys/class"))
     }
 
+    pub fn en_mots(&self) -> String {
+        let reseau = match self.reseau {
+            Reseau::Fil => "réseau par câble",
+            Reseau::Sans => "réseau sans fil",
+            Reseau::Coupe => "réseau coupé",
+        };
+        match self.batterie {
+            None => reseau.to_owned(),
+            Some((n, true)) => format!("{reseau}, batterie {n}\u{a0}%, en charge"),
+            Some((n, false)) => format!("{reseau}, batterie {n}\u{a0}%"),
+        }
+    }
+
     fn depuis(racine: &Path) -> Self {
         let dossiers = |nom: &str| {
             read_dir(racine.join(nom)).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>()

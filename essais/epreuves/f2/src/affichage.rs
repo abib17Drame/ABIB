@@ -305,7 +305,8 @@ impl Bureau {
     fn dire_a_voix(&mut self) {
         let (barre, parcouru) = (&self.barre, self.parcouru);
         if let Some(lecteur) = &mut self.lecteur {
-            lecteur.update_if_active(|| acces::arbre(barre, parcouru));
+            let etat = format!("{}, {}", self.heure, self.etats.en_mots());
+            lecteur.update_if_active(|| acces::arbre(barre, &etat, parcouru));
             lecteur.update_window_focus_state(barre.mode == Mode::Recherche);
         }
     }
