@@ -163,9 +163,13 @@ def ecrans(m):
 
 
 def repos(m):
+    """BUR-009 : processeur au repos, et mémoire telle que systemd la compte pour l'unité de la Barre."""
     time.sleep(3)
-    calcul = "awk '{print $14+$15}' /proc/$(pgrep -x epreuve-f2)/stat"
-    code, sortie = m.executer(f"a=$({calcul}); sleep 20; b=$({calcul}); echo $((b-a)); grep VmRSS /proc/$(pgrep -x epreuve-f2)/status", 60)
+    calcul = "awk '{print $14+$15}' /proc/$p/stat"
+    code, sortie = m.executer(
+        f"p=$(pgrep -x epreuve-f2); a=$({calcul}); sleep 20; b=$({calcul}); echo processeur $((b-a)); "
+        "g=/sys/fs/cgroup$(cut -d: -f3 /proc/$p/cgroup); echo unité $g; echo MemoryCurrent $(($(cat $g/memory.current) / 1048576)) Mio; "
+        "grep -E '^(anon|file|shmem|kernel) ' $g/memory.stat; grep -E 'VmRSS|RssAnon' /proc/$p/status", 60)
     etape("processeur au repos (centièmes de seconde sur 20 s) et mémoire", sortie if code == 0 else f"non mesuré : {sortie}")
 
 
