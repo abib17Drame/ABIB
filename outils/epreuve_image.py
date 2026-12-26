@@ -6,6 +6,7 @@
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -85,10 +86,10 @@ def bilan(m):
         "secure boot": "mokutil --sb-state 2>&1 || bootctl status 2>/dev/null | grep -i 'secure boot'",
         "selinux": "getenforce", "unités en échec": "systemctl --failed --no-legend --plain",
         "ports à l'écoute": "ss -Hltnup | grep -vE '127\\.0\\.0|\\[::1\\]'", "mémoire (Mio)": "free -m | awk '/Mem/{print $3}'",
-        "taille de /usr": "du -shx /usr | cut -f1", "démarrage": "systemd-analyze | head -1", "zram": "zramctl --noheadings",
+        "place occupée": "df -h --output=used /sysroot | tail -1", "démarrage": "systemd-analyze | head -1", "zram": "zramctl --noheadings",
         "écran de connexion": "systemctl is-active cosmic-greeter", "bootc": "bootc status --format=json | head -c 1500",
     }.items():
-        etape(nom, m.executer(script)[1])
+        etape(nom, m.executer(f"timeout 60 bash -c {shlex.quote(script)}")[1])
 
 
 def mettre_a_jour(m, attendue):
