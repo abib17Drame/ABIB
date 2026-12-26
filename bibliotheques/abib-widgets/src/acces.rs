@@ -14,8 +14,9 @@ const RACINE: NodeId = NodeId(1);
 const ANNONCE: NodeId = NodeId(2);
 const FERMER: NodeId = NodeId(3);
 const MENU: NodeId = NodeId(4);
-const FRAPPE: NodeId = NodeId(5);
 const PIECES: u64 = 1_000;
+/// Le texte de chaque champ. Sans lui, un lecteur d'écran ne lit un champ que s'il a le clavier.
+const FRAPPES: u64 = 500_000;
 const OPTIONS: u64 = 1_000_000;
 
 fn numero(base: u64, i: usize) -> NodeId {
@@ -42,7 +43,7 @@ pub(crate) fn endroit(pieces: usize, noeud: NodeId) -> Option<Endroit> {
     apres(PIECES).filter(|i| *i < pieces).map(Endroit::Piece)
 }
 
-fn noeud<Q>(piece: &Piece<Q>, curseur: Option<usize>) -> Option<(Node, Option<Node>)> {
+fn noeud<Q>(piece: &Piece<Q>, texte: NodeId, curseur: Option<usize>) -> Option<(Node, Option<Node>)> {
     let role = match &piece.forme {
         Forme::Tete => Role::Heading,
         Forme::Texte { style: Style::Page | Style::Titre | Style::Section, .. } => Role::Heading,
@@ -70,7 +71,11 @@ fn noeud<Q>(piece: &Piece<Q>, curseur: Option<usize>) -> Option<(Node, Option<No
     let mut detail = piece.eteint.clone().unwrap_or_else(|| piece.detail.clone());
     match &piece.forme {
         Forme::Rubrique { ici, .. } => n.set_selected(*ici),
-        Forme::Choix { valeur, .. } => n.set_value(valeur.clone()),
+        Forme::Choix { valeur, .. } => {
+            n.set_value(valeur.clone());
+            // AT-SPI ne transmet pas la valeur d'une liste : elle se dit aussi dans la description.
+            detail = [valeur.as_str(), detail.as_str()].join(" ").trim().to_owned();
+        }
         Forme::Bascule { oui, .. } => n.set_toggled(Toggled::from(*oui)),
         Forme::Option { ici } => n.set_toggled(Toggled::from(*ici)),
         Forme::Curseur(part, mot) => {
@@ -84,18 +89,16 @@ fn noeud<Q>(piece: &Piece<Q>, curseur: Option<usize>) -> Option<(Node, Option<No
         Forme::Champ { valeur, secret, .. } => {
             let vu = if *secret { "•".repeat(valeur.chars().count()) } else { valeur.clone() };
             if let Some(rang) = curseur {
-                let fin = TextPosition { node: FRAPPE, character_index: rang };
+                let fin = TextPosition { node: texte, character_index: rang };
                 n.set_text_selection(TextSelection { anchor: fin, focus: fin });
-                n.set_children([FRAPPE]);
-                let mut f = Node::new(Role::TextRun);
-                f.set_character_lengths(
-                    vu.chars().map(|c| u8::try_from(c.len_utf8()).unwrap_or(4)).collect::<Vec<_>>(),
-                );
-                f.set_value(vu);
-                frappe = Some(f);
-            } else {
-                n.set_value(vu);
             }
+            n.set_children([texte]);
+            let mut f = Node::new(Role::TextRun);
+            f.set_character_lengths(
+                vu.chars().map(|c| u8::try_from(c.len_utf8()).unwrap_or(4)).collect::<Vec<_>>(),
+            );
+            f.set_value(vu);
+            frappe = Some(f);
         }
         Forme::Rangee { droite, ici } => {
             n.set_selected(*ici);
@@ -125,13 +128,14 @@ pub(crate) fn arbre<F: Fenetre>(vue: &Vue<F>, annonce: &str) -> TreeUpdate {
     let mut tenu = RACINE;
     for (i, piece) in vue.pieces.iter().enumerate() {
         let ici = piece.quoi.is_some() && piece.quoi == vue.tenue;
-        let Some((n, frappe)) = noeud(piece, ici.then_some(vue.curseur)) else { continue };
+        let texte = numero(FRAPPES, i);
+        let Some((n, frappe)) = noeud(piece, texte, ici.then_some(vue.curseur)) else { continue };
         let id = numero(PIECES, i);
         if ici {
             tenu = id;
         }
         if let Some(frappe) = frappe {
-            noeuds.push((FRAPPE, frappe));
+            noeuds.push((texte, frappe));
         }
         enfants.push(id);
         noeuds.push((id, n));
@@ -207,4 +211,28 @@ impl<F> DeactivationHandler for Relais<F> {
 
 pub(crate) fn brancher(dire: impl FnMut(DuLecteur) + Clone + Send + 'static) -> Adapter {
     Adapter::new(Relais(dire.clone()), Relais(dire), Relais(()))
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use crate::page::Page;
+
+    /// La phrase du disque se relit sans avoir le clavier dans son champ (C8, CHI-006).
+    #[test]
+    fn un_champ_sans_clavier_donne_son_texte() {
+        let mut page = Page::nouvelle(440.0, |_, _| 10.0);
+        page.champ("Phrase", "adresse vertu été", "", false, ());
+        page.champ("Mot de passe", "abc", "", true, ());
+        let lus: Vec<_> = page
+            .pieces
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| noeud(p, numero(FRAPPES, i), None))
+            .filter_map(|(n, frappe)| Some((n, frappe?)))
+            .collect();
+        let textes: Vec<_> = lus.iter().map(|(_, f)| f.value().unwrap_or_default()).collect();
+        assert_eq!(textes, ["adresse vertu été", "•••"]);
+        assert!(lus.iter().all(|(n, _)| n.children().len() == 1 && n.text_selection().is_none()));
+    }
 }
