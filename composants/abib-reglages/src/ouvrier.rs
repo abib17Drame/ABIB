@@ -16,7 +16,7 @@ use crate::ecran::{self, Affichage};
 use crate::machine;
 use crate::reglages::Message;
 use crate::services::{Provisoire, Reseau, Secret, Services, Version};
-use crate::{aide, copies, textes};
+use crate::{aide, copies, flatpak, textes};
 
 /// REG-007 : un changement fait ailleurs se voit en moins d'une seconde.
 const RELECTURE: Duration = Duration::from_millis(900);
@@ -36,6 +36,8 @@ pub(crate) struct Etat {
     pub(crate) regles_avis: Vec<(String, String)>,
     /// Clé, nom, octets du jour, coupée.
     pub(crate) temoin: Option<Vec<Application>>,
+    /// Les applications ouvertes, la plus lourde d'abord.
+    pub(crate) ouvertes: Vec<flatpak::Ouverte>,
     pub(crate) version: Option<Result<Version, String>>,
     pub(crate) progression: Option<u8>,
     pub(crate) place: Option<(u64, u64)>,
@@ -121,7 +123,10 @@ impl Etat {
                 }
                 self.regles_avis = services.regles_avis().unwrap_or_default();
             }
-            Rubrique::Applications => self.temoin = services.applications().ok(),
+            Rubrique::Applications => {
+                self.temoin = services.applications().ok();
+                self.ouvertes = flatpak::ouvertes();
+            }
             Rubrique::Versions => {
                 self.version = Some(services.version());
                 if !matches!(&self.version, Some(Ok(v)) if v.etape == "telechargement") {

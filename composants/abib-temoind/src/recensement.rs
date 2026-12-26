@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, Reader, WatchFlags};
 use rustix::io::Errno;
 
-use crate::domaine::{Application, SYSTEME, identifiant, situer};
+use crate::domaine::{Application, SYSTEME, situer};
 
 #[derive(Debug)]
 pub(crate) struct Recensement {
@@ -72,7 +72,7 @@ impl Recensement {
         }
         let cle = if application {
             // Une unité vide n'a pas encore de programme : elle sera reconnue à son premier paquet.
-            match identifiant(unite) {
+            match abib_machine::application_de(unite) {
                 Some(cle) => cle,
                 None if unite.starts_with("run-") => programme(dossier)?,
                 None => SYSTEME.into(),

@@ -327,6 +327,39 @@ impl Reglage {
     }
 }
 
+/// `\x2d` vaut un tiret dans un nom d'unité.
+fn deplier(nom: &str) -> String {
+    let (mut sortie, mut reste) = (Vec::new(), nom.as_bytes());
+    while let Some((premier, suite)) = reste.split_first() {
+        let code = suite.strip_prefix(b"x").and_then(|s| s.first_chunk::<2>()).filter(|_| *premier == b'\\');
+        let octet = code.and_then(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok());
+        sortie.push(octet.unwrap_or(*premier));
+        reste = if octet.is_some() { suite.get(3..).unwrap_or_default() } else { suite };
+    }
+    String::from_utf8_lossy(&sortie).into_owned()
+}
+
+/// L'identifiant d'application dans un nom d'unité, selon la convention de systemd et de freedesktop :
+/// `app[-lanceur]-ID-HASARD.scope`, `app[-lanceur]-ID@HASARD.service`, et la tranche de chaque modèle.
+pub fn application_de(unite: &str) -> Option<String> {
+    let (nom, genre) = unite.rsplit_once('.')?;
+    let nom = match genre {
+        "slice" => deplier(nom.strip_prefix("app-")?),
+        "service" => deplier(nom.split_once('@').map_or(nom, |(avant, _)| avant)),
+        "scope" => deplier(nom.rsplit_once('-')?.0),
+        _ => return None,
+    };
+    let nom = if let Some(suite) = nom.strip_prefix("dbus-:") {
+        // Lancée par le bus : `dbus-:1.2-org.exemple.App`.
+        suite.split_once('-')?.1
+    } else {
+        nom.strip_prefix("app-")?
+    };
+    // Le lanceur précède l'identifiant : `flatpak-org.mozilla.firefox`, `cosmic-org.gnome.Loupe`.
+    let nom = ["flatpak-", "cosmic-", "gnome-"].iter().find_map(|l| nom.strip_prefix(l)).unwrap_or(nom);
+    (!nom.is_empty()).then(|| nom.to_owned())
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;

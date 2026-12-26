@@ -99,7 +99,9 @@ fn bouton(textes: &Textes, cause: &Cause) -> String {
         "aide" | "fermer" => format!("action-{}", cause.action),
         action => format!("action-{action}-{}", cause.cible.split('=').next().unwrap_or_default()),
     };
-    let nom = domaine::application(&cause.cible).map(|a| releve::Monde::nom(&Local, &a)).unwrap_or_default();
+    let nom = abib_machine::application_de(&cause.cible)
+        .map(|a| releve::Monde::nom(&Local, &a))
+        .unwrap_or_default();
     textes.dire(&cle, &[("cible", nom.into())])
 }
 

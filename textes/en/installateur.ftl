@@ -266,3 +266,12 @@ refus-support-abime = This USB key is damaged. Nothing was written. Make it agai
 
 # L'installation s'est arrêtée. 160.
 rate-installation = The installation stopped. The chosen disk is not usable. You can start again from here.
+
+# Titre. 40.
+avant-titre = Save these first
+
+# Explication. 140.
+avant-note = If this computer has been used, tick what is done. Nothing is touched yet.
+
+# Bouton. 24.
+avant-suite = Choose the disk

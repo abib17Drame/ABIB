@@ -13,6 +13,13 @@ use crate::reglages::Message;
 
 abib_textes::textes!("migration");
 
+/// L'installateur choisit sa langue avant le système.
+pub(crate) fn textes_en(langue: abib_textes::Langue) -> abib_textes::Textes {
+    let (fr, en) =
+        (include_str!("../../../textes/fr/migration.ftl"), include_str!("../../../textes/en/migration.ftl"));
+    abib_textes::Textes::nouveau(langue, fr, en)
+}
+
 const GENRES: [(Genre, &str); 6] = [
     (Genre::Documents, "genre-documents"),
     (Genre::Images, "genre-images"),
@@ -402,6 +409,7 @@ impl Reprise {
             Quoi::Compte(i) => {
                 if let Some(compte) = self.comptes.get(i).cloned() {
                     self.choisir(compte, voix);
+                    return Suite::Tenir(Quoi::Genre(0));
                 }
             }
             Quoi::Genre(i) => {
@@ -449,6 +457,8 @@ impl Reprise {
                     self.mot = dire("disques-absents");
                 }
                 self.volumes = Some(volumes.unwrap_or_default());
+                let vide = self.volumes.as_ref().is_none_or(Vec::is_empty);
+                return Suite::Tenir(if vide { Quoi::Commencer } else { Quoi::Volume(0) });
             }
             Reponse::Ouvert(comptes, objet) => {
                 self.monte = Some(objet);
@@ -458,9 +468,17 @@ impl Reprise {
                 if let [seul] = self.comptes.as_slice() {
                     let seul = seul.clone();
                     self.choisir(seul, voix);
+                    return Suite::Tenir(Quoi::Genre(0));
                 }
+                return Suite::Tenir(if self.comptes.is_empty() { Quoi::Fermer } else { Quoi::Compte(0) });
             }
-            Reponse::Pesee(poids) => self.poids = poids,
+            Reponse::Pesee(poids) => {
+                // Un dossier vide n'est pas un choix.
+                let mut pleins = poids.iter().map(|(n, _)| *n > 0);
+                self.choix.retain(|_| pleins.next().unwrap_or(true));
+                self.poids = poids.into_iter().filter(|(n, _)| *n > 0).collect();
+                return Suite::Tenir(if self.choix.is_empty() { Quoi::Fermer } else { Quoi::Genre(0) });
+            }
             Reponse::Avance(fichiers, octets) => self.lus = (fichiers, octets),
             Reponse::Fini(bilan) => {
                 self.bilan = bilan;
@@ -473,6 +491,9 @@ impl Reprise {
                 if self.vue == Vue::Copie {
                     self.vue = Vue::Choix;
                     return Suite::Tenir(Quoi::Copier);
+                }
+                if self.vue == Vue::Cle {
+                    return Suite::Tenir(Quoi::Cle);
                 }
             }
         }

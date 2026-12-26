@@ -22,3 +22,4 @@ enable abib-temoind.service
 enable abib-accueil.socket
 enable abib-secours.socket
 enable abib-entree-secours.service
+enable abib-applications-origine.service

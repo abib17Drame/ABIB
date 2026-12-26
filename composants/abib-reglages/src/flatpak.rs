@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Les applications installées : ce qu'elles peuvent faire, ce qu'une mise à jour demande en plus, leur retrait (APP, ISO).
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Un accès technique : `sockets=x11`, `filesystems=home`, `talk=org.exemple.Nom`.
+pub(crate) type Acces = String;
+pub(crate) type Permissions = BTreeSet<Acces>;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Application {
+    pub(crate) id: String,
+    pub(crate) nom: String,
+    pub(crate) version: String,
+    pub(crate) taille: u64,
+    /// Installée pour ce compte seul.
+    pub(crate) a_soi: bool,
+    /// Pourquoi l'éditeur l'a arrêtée (APP-006).
+    pub(crate) finie: Option<String>,
+    pub(crate) acces: Permissions,
+    /// Retirés par la personne.
+    pub(crate) retires: Permissions,
+    /// Ce que la nouvelle version demande en plus et attend (APP-003).
+    pub(crate) en_plus: Permissions,
+    pub(crate) donnees: u64,
+}
+
+/// Du plus grave au moins grave. Le début de l'accès, puis la clé de sa phrase (ISO-002, ISO-010).
+const PHRASES: [(&str, &str); 21] = [
+    ("talk=org.freedesktop.Flatpak", "acces-hors-bac"),
+    ("sockets=session-bus", "acces-session"),
+    ("sockets=system-bus", "acces-systeme"),
+    ("filesystems=host", "acces-tout"),
+    ("filesystems=home", "acces-dossiers"),
+    ("devices=all", "acces-appareils"),
+    ("devices=input", "acces-manettes"),
+    ("sockets=x11", "acces-x11"),
+    ("sockets=pulseaudio", "acces-micro"),
+    ("talk=org.freedesktop.secrets", "acces-mots-de-passe"),
+    ("filesystems=xdg-documents", "acces-documents"),
+    ("filesystems=xdg-pictures", "acces-images"),
+    ("filesystems=xdg-download", "acces-telechargements"),
+    ("filesystems=xdg-music", "acces-musique"),
+    ("filesystems=xdg-videos", "acces-videos"),
+    ("filesystems=xdg-desktop", "acces-bureau"),
+    ("filesystems=/run/media", "acces-cles"),
+    ("filesystems=/media", "acces-cles"),
+    ("shared=network", "acces-internet"),
+    ("sockets=cups", "acces-imprimantes"),
+    ("sockets=ssh-auth", "acces-ssh"),
+];
+/// Les cinq premiers : ils sautent aux yeux dans la fiche.
+const GRAVES: usize = 9;
+
+/// Le rang et la clé de la phrase. `None` : rien à dire à une personne (Wayland, carte graphique).
+pub(crate) fn phrase(acces: &str) -> Option<(usize, &'static str)> {
+    let convient = |debut: &str| {
+        acces.strip_prefix(debut).is_some_and(|r| r.is_empty() || r.starts_with([':', '/', '.']))
+    };
+    if let Some((rang, (_, cle))) = PHRASES.iter().enumerate().find(|(_, (d, _))| convient(d)) {
+        return Some((rang, cle));
+    }
+    // Un dossier que l'on ne connaît pas se dit quand même. Les dossiers techniques, non.
+    let dossier = acces.strip_prefix("filesystems=")?;
+    (!dossier.starts_with("xdg-run")
+        && !dossier.starts_with("xdg-config")
+        && !dossier.starts_with("xdg-data"))
+    .then_some((PHRASES.len(), "acces-autre-dossier"))
+}
+
+pub(crate) fn grave(acces: &str) -> bool {
+    phrase(acces).is_some_and(|(rang, _)| rang < GRAVES)
+}
+
+/// Les accès d'un fichier `metadata`. Un « ! » retire : il va dans la seconde liste.
+pub(crate) fn permissions(texte: &str) -> (Permissions, Permissions) {
+    let (mut donnes, mut retires) = (Permissions::new(), Permissions::new());
+    let mut section = "";
+    for ligne in texte.lines().map(str::trim) {
+        if let Some(nom) = ligne.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = nom;
+            continue;
+        }
+        let Some((cle, valeur)) = ligne.split_once('=') else { continue };
+        match section {
+            "Context" => {
+                for v in valeur.split(';').filter(|v| !v.is_empty()) {
+                    match v.strip_prefix('!') {
+                        Some(v) => retires.insert(format!("{cle}={v}")),
+                        // `home:ro` et `home` ne sont pas le même accès : lire n'est pas modifier.
+                        None => donnes.insert(format!("{cle}={v}")),
+                    };
+                }
+            }
+            "Session Bus Policy" => drop(match valeur {
+                "talk" | "own" => donnes.insert(format!("talk={cle}")),
+                "none" => retires.insert(format!("talk={cle}")),
+                _ => false,
+            }),
+            "System Bus Policy" if valeur == "talk" || valeur == "own" => {
+                donnes.insert(format!("talk-systeme={cle}"));
+            }
+            _ => {}
+        }
+    }
+    (donnes, retires)
+}
+
+/// `home` couvre `xdg-documents` et `home:ro`. Une demande déjà couverte n'est pas un accès de plus.
+fn couvert(acces: &str, avant: &Permissions) -> bool {
+    if avant.contains(acces) {
+        return true;
+    }
+    let nu = acces.strip_suffix(":ro").unwrap_or(acces);
+    if nu != acces && (avant.contains(nu) || avant.contains(&format!("{nu}:rw"))) {
+        return true;
+    }
+    let ecrit = nu == acces;
+    let large = |quoi: &str| avant.contains(quoi) || (!ecrit && avant.contains(&format!("{quoi}:ro")));
+    nu.strip_prefix("filesystems=").is_some_and(|dossier| {
+        let chez_soi = dossier.starts_with("xdg-") || dossier.starts_with('~');
+        large("filesystems=host") && dossier != "host-os" && dossier != "host-etc"
+            || chez_soi && large("filesystems=home")
+    }) || nu == "sockets=fallback-x11" && avant.contains("sockets=x11")
+        || nu.starts_with("devices=") && avant.contains("devices=all")
+        || nu.starts_with("talk=") && avant.contains("sockets=session-bus")
+}
+
+/// Ce que la nouvelle version demande et que l'ancienne n'avait pas. Même un accès sans phrase bloque.
+pub(crate) fn en_plus(avant: &Permissions, apres: &Permissions) -> Permissions {
+    apres.iter().filter(|a| !couvert(a, avant)).cloned().collect()
+}
+
+/// L'option de `flatpak override` qui retire ou rend un accès.
+pub(crate) fn option(acces: &str, rendre: bool) -> Option<String> {
+    let (genre, valeur) = acces.split_once('=')?;
+    let nom = match genre {
+        "sockets" => "socket",
+        "devices" => "device",
+        "shared" => "share",
+        "filesystems" => "filesystem",
+        "talk" => return Some(format!("--{}talk-name={valeur}", if rendre { "" } else { "no-" })),
+        _ => return None,
+    };
+    let valeur = if rendre { valeur } else { valeur.split(':').next().unwrap_or(valeur) };
+    Some(match (nom, rendre) {
+        ("share", false) => format!("--unshare={valeur}"),
+        (_, true) => format!("--{nom}={valeur}"),
+        (_, false) => format!("--no{nom}={valeur}"),
+    })
+}
+
+/// « 1,5 Mo », « 340.2 MB » : flatpak n'écrit pas d'octets.
+fn octets(texte: &str) -> u64 {
+    let nombre: String = texte.chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',').collect();
+    let unite = texte.trim_start_matches(|c: char| !c.is_alphabetic());
+    let facteur = match unite.chars().next().unwrap_or('b').to_ascii_lowercase() {
+        'k' => 1e3,
+        'm' => 1e6,
+        'g' => 1e9,
+        't' => 1e12,
+        _ => 1.0,
+    };
+    let valeur = nombre.replace(',', ".").parse::<f64>().unwrap_or(0.0) * facteur;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "un poids positif et borné")]
+    let entier = valeur.clamp(0.0, 1e15) as u64;
+    entier
+}
+
+fn liste(texte: &str) -> Vec<Application> {
+    let une = |ligne: &str| {
+        let mut champs = ligne.split('\t').map(str::trim);
+        let id = champs.next().filter(|i| !i.is_empty())?.to_owned();
+        let nom = champs.next().filter(|n| !n.is_empty()).unwrap_or(&id).to_owned();
+        let version = champs.next()?.to_owned();
+        let taille = octets(champs.next()?);
+        let a_soi = champs.next()? == "user";
+        // La raison peut contenir une virgule : tout ce qui suit « eol= » en fait partie.
+        let finie = champs.next().and_then(|o| o.split_once("eol=")).map(|(_, r)| r.to_owned());
+        Some(Application { id, nom, version, taille, a_soi, finie, ..Application::default() })
+    };
+    texte.lines().filter_map(une).collect()
+}
+
+fn flatpak(arguments: &[&str]) -> Result<String, String> {
+    let garder = ["HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_DATA_HOME"];
+    let env = garder.iter().filter_map(|n| Some((*n, std::env::var_os(n)?)));
+    let issue = Command::new("/usr/bin/flatpak")
+        .args(arguments)
+        .env_clear()
+        .envs(env)
+        .env("LC_ALL", "C.UTF-8")
+        .env("PATH", "/usr/bin")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if issue.status.success() {
+        Ok(String::from_utf8_lossy(&issue.stdout).into_owned())
+    } else {
+        Err(String::from_utf8_lossy(&issue.stderr).trim().to_owned())
+    }
+}
+
+const fn ou(a_soi: bool) -> &'static str {
+    if a_soi { "--user" } else { "--system" }
+}
+
+fn donnees(id: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".var/app").join(id)
+}
+
+/// Sans suivre de lien : un lien vers le disque entier ne compte pas.
+fn poids(dossier: &Path) -> u64 {
+    let entrees = std::fs::read_dir(dossier).into_iter().flatten().flatten();
+    let un = |e: std::fs::DirEntry| match e.metadata() {
+        Ok(m) if m.is_dir() => poids(&e.path()),
+        Ok(m) => m.len(),
+        Err(_) => 0,
+    };
+    entrees.map(un).fold(0, u64::saturating_add)
+}
+
+/// Les accès que la personne n'a pas encore acceptés, par application.
+type Attente = BTreeMap<String, Permissions>;
+
+fn attente() -> PathBuf {
+    abib_machine::configuration().join("abib/applications-en-attente.json")
+}
+
+fn en_attente() -> Attente {
+    abib_etat::lire::<Attente>(&attente()).ok().flatten().unwrap_or_default()
+}
+
+fn garder(attentes: &Attente) -> Result<(), String> {
+    let texte = serde_json::to_vec_pretty(attentes).map_err(|e| e.to_string())?;
+    abib_etat::ecrire(&attente(), &texte).map_err(|e| e.to_string())
+}
+
+pub(crate) fn lire() -> Result<Vec<Application>, String> {
+    let texte = flatpak(&[
+        "list",
+        "--app",
+        "--columns=application:f,name:f,version:f,size:f,installation:f,options:f",
+    ])?;
+    let mut applications = liste(&texte);
+    let mut attentes = en_attente();
+    for a in &mut applications {
+        a.acces =
+            permissions(&flatpak(&["info", "--show-metadata", ou(a.a_soi), &a.id]).unwrap_or_default()).0;
+        a.retires = permissions(&flatpak(&["override", "--user", "--show", &a.id]).unwrap_or_default()).1;
+        a.en_plus = attentes.remove(&a.id).unwrap_or_default();
+        a.donnees = poids(&donnees(&a.id));
+    }
+    applications.sort_by_key(|a| a.nom.to_lowercase());
+    Ok(applications)
+}
+
+/// `flatpak override` écrit `!home`. La base écrit `home` ou `home:ro` : les deux sont retirés par le même mot.
+pub(crate) fn retire(application: &Application, acces: &str) -> bool {
+    let nu = acces.split(':').next().unwrap_or(acces);
+    application.retires.iter().any(|r| r.split(':').next() == Some(nu))
+}
+
+pub(crate) fn permettre(id: &str, acces: &str, rendre: bool) -> Result<(), String> {
+    let option = option(acces, rendre).ok_or("accès inconnu")?;
+    flatpak(&["override", "--user", &option, id]).map(drop)
+}
+
+/// Garde ses données, ou les efface avec elle (APP-004).
+pub(crate) fn retirer(application: &Application, effacer: bool) -> Result<(), String> {
+    let mut arguments = vec!["uninstall", "--noninteractive", "-y", "--app", ou(application.a_soi)];
+    if effacer {
+        arguments.push("--delete-data");
+    }
+    arguments.push(&application.id);
+    flatpak(&arguments).map(drop)
+}
+
+/// La personne accepte : la nouvelle version vient, avec ses accès.
+pub(crate) fn accepter(application: &Application) -> Result<(), String> {
+    flatpak(&["update", "--noninteractive", "-y", "--app", ou(application.a_soi), &application.id])?;
+    let mut attentes = en_attente();
+    attentes.remove(&application.id);
+    garder(&attentes)
+}
+
+/// Met à jour ce qui ne demande rien de plus, et dit ce qui attend (APP-003).
+pub(crate) fn mettre_a_jour() -> Result<Vec<String>, String> {
+    let (avant, mut attentes) = (en_attente(), Attente::new());
+    for a_soi in [true, false] {
+        let texte = flatpak(&[
+            "remote-ls",
+            "--app",
+            "--updates",
+            ou(a_soi),
+            "--columns=application:f,origin:f,branch:f",
+        ])
+        .unwrap_or_default();
+        for ligne in texte.lines() {
+            let mut champs = ligne.split('\t').map(str::trim);
+            let (Some(id), Some(depot), Some(branche)) = (champs.next(), champs.next(), champs.next()) else {
+                continue;
+            };
+            let branche = format!("{id}//{branche}");
+            // Une fiche illisible ne vaut pas accord : l'ancienne version reste.
+            let (Ok(ancien), Ok(nouveau)) = (
+                flatpak(&["info", "--show-metadata", ou(a_soi), id]),
+                flatpak(&["remote-info", "--show-metadata", ou(a_soi), depot, &branche]),
+            ) else {
+                eprintln!("{id} : accès illisibles, mise à jour remise");
+                continue;
+            };
+            let plus = en_plus(&permissions(&ancien).0, &permissions(&nouveau).0);
+            if plus.is_empty() {
+                if let Err(e) = flatpak(&["update", "--noninteractive", "-y", "--app", ou(a_soi), id]) {
+                    eprintln!("{id} : {e}");
+                }
+            } else {
+                attentes.insert(id.to_owned(), plus);
+            }
+        }
+        // Les socles partagés n'ont pas d'accès à eux.
+        if let Err(e) = flatpak(&["update", "--noninteractive", "-y", "--runtime", ou(a_soi)]) {
+            eprintln!("socles : {e}");
+        }
+    }
+    let nouvelles =
+        attentes.iter().filter(|(id, p)| avant.get(*id) != Some(p)).map(|(id, _)| id.clone()).collect();
+    garder(&attentes)?;
+    Ok(nouvelles)
+}
+
+/// Une application ouverte : identifiant, unités, mémoire.
+pub(crate) type Ouverte = (String, Vec<String>, u64);
+
+/// L'arbre des processus de la session, rangé par application.
+pub(crate) fn ouvertes() -> Vec<Ouverte> {
+    let sien = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let Some((avant, _)) = sien.trim().trim_start_matches("0::").split_once("/app.slice") else {
+        return Vec::new();
+    };
+    ouvertes_dans(&PathBuf::from(format!("/sys/fs/cgroup{avant}/app.slice")))
+}
+
+fn ouvertes_dans(racine: &Path) -> Vec<Ouverte> {
+    let mut trouvees: BTreeMap<String, (Vec<String>, u64)> = BTreeMap::new();
+    for entree in std::fs::read_dir(racine).into_iter().flatten().flatten() {
+        let unite = entree.file_name().to_string_lossy().into_owned();
+        let Some(id) = abib_machine::application_de(&unite) else { continue };
+        let memoire = std::fs::read_to_string(entree.path().join("memory.current")).unwrap_or_default();
+        let memoire = memoire.trim().parse::<u64>().unwrap_or(0);
+        if memoire > 0 {
+            let place = trouvees.entry(id).or_default();
+            place.0.push(unite);
+            place.1 = place.1.saturating_add(memoire);
+        }
+    }
+    let mut ouvertes: Vec<Ouverte> = trouvees.into_iter().map(|(id, (u, m))| (id, u, m)).collect();
+    ouvertes.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    ouvertes
+}
+
+/// Demande la fin, puis l'impose si rien ne vient : c'est la règle d'arrêt de systemd.
+pub(crate) fn fermer(unites: &[String]) -> Result<(), String> {
+    let etat =
+        Command::new("/usr/bin/systemctl").args(["--user", "stop", "--no-block", "--"]).args(unites).status();
+    etat.map_err(|e| e.to_string()).and_then(|e| if e.success() { Ok(()) } else { Err(e.to_string()) })
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    fn p(liste: &[&str]) -> Permissions {
+        liste.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn la_fiche_se_lit() {
+        let texte = "[Application]\nname=a.b.C\n[Context]\nshared=network;ipc;\nfilesystems=home:ro;!host;\n\
+                     [Session Bus Policy]\norg.freedesktop.secrets=talk\norg.x=none\n";
+        let (donnes, retires) = permissions(texte);
+        assert_eq!(
+            donnes,
+            p(&["shared=network", "shared=ipc", "filesystems=home:ro", "talk=org.freedesktop.secrets"])
+        );
+        assert_eq!(retires, p(&["filesystems=host", "talk=org.x"]));
+    }
+
+    #[test]
+    fn un_acces_de_plus_attend_un_acces_couvert_passe() {
+        let avant = p(&["filesystems=home:ro", "shared=ipc", "sockets=x11"]);
+        assert_eq!(en_plus(&avant, &p(&["shared=network"])), p(&["shared=network"]));
+        assert!(en_plus(&avant, &p(&["filesystems=xdg-documents:ro", "sockets=fallback-x11"])).is_empty());
+        // Lire n'est pas modifier.
+        assert_eq!(en_plus(&avant, &p(&["filesystems=home"])).len(), 1);
+        assert_eq!(en_plus(&avant, &p(&["filesystems=xdg-documents"])).len(), 1);
+        assert_eq!(en_plus(&p(&["filesystems=host"]), &p(&["filesystems=home"])).len(), 0);
+        // Un accès dont on n'a pas la phrase bloque quand même.
+        assert_eq!(en_plus(&avant, &p(&["features=devel"])).len(), 1);
+    }
+
+    #[test]
+    fn retirer_puis_rendre_parle_la_langue_de_flatpak() {
+        for (acces, sans, avec) in [
+            ("shared=network", "--unshare=network", "--share=network"),
+            ("filesystems=home:ro", "--nofilesystem=home", "--filesystem=home:ro"),
+            ("sockets=pulseaudio", "--nosocket=pulseaudio", "--socket=pulseaudio"),
+            ("talk=a.b", "--no-talk-name=a.b", "--talk-name=a.b"),
+        ] {
+            assert_eq!(option(acces, false).as_deref(), Some(sans));
+            assert_eq!(option(acces, true).as_deref(), Some(avec));
+        }
+    }
+
+    #[test]
+    fn la_liste_de_flatpak_se_lit() {
+        let texte = "org.a.B\tCarnet\t1.2\t1.5\u{a0}MB\tuser\tuser,current\norg.c.D\t\t\t340 kB\tsystem\tsystem,current,eol=finie, vraiment\n";
+        let l = liste(texte);
+        assert_eq!((l[0].nom.as_str(), l[0].taille, l[0].a_soi), ("Carnet", 1_500_000, true));
+        assert_eq!((l[1].nom.as_str(), l[1].finie.as_deref()), ("org.c.D", Some("finie, vraiment")));
+    }
+
+    #[test]
+    fn les_phrases_vont_du_plus_grave_au_moins_grave() {
+        assert!(phrase("filesystems=host") < phrase("shared=network"));
+        assert!(phrase("sockets=wayland").is_none());
+        assert_eq!(phrase("filesystems=xdg-download/x").map(|p| p.1), Some("acces-telechargements"));
+        assert_eq!(phrase("filesystems=~/Jeux").map(|p| p.1), Some("acces-autre-dossier"));
+        assert!(grave("sockets=pulseaudio") && !grave("shared=network"));
+    }
+}

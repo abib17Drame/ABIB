@@ -131,6 +131,7 @@ version = "0.0.0"
 dependencies = [
  "abib-droits",
  "abib-etat",
+ "abib-machine",
  "aya",
  "chrono",
  "rusqlite",

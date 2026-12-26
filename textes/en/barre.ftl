@@ -305,3 +305,60 @@ echec = Nothing changed. Reason given: { $raison }
 
 # Dans la Barre, quand le Témoin ne mesure plus. 20.
 sort-arrete-court = Witness stopped
+
+# Un résultat de la Recherche. 40.
+page-applications = Apps and access
+
+# Un résultat de la Recherche. 40.
+page-reseau = Network
+
+# Un résultat de la Recherche. 40.
+page-ecran = Display
+
+# Un résultat de la Recherche. 40.
+page-son = Sound
+
+# Un résultat de la Recherche. 40.
+page-imprimantes = Printers
+
+# Un résultat de la Recherche. 40.
+page-clavier = Keyboard and languages
+
+# Un résultat de la Recherche. 40.
+page-energie = Power
+
+# Un résultat de la Recherche. 40.
+page-apparence = Appearance
+
+# Un résultat de la Recherche. 40.
+page-acces = Accessibility
+
+# Un résultat de la Recherche. 40.
+page-comptes = Accounts
+
+# Un résultat de la Recherche. 40.
+page-stockage = Storage and Thread
+
+# Un résultat de la Recherche. 40.
+page-versions = Updates
+
+# Un résultat de la Recherche. 40.
+page-aide = Help and diagnosis
+
+# Un résultat de la Recherche. 40.
+page-machine = This computer
+
+# Un résultat de la Recherche. 40.
+panne-lenteur = Find out why it is slow
+
+# Un résultat de la Recherche. 40.
+panne-son = Find out why there is no sound
+
+# Un résultat de la Recherche. 40.
+panne-internet = Find out why there is no internet
+
+# Un résultat de la Recherche. 40.
+panne-imprimante = Find out why nothing prints
+
+# Un résultat de la Recherche. 40.
+panne-ecran = Find out why the screen is black

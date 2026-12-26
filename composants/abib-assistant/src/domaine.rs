@@ -212,22 +212,6 @@ pub(crate) fn temps(texte: &str) -> Option<(f64, f64)> {
     (total > 0.0).then_some((total - repos, total))
 }
 
-/// L'identifiant d'une application dans le nom de son unité systemd.
-pub(crate) fn application(unite: &str) -> Option<String> {
-    let nom = unite.strip_prefix("app-")?;
-    let nom = nom
-        .strip_suffix(".scope")
-        .or_else(|| nom.strip_suffix(".service"))
-        .or_else(|| nom.strip_suffix(".slice"))?;
-    let nom = nom.replace("\\x2d", "\u{1}");
-    let nom = nom.split('@').next().unwrap_or(&nom);
-    let morceaux: Vec<&str> =
-        nom.split('-').filter(|m| !m.is_empty() && !m.bytes().all(|o| o.is_ascii_digit())).collect();
-    // « app-cosmic-org.mozilla.firefox-1234.scope » : l'identifiant est le dernier morceau pointé.
-    let choisi = morceaux.iter().rev().find(|m| m.contains('.')).or_else(|| morceaux.last())?;
-    Some(choisi.replace('\u{1}', "-"))
-}
-
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -295,8 +279,8 @@ mod essais {
             ("app-foot-12.scope", "foot"),
         ];
         for (unite, nom) in cas {
-            assert_eq!(application(unite).as_deref(), Some(nom));
+            assert_eq!(abib_machine::application_de(unite).as_deref(), Some(nom));
         }
-        assert_eq!(application("dbus.service"), None);
+        assert_eq!(abib_machine::application_de("dbus.service"), None);
     }
 }

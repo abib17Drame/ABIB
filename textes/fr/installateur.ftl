@@ -266,3 +266,12 @@ refus-support-abime = Cette clé USB est abîmée. Rien n'a été écrit. Recré
 
 # L'installation s'est arrêtée. 160.
 rate-installation = L'installation s'est arrêtée. Le disque choisi n'est pas utilisable. Tu peux recommencer d'ici.
+
+# Titre. 40.
+avant-titre = À mettre à l'abri d'abord
+
+# Explication. 140.
+avant-note = Si cet ordinateur a déjà servi, coche ce qui est fait. Rien n'est touché pour l'instant.
+
+# Bouton. 24.
+avant-suite = Choisir le disque

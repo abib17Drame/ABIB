@@ -4,18 +4,22 @@ name: verrouiller
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/verrouiller.yml, image/paquets.txt, outils/image.py, "image/identite/**", "image/etapes/identite.sh", image/paquets-constructeur.txt, image/verrous/base.txt]
+    paths: [.github/workflows/verrouiller.yml, image/paquets.txt, outils/image.py, "image/identite/**", "image/etapes/identite.sh", image/paquets-constructeur.txt, image/racine/usr/share/abib/applications-origine]
 permissions:
   contents: read
+  # La copie de la base de Fedora, dans le registre du projet (ADR-031).
+  packages: write
 jobs:
   verrouiller:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: echo "$JETON" | sudo skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env: {JETON: "${{ github.token }}"}
       - run: sudo python3 outils/image.py verrouiller
       - run: |
-          for f in base constructeur systeme cle; do echo "=== $f"; cat image/verrous/$f.txt; done
+          for f in base.txt constructeur.txt systeme.txt cle.txt flathub.flatpakrepo; do echo "=== $f"; cat image/verrous/$f; echo "=== fin"; done
           sudo du -sh sortie/rpms/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: verrous, path: image/verrous/, retention-days: 7}

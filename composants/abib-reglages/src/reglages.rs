@@ -10,6 +10,7 @@ use abib_widgets::page::Bouton;
 use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite};
 
 use crate::aide::{self, Aide};
+use crate::applis::{self, Applis};
 use crate::catalogue::{CATALOGUE, Definition, Genre, RUBRIQUES, Rubrique, Valeur, definition};
 use crate::copies::{self, Copies};
 use crate::ecran::Affichage;
@@ -59,6 +60,7 @@ pub(crate) enum Quoi {
     Confirmer(Box<Quoi>),
     Copies(copies::Quoi),
     Reprise(reprise::Quoi),
+    Applis(applis::Quoi),
     Aide(aide::Quoi),
 }
 
@@ -84,6 +86,7 @@ pub(crate) struct Reglages {
     vers_aide: Sender<aide::Demande>,
     copies: Copies,
     reprise: Reprise,
+    applis: Applis,
     /// Pour les fils qui travaillent longtemps sans la voie commune.
     voix: Dire<Message>,
     aide: Aide,
@@ -109,6 +112,7 @@ pub(crate) enum Message {
     Importe(Vec<String>),
     Copies(copies::Reponse),
     Reprise(reprise::Reponse),
+    Applis(applis::Reponse),
     Aide(aide::Reponse),
 }
 
@@ -360,6 +364,8 @@ impl Reglages {
         if self.etat.temoin.is_none() {
             page.texte(&t.dire("temoin-arrete", &[]));
         }
+        page.dans(Quoi::Applis, |p| self.applis.liste(p, &self.etat.ouvertes));
+        page.section(&t.dire("internet-section", &[]));
         page.note(&t.dire("applications-aide", &[]));
         for (cle, nom, jour, coupee) in self.etat.temoin.iter().flatten() {
             let mot = t.dire(if *coupee { "internet-coupe" } else { "internet-permis" }, &[]);
@@ -532,6 +538,10 @@ impl Reglages {
         self.reprise = Reprise::default();
         self.aide = Aide::default();
         self.ordonner(Ordre::Voir(ici));
+        if ici == Rubrique::Applications {
+            self.applis = Applis::nouvelles(None);
+            Applis::lire(&self.voix);
+        }
         if ici == Rubrique::Aide {
             self.ordonner(Ordre::Aide(aide::Demande::Pannes));
         }
@@ -687,6 +697,7 @@ impl Reglages {
             | Quoi::AvisDe(_)
             | Quoi::Copies(_)
             | Quoi::Reprise(_)
+            | Quoi::Applis(_)
             | Quoi::Aide(_)
             | Quoi::Oublier(_) => {}
         }
@@ -743,7 +754,17 @@ impl Fenetre for Reglages {
                 .find(|(_, cle)| cle.strip_prefix("rub-") == Some(voulue.as_str()))
                 .map(|(r, _)| *r)
         });
-        let ici = demandee.unwrap_or(Rubrique::Reseau);
+        // `etranger FICHIER` : un paquet fait pour un autre système.
+        let etranger =
+            std::env::args().nth(2).filter(|_| std::env::args().nth(1).as_deref() == Some("etranger"));
+        let defaut = if etranger.is_some() { Rubrique::Applications } else { Rubrique::Reseau };
+        let ici = demandee.unwrap_or(defaut);
+        let applis = if ici == Rubrique::Applications {
+            Applis::lire(&dire);
+            Applis::nouvelles(etranger.as_deref())
+        } else {
+            Applis::default()
+        };
         let voie = ouvrier::lancer(ici, dire.clone());
         let (vers_copies, vers_aide) = (relier(&voie, Ordre::Copies), relier(&voie, Ordre::Aide));
         let mut aide = Aide::default();
@@ -760,6 +781,7 @@ impl Fenetre for Reglages {
             vers_aide,
             copies: Copies::default(),
             reprise: Reprise::default(),
+            applis,
             voix: dire,
             aide,
             ici,
@@ -787,6 +809,7 @@ impl Fenetre for Reglages {
             Rubrique::Stockage if self.reprise.occupe() => self.reprise.lieu(),
             Rubrique::Stockage => self.copies.lieu(),
             Rubrique::Aide => self.aide.lieu(),
+            Rubrique::Applications => self.applis.lieu(),
             _ => 0,
         };
         cherche + etape * 1000 + RUBRIQUES.iter().position(|(r, _)| *r == self.ici).unwrap_or(99)
@@ -864,6 +887,9 @@ impl Fenetre for Reglages {
                 page.note(&t.dire("rien-trouve", &[]));
             }
             return;
+        }
+        if self.ici == Rubrique::Applications && self.applis.occupe() {
+            return page.dans(Quoi::Applis, |p| self.applis.page(p, &self.etat.ouvertes));
         }
         if self.ici == Rubrique::Aide {
             return page.dans(Quoi::Aide, |p| self.aide.page(p));
@@ -943,6 +969,7 @@ impl Fenetre for Reglages {
         }
         match self.ici {
             Rubrique::Aide => self.aide.annonce(),
+            Rubrique::Applications if self.mot.is_empty() => self.applis.annonce().to_owned(),
             Rubrique::Stockage if self.reprise.occupe() => self.reprise.annonce().to_owned(),
             Rubrique::Stockage if self.mot.is_empty() => self.copies.annonce().to_owned(),
             _ => self.mot.clone(),
@@ -954,6 +981,10 @@ impl Fenetre for Reglages {
             (Quoi::Recherche, Geste::Ecrire(texte)) => self.cherche = texte,
             (Quoi::Copies(quoi), geste) => {
                 return self.copies.geste(quoi, geste, &self.vers_copies).vers(Quoi::Copies);
+            }
+            (Quoi::Applis(quoi), geste) => {
+                let suite = self.applis.geste(quoi, &geste, &self.etat.ouvertes, &self.voix);
+                return suite.vers(Quoi::Applis);
             }
             (Quoi::Reprise(quoi), geste) => {
                 return self.reprise.geste(quoi, geste, &self.voix).vers(Quoi::Reprise);
@@ -1008,6 +1039,7 @@ impl Fenetre for Reglages {
                 }
                 return suite.vers(Quoi::Copies);
             }
+            Message::Applis(reponse) => self.applis.recevoir(reponse),
             Message::Reprise(reponse) => {
                 return self.reprise.recevoir(reponse, &self.voix).vers(Quoi::Reprise);
             }

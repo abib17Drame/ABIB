@@ -130,7 +130,10 @@ genre-videos = Vidéos
 genre-telechargements = Téléchargements
 
 # Détail d'un dossier. 60.
-poids = { $n } fichiers, { $taille }
+poids = { $n ->
+    [one] { $n } fichier
+   *[other] { $n } fichiers
+}, { $taille }
 
 # Détail, avant de savoir. 30.
 pesee = Calcul du poids…

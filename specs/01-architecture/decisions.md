@@ -244,6 +244,22 @@ Deux surfaces portent la lumière du bureau dans la fenêtre. La colonne des rub
 **Coût accepté.** SELinux est permissif dans le Secours. `efibootmgr` et `smartmontools` entrent dans l'image.
 **On change d'avis si** l'épreuve montre un octet écrit pendant l'inspection (SEC-S1).
 
+## ADR-031 : garder une copie de la base de Fedora
+
+**Choix.** Verrouiller copie la base du jour dans le registre du projet, `ghcr.io/abib17drame/abib-base`, sans changer son empreinte. Les images se construisent depuis cette copie.
+**Raison.** Constaté le 26 décembre 2026 : Fedora efface l'ancienne base le lendemain. Une empreinte figée ne se retrouvait plus, et une version publiée ne se serait plus reconstruite (IMG-001).
+**Limite dite.** La confiance reste celle de Fedora au jour de la copie. Le registre appartient à GitHub : s'il ferme, il faut une autre copie.
+**Écarté.** Suivre l'étiquette `45` : deux constructions du même commit différeraient.
+**On change d'avis si** Fedora garde ses bases un an.
+
+## ADR-032 : les applications d'origine viennent de Flathub à la première connexion
+
+**Choix.** L'image contient l'adresse de Flathub et sa clé publique, pas les applications. Un service les installe une par une dès qu'internet répond. La liste est courte et lisible : `/usr/share/abib/applications-origine`.
+**Raison.** Dans l'image, elles pèseraient plusieurs Go, on ne pourrait pas les retirer, et leurs failles attendraient notre prochaine version.
+**Limite dite.** Sans internet, le bureau arrive sans navigateur ni bureautique. L'accueil le dit.
+**Retirer.** Une application retirée est notée comme faite : elle ne revient pas.
+**On change d'avis si** les essais auprès de personnes sans connexion montrent un blocage. La clé d'installation pourrait alors les porter.
+
 ## Gabarit
 
 ```text

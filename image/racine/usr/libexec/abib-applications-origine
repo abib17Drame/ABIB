@@ -1,0 +1,19 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Installe les applications d'origine, une par une. Chaque réussite est notée : une coupure ne recommence rien.
+set -u
+faites=/var/lib/abib/applications-origine
+mkdir -p /var/lib/abib
+touch "$faites"
+reste=0
+while read -r id; do
+  case "$id" in '' | '#'*) continue ;; esac
+  grep -qxF -- "$id" "$faites" && continue
+  if /usr/bin/flatpak install --system --noninteractive --assumeyes flathub "$id" < /dev/null; then
+    echo "$id" >> "$faites"
+  else
+    reste=1
+  fi
+done < /usr/share/abib/applications-origine
+# Un échec se retente plus tard, tout seul.
+exit "$reste"

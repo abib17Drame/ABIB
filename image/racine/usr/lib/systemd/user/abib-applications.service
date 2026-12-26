@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Mettre à jour les applications qui ne demandent aucun accès de plus
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages mettre-a-jour-applications
+Slice=background.slice
+Nice=10
+MemoryHigh=400M
+SystemCallArchitectures=native

@@ -1,0 +1,265 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Titre d'une partie. 40.
+ouvertes = Ouvertes maintenant
+
+# Aucune. 60.
+ouvertes-aucune = Aucune application ouverte.
+
+# Titre d'une partie. 40.
+installees = Installées
+
+# Aucune. 90.
+installees-aucune = Aucune application ajoutée. La boutique en propose.
+
+# Pendant. 30.
+lecture = Lecture…
+
+# Refus. 90.
+illisibles = La liste des applications est illisible. Redémarre, puis réessaie.
+
+# Sous un nom. 60.
+attend-accord = Nouvelle version : attend ton accord
+
+# Sous un nom. 60.
+finie = Abandonnée par son éditeur
+
+# Dans la fiche. 140.
+finie-dit = Son éditeur ne la met plus à jour. Ses failles resteront ouvertes.
+
+# Sous le titre d'une fiche. 60.
+fiche-sous = Version { $version }, { $taille }
+
+# Sous le titre d'une fiche. 60.
+du-systeme = Fait partie du système
+
+# Titre d'une partie. 60.
+en-plus = La nouvelle version demande en plus
+
+# Explication. 140.
+en-plus-dit = Ta version actuelle continue de marcher tant que tu n'acceptes pas.
+
+# Un accès sans phrase. 90.
+acces-technique = Un accès technique : { $nom }
+
+# Bouton. 40.
+accepter = Accepter et mettre à jour
+
+# Réussite. 60.
+acceptee = Mise à jour faite.
+
+# Refus. 90.
+accepter-rate = La mise à jour n'est pas venue. L'ancienne version reste.
+
+# Titre d'une partie. 40.
+ouverte = Ouverte
+
+# Détail. 60.
+ouverte-dit = Elle occupe { $taille } de mémoire.
+
+# Bouton. 24.
+fermer = Fermer de force
+
+# Avant l'acte. 120.
+fermer-dit = Ce qui n'est pas enregistré dans cette application sera perdu.
+
+# Bouton. 30.
+fermer-oui = Fermer quand même
+
+# Réussite. 60.
+fermee = Application fermée.
+
+# Refus. 60.
+fermer-rate = Elle ne s'est pas fermée.
+
+# Bouton. 24.
+renoncer = Annuler
+
+# Titre d'une partie. 40.
+acces = Ce qu'elle peut faire
+
+# Rien à dire. 90.
+acces-aucun = Elle ne voit que ce que tu lui donnes, fichier par fichier.
+
+# Explication. 160.
+acces-dit = Un accès retiré prend effet à sa prochaine ouverture. Certaines fonctions peuvent cesser de marcher.
+
+# Fiche d'une application du système. 160.
+acces-systeme-abib = Elle est livrée avec ABIB et vérifiée avec lui. Elle a les mêmes droits que toi.
+
+# État d'un accès. 20.
+permis = Permis
+
+# État d'un accès. 20.
+refuse = Retiré
+
+# Réussite. 60.
+acces-retire = Accès retiré.
+
+# Réussite. 60.
+acces-rendu = Accès rendu.
+
+# Refus. 60.
+acces-rate = L'accès n'a pas changé.
+
+# Détail d'un accès. 40.
+acces-large = Accès large
+
+# Détail d'un accès. 70.
+acces-micro-dit = Le retirer coupe aussi le son de l'application
+
+# Un accès. 70.
+acces-hors-bac = Sortir de son bac et lancer d'autres programmes
+
+# Un accès. 70.
+acces-session = Commander les autres applications ouvertes
+
+# Un accès. 70.
+acces-systeme = Parler aux services du système
+
+# Un accès. 70.
+acces-tout = { $seul ->
+    [oui] Lire tout le disque
+   *[non] Lire et modifier tout le disque
+}
+
+# Un accès. 70.
+acces-dossiers = { $seul ->
+    [oui] Lire tous tes fichiers
+   *[non] Lire et modifier tous tes fichiers
+}
+
+# Un accès. 70.
+acces-appareils = Utiliser tous les appareils branchés, caméra comprise
+
+# Un accès. 70.
+acces-manettes = Lire les manettes et les claviers branchés
+
+# Un accès. 70.
+acces-x11 = Observer les autres applications anciennes
+
+# Un accès. 70.
+acces-micro = Utiliser le micro sans demander
+
+# Un accès. 70.
+acces-mots-de-passe = Demander des mots de passe enregistrés
+
+# Un accès. 70.
+acces-documents = { $seul ->
+    [oui] Lire tes documents
+   *[non] Lire et modifier tes documents
+}
+
+# Un accès. 70.
+acces-images = { $seul ->
+    [oui] Lire tes images
+   *[non] Lire et modifier tes images
+}
+
+# Un accès. 70.
+acces-telechargements = { $seul ->
+    [oui] Lire tes téléchargements
+   *[non] Lire et modifier tes téléchargements
+}
+
+# Un accès. 70.
+acces-musique = { $seul ->
+    [oui] Lire ta musique
+   *[non] Lire et modifier ta musique
+}
+
+# Un accès. 70.
+acces-videos = { $seul ->
+    [oui] Lire tes vidéos
+   *[non] Lire et modifier tes vidéos
+}
+
+# Un accès. 70.
+acces-bureau = { $seul ->
+    [oui] Lire ton bureau
+   *[non] Lire et modifier ton bureau
+}
+
+# Un accès. 70.
+acces-cles = { $seul ->
+    [oui] Lire les clés USB et disques branchés
+   *[non] Lire et modifier les clés USB et disques branchés
+}
+
+# Un accès. 70.
+acces-autre-dossier = { $seul ->
+    [oui] Lire un autre dossier
+   *[non] Lire et modifier un autre dossier
+}
+
+# Un accès. 70.
+acces-internet = Communiquer avec internet et le réseau local
+
+# Un accès. 70.
+acces-imprimantes = Imprimer sans demander
+
+# Un accès. 70.
+acces-ssh = Utiliser tes clés de connexion à distance
+
+# Titre d'une partie. 40.
+retirer-titre = Retirer
+
+# Bouton. 40.
+retirer = Retirer cette application
+
+# Pendant. 30.
+en-cours = En cours…
+
+# Avant l'acte. 160.
+retirer-dit = Ses réglages et ses données pèsent { $taille }. Les garder permet de tout retrouver en la réinstallant.
+
+# Bouton. 40.
+retirer-garder = Retirer, garder ses données
+
+# Bouton. 50.
+retirer-effacer = Tout effacer, { $taille }
+
+# Réussite. 70.
+retiree = { $nom } est retirée.
+
+# Refus. 90.
+retirer-rate = L'application n'a pas été retirée. Réessaie dans un instant.
+
+# Bouton. 24.
+retour = Retour
+
+# Titre. 50.
+etranger-titre = Fait pour un autre système
+
+# Explication. 200.
+etranger-deb = Ce paquet est fait pour Debian et Ubuntu. ABIB ne l'installe pas : il changerait le système sans contrôle.
+
+# Explication. 200.
+etranger-rpm = Ce paquet change le système lui-même. ABIB ne l'installe pas : chaque version est testée entière.
+
+# Explication. 200.
+etranger-exe = Ce programme est fait pour Windows. Certains marchent avec Bottles, à prendre dans la boutique. Aucun n'est garanti.
+
+# Explication. 200.
+etranger-apk = Cette application est faite pour les téléphones Android. ABIB ne sait pas l'ouvrir.
+
+# Explication. 200.
+etranger-appimage = Ce fichier est un programme sans bac isolé ni mise à jour. Préfère la version de la boutique.
+
+# Avec un équivalent. 90.
+etranger-equivalent = { $nom } existe dans la boutique.
+
+# Sans équivalent. 90.
+etranger-inconnu = Cherche son nom dans la boutique : elle y est peut-être.
+
+# Bouton. 40.
+voir-boutique = Voir dans la boutique
+
+# Bouton. 40.
+vers-applications = Mes applications
+
+# Titre d'un avis. 70.
+avis-attend = { $nom } demande un accès en plus
+
+# Texte d'un avis. 120.
+avis-attend-dit = La nouvelle version attend ton accord dans Réglages, Applications.

@@ -13,6 +13,8 @@ pub enum Trouve {
     Bascule(Bascule),
     Volet(Mode),
     Verrou,
+    /// Une page des Réglages : son rang dans `PAGES`.
+    Page(usize),
     Calcul,
     Fenetre(usize),
     Fichier(usize),
@@ -44,6 +46,85 @@ const REGLAGES: &[(Trouve, &str)] = &[
     (Trouve::Verrou, "verrouiller verrou bloquer partir lock leave"),
 ];
 
+/// Une page des Réglages : ses mots d'ouverture, son nom, puis ce que l'on tape pour elle, noms d'ailleurs compris (MIG-004).
+/// Sans accent, dans les deux langues. La phrase entière se cherche aussi : « desinstaller un programme ».
+pub const PAGES: &[(&[&str], &str, &str)] = &[
+    (
+        &["applications"],
+        "page-applications",
+        "gestionnaire des taches applications actives processus task manager activity monitor moniteur activite \
+         desinstaller retirer supprimer un programme programmes et fonctionnalites ajouter uninstall remove \
+         autorisations permissions acces fermer figee bloquee force quit",
+    ),
+    (
+        &["reseau"],
+        "page-reseau",
+        "internet wifi connexion centre reseau et partage ethernet network vpn proxy",
+    ),
+    (
+        &["ecran"],
+        "page-ecran",
+        "resolution moniteur projecteur affichage parametres d'affichage display monitor",
+    ),
+    (&["son"], "page-son", "micro casque haut-parleurs melangeur sortie audio sound microphone output"),
+    (
+        &["imprimantes"],
+        "page-imprimantes",
+        "imprimer scanner peripheriques et imprimantes printer print scan",
+    ),
+    (
+        &["clavier"],
+        "page-clavier",
+        "touches langue azerty qwerty souris pave keyboard language mouse touchpad",
+    ),
+    (&["energie"], "page-energie", "veille batterie alimentation options d'alimentation sleep power battery"),
+    (
+        &["apparence"],
+        "page-apparence",
+        "theme fond d'ecran couleurs personnaliser personnalisation wallpaper",
+    ),
+    (
+        &["acces"],
+        "page-acces",
+        "handicap contraste loupe lecteur d'ecran texte grand narrateur accessibility zoom",
+    ),
+    (
+        &["comptes"],
+        "page-comptes",
+        "utilisateur mot de passe invite session comptes d'utilisateurs user password",
+    ),
+    (
+        &["stockage"],
+        "page-stockage",
+        "disque place espace sauvegarde historique restaurer time machine explorateur de stockage nettoyage de \
+         disque backup storage restore ancien ordinateur reprendre migration",
+    ),
+    (&["versions"], "page-versions", "mise a jour windows update version logicielle software upgrade"),
+    (
+        &["aide"],
+        "page-aide",
+        "probleme panne diagnostic depannage utilitaire de resolution support help troubleshoot",
+    ),
+    (
+        &["machine"],
+        "page-machine",
+        "a propos infos systeme processeur memoire modele about this mac properties",
+    ),
+    (&["aide", "lenteur"], "panne-lenteur", "mon ordinateur est lent rame lenteur slow computer laggy"),
+    (&["aide", "pas-de-son"], "panne-son", "pas de son muet n'entends plus rien no sound silent"),
+    (
+        &["aide", "sans-internet"],
+        "panne-internet",
+        "pas d'internet sans connexion coupee no internet offline",
+    ),
+    (&["aide", "imprimante"], "panne-imprimante", "imprimante n'imprime pas bloquee printer not printing"),
+    (
+        &["aide", "ecran-externe"],
+        "panne-ecran",
+        "ecran externe noir projecteur ne marche pas external screen black",
+    ),
+];
+
 impl Trouve {
     /// Stable tant que la liste vit : sert au lecteur d'écran.
     pub fn numero(self) -> usize {
@@ -51,6 +132,7 @@ impl Trouve {
             Self::Application(i) => 100 + i,
             Self::Fenetre(i) => 100_000 + i,
             Self::Fichier(i) => 200_000 + i,
+            Self::Page(i) => 1000 + i,
             Self::Web => 97,
             Self::Calcul => 99,
             Self::Curseur(quoi, _) => usize::from(quoi == Curseur::Son),
@@ -116,6 +198,29 @@ pub fn reglages(demande: &str, tiroir: &Tiroir) -> Vec<(u8, Trouve)> {
         .collect()
 }
 
+/// Les pages dont le nom ou les mots contiennent chaque mot tapé.
+pub fn pages(demande: &str) -> Vec<(u8, Trouve)> {
+    let mots: Vec<&str> = demande.split_whitespace().filter(|m| !VIDES.contains(m)).collect();
+    // Une lettre seule ramènerait tous les Réglages.
+    if mots.iter().all(|m| m.chars().count() < 3) {
+        return Vec::new();
+    }
+    let tous = |liste: &str| {
+        let decoupe = |c: char| c.is_whitespace() || c == '\'';
+        mots.iter().all(|m| liste.split(decoupe).any(|s| s.starts_with(m)))
+    };
+    let une = |(i, (_, cle, ailleurs)): (usize, &(&[&str], &str, &str))| {
+        let nom = plier(&crate::services::textes().dire(cle, &[]));
+        let note = if tous(&nom) { 3 } else { 2 * u8::from(tous(ailleurs)) };
+        (note > 0).then_some((note, Trouve::Page(i)))
+    };
+    PAGES.iter().enumerate().filter_map(une).collect()
+}
+
+/// Les petits mots d'une phrase ne décident de rien.
+const VIDES: &[&str] =
+    &["un", "une", "le", "la", "les", "de", "des", "du", "mon", "ma", "mes", "a", "the", "my", "is"];
+
 /// Vide pour une application ou un calcul : la Barre connaît leur nom.
 pub fn nom(quoi: Trouve, tiroir: &Tiroir) -> String {
     let t = *TEXTES;
@@ -129,6 +234,9 @@ pub fn nom(quoi: Trouve, tiroir: &Tiroir) -> String {
         Trouve::Volet(_) => t.rapides.to_owned(),
         Trouve::Verrou => t.verrouiller.to_owned(),
         Trouve::Web => t.web.to_owned(),
+        Trouve::Page(i) => {
+            PAGES.get(i).map(|(_, cle, _)| crate::services::textes().dire(cle, &[])).unwrap_or_default()
+        }
         Trouve::Application(_) | Trouve::Calcul | Trouve::Fenetre(_) | Trouve::Fichier(_) => String::new(),
     }
 }
@@ -142,6 +250,7 @@ pub fn nature(quoi: Trouve, tiroir: &Tiroir) -> String {
         Trouve::Fichier(_) => String::new(),
         Trouve::Web => format!("{} ↗", t.sort),
         Trouve::Calcul => t.calcul.to_owned(),
+        Trouve::Page(_) => t.reglage.to_owned(),
         Trouve::Volet(_) | Trouve::Verrou => t.action.to_owned(),
         Trouve::Bascule(quoi) => format!("{}, {}", t.reglage, tiroir.mots(quoi).1),
         Trouve::Curseur(quoi, voulue) => {
@@ -183,6 +292,26 @@ mod essais {
         assert_eq!(nature(Trouve::Curseur(Curseur::Son, Some(50)), &t), "30\u{a0}% → 50\u{a0}%");
         assert!(reglages("wifi", &t).is_empty(), "cette machine n'a pas de Wi-Fi");
         assert!(reglages("40", &t).is_empty());
+    }
+
+    #[test]
+    fn les_noms_d_ailleurs_menent_a_la_bonne_page() {
+        for (tape, page) in [
+            ("gestionnaire des taches", "page-applications"),
+            ("desinstaller un programme", "page-applications"),
+            ("uninstall", "page-applications"),
+            ("windows update", "page-versions"),
+            ("mon ordinateur est lent", "panne-lenteur"),
+            ("time machine", "page-stockage"),
+        ] {
+            let trouvees = pages(tape);
+            let Some((_, Trouve::Page(i))) = trouvees.first() else { panic!("{tape} : rien") };
+            assert_eq!(PAGES[*i].1, page, "{tape}");
+        }
+        assert!(pages("a").is_empty() && pages("le").is_empty());
+        for (_, cle, mots) in PAGES {
+            assert_eq!(plier(mots), *mots, "{cle} : sans accent ni capitale");
+        }
     }
 
     #[test]

@@ -812,3 +812,6 @@ rub-aide = Aide et diagnostic
 
 # Mots de recherche. 120.
 m-rub-aide = panne probleme lent bloque aide secours pourquoi diagnostic
+
+# Titre d'une partie. 40.
+internet-section = Internet

@@ -312,6 +312,7 @@ impl Accueil {
                 page.eteindre(&self.t("reseau-entreprise"));
             }
         }
+        page.note(&self.t("reseau-applications"));
         page.boutons([
             (self.t("plus-tard"), Bouton::Simple, Quoi::Passer),
             (self.t("retour"), Bouton::Lien, Quoi::Retour),

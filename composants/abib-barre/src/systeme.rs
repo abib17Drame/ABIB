@@ -43,6 +43,8 @@ pub enum Ordre {
     Ouvrir(PathBuf),
     /// La seule demande qui sort de l'ordinateur, sur un choix explicite (REC-004).
     Web(String),
+    /// Une page des Réglages, par ses mots d'ouverture.
+    Reglages(&'static [&'static str]),
 }
 
 /// `None` : la machine n'a pas ce réglage, il ne s'affiche pas.
@@ -114,6 +116,12 @@ fn ouvrir(quoi: &Path) {
     if !Outil::SystemdRun.commande().args(suite).arg(quoi).status().is_ok_and(|s| s.success()) {
         laisser(Outil::XdgOpen.commande().arg(quoi));
     }
+}
+
+/// Une page précise des Réglages, dans sa propre unité.
+fn ouvrir_les_reglages(mots: &[&str]) {
+    let suite = ["--user", "--collect", "--quiet", "--slice=app.slice", "/usr/libexec/abib-reglages"];
+    laisser(Outil::SystemdRun.commande().args(suite).args(mots));
 }
 
 fn marque() -> PathBuf {
@@ -354,6 +362,7 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
                 Ordre::Finir(quoi) => finir(quoi),
                 Ordre::Ouvrir(chemin) => ouvrir(&chemin),
                 Ordre::Web(demande) => web(&demande),
+                Ordre::Reglages(mots) => ouvrir_les_reglages(mots),
             }
             suivant = ordres.try_recv().ok();
         }

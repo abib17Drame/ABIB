@@ -19,6 +19,7 @@ enum Etape {
     Langue,
     Clavier,
     Quoi,
+    Avant,
     Disque,
     Place,
     BitLocker,
@@ -30,6 +31,15 @@ enum Etape {
     Fin,
 }
 
+/// À mettre à l'abri avant de toucher un disque. Une aide, pas une barrière.
+const AVANT: [&str; 5] = [
+    "migration-avant-documents",
+    "migration-avant-favoris",
+    "migration-avant-mots-de-passe",
+    "migration-avant-bitlocker",
+    "migration-avant-licences",
+];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Quoi {
     Langue(&'static str, &'static str),
@@ -38,6 +48,7 @@ pub(crate) enum Quoi {
     Clavier,
     Essayer,
     Installer,
+    Coche(usize),
     Secours,
     Disque(usize),
     Mode(Mode),
@@ -78,6 +89,8 @@ pub(crate) struct Installateur {
     retapee: String,
     recopie: String,
     avance: (String, Option<f32>),
+    /// Ce que la personne dit avoir mis à l'abri (MIG-001).
+    coches: [bool; AVANT.len()],
     lecteur: bool,
     mot: String,
     rate: bool,
@@ -202,7 +215,8 @@ impl Installateur {
         let a_cote = self.choisi.as_ref().is_some_and(Disque::accueille_a_cote);
         self.aller(match self.etape {
             Etape::Quoi => Etape::Clavier,
-            Etape::Disque => Etape::Quoi,
+            Etape::Avant => Etape::Quoi,
+            Etape::Disque => Etape::Avant,
             Etape::Phrase if a_cote => Etape::Place,
             Etape::Place | Etape::BitLocker | Etape::Phrase => Etape::Disque,
             Etape::Cle => Etape::Phrase,
@@ -215,6 +229,7 @@ impl Installateur {
     fn suite(&mut self) -> Suite<Quoi> {
         match self.etape {
             Etape::Clavier => self.aller(Etape::Quoi),
+            Etape::Avant => self.aller(Etape::Disque),
             Etape::BitLocker => self.aller(Etape::Phrase),
             Etape::Phrase if self.phrase.chars().count() < PHRASE_MIN => {
                 self.mot = self.t.dire("phrase-courte", &[("n", PHRASE_MIN.into())]);
@@ -339,6 +354,7 @@ impl Fenetre for Installateur {
             retapee: String::new(),
             recopie: String::new(),
             avance: (String::new(), None),
+            coches: [false; AVANT.len()],
             lecteur: false,
             mot: String::new(),
             rate: false,
@@ -354,6 +370,7 @@ impl Fenetre for Installateur {
             Etape::Langue | Etape::Copie => 0,
             Etape::Clavier => 1,
             Etape::Quoi | Etape::Fin => 2,
+            Etape::Avant => 7,
             Etape::Disque | Etape::Place | Etape::BitLocker => 3,
             Etape::Phrase => 4,
             Etape::Cle | Etape::Retape => 5,
@@ -394,6 +411,17 @@ impl Fenetre for Installateur {
                 page.option(&self.t("installer"), &self.t("installer-detail"), false, Quoi::Installer);
                 page.option(&self.t("secours"), &self.t("secours-detail"), false, Quoi::Secours);
                 page.boutons([(self.t("retour"), Bouton::Lien, Quoi::Retour)]);
+            }
+            Etape::Avant => {
+                page.titre(&self.t("avant-titre"));
+                page.texte(&self.t("avant-note"));
+                let langue = if self.langue.starts_with("fr") { Langue::Francais } else { Langue::Anglais };
+                let noms = crate::reprise::textes_en(langue);
+                for (i, cle) in AVANT.iter().enumerate() {
+                    let oui = self.coches.get(i).copied().unwrap_or(false);
+                    page.option(&noms.dire(cle, &[]), "", oui, Quoi::Coche(i));
+                }
+                page.boutons(suite("avant-suite"));
             }
             Etape::Disque => {
                 self.page_disques(page);
@@ -543,7 +571,15 @@ impl Installateur {
                 }
                 return self.refuser("rate");
             }
-            Quoi::Installer => return self.aller(Etape::Disque),
+            Quoi::Installer => {
+                let suite = self.aller(Etape::Avant);
+                return if suite == Suite::Rien { Suite::Tenir(Quoi::Coche(0)) } else { suite };
+            }
+            Quoi::Coche(i) => {
+                if let Some(coche) = self.coches.get_mut(i) {
+                    *coche = !*coche;
+                }
+            }
             Quoi::Disque(i) => {
                 if let Some(disque) = self.disques.as_ref().and_then(|d| d.get(i)).cloned() {
                     return self.choisir(disque);

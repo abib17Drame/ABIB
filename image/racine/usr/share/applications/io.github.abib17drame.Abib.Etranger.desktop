@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Package from another system
+Name[fr]=Paquet d'un autre système
+Icon=io.github.abib17drame.Abib.Reglages
+Exec=/usr/libexec/abib-reglages etranger %f
+NoDisplay=true
+MimeType=application/vnd.debian.binary-package;application/x-deb;application/x-rpm;application/x-redhat-package-manager;application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-msdownload;application/x-msi;application/vnd.android.package-archive;application/vnd.appimage;application/x-iso9660-appimage;

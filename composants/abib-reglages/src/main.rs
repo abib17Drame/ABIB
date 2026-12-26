@@ -4,16 +4,20 @@
 //!     abib-reglages             ouvre la première rubrique
 //!     abib-reglages versions    ouvre celle-là
 //!     abib-reglages aide lenteur  cherche la cause d'une panne
+//!     abib-reglages etranger FICHIER  dit ce qu'est un paquet fait pour un autre système
+//!     abib-reglages mettre-a-jour-applications  le passage quotidien, sans fenêtre
 //!     abib-reglages accueil     le premier démarrage
 //!     abib-reglages installer   l'installateur, sur la clé
 //!     abib-reglages secours     quand plus rien ne démarre, sur la clé ou au menu de démarrage
 //!     abib-reglages poser       pose les choix de l'accueil dans la session neuve
 mod accueil;
 mod aide;
+mod applis;
 mod catalogue;
 mod communs;
 mod copies;
 mod ecran;
+mod flatpak;
 mod greetd;
 mod installateur;
 mod machine;
@@ -31,6 +35,10 @@ fn main() -> abib_widgets::Resultat {
         Some("accueil") => abib_widgets::lancer::<accueil::Accueil>(),
         Some("installer") => abib_widgets::lancer::<installateur::Installateur>(),
         Some("secours") => abib_widgets::lancer::<secours::Secours>(),
+        Some("mettre-a-jour-applications") => {
+            applis::passer();
+            Ok(())
+        }
         Some("poser") => {
             accueil::poser();
             Ok(())

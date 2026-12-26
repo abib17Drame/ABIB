@@ -174,6 +174,18 @@ const fn etape_ratee(raison: u32) -> &'static str {
 const NM: &str = "org.freedesktop.NetworkManager";
 const PROPRIETES: &str = "org.freedesktop.DBus.Properties";
 
+/// Un avis d'ABIB, quand aucune fenêtre n'est ouverte.
+pub(crate) fn aviser(titre: &str, texte: &str) -> Issue<()> {
+    let services = Services::ouvrir();
+    let options: HashMap<&str, Variant<'_>> = HashMap::new();
+    let actions: [&str; 0] = [];
+    let icone = "io.github.abib17drame.Abib.Reglages";
+    let corps = ("ABIB", 0_u32, icone, titre, texte, actions, options, -1_i32);
+    let adresse =
+        ("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications");
+    services.demander::<_, u32>(services.session.as_ref(), adresse, "Notify", &corps).map(drop)
+}
+
 impl Services {
     pub(crate) fn ouvrir() -> Self {
         let moteur = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().ok();

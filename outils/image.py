@@ -8,12 +8,15 @@
     image.py telecharger-cle      remplit sortie/rpms/cle
     image.py construire VERSION   construit sans réseau
 """
-import json
+import base64
 import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
@@ -36,6 +39,9 @@ def lignes_utiles(texte):
 
 
 BASE_SUIVIE = "quay.io/fedora/fedora-bootc:45"
+BASE_COPIEE = "ghcr.io/abib17drame/abib-base"
+DEPOT_APPLICATIONS = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+CLE_FLATHUB = "6E5C05D979C76DAF93C081354184DD4D907A7CAE"
 
 
 def base():
@@ -103,17 +109,50 @@ def construire_identite(version):
 
 
 def verrouiller_base():
-    """La base du jour, figée par son empreinte. Fedora efface les anciennes : une empreinte ne dure pas."""
-    vue = json.loads(subprocess.run(["skopeo", "inspect", f"docker://{BASE_SUIVIE}"], check=True, capture_output=True, text=True).stdout)
-    version = vue["Labels"].get("org.opencontainers.image.version", "inconnue")
-    depot = BASE_SUIVIE.rpartition(":")[0]
-    print("étiquettes datées :", " ".join(sorted(e for e in vue.get("RepoTags", []) if e.startswith("45"))[-12:]))
-    (VERROUS / "base.txt").write_text(f"# {BASE_SUIVIE}, version {version}\n{depot}@{vue['Digest']}\n", encoding="utf-8")
+    """La base du jour, copiée chez nous puis figée par son empreinte (ADR-031).
+
+    Fedora efface ses anciennes bases en un jour : sans copie, une version publiée ne se reconstruirait plus.
+    """
+    brut = json.loads(lire_registre("--raw", f"docker://{BASE_SUIVIE}"))
+    (empreinte,) = [m["digest"] for m in brut["manifests"] if m["platform"]["architecture"] == "amd64"]
+    source = f"{BASE_SUIVIE.rpartition(':')[0]}@{empreinte}"
+    version = json.loads(lire_registre(f"docker://{source}"))["Labels"].get("org.opencontainers.image.version", "inconnue")
+    if not re.fullmatch(r"[\w.-]+", version):
+        raise Echec(f"version de base illisible : {version}")
+    lancer("skopeo", "copy", "--preserve-digests", f"docker://{source}", f"docker://{BASE_COPIEE}:{version}")
+    (VERROUS / "base.txt").write_text(f"# Copie de {BASE_SUIVIE}, version {version}\n{BASE_COPIEE}@{empreinte}\n", encoding="utf-8")
     print(f"base : {version}")
+
+
+def lire_registre(*arguments):
+    return subprocess.run(["skopeo", "inspect", *arguments], check=True, capture_output=True, text=True).stdout
+
+
+def verrouiller_applications():
+    """Le dépôt des applications, avec sa clé publique. Son empreinte est écrite ici : une autre clé arrête tout."""
+    with urllib.request.urlopen(DEPOT_APPLICATIONS, timeout=60) as reponse:
+        depot = reponse.read().decode()
+    ligne = next(l for l in depot.splitlines() if l.startswith("GPGKey="))
+    vue = subprocess.run(["gpg", "--show-keys", "--with-colons"], input=base64.b64decode(ligne[7:]), check=True, capture_output=True).stdout
+    empreintes = [l.split(":")[9] for l in vue.decode().splitlines() if l.startswith("fpr")]
+    if CLE_FLATHUB not in empreintes:
+        raise Echec(f"clé inattendue : {empreintes}")
+    (VERROUS / "flathub.flatpakrepo").write_text(depot, encoding="utf-8")
+    absentes = []
+    for nom in lignes_utiles((IMAGE / "racine/usr/share/abib/applications-origine").read_text(encoding="utf-8")):
+        try:
+            with urllib.request.urlopen(f"https://flathub.org/api/v2/appstream/{nom}", timeout=60) as reponse:
+                fiche = json.load(reponse)
+            print(f"{nom} : {fiche['name']}, {fiche.get('project_license')}")
+        except (urllib.error.HTTPError, KeyError, TypeError) as e:
+            absentes.append(f"{nom} ({e})")
+    if absentes:
+        raise Echec("absentes de Flathub : " + ", ".join(absentes))
 
 
 def verrouiller():
     verrouiller_base()
+    verrouiller_applications()
     for nom, liste in ENSEMBLES.items():
         paquets = " ".join(lignes_utiles((IMAGE / liste).read_text(encoding="utf-8")))
         dossier = RPMS / nom

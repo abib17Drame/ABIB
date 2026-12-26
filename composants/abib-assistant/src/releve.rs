@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use abib_machine::Outil;
 
-use crate::domaine::{Mesures, Valeur, application, meminfo, pression, temps};
+use crate::domaine::{Mesures, Valeur, meminfo, pression, temps};
 
 /// La machine, ou son imitation dans les essais.
 pub(crate) trait Monde {
@@ -182,7 +182,7 @@ impl<'a, M: Monde> Releve<'a, M> {
         for (nom, premier) in [("premier-processeur", par_travail), ("premier-memoire", par_memoire)] {
             let Some((rang, valeur)) = premier else { continue };
             let Some((unite, _)) = unites.get(rang) else { continue };
-            let Some(id) = application(unite) else { continue };
+            let Some(id) = abib_machine::application_de(unite) else { continue };
             self.noter(nom, Some(valeur));
             self.dire(&format!("{nom}-unite"), Some(unite.clone()));
             self.dire(&format!("{nom}-nom"), Some(self.monde.nom(&id)));

@@ -812,3 +812,6 @@ rub-aide = Help and diagnosis
 
 # Mots de recherche. 120.
 m-rub-aide = problem slow stuck help why broken diagnosis
+
+# Titre d'une partie. 40.
+internet-section = Internet

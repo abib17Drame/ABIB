@@ -179,3 +179,6 @@ clavier-ch-fr = Swiss French
 
 # Disposition de clavier. 30.
 clavier-ca = Canadian French
+
+# Sous le choix d'un réseau. 120.
+reseau-applications = The browser and office apps arrive with internet.

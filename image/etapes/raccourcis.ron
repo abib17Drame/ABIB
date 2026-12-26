@@ -12,6 +12,7 @@
     (modifiers: [Super, Alt], key: "s"): System(ScreenReader),
     (modifiers: [Super, Shift], key: "Escape"): System(LogOut),
     (modifiers: [Ctrl, Alt], key: "Delete"): System(LogOut),
+    (modifiers: [Ctrl, Shift], key: "Escape"): Spawn("/usr/libexec/abib-reglages applications"),
     (modifiers: [Super], key: "q"): Close,
     (modifiers: [Alt], key: "F4"): Close,
     (modifiers: [Super], key: "m"): Maximize,

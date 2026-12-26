@@ -305,3 +305,60 @@ echec = Rien n'a changé. Raison donnée : { $raison }
 
 # Dans la Barre, quand le Témoin ne mesure plus. 20.
 sort-arrete-court = Témoin arrêté
+
+# Un résultat de la Recherche. 40.
+page-applications = Applications et accès
+
+# Un résultat de la Recherche. 40.
+page-reseau = Réseau
+
+# Un résultat de la Recherche. 40.
+page-ecran = Écran
+
+# Un résultat de la Recherche. 40.
+page-son = Son
+
+# Un résultat de la Recherche. 40.
+page-imprimantes = Imprimantes
+
+# Un résultat de la Recherche. 40.
+page-clavier = Clavier et langues
+
+# Un résultat de la Recherche. 40.
+page-energie = Énergie
+
+# Un résultat de la Recherche. 40.
+page-apparence = Apparence
+
+# Un résultat de la Recherche. 40.
+page-acces = Accessibilité
+
+# Un résultat de la Recherche. 40.
+page-comptes = Comptes
+
+# Un résultat de la Recherche. 40.
+page-stockage = Stockage et Fil
+
+# Un résultat de la Recherche. 40.
+page-versions = Mises à jour
+
+# Un résultat de la Recherche. 40.
+page-aide = Aide et diagnostic
+
+# Un résultat de la Recherche. 40.
+page-machine = Cette machine
+
+# Un résultat de la Recherche. 40.
+panne-lenteur = Chercher pourquoi c'est lent
+
+# Un résultat de la Recherche. 40.
+panne-son = Chercher pourquoi il n'y a pas de son
+
+# Un résultat de la Recherche. 40.
+panne-internet = Chercher pourquoi internet manque
+
+# Un résultat de la Recherche. 40.
+panne-imprimante = Chercher pourquoi rien ne s'imprime
+
+# Un résultat de la Recherche. 40.
+panne-ecran = Chercher pourquoi l'écran reste noir

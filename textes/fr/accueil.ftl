@@ -179,3 +179,6 @@ clavier-ch-fr = Suisse romand
 
 # Disposition de clavier. 30.
 clavier-ca = Canadien français
+
+# Sous le choix d'un réseau. 120.
+reseau-applications = Le navigateur et la bureautique arrivent avec internet.

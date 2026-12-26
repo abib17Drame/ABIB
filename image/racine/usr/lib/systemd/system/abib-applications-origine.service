@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Applications d'origine, à la première connexion
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+ConditionKernelCommandLine=!abib.secours
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/abib-applications-origine
+Restart=on-failure
+RestartSec=5min
+Nice=10
+IOSchedulingClass=idle
+MemoryHigh=600M
+NoNewPrivileges=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

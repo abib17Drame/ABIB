@@ -416,6 +416,7 @@ impl Barre {
             calcul
                 .chain(applications)
                 .chain(trouve::reglages(&plier(&self.requete), &self.tiroir))
+                .chain(trouve::pages(&plier(&self.requete)))
                 .chain(fenetres)
                 .chain(fichiers)
                 .collect()

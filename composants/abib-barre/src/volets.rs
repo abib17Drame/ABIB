@@ -16,7 +16,7 @@ use crate::feuille::Onglet;
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
 use crate::textes::TEXTES;
 use crate::tiroir::{Cadre, MARGE};
-use crate::trouve::Trouve;
+use crate::trouve::{PAGES, Trouve};
 
 /// Gauche, haut, largeur, hauteur, prêts à peindre.
 type Place = (f32, f32, f32, f32);
@@ -58,6 +58,12 @@ impl Bureau {
             Trouve::Fichier(i) => {
                 if let Some(chemin) = self.barre.index.chemin(i) {
                     self.commander(Ordre::Ouvrir(chemin));
+                }
+                self.barre.refermer();
+            }
+            Trouve::Page(i) => {
+                if let Some((mots, ..)) = PAGES.get(i) {
+                    self.commander(Ordre::Reglages(mots));
                 }
                 self.barre.refermer();
             }
@@ -205,7 +211,7 @@ pub fn glyphe(cadre: &mut Frame, barre: &Barre, quoi: Trouve, milieu: Point, cou
         Trouve::Verrou => Zone::Fin(Fin::Verrou),
         Trouve::Volet(Mode::Arret) => Zone::Arret,
         Trouve::Volet(Mode::Agenda) => Zone::Heure,
-        Trouve::Volet(_) => Zone::TousLesReglages,
+        Trouve::Volet(_) | Trouve::Page(_) => Zone::TousLesReglages,
         Trouve::Fenetre(_) => Zone::Suite,
         Trouve::Fichier(i) if barre.index.fichiers.get(i).is_some_and(|f| f.dossier) => Zone::Cran,
         Trouve::Fichier(_) => Zone::Champ,
