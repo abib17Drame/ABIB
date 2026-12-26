@@ -68,6 +68,7 @@ pub fn nom_onglet(onglet: Onglet) -> String {
         Onglet::Sort => "sort-titre",
         Onglet::Avis => "avis-titre",
         Onglet::Raccourcis => "raccourcis-titre",
+        Onglet::Copies => "copies-titre",
         Onglet::Carte => "carte-titre",
     };
     textes().dire(cle, &[])
@@ -126,6 +127,11 @@ impl Bureau {
             "avis" => self.ouvrir_feuille(Onglet::Avis, Demande::Montrer(Onglet::Avis)),
             "sort" => self.ouvrir_feuille(Onglet::Sort, Demande::Montrer(Onglet::Sort)),
             "raccourcis" => self.ouvrir_feuille(Onglet::Carte, Demande::Montrer(Onglet::Carte)),
+            "copies" => self.ouvrir_feuille(Onglet::Copies, Demande::Montrer(Onglet::Copies)),
+            "copies-relire" => {
+                self.demander(Demande::RelireCopies);
+                Task::none()
+            }
             "capture" => self.capturer(),
             // La batterie est vide : « Échéances » prévient, la Barre ferme les fenêtres.
             "batterie-vide" => self.finir(Fin::Eteindre, true),

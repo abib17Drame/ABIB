@@ -219,6 +219,12 @@ v-saisie-complexe-japonais = Japanese
 # Valeur de « Japonais ou chinois ». 30.
 v-saisie-complexe-chinois = Chinese
 
+# Nom d'un réglage. Super+V l'ouvre. Éteint d'origine. 40.
+r-copies = Clipboard history
+
+# Mots de recherche, jamais montrés.
+m-copies = copy paste copies super v password
+
 # Setting name. 40.
 r-tapoter = Tap to click
 

@@ -84,6 +84,8 @@ pub enum Outil {
     PwDump,
     Systemctl,
     SystemdRun,
+    WlCopy,
+    WlPaste,
     Wpctl,
     XdgOpen,
 }
@@ -101,6 +103,8 @@ impl Outil {
             Self::PwDump => Command::new("/usr/bin/pw-dump"),
             Self::SystemdRun => Command::new("/usr/bin/systemd-run"),
             Self::Systemctl => Command::new("/usr/bin/systemctl"),
+            Self::WlCopy => Command::new("/usr/bin/wl-copy"),
+            Self::WlPaste => Command::new("/usr/bin/wl-paste"),
             Self::Wpctl => Command::new("/usr/bin/wpctl"),
             Self::XdgOpen => Command::new("/usr/bin/xdg-open"),
         }

@@ -219,6 +219,12 @@ v-saisie-complexe-japonais = Japonais
 # Valeur de « Japonais ou chinois ». 30.
 v-saisie-complexe-chinois = Chinois
 
+# Nom d'un réglage. Super+V l'ouvre. Éteint d'origine. 40.
+r-copies = Historique du presse-papiers
+
+# Mots de recherche, jamais montrés.
+m-copies = copier coller copies super v mot de passe
+
 # Nom d'un réglage. 40.
 r-tapoter = Toucher pour cliquer
 

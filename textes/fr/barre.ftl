@@ -690,3 +690,41 @@ partage-fini = Ton écran n'est plus montré
 
 # L'arrêt a échoué. Fermer l'application y met fin. 70.
 partage-tenu = Le partage continue. Ferme l'application pour l'arrêter.
+
+### Copies (SAI-010)
+
+# Titre du Tiroir. 34.
+copies-titre = Copies
+
+# Sous le titre. 70.
+copies-sous = Verrouiller l'écran les efface. Rien n'est écrit sur le disque.
+
+# Sous le titre, historique éteint. 70.
+copies-eteint-dit = Les Réglages l'allument, à la page Clavier.
+
+# À la place de la liste. 60.
+copies-eteint = L'historique est éteint
+
+# À la place de la liste. 60.
+copies-vide = Aucune copie pour l'instant
+
+# Bouton : remettre dans le presse-papiers. 20.
+copies-reprendre = Copier
+
+# Bouton : retirer cette copie. 20.
+copies-oublier = Oublier
+
+# Bouton : vider la liste. 20.
+copies-tout-oublier = Tout oublier
+
+# Ce qui vient de se passer. 60.
+copies-reprise = Copié. Ctrl+V le colle.
+
+# Ce qui vient de se passer. 60.
+copies-ratee = La copie n'est pas revenue
+
+# Ce qui vient de se passer. 60.
+copies-oubliees = Tout est oublié
+
+# Une ligne de la liste des raccourcis. 40.
+rac-copies = Ouvrir l'historique des copies

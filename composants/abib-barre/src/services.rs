@@ -9,6 +9,7 @@ use cosmic::iced::futures::StreamExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use zbus::{Connection, MatchRule, MessageStream};
 
+use crate::copies::Copies;
 use crate::feuille::{Acte, Annonce, Demande, Feuille, Onglet, Rangee, Signes};
 
 abib_textes::textes!("barre");
@@ -34,6 +35,8 @@ struct Services {
     ouverte: Option<Demande>,
     signes: Signes,
     temoin_vu: bool,
+    copies: Copies,
+    voie_copies: tokio::sync::mpsc::UnboundedSender<String>,
 }
 
 type Issue<T> = Result<T, zbus::Error>;
@@ -259,6 +262,28 @@ impl Services {
         feuille
     }
 
+    fn liste_des_copies(&self) -> Feuille {
+        let t = textes();
+        let rangees = self.copies.lignes().map(|(numero, texte)| Rangee {
+            milieu: texte,
+            actes: vec![
+                Acte::nouveau(t.dire("copies-reprendre", &[]), Demande::Reprendre(numero)),
+                Acte::nouveau(t.dire("copies-oublier", &[]), Demande::OublierCopie(numero)),
+                Acte::nouveau(t.dire("copies-tout-oublier", &[]), Demande::OublierCopies),
+            ],
+            ..Rangee::default()
+        });
+        let eteint = !Copies::active();
+        Feuille {
+            onglet: Onglet::Copies,
+            titre: t.dire("copies-titre", &[]),
+            sous: t.dire(if eteint { "copies-eteint-dit" } else { "copies-sous" }, &[]),
+            vide: t.dire(if eteint { "copies-eteint" } else { "copies-vide" }, &[]),
+            rangees: rangees.collect(),
+            ..Feuille::default()
+        }
+    }
+
     async fn feuille(&self) -> Option<Feuille> {
         Some(match self.ouverte.as_ref()? {
             Demande::MontrerFil(document) => self.fil(document.as_deref()).await,
@@ -266,6 +291,7 @@ impl Services {
             Demande::Montrer(Onglet::Echeances) => self.echeances().await,
             Demande::Montrer(Onglet::Sort) => self.sort().await,
             Demande::Montrer(Onglet::Avis) => self.avis().await,
+            Demande::Montrer(Onglet::Copies) => self.liste_des_copies(),
             Demande::Montrer(Onglet::Raccourcis) => raccourcis(),
             // La Barre l'a déjà : elle vient du compositeur.
             _ => return None,
@@ -344,6 +370,22 @@ impl Services {
             }
             Demande::Couper(cle, duree) => self.temoin("Couper", &(cle, duree)).await,
             Demande::Rendre(cle) => self.temoin("Retablir", &cle).await,
+            Demande::Reprendre(numero) => {
+                let issue = self.copies.reprendre(numero);
+                return Some(t.dire(if issue.is_ok() { "copies-reprise" } else { "copies-ratee" }, &[]));
+            }
+            Demande::OublierCopie(numero) => {
+                self.copies.oublier(numero);
+                return None;
+            }
+            Demande::OublierCopies => {
+                self.copies.vider();
+                return Some(t.dire("copies-oubliees", &[]));
+            }
+            Demande::RelireCopies => {
+                self.copies.suivre_le_reglage(&self.voie_copies);
+                return None;
+            }
             Demande::FinirPartage(session) => {
                 let issue = crate::prise::finir(bus, &session).await;
                 return Some(t.dire(if issue.is_ok() { "partage-fini" } else { "partage-tenu" }, &[]));
@@ -525,6 +567,7 @@ fn raccourcis() -> Feuille {
         ("Super L".to_owned(), "verrou"),
         ("Super ␣".to_owned(), "clavier"),
         (impr.to_owned(), "capture"),
+        ("Super V".to_owned(), "copies"),
         ("Super Alt S".to_owned(), "lecteur"),
     ];
     Feuille {
@@ -550,6 +593,16 @@ async fn ecouter(bus: &Connection) -> Issue<MessageStream> {
     MessageStream::for_match_rule(regle, bus, std::num::NonZeroUsize::new(64)).await
 }
 
+/// Logind prie une session de se verrouiller. Celle d'une autre personne efface aussi : mieux vaut trop que pas assez.
+async fn verrou(bus: &Connection) -> Issue<MessageStream> {
+    let regle = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.login1.Session")
+        .member("Lock")
+        .build()?;
+    MessageStream::for_match_rule(regle, bus, None).await
+}
+
 /// Tient jusqu'à la fin de la Barre. `captures` : ce que PipeWire dit du micro, de la caméra et de l'écran.
 pub async fn servir(
     mut demandes: UnboundedReceiver<Demande>,
@@ -563,7 +616,21 @@ pub async fn servir(
         Some(bus) => ecouter(bus).await.ok(),
         None => None,
     };
-    let mut s = Services { session, systeme, ouverte: None, signes: Signes::default(), temoin_vu: false };
+    let mut verrous = match &systeme {
+        Some(bus) => verrou(bus).await.ok(),
+        None => None,
+    };
+    let (voie_copies, mut copiees) = tokio::sync::mpsc::unbounded_channel();
+    let mut s = Services {
+        session,
+        systeme,
+        ouverte: None,
+        signes: Signes::default(),
+        temoin_vu: false,
+        copies: Copies::default(),
+        voie_copies,
+    };
+    s.copies.suivre_le_reglage(&s.voie_copies);
     s.compter().await;
     dire(Recu::Signes(s.signes.clone()));
     // Le Témoin prévient quand il change. Ce battement-ci ne sert qu'à voir qu'il est mort (TEM-S4).
@@ -573,6 +640,12 @@ pub async fn servir(
     loop {
         let systeme_dit = async {
             match &mut signaux_systeme {
+                Some(flux) => flux.next().await,
+                None => std::future::pending().await,
+            }
+        };
+        let verrouille = async {
+            match &mut verrous {
                 Some(flux) => flux.next().await,
                 None => std::future::pending().await,
             }
@@ -631,6 +704,11 @@ pub async fn servir(
                     s.compter().await;
                     dire(Recu::Signes(s.signes.clone()));
                 }
+            }
+            Some(_) = verrouille => s.copies.vider(),
+            Some(texte) = copiees.recv() => {
+                s.copies.recevoir(&texte);
+                if !matches!(s.ouverte, Some(Demande::Montrer(Onglet::Copies))) { continue; }
             }
             Some(_) = systeme_dit => {
                 s.mesurer().await;

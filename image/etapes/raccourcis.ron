@@ -4,6 +4,7 @@
     (modifiers: [Super, Shift], key: "z"): Spawn("/usr/libexec/abib-barre fil-systeme"),
     (modifiers: [Super], key: "t"): Spawn("/usr/libexec/abib-barre echeances"),
     (modifiers: [Super], key: "n"): Spawn("/usr/libexec/abib-barre avis"),
+    (modifiers: [Super], key: "v"): Spawn("/usr/libexec/abib-barre copies"),
     (modifiers: [Super], key: "Escape"): Spawn("/usr/libexec/abib-barre couper-tout"),
     (modifiers: [Super], key: "question"): Spawn("/usr/libexec/abib-barre raccourcis"),
     (modifiers: [Super, Shift], key: "question"): Spawn("/usr/libexec/abib-barre raccourcis"),

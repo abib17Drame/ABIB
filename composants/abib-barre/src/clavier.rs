@@ -65,7 +65,7 @@ pub enum Nouvelle {
     Agencement(String),
 }
 
-pub const ORDRES_QUI_OUVRENT: [&str; 10] = [
+pub const ORDRES_QUI_OUVRENT: [&str; 11] = [
     "basculer",
     "reglages",
     "agenda",
@@ -76,6 +76,7 @@ pub const ORDRES_QUI_OUVRENT: [&str; 10] = [
     "avis",
     "raccourcis",
     "capture",
+    "copies",
 ];
 
 struct Clavier {

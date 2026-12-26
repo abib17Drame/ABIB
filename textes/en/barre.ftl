@@ -690,3 +690,41 @@ partage-fini = Your screen is no longer shown
 
 # L'arrêt a échoué. Fermer l'application y met fin. 70.
 partage-tenu = Sharing continues. Close the app to stop it.
+
+### Copies (SAI-010)
+
+# Titre du Tiroir. 34.
+copies-titre = Copies
+
+# Sous le titre. 70.
+copies-sous = Locking the screen erases them. Nothing is written to disk.
+
+# Sous le titre, historique éteint. 70.
+copies-eteint-dit = Settings turn it on, on the Keyboard page.
+
+# À la place de la liste. 60.
+copies-eteint = History is off
+
+# À la place de la liste. 60.
+copies-vide = No copies yet
+
+# Bouton : remettre dans le presse-papiers. 20.
+copies-reprendre = Copy
+
+# Bouton : retirer cette copie. 20.
+copies-oublier = Forget
+
+# Bouton : vider la liste. 20.
+copies-tout-oublier = Forget all
+
+# Ce qui vient de se passer. 60.
+copies-reprise = Copied. Ctrl+V pastes it.
+
+# Ce qui vient de se passer. 60.
+copies-ratee = The copy did not come back
+
+# Ce qui vient de se passer. 60.
+copies-oubliees = Everything is forgotten
+
+# Une ligne de la liste des raccourcis. 40.
+rac-copies = Open the copy history

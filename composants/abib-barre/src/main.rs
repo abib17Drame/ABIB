@@ -10,6 +10,7 @@ mod calcul;
 mod captures;
 mod carte;
 mod clavier;
+mod copies;
 mod dessin;
 mod etats;
 mod fenetres;

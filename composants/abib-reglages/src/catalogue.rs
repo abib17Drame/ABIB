@@ -154,6 +154,13 @@ pub(crate) const CATALOGUE: &[Definition] = &[
         Source::Fichier("abib/saisie-complexe"),
     ),
     reglage(
+        "copies",
+        Rubrique::Clavier,
+        Genre::Bascule,
+        "false",
+        Source::Fichier("abib/historique-presse-papiers"),
+    ),
+    reglage(
         "tapoter",
         Rubrique::Clavier,
         Genre::Bascule,
