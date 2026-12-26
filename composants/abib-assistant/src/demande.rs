@@ -681,6 +681,17 @@ fn seconde(condition: &str, maintenant: NaiveDateTime) -> Option<i64> {
     }
 }
 
+/// Les pages que l'on ouvre par leur nom, une fois chacune.
+pub(crate) fn pages() -> impl Iterator<Item = &'static str> {
+    PAGES.iter().map(|(_, page)| *page).collect::<std::collections::BTreeSet<_>>().into_iter()
+}
+
+/// `texte` ne dit que des mots de `phrase`, et en dit au moins un (ASS-003).
+pub(crate) fn contient(phrase: &str, texte: &str) -> bool {
+    let (dits, repris) = (decouper(phrase), decouper(texte));
+    !repris.is_empty() && repris.iter().all(|m| dits.iter().any(|d| d.plat == m.plat))
+}
+
 /// Le contrôle, séparé de la compréhension : bornes, réglage et application présents. Il sert aussi au moment d'agir.
 pub(crate) fn valide(demande: &Demande, contexte: &Contexte<'_>) -> bool {
     let connue = |cle: &str| contexte.applications.iter().any(|a| a.cle == cle);
@@ -798,4 +809,4 @@ impl Demande {
 
 #[cfg(test)]
 #[path = "demande_essais.rs"]
-mod essais;
+pub(crate) mod essais;

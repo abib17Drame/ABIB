@@ -4,13 +4,14 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use abib_machine::Reglage;
-use abib_textes::Textes;
+use abib_textes::{Langue, Textes};
 use chrono::Local;
 use zbus::Connection;
 
 use crate::demande::{Application, Contexte, Demande, comprendre, effet, secondes, valide};
 use crate::domaine::Savoir;
 use crate::local;
+use crate::moteur::{Modele, dire};
 
 /// Les propositions gardées, en mémoire seulement : une par lettre tapée, la dernière compte.
 const GARDEES: usize = 16;
@@ -22,7 +23,11 @@ struct Etat {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Propositions(Mutex<Etat>);
+pub(crate) struct Propositions {
+    etat: Mutex<Etat>,
+    /// Un seul modèle en mémoire à la fois.
+    moteur: Mutex<()>,
+}
 
 /// La demande, l'effet exact, et si elle change quelque chose.
 fn avec_contexte<R>(savoir: &Savoir, faire: impl FnOnce(&Contexte<'_>) -> R) -> R {
@@ -43,9 +48,34 @@ impl Propositions {
             let dit = effet(&demande, c, t, Local::now());
             Some((demande, dit))
         });
+        self.garder(compris, t)
+    }
+
+    /// La même chose avec le modèle local, en quelques secondes. Zéro aussi quand il n'y en a pas.
+    pub(crate) fn approfondir(&self, texte: &str, savoir: &Savoir, t: &Textes) -> (u32, String, String) {
+        let langue = if Langue::du_systeme() == Langue::Francais { "fr" } else { "en" };
+        let libre = self.moteur.try_lock();
+        let modele = Modele::installe(&local::donnees(), langue).filter(|_| libre.is_ok());
+        let compris = modele.and_then(|modele| {
+            avec_contexte(savoir, |c| match modele.demander(texte, c) {
+                // L'effet vient de la demande contrôlée, jamais du modèle (ASS-004).
+                Ok(demande) => demande.map(|d| {
+                    let dit = effet(&d, c, t, Local::now());
+                    (d, dit)
+                }),
+                Err(erreur) => {
+                    dire(&erreur);
+                    None
+                }
+            })
+        });
+        self.garder(compris, t)
+    }
+
+    fn garder(&self, compris: Option<(Demande, String)>, t: &Textes) -> (u32, String, String) {
         let Some((demande, dit)) = compris else { return (0, String::new(), String::new()) };
         let marque = if demande.a_ouvrir().is_some() { "demande-ouvre" } else { "assistant-annulable" };
-        let mut etat = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut etat = self.etat.lock().unwrap_or_else(PoisonError::into_inner);
         etat.derniere = etat.derniere.checked_add(1).unwrap_or(1);
         let numero = etat.derniere;
         etat.demandes.insert(numero, demande);
@@ -57,7 +87,7 @@ impl Propositions {
 
     /// Une proposition ne sert qu'une fois : deux `Entrée` ne règlent pas deux fois.
     pub(crate) fn prendre(&self, numero: u32) -> Option<Demande> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).demandes.remove(&numero)
+        self.etat.lock().unwrap_or_else(PoisonError::into_inner).demandes.remove(&numero)
     }
 }
 

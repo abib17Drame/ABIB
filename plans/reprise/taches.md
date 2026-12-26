@@ -28,7 +28,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
   - Effets : `Echeance1.Appliquer` pour un réglage, `Temoin1.Couper(cle, secondes)` pour le réseau. Le Fil n'accepte pas de point venu d'un autre service : ajouter la méthode, ou écrire dans un ADR pourquoi non.
   - Rappels : une liste gardée par `abib-echeance` (`rappels.json`), qui survit au redémarrage. Prévoir la méthode au contrat.
 - [x] **B2. Dans la Recherche.** Une nouvelle sorte de résultat dans `trouve.rs`, près du champ : « Couper le réseau de Firefox jusqu'à 18:00 », avec « s'annule » à droite. Entrée confirme, Échap écarte, continuer à taper corrige. Un geste chacun (ASS-012). L'appel est asynchrone et ne retarde aucune lettre (REC-002).
-- [ ] **B3. Niveau 1, le moteur isolé.** Aucun modèle n'est livré tant que l'épreuve de la spec n'est pas passée. On écrit le bac et le contrat :
+- [x] **B3. Niveau 1, le moteur isolé.** Aucun modèle n'est livré tant que l'épreuve de la spec n'est pas passée. On écrit le bac et le contrat :
   - Un moteur `/usr/libexec/abib-moteur`, qui lit la demande sur son entrée et répond sur sa sortie, selon une grammaire produite depuis `Demande`.
   - Lancé par `systemd-run --user` avec réseau privé, racine vide, seuls `/usr` et les poids montés en lecture, sans D-Bus, mémoire bornée. Une exécution par demande : rien ne reste en mémoire (ASS-001). L'arrêter si `/proc/pressure/memory` monte.
   - Tout texte de `chercher` et `rappeler` doit être fait de mots présents dans la phrase de la personne, sinon rejet (ASS-003).

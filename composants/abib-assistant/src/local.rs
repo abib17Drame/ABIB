@@ -42,6 +42,11 @@ fn montree(texte: &str) -> bool {
     entete.lines().any(|l| l.replace(' ', "") == "Type=Application") && !vrai("NoDisplay") && !vrai("Hidden")
 }
 
+/// Où la personne garde le modèle qu'elle a choisi.
+pub(crate) fn donnees() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME").map_or_else(|| maison().join(".local/share"), PathBuf::from)
+}
+
 /// Les applications que la personne voit. Le premier lieu l'emporte, comme pour le bureau.
 pub(crate) fn applications() -> Vec<Application> {
     let francais = Langue::du_systeme() == Langue::Francais;

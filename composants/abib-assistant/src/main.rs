@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `sn.abib.Assistant1` : répond à « pourquoi ? » par une mesure, puis propose une action (ADR-026).
-//! Des règles écrites en données. Aucun modèle, aucune destination réseau.
+//! Des règles écrites en données, et un modèle local enfermé si la personne en installe un. Aucun réseau.
 mod aide;
 mod demande;
 mod domaine;
 #[cfg(test)]
 mod essais;
 mod local;
+mod moteur;
 mod proposition;
 mod releve;
 
@@ -206,7 +207,7 @@ fn agir(action: &str, cible: &str) -> Result<Option<(String, String)>, String> {
 
 struct Service {
     partage: Partage,
-    propositions: proposition::Propositions,
+    propositions: Arc<proposition::Propositions>,
     savoir: Arc<Savoir>,
 }
 
@@ -297,6 +298,23 @@ impl Service {
         self.propositions.proposer(texte, &self.savoir, textes())
     }
 
+    /// La même phrase, donnée au modèle local. Le signal `Approfondie` porte ce numéro et la proposition.
+    fn approfondir(&self, texte: String, #[zbus(connection)] bus: &zbus::Connection) -> u32 {
+        let mut etat = prendre(&self.partage);
+        etat.derniere = etat.derniere.wrapping_add(1);
+        let op = etat.derniere;
+        drop(etat);
+        let (propositions, savoir, bus) =
+            (Arc::clone(&self.propositions), Arc::clone(&self.savoir), bus.clone());
+        std::thread::spawn(move || {
+            let (numero, effet, change) = propositions.approfondir(&texte, &savoir, textes());
+            if let Ok(sortie) = SignalEmitter::new(&bus, CHEMIN) {
+                let _ = zbus::block_on(Self::approfondie(&sortie, op, numero, &effet, &change));
+            }
+        });
+        op
+    }
+
     /// La personne a lu l'effet et l'accepte. Rend ce que l'interface ouvre, ou `dit` et ce qui a changé.
     async fn faire(
         &self,
@@ -311,6 +329,16 @@ impl Service {
     /// Étapes : `mesure`, `observation`, puis `prete` ou `arretee`.
     #[zbus(signal)]
     async fn progression(sortie: &SignalEmitter<'_>, op: u32, etape: &str, valeur: u8) -> zbus::Result<()>;
+
+    /// Numéro 0 : le modèle ne sait pas, ou il n'y en a pas.
+    #[zbus(signal)]
+    async fn approfondie(
+        sortie: &SignalEmitter<'_>,
+        op: u32,
+        numero: u32,
+        effet: &str,
+        change: &str,
+    ) -> zbus::Result<()>;
 }
 
 impl Service {
@@ -394,7 +422,7 @@ fn travailler(
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let service = Service {
         partage: Partage::default(),
-        propositions: proposition::Propositions::default(),
+        propositions: Arc::default(),
         savoir: Arc::new(domaine::savoir()?),
     };
     let _bus = zbus::block_on(

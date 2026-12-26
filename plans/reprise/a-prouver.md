@@ -19,6 +19,7 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Clés USB | NTFS et règles udev, éjection sans perte | `cles.rs` |
 | Applications | Retrait réel, paquet étranger, fermeture forcée | `applis.rs` |
 | Assistant | « Coupe Firefox » coupe vraiment le réseau, un rappel paraît après un redémarrage | `proposition.rs`, `rappels.rs` |
+| Moteur local | `bwrap` présent dans l'image, `Approfondir` avec un vrai moteur, seuil de pression mesuré | `moteur.rs` |
 | Diagnostic | « Agir » puis « Défaire » sur la vraie machine | `abib-assistant` |
 | Secours | Les six actions | `epreuve_secours.py` |
 | Sauvegarde | Un stockage S3 | `sauvegarde` |

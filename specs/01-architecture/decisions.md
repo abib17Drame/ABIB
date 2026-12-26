@@ -329,6 +329,17 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 - **Les rappels vivent dans `abib-echeance`**, qui survit déjà au redémarrage. Un rappel ne quitte la liste qu'une fois l'avis reçu.
 - **Limite dite** : la grammaire connaît peu de tournures. Les autres phrases donnent une recherche normale.
 
+## ADR-040 : le modèle local, un processus par demande, enfermé par l'amont
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+- **systemd borne, `bwrap` isole.** La tâche demandait `systemd-run` seul. Il fixe la mémoire, la durée et le nombre de fils. `bwrap`, l'outil d'isolement de Flatpak, retire réseau, fichiers, D-Bus et variables. Le bac s'essaie ainsi partout, et aucune dépendance n'entre dans l'image.
+- **Le moteur viendra de l'amont.** `/usr/libexec/abib-moteur` n'existe pas encore : ce n'est pas un composant maison. Sans lui, sans fiche complète ou sous 8 Go, le niveau 1 n'existe pas.
+- **Un processus par demande** (ASS-001). La mémoire est rendue à la réponse. Le délai de 60 s devient une durée maximale.
+- **Le schéma aide, `relire` décide** (ASS-003). La réponse est une seule demande, sans rien autour. Un texte à chercher ou à rappeler ne contient que des mots de la phrase tapée.
+- **La phrase attend un geste.** `Approfondir` répond par un signal. La Recherche ne l'appelle pas : elle le fera quand un modèle aura passé l'épreuve.
+- **Limites dites** : le seuil de pression (20 % sur 10 s) est choisi, pas mesuré. Une faille du noyau traverse le bac.
+
 ## Gabarit
 
 ```text

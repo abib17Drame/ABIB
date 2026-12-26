@@ -4,7 +4,7 @@ use chrono::{NaiveDate, TimeZone};
 
 use super::*;
 
-fn avec<R>(faire: impl FnOnce(&Contexte<'_>) -> R) -> R {
+pub(crate) fn avec<R>(faire: impl FnOnce(&Contexte<'_>) -> R) -> R {
     let app = |cle: &str, nom: &str| Application { cle: cle.into(), nom: nom.into() };
     let applications = [
         app("org.mozilla.firefox", "Firefox"),

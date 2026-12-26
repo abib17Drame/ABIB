@@ -45,6 +45,10 @@
       <arg type="s" direction="out"/>
       <arg type="s" direction="out"/>
     </method>
+    <method name="Approfondir">
+      <arg name="texte" type="s" direction="in"/>
+      <arg type="u" direction="out"/>
+    </method>
     <method name="Faire">
       <arg name="numero" type="u" direction="in"/>
       <arg type="s" direction="out"/>
@@ -54,6 +58,12 @@
       <arg name="op" type="u"/>
       <arg name="etape" type="s"/>
       <arg name="valeur" type="y"/>
+    </signal>
+    <signal name="Approfondie">
+      <arg name="op" type="u"/>
+      <arg name="numero" type="u"/>
+      <arg name="effet" type="s"/>
+      <arg name="change" type="s"/>
     </signal>
   </interface>
 </node>
