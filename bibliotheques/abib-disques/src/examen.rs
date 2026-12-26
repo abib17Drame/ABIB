@@ -38,8 +38,12 @@ pub fn mourant(noyau: &str) -> bool {
         .status()
         .ok()
         .and_then(|s| s.code())
-        // `timeout` rend 124 et plus quand il a dû couper : ce n'est pas un avis du disque.
-        .is_some_and(|code| code < 124 && code & PANNE != 0)
+        .is_some_and(annonce)
+}
+
+/// Le code de fin de smartctl. `timeout` rend 124 et plus quand il a dû couper : ce n'est pas un avis du disque.
+const fn annonce(code: i32) -> bool {
+    code >= 0 && code < 124 && code & PANNE != 0
 }
 
 fn examiner_un(brut: &Brut) -> Examen {
@@ -68,6 +72,16 @@ pub fn examiner() -> std::io::Result<Vec<Examen>> {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// Les bits sont ceux de smartctl(8) : 1 et 2, le disque ne s'ouvre pas ou refuse, 3, il annonce sa panne.
+    #[test]
+    fn seul_un_disque_qui_annonce_sa_panne_est_mourant() {
+        for (code, oui) in
+            [(0, false), (1, false), (2, false), (4, false), (8, true), (12, true), (124, false)]
+        {
+            assert_eq!(annonce(code), oui, "{code}");
+        }
+    }
 
     #[test]
     fn un_nom_de_disque_n_est_jamais_un_chemin() {

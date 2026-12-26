@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use abib_disques::Choix;
+use abib_disques::{Choix, Disque, Refus};
 use serde_json::{Value, json};
 
 use crate::journal;
@@ -141,21 +141,34 @@ fn examiner() {
     dire(&json!({ "examens": examens }));
 }
 
-fn installer(ligne: &str) -> Result<(), &'static str> {
-    // Le contenu n'est pas répété : il porte la phrase du disque.
-    let choix: Choix = serde_json::from_str(ligne).map_err(|_| "rate")?;
-    if !Path::new(SUPPORT_SAIN).exists() {
+/// Ce que le programme regarde lui-même avant d'écrire, sans croire l'écran.
+struct Constat<'a> {
+    /// La marque de la clé relue.
+    sain: &'a Path,
+    presents: &'a dyn Fn() -> std::io::Result<Vec<Disque>>,
+    mourant: &'a dyn Fn(&str) -> bool,
+}
+
+fn permettre(choix: &Choix, vu: &Constat<'_>) -> Result<(), &'static str> {
+    if !vu.sain.exists() {
         return Err("refus-support-abime");
     }
-    let presents = abib_disques::lire().map_err(|e| {
+    let presents = (vu.presents)().map_err(|e| {
         journal(&format!("lsblk : {e}"));
         "refus-change"
     })?;
-    choix.verifier(&presents).map_err(abib_disques::Refus::cle)?;
+    choix.verifier(&presents).map_err(Refus::cle)?;
     // Relu ici : l'écran a pu ne pas attendre la réponse du disque.
-    if !choix.malgre_panne && abib_disques::mourant(&choix.disque.noyau) {
-        return Err(abib_disques::Refus::Mourant.cle());
+    if !choix.malgre_panne && (vu.mourant)(&choix.disque.noyau) {
+        return Err(Refus::Mourant.cle());
     }
+    Ok(())
+}
+
+fn installer(ligne: &str, vu: &Constat<'_>) -> Result<(), &'static str> {
+    // Le contenu n'est pas répété : il porte la phrase du disque.
+    let choix: Choix = serde_json::from_str(ligne).map_err(|_| "rate")?;
+    permettre(&choix, vu)?;
     journal(&format!("installation : {choix:?}"));
     let texte = kickstart(&choix).ok_or("rate")?;
     poser_systeme(&texte, Some((&choix.phrase, &choix.cle)), &mut |cle, part| {
@@ -169,7 +182,12 @@ pub(crate) fn repondre() {
     if lue.is_ok() && ligne.trim() == "\"examiner\"" {
         return examiner();
     }
-    let issue = if lue.is_ok() { installer(&ligne) } else { Err("rate") };
+    let vu = Constat {
+        sain: Path::new(SUPPORT_SAIN),
+        presents: &abib_disques::lire,
+        mourant: &abib_disques::mourant,
+    };
+    let issue = if lue.is_ok() { installer(&ligne, &vu) } else { Err("rate") };
     dire(&match issue {
         Ok(()) => json!("fini"),
         Err(cle) => json!({ "erreur": cle }),
@@ -200,6 +218,38 @@ mod essais {
 
     #[test]
     fn une_demande_illisible_n_ecrit_rien() {
-        assert_eq!(installer("{}"), Err("rate"));
+        let vu = Constat { sain: Path::new("/"), presents: &|| Ok(Vec::new()), mourant: &|_| false };
+        assert_eq!(installer("{}", &vu), Err("rate"));
+    }
+
+    /// Le disque du choix n'existe pas ici : même si un contrôle sautait, rien ne s'écrirait.
+    fn choix() -> Choix {
+        let json = r#"{"disque":{"noyau":"absent0","modele":"Essai","serie":"","taille":60000000000,"externe":false,
+            "support":false,"contenus":[],"occupe":0,"libre":59000000000,"esp":null,"gpt":false},"mode":"Entier",
+            "recopie":"","phrase":"canard violon pluie","cle":"cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv",
+            "cle_retapee":"cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv","langue":"fr_FR.UTF-8","clavier":"fr"}"#;
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn ins_s6_une_cle_non_verifiee_n_ecrit_rien() {
+        let c = choix();
+        let presents = || Ok(vec![choix().disque]);
+        let sain = Constat { sain: Path::new("/"), presents: &presents, mourant: &|_| false };
+        assert_eq!(permettre(&c, &sain), Ok(()));
+        let abime = Constat { sain: Path::new("/absent/marque"), ..sain };
+        assert_eq!(permettre(&c, &abime), Err("refus-support-abime"));
+    }
+
+    #[test]
+    fn un_disque_mourant_ou_change_est_refuse_meme_si_l_ecran_l_a_accepte() {
+        let mut c = choix();
+        let presents = || Ok(vec![choix().disque]);
+        let vu = Constat { sain: Path::new("/"), presents: &presents, mourant: &|n| n == "absent0" };
+        assert_eq!(permettre(&c, &vu), Err("refus-mourant"));
+        c.malgre_panne = true;
+        assert_eq!(permettre(&c, &vu), Ok(()));
+        let parti = || Ok(Vec::new());
+        assert_eq!(permettre(&c, &Constat { presents: &parti, ..vu }), Err("refus-change"));
     }
 }

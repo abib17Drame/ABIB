@@ -16,25 +16,32 @@ fn place(choix: &Choix) -> Option<Vec<String>> {
     let disque = Some(choix.disque.noyau.as_str()).filter(|n| sur(n))?;
     // Les autres disques n'existent pas pour Anaconda : il ne peut ni les lire ni les effacer.
     let mut lignes = vec![format!("ignoredisk --only-use={disque}")];
+    let mut boot = format!("--size=2048 --ondisk={disque}");
+    let mut coffre = format!("--size=30000 --grow --ondisk={disque}");
     match choix.mode {
         Mode::Entier => lignes.extend([
             "zerombr".into(),
             format!("clearpart --all --initlabel --disklabel=gpt --drives={disque}"),
             format!("part /boot/efi --fstype=efi --size=1024 --ondisk={disque}"),
         ]),
-        Mode::ACote => {
+        Mode::ACote | Mode::Reprise => {
             let esp = choix.disque.esp.as_deref().filter(|n| sur(n))?;
             lignes.extend([
                 "clearpart --none".into(),
                 format!("part /boot/efi --fstype=efi --noformat --onpart={esp}"),
             ]);
+            if choix.mode == Mode::Reprise {
+                let laisse = choix.disque.reprise.as_ref().filter(|r| sur(&r.boot) && sur(&r.coffre))?;
+                boot = format!("--onpart={}", laisse.boot);
+                coffre = format!("--onpart={}", laisse.coffre);
+            }
         }
     }
     lignes.extend([
-        format!("part /boot --fstype=ext4 --size=2048 --label={INACHEVE} --ondisk={disque}"),
+        format!("part /boot --fstype=ext4 --label={INACHEVE} {boot}"),
         // CHI-004 : 512 Mio au plus, pour que le déverrouillage reste possible sur 4 Go de mémoire.
         format!(
-            "part btrfs.01 --size=30000 --grow --ondisk={disque} --encrypted --luks-version=luks2 \
+            "part btrfs.01 {coffre} --encrypted --luks-version=luks2 \
              --pbkdf=argon2id --pbkdf-memory=524288 --pbkdf-time=2000 --passphrase={}",
             citer(&choix.phrase)
         ),
@@ -157,7 +164,7 @@ pub(crate) fn kickstart(choix: &Choix) -> Option<String> {
 #[cfg(test)]
 mod essais {
     use super::*;
-    use abib_disques::{Contenu, Disque};
+    use abib_disques::{Contenu, Disque, Reprise};
 
     fn choix(mode: Mode) -> Choix {
         Choix {
@@ -173,6 +180,11 @@ mod essais {
                 libre: 60_000_000_000,
                 esp: Some("nvme0n1p1".into()),
                 gpt: true,
+                reprise: Some(Reprise {
+                    boot: "nvme0n1p4".into(),
+                    coffre: "nvme0n1p5".into(),
+                    taille: 60_000_000_000,
+                }),
             },
             mode,
             recopie: String::new(),
@@ -187,11 +199,27 @@ mod essais {
 
     #[test]
     fn ins_s7_a_cote_ne_touche_aucune_partition_existante() {
-        let texte = kickstart(&choix(Mode::ACote)).unwrap();
-        for interdit in ["zerombr", "--initlabel", "clearpart --all", "--drives"] {
-            assert!(!texte.contains(interdit), "{interdit}");
+        for mode in [Mode::ACote, Mode::Reprise] {
+            let texte = kickstart(&choix(mode)).unwrap();
+            for interdit in ["zerombr", "--initlabel", "clearpart --all", "--drives"] {
+                assert!(!texte.contains(interdit), "{interdit}");
+            }
+            assert!(texte.contains("part /boot/efi --fstype=efi --noformat --onpart=nvme0n1p1"));
         }
-        assert!(texte.contains("part /boot/efi --fstype=efi --noformat --onpart=nvme0n1p1"));
+    }
+
+    #[test]
+    fn ins_s4_reprendre_ne_refait_que_les_partitions_d_abib() {
+        let mut c = choix(Mode::Reprise);
+        let texte = kickstart(&c).unwrap();
+        let visees: Vec<_> = texte.lines().filter(|l| l.starts_with("part ")).collect();
+        assert_eq!(visees.len(), 3);
+        for (ligne, cible) in visees.iter().zip(["p1", "p4", "p5"]) {
+            assert!(ligne.contains(&format!("--onpart=nvme0n1{cible}")), "{ligne}");
+            assert!(!ligne.contains("--ondisk") && !ligne.contains("--grow"), "{ligne}");
+        }
+        c.disque.reprise = None;
+        assert_eq!(kickstart(&c), None);
     }
 
     #[test]
@@ -212,7 +240,7 @@ mod essais {
 
     #[test]
     fn ins_s4_le_disque_se_dit_inacheve_jusqu_au_dernier_ordre() {
-        for mode in [Mode::Entier, Mode::ACote] {
+        for mode in [Mode::Entier, Mode::ACote, Mode::Reprise] {
             let texte = kickstart(&choix(mode)).unwrap();
             assert!(texte.contains(&format!("--label={INACHEVE}")));
             let fin = texte.rfind("e2label").unwrap();
@@ -244,7 +272,9 @@ mod essais {
         let garder = reinstaller("nvme0n1", "nvme0n1p1", "nvme0n1p2", "fr_FR.UTF-8", "fr").unwrap();
         let entier = kickstart(&choix(Mode::Entier)).unwrap();
         let a_cote = kickstart(&choix(Mode::ACote)).unwrap();
-        for (texte, nom) in [(entier, "entier"), (a_cote, "a-cote"), (garder, "garder")] {
+        let reprise = kickstart(&choix(Mode::Reprise)).unwrap();
+        for (texte, nom) in [(entier, "entier"), (a_cote, "a-cote"), (reprise, "reprise"), (garder, "garder")]
+        {
             let chemin = format!("{}/essais/{nom}.ks", env!("CARGO_MANIFEST_DIR"));
             if std::env::var_os("ABIB_ECRIRE").is_some() {
                 std::fs::write(&chemin, &texte).unwrap();

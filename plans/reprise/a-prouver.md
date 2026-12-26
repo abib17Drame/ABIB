@@ -148,5 +148,6 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Retrait d'une version échangée | `ostree admin undeploy 0` ôte bien la version posée, même quand un retour à la précédente est déjà choisi | Machine virtuelle |
 | Poids du Fil sur un vrai Btrfs | Le poids affiché suit `btrfs filesystem du`, et des photos plus grosses que la part ne chassent aucun point | Machine installée |
 | Ancien disque Linux mal arrêté | ext4, XFS et Btrfs s'ouvrent, et l'empreinte du disque entier ne change pas | Machine virtuelle |
+| Reprendre une installation à côté de Windows, coupée | La reprise est proposée, Windows démarre encore, ABIB aussi | Machine avec Windows, ou machine virtuelle |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

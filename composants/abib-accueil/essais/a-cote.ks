@@ -13,7 +13,7 @@ ostreecontainer --stateroot=default --transport=dir --url=/run/install/repo/abib
 ignoredisk --only-use=nvme0n1
 clearpart --none
 part /boot/efi --fstype=efi --noformat --onpart=nvme0n1p1
-part /boot --fstype=ext4 --size=2048 --label=abib-inacheve --ondisk=nvme0n1
+part /boot --fstype=ext4 --label=abib-inacheve --size=2048 --ondisk=nvme0n1
 part btrfs.01 --size=30000 --grow --ondisk=nvme0n1 --encrypted --luks-version=luks2 --pbkdf=argon2id --pbkdf-memory=524288 --pbkdf-time=2000 --passphrase="été \"à\\ côté\" %end"
 btrfs none --label=abib btrfs.01
 btrfs / --subvol --name=racine LABEL=abib

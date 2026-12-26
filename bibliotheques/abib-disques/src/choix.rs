@@ -10,6 +10,8 @@ pub enum Mode {
     Entier,
     /// Dans l'espace libre. Aucune partition existante ne change, sauf l'ESP, complétée (INS-009).
     ACote,
+    /// Les partitions d'une installation « à côté » coupée en route, et rien d'autre (INS-006).
+    Reprise,
 }
 
 /// Ce que l'installateur reçoit. Jamais écrit dans un journal : la phrase y est.
@@ -87,6 +89,7 @@ impl Disque {
         match mode {
             Mode::Entier if self.taille < PLACE_MIN => Err(Refus::Petit),
             Mode::ACote if !self.accueille_a_cote() => Err(Refus::PasACote),
+            Mode::Reprise if self.reprise.is_none() => Err(Refus::PasACote),
             _ => Ok(()),
         }
     }
@@ -187,6 +190,7 @@ mod essais {
         let disques = exemple();
         assert_eq!(choix(&disques[2], Mode::Entier).verifier(&disques), Err(Refus::Support));
         assert_eq!(disques[1].convient(Mode::ACote), Err(Refus::PasACote));
+        assert_eq!(disques[0].convient(Mode::Reprise), Err(Refus::PasACote), "rien à reprendre");
         let petit = Disque { taille: PLACE_MIN - 1, ..disques[1].clone() };
         assert_eq!(petit.convient(Mode::Entier), Err(Refus::Petit));
     }

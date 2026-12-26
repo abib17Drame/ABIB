@@ -301,7 +301,7 @@ refus-mourant = This disk reports a failure. Nothing was written. Choose it agai
 contenu-inacheve = an unfinished ABIB
 
 # Au-dessus de la liste. $nom : nom du disque. 200.
-disque-inacheve = The installation of ABIB stopped partway on { $nom }. Nothing starts from it yet. Choose this disk to start over.
+disque-inacheve = The installation of ABIB stopped partway on { $nom }. Choose this disk to start over.
 
 # Titre. 40.
 support-titre = This USB key is damaged
@@ -311,3 +311,15 @@ support-dit = It cannot be read back in full. No disk was touched. Create it aga
 
 # Bouton. 24.
 support-eteindre = Turn off the computer
+
+# Au-dessus de la liste, avec un autre système sur le disque. $nom : nom du disque. 200.
+disque-inacheve-a-cote = The installation of ABIB stopped partway on { $nom }. The rest of the disk has not changed. Choose this disk to start over.
+
+# Un choix, après une installation coupée. 40.
+reprendre = Resume the installation
+
+# Détail. $libre : une taille. 120.
+reprendre-detail = In the { $libre } ABIB had taken. The other partitions do not change.
+
+# Résumé d'une reprise. $libre : une taille. 200.
+resume-reprendre = { $nom }, { $detail }. ABIB remakes its own partitions, { $libre }. The rest does not change.

@@ -301,7 +301,7 @@ refus-mourant = Ce disque annonce sa panne. Rien n'a été écrit. Choisis-le de
 contenu-inacheve = un ABIB inachevé
 
 # Au-dessus de la liste. $nom : nom du disque. 200.
-disque-inacheve = L'installation d'ABIB s'est arrêtée en route sur { $nom }. Rien n'y démarre encore. Choisis ce disque pour reprendre à zéro.
+disque-inacheve = L'installation d'ABIB s'est arrêtée en route sur { $nom }. Choisis ce disque pour recommencer.
 
 # Titre. 40.
 support-titre = Cette clé USB est abîmée
@@ -311,3 +311,15 @@ support-dit = Elle ne se relit pas en entier. Aucun disque n'a été touché. Re
 
 # Bouton. 24.
 support-eteindre = Éteindre l'ordinateur
+
+# Au-dessus de la liste, avec un autre système sur le disque. $nom : nom du disque. 200.
+disque-inacheve-a-cote = L'installation d'ABIB s'est arrêtée en route sur { $nom }. Le reste du disque n'a pas changé. Choisis ce disque pour recommencer.
+
+# Un choix, après une installation coupée. 40.
+reprendre = Reprendre l'installation
+
+# Détail. $libre : une taille. 120.
+reprendre-detail = Dans les { $libre } qu'ABIB avait pris. Les autres partitions ne changent pas.
+
+# Résumé d'une reprise. $libre : une taille. 200.
+resume-reprendre = { $nom }, { $detail }. ABIB refait ses propres partitions, { $libre }. Le reste ne change pas.
