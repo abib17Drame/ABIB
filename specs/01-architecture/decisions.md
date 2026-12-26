@@ -455,3 +455,29 @@ CHI-S5 interdit de préparer une version dont le shim n'est signé que par le ce
 **Choix.** `portals.conf` choisit un programme par interface. ABIB prend la seule interface `Access` : caméra, position, image de l'écran, fond d'écran, activité sans fenêtre. Le programme est un mode de `abib-reglages`, pas un composant de plus. Il s'arrête une minute après la dernière question. La question vit sur la couche `overlay`, que `cosmic-comp` n'offre pas aux applications isolées. Le refus est tenu d'avance. Une question fermée, ratée ou retirée vaut un refus.
 
 **Coût accepté.** Le partage d'écran et le choix de fichier gardent la fenêtre de COSMIC, sans délai ni voile. Partager y demande déjà deux gestes : choisir, puis partager. La question de mot de passe d'administration reste aussi celle de COSMIC : un clic volé n'y suffit pas. Seul l'écran actif est assombri. Un programme hors du bac pourrait imiter la question, comme il peut déjà tout lire.
+
+## ADR-061 : les mots de la phrase du disque
+
+**Date.** 26 décembre 2026. Décidé par délégation.
+
+**Choix.** Les mots proposés viennent des listes française et anglaise de BIP 39 (paquet `bip39` 3.1.2, licence ISC). On garde les mots de quatre à huit lettres sans accent : 1 682 en français, 1 945 en anglais. Une phrase proposée a cinq mots tirés par le hasard du noyau, soit environ 53 bits en français et 54 en anglais.
+
+**Raison.** La phrase se tape au démarrage, parfois sur le mauvais clavier : un accent y serait un piège. Ces listes évitent les mots trop proches, et beaucoup de gens les ont lues.
+
+**Écarté.** Une liste écrite par nous, sans relecture. Une liste différente par langue et par auteur : deux relectures au lieu d'une. Quatre mots : environ 43 bits, trop peu si le disque est volé.
+
+**Coût accepté.** La liste est moins longue que l'originale : un quart de bit perdu par mot en français. Aucune personne du projet ne l'a relue (CHI-002).
+
+**On change d'avis si** cette relecture trouve des mots blessants ou ambigus au Sénégal ou ailleurs.
+
+## ADR-062 : le ciel du bureau
+
+**Date.** 26 décembre 2026. Décidé par délégation.
+
+**Choix.** Le fond d'écran est une des quatre images livrées : aube, jour, soir, nuit. Le thème commande, l'heure nuance. Thème clair : aube de 5 à 9 heures, puis jour. Thème sombre : soir de 17 à 21 heures, puis nuit. `abib-ciel` s'éveille à ces heures et au changement de thème, puis s'arrête.
+
+**Raison.** Un fond sombre derrière une Barre claire mélange deux thèmes, ce que l'ADR-044 refuse. Quatre réveils par jour ne coûtent rien. Un programme qui dessinerait le ciel en continu empêcherait le processeur de dormir.
+
+**Écarté.** Suivre le lever du soleil : il faudrait la position. Un fond animé : énergie, et gêne pour qui réduit les mouvements.
+
+**Coût accepté.** À Dakar ou à Montréal, les heures sont les mêmes toute l'année. Le changement est franc, sans fondu. Un fond choisi par la personne n'est jamais remplacé.

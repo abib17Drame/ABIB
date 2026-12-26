@@ -20,9 +20,24 @@
 | Temps de processeur au repos, sur 20 s | aucun travail visible | 0 centième de seconde. Les réveils ne sont pas comptés |
 | Mémoire de l'unité après 200 ouvertures (BUR-009) | 60 Mio, budget du produit | **121 Mio, deux fois trop** : 47 en propre, 39 d'images partagées, le reste en fichiers lus |
 
+## La Barre du produit
+
+L'épreuve jetable a laissé la place à la vraie Barre. Exécution 51980209508 (`dabfbad`), même banc.
+
+| Mesure | Seuil | Résultat |
+|---|---|---|
+| Ouvertures où la lettre n'arrive pas | 0 sur 200 | **0 sur 200** |
+| Pertes de focus | 0 | **0** |
+| De l'ordre reçu à la première image | moins de 150 ms | médiane 28 ms, 95 % sous 46 ms, **pire 145,9 ms** |
+| Branchements du second écran | 50, session gardée | **50, session gardée** |
+| Processeur au repos, sur 20 s | aucun travail visible | 5 centièmes de seconde |
+| Mémoire de l'unité (BUR-009) | 60 Mio | **129 Mio, deux fois trop** : 49 en propre, 75 de fichiers et d'images |
+
+La frappe perdue avec le lecteur d'écran n'est pas revenue dans cette exécution. Une seule exécution ne prouve pas qu'elle ne reviendra pas. Les fenêtres de COSMIC restent muettes au lecteur d'écran.
+
 ## Verdict
 
-**Non tranchée.** Deux exécutions tiennent les seuils. La troisième, la première où un lecteur d'écran lit vraiment la Barre, perd cinq frappes. La montée de version de COSMIC n'est pas essayée, et rien n'a tourné sur une vraie carte graphique.
+**Non tranchée.** Les deux premières exécutions tiennent les seuils. La troisième, la première où un lecteur d'écran lit vraiment la Barre, perd cinq frappes. La Barre du produit tient les seuils de l'épreuve une fois, mais pas son budget de mémoire. La montée de version de COSMIC n'est pas essayée, et rien n'a tourné sur une vraie carte graphique.
 
 ## Ce que cela change
 

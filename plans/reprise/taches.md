@@ -100,7 +100,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 ## J. Écrits
 
-- [ ] **J1.** `plans/rapport-f1.md`, mise à jour de `rapport-f2.md`, ADR des listes de mots et du ciel.
+- [x] **J1.** `plans/rapport-f1.md`, mise à jour de `rapport-f2.md`, ADR des listes de mots et du ciel.
 - [ ] **J2.** Relecture par une IA au contexte vierge, spec par spec. Aucune n'a encore eu lieu sur les lots 2 à 4.
 
 ## Attend une personne
