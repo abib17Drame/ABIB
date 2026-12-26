@@ -62,6 +62,7 @@ pub(crate) enum Quoi {
     Internet(String),
     AvisDe(String),
     OublierTemoin,
+    PartDuFil(u32),
     Verifier,
     Preparer,
     Demarrer(String),
@@ -86,6 +87,13 @@ pub(crate) enum Quoi {
     Son(son::Quoi),
     Impression(impression::Quoi),
     Aide(aide::Quoi),
+}
+
+/// Les parts du disque proposées pour l'historique, en pour cent.
+const PARTS: [u32; 3] = [5, 10, 20];
+
+fn part_du_disque(total: u64, part: u32) -> u64 {
+    total.saturating_mul(u64::from(part)) / 100
 }
 
 /// Un réglage risqué, tant que la personne n'a pas dit qu'elle voit encore son écran.
@@ -513,6 +521,41 @@ impl Reglages {
         }
     }
 
+    /// L'historique : ce qu'il prend, et la part du disque qu'on lui laisse (FIL-009).
+    fn fil(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        let Some((poids, part)) = self.etat.fil else { return page.note(&t.dire("fil-arrete", &[])) };
+        page.section(&t.dire("fil-titre", &[]));
+        if let Some(poids) = poids {
+            page.note(&t.dire("stockage-fil", &[("taille", t.taille(poids).into())]));
+        }
+        for choix in PARTS {
+            let vaut = self.etat.place.map_or(0, |(total, _)| part_du_disque(total, choix));
+            let mots = [("part", choix.into()), ("taille", t.taille(vaut).into())];
+            let quoi = Quoi::PartDuFil(choix);
+            page.option(
+                &t.dire("fil-part", &mots),
+                &t.dire("fil-part-vaut", &mots),
+                choix == part,
+                quoi.clone(),
+            );
+            if self.a_confirmer.as_ref() == Some(&quoi) {
+                page.erreur(&t.dire("fil-part-perd", &mots));
+                page.boutons([
+                    (t.dire("fil-part-oui", &[]), Bouton::Irreversible, Quoi::Confirmer(Box::new(quoi))),
+                    (t.dire("renoncer", &[]), Bouton::Lien, Quoi::Renoncer),
+                ]);
+            }
+        }
+    }
+
+    /// Ce choix ferait-il partir des états gardés ? Alors il prévient d'abord (C4).
+    fn part_perd(&self, part: u32) -> bool {
+        let ici = self.etat.fil.and_then(|(poids, _)| poids).zip(self.etat.place);
+        // Dans le doute, on prévient.
+        ici.is_none_or(|(poids, (total, _))| poids > part_du_disque(total, part))
+    }
+
     fn stockage(&self, page: &mut Page<Quoi>) {
         let t = textes();
         if self.copies.occupe() {
@@ -528,10 +571,7 @@ impl Reglages {
             page.espace(8.0);
             page.progres(Some(part), &t.dire("stockage-place", &mots));
         }
-        match self.etat.fil {
-            Some(poids) => page.note(&t.dire("stockage-fil", &[("taille", t.taille(poids).into())])),
-            None => page.note(&t.dire("fil-arrete", &[])),
-        }
+        self.fil(page);
         page.dans(Quoi::Cles, |p| self.cles.page(p));
         page.dans(Quoi::Copies, |p| self.copies.page(p, self.etat.copies.as_deref()));
         page.dans(Quoi::Reprise, |p| self.reprise.page(p));
@@ -770,15 +810,18 @@ impl Reglages {
                     self.ordonner(ordre);
                 }
             }
-            Quoi::OublierTemoin => {
+            Quoi::PartDuFil(part) if !self.part_perd(part) => self.ordonner(Ordre::PartDuFil(part)),
+            Quoi::OublierTemoin | Quoi::PartDuFil(_) => {
                 self.a_confirmer = Some(quoi);
                 // Jamais le bouton irréversible : le clavier attend sur « Renoncer ».
                 return Suite::Tenir(Quoi::Renoncer);
             }
             Quoi::Confirmer(quoi) => {
                 self.a_confirmer = None;
-                if *quoi == Quoi::OublierTemoin {
-                    self.ordonner(Ordre::OublierTemoin);
+                match *quoi {
+                    Quoi::OublierTemoin => self.ordonner(Ordre::OublierTemoin),
+                    Quoi::PartDuFil(part) => self.ordonner(Ordre::PartDuFil(part)),
+                    _ => {}
                 }
             }
             Quoi::Verifier => {

@@ -6,7 +6,9 @@ use std::mem::MaybeUninit;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, Reader, WatchFlags};
 use rustix::io::Errno;
 
@@ -72,6 +74,16 @@ impl Guet {
             }
         }
         fichiers
+    }
+
+    /// Y a-t-il du nouveau avant la fin du délai ?
+    pub(crate) fn pret(&self, delai: Duration) -> std::io::Result<bool> {
+        let mut prises = [PollFd::new(&self.fd, PollFlags::IN)];
+        let delai = Timespec::try_from(delai).map_err(std::io::Error::other)?;
+        match rustix::event::poll(&mut prises, Some(&delai)) {
+            Err(Errno::INTR) => Ok(false),
+            issue => Ok(issue? > 0),
+        }
     }
 
     /// Bloque jusqu'aux prochains événements.
@@ -151,7 +163,9 @@ mod essais {
         fs::write(racine.join("a/deja"), "").unwrap();
         let mut guet = Guet::nouveau().unwrap();
         assert_eq!(guet.suivre(&racine), [racine.join("a/deja")]);
+        assert!(!guet.pret(Duration::ZERO).unwrap());
         fs::write(racine.join("a/.brouillon"), "x").unwrap();
+        assert!(guet.pret(Duration::ZERO).unwrap());
         fs::rename(racine.join("a/.brouillon"), racine.join("a/deja")).unwrap();
         assert_eq!(guet.attendre().unwrap(), [Nouvelle::Ecrit(racine.join("a/deja"))]);
         fs::rename(racine.join("a/deja"), racine.join("neuf")).unwrap();

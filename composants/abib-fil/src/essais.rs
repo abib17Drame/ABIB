@@ -69,6 +69,38 @@ impl Lieu {
     }
 }
 
+/// FIL-009 : au-delà de la part choisie, les plus anciens partent, l'état de départ en dernier.
+#[test]
+fn fil_009_la_part_choisie_est_tenue() {
+    let mut lieu = Lieu::nouveau();
+    let texte = |c: &str| c.repeat(4096);
+    let ids: Vec<String> = ["a", "b", "c", "d"].map(|c| lieu.enregistrer(&texte(c))).to_vec();
+    rustix::fs::sync();
+    let prise = crate::place::total(&lieu.depot.tous().unwrap()).unwrap();
+    assert_eq!(prise, 4 * 4096);
+    // La moitié d'un disque de quatre blocs.
+    lieu.depot.base.noter("part", "50").unwrap();
+    assert_eq!(lieu.depot.plafonner(4 * 4096).unwrap(), 2);
+    let restent: BTreeSet<String> = lieu.depot.base.tous().unwrap().into_iter().map(|p| p.id).collect();
+    assert_eq!(restent, BTreeSet::from([ids[0].clone(), ids[3].clone()]));
+    assert_eq!(lieu.depot.plafonner(4 * 4096).unwrap(), 0);
+}
+
+/// Ce qui change pendant une pause se lit à la reprise, sans attendre un nouvel enregistrement.
+#[test]
+fn une_pause_ne_perd_pas_les_fichiers_changes() {
+    let mut lieu = Lieu::nouveau();
+    fs::write(&lieu.document, "écrit pendant la pause").unwrap();
+    let document = lieu.document.clone();
+    let depot =
+        std::mem::replace(&mut lieu.depot, Depot::ouvrir(lieu.racine.join("autre"), copier, heure).unwrap());
+    let partage = std::sync::Arc::new(std::sync::Mutex::new(crate::Etat { depot, suspendu: i64::MAX }));
+    let mut a_lire = BTreeSet::from([document]);
+    assert_eq!((crate::capturer(&partage, &mut a_lire), a_lire.len()), (0, 1));
+    partage.lock().unwrap().suspendu = 0;
+    assert_eq!((crate::capturer(&partage, &mut a_lire), a_lire.len()), (1, 0));
+}
+
 impl Drop for Lieu {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.racine);

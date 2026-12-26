@@ -637,7 +637,7 @@ compte-ouvrir = Password and picture
 stockage-place = { $libre } free of { $total }
 
 # Size of the history. 90.
-stockage-fil = Including { $taille } at most for past states of your files. The Thread gives it back when space runs low.
+stockage-fil = They take { $taille } at most. Beyond the share you choose, the oldest states go.
 
 # The history does not answer. 70.
 fil-arrete = History is stopped. Nothing is being kept now.
@@ -803,3 +803,18 @@ m-clavier-second = second layout super space switch
 
 # Valeur de Second clavier. 24.
 v-clavier-aucun = None
+
+# Section du stockage. 40.
+fil-titre = Earlier states of your files
+
+# Choix. $part : nombre. 40.
+fil-part = At most { $part }% of the disk
+
+# Sous le choix. $taille : la même part en octets. 40.
+fil-part-vaut = That is { $taille }
+
+# Avant une part trop petite. $taille : la part. 200.
+fil-part-perd = Older states will go within the hour, until they fit in { $taille }. They will not come back.
+
+# Bouton irréversible. 40.
+fil-part-oui = Delete these older states

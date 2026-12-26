@@ -25,6 +25,7 @@
     <signal name="PointAjoute">
       <arg name="compte" type="u"/>
     </signal>
+    <property name="Part" type="u" access="readwrite"/>
     <property name="Poids" type="x" access="read"/>
   </interface>
 </node>

@@ -9,8 +9,10 @@ mod depot;
 mod domaine;
 mod essais;
 mod guet;
+mod place;
 mod sauvegarde;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -54,6 +56,9 @@ struct Etat {
     /// Le Fil ne prend rien avant cet instant.
     suspendu: Horodatage,
 }
+
+/// Le délai entre deux regards pendant une pause.
+const PAUSE: Duration = Duration::from_secs(5);
 
 type Partage = Arc<Mutex<Etat>>;
 
@@ -171,10 +176,27 @@ impl Service {
         Ok(prendre(&self.0).depot.oublier(&chemin, prive.is_some())?)
     }
 
-    /// Octets occupés, au plus : les blocs partagés sont comptés plusieurs fois.
+    /// Octets occupés. Un bloc que deux états partagent ne compte qu'une fois. -1 : la mesure a échoué.
     #[zbus(property)]
     fn poids(&self) -> i64 {
-        prendre(&self.0).depot.poids().unwrap_or(-1)
+        let points = prendre(&self.0).depot.tous();
+        let octets = points.ok().and_then(|p| place::total(&p).ok());
+        octets.and_then(|o| i64::try_from(o).ok()).unwrap_or(-1)
+    }
+
+    /// Part du disque laissée au Fil, en pour cent. Au-delà, les plus anciens états partent.
+    #[zbus(property)]
+    fn part(&self) -> u32 {
+        prendre(&self.0).depot.part().unwrap_or(domaine::PART)
+    }
+
+    #[zbus(property)]
+    fn set_part(&self, part: u32) -> zbus::Result<()> {
+        if !domaine::PARTS.contains(&part) {
+            return Err(zbus::fdo::Error::InvalidArgs(String::new()).into());
+        }
+        let etat = prendre(&self.0);
+        etat.depot.base.noter("part", &part.to_string()).map_err(|e| zbus::Error::Failure(e.to_string()))
     }
 
     /// Un nombre, jamais un nom (CTR-006).
@@ -238,9 +260,10 @@ fn absence(depot: &Depot, demarrage: &str, vie: fn(&str) -> Option<Horodatage>) 
     Ok(())
 }
 
-fn capturer(partage: &Partage, chemins: &[PathBuf]) -> u32 {
+/// Prend chaque fichier, et le retire de la liste. Pendant une pause, le reste attend : à la reprise, on le lit.
+fn capturer(partage: &Partage, chemins: &mut BTreeSet<PathBuf>) -> u32 {
     let mut compte = 0;
-    for chemin in chemins {
+    while let Some(chemin) = chemins.first() {
         // Le verrou se rend entre deux fichiers : ouvrir le Tiroir n'attend pas un premier inventaire.
         let mut etat = prendre(partage);
         if etat.suspendu > horloge() {
@@ -259,6 +282,7 @@ fn capturer(partage: &Partage, chemins: &[PathBuf]) -> u32 {
                 });
             }
         }
+        chemins.pop_first();
     }
     compte
 }
@@ -312,21 +336,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let mut guet = Guet::nouveau()?;
-    let mut a_lire: Vec<PathBuf> = dossiers().iter().flat_map(|d| guet.suivre(d)).collect();
+    let mut a_lire: BTreeSet<PathBuf> = dossiers().iter().flat_map(|d| guet.suivre(d)).collect();
     loop {
         if guet.sourd && sourd.load(Ordering::Relaxed) == 0 {
             let depuis = horloge();
             sourd.store(depuis, Ordering::Relaxed);
             let _ = prendre(&partage).depot.base.prolonger("limite", depuis, depuis);
         }
-        let compte = capturer(&partage, &a_lire);
+        let compte = capturer(&partage, &mut a_lire);
         if compte > 0 {
             zbus::block_on(Service::point_ajoute(&sortie, compte))?;
         }
-        a_lire.clear();
+        // En pause, on regarde de temps en temps si elle est finie.
+        if !a_lire.is_empty() && !guet.pret(PAUSE)? {
+            continue;
+        }
         for nouvelle in guet.attendre()? {
             match nouvelle {
-                Nouvelle::Ecrit(chemin) => a_lire.push(chemin),
+                Nouvelle::Ecrit(chemin) => {
+                    a_lire.insert(chemin);
+                }
                 Nouvelle::Renomme(avant, apres) => {
                     let _ = prendre(&partage).depot.base.renommer(&avant, &apres);
                 }

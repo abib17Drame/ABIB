@@ -637,7 +637,7 @@ compte-ouvrir = Mot de passe et photo
 stockage-place = { $libre } libres sur { $total }
 
 # Taille de l'historique. 90.
-stockage-fil = Dont { $taille } au plus pour les anciens états de tes fichiers. Le Fil en rend dès que la place manque.
+stockage-fil = Ils prennent { $taille } au plus. Au-delà de la part choisie, les états les plus anciens partent.
 
 # L'historique ne répond pas. 70.
 fil-arrete = L'historique est arrêté. Rien n'est gardé en ce moment.
@@ -803,3 +803,18 @@ m-clavier-second = deuxième disposition super espace changer
 
 # Valeur de Second clavier. 24.
 v-clavier-aucun = Aucun
+
+# Section du stockage. 40.
+fil-titre = Anciens états de tes fichiers
+
+# Choix. $part : nombre. 40.
+fil-part = { $part } % du disque au plus
+
+# Sous le choix. $taille : la même part en octets. 40.
+fil-part-vaut = Soit { $taille }
+
+# Avant une part trop petite. $taille : la part. 200.
+fil-part-perd = Des états anciens vont partir dans l'heure, jusqu'à tenir dans { $taille }. Ils ne reviendront pas.
+
+# Bouton irréversible. 40.
+fil-part-oui = Effacer ces états anciens

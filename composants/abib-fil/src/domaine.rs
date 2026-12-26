@@ -8,6 +8,9 @@ pub(crate) const SECONDE: i64 = 1_000_000;
 const HEURE: i64 = 3600 * SECONDE;
 pub(crate) const JOUR: i64 = 24 * HEURE;
 const REGROUPE: i64 = 30 * SECONDE;
+/// Part du disque laissée au Fil, en pour cent, et ce que la personne peut choisir (FIL-009).
+pub(crate) const PART: u32 = 10;
+pub(crate) const PARTS: std::ops::RangeInclusive<u32> = 1..=50;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Point {
