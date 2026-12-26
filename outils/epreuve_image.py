@@ -101,6 +101,25 @@ def refus(m, nom):
     etape(f"refus, {nom}", sortie[-300:])
 
 
+def attente_perimee(m):
+    """Courant coupé après l'annonce de la version suivante, avant sa pose. La version saine doit rester."""
+    avant = marque(m)
+    m.executer("systemctl is-system-running --wait", 240)
+    code, sortie = m.executer("mount -o remount,rw /boot && grub2-editenv /boot/grub2/grubenv set fallback=1 "
+                              f"greenboot_next_deployment_id=sha256:{'0' * 64} && sync -f /boot && mount -o remount,bind,ro /boot")
+    if code:
+        raise Echec(f"annonce impossible : {sortie}")
+    m.couper()
+    m.demarrer()
+    m.attendre(420)
+    m.executer("systemctl is-system-running --wait", 240)
+    dit = m.executer("journalctl -b --no-pager -o cat -u greenboot-healthcheck | grep -iE 'jamais posée|fallback|rollback' | tail -5")[1]
+    redemarrer(m)
+    if marque(m) != avant:
+        raise Echec(f"une version saine a été quittée : {avant} vers {marque(m)} ; {dit}")
+    etape("mise à jour annoncée jamais posée", f"{avant} gardée ; {dit}")
+
+
 def enquete(m):
     return m.executer("cat /etc/abib-identites; ls -lZ /var/lib/abib/identites /etc/passwd; systemctl --no-pager status abib-identites-appliquer abib-identites-noter.path; "
                       "journalctl --no-pager -b -u 'abib-identites*' | tail -30; journalctl --no-pager -b | grep -iE 'cycle|avc.*(passwd|shadow|abib)' | tail -20")[1]
@@ -284,6 +303,7 @@ def main(version, mode="", nombre="20", graine="1"):
         mettre_a_jour(m, "C")
         next(comptes, None)
         mettre_a_jour(m, "C")
+        attente_perimee(m)
         preparer(version, "D")
         publier("D", None)
         refus(m, "image non signée")
