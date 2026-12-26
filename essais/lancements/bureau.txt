@@ -1,2 +1,2 @@
 Épreuve « bureau ». Changer la ligne suivante la lance.
-2 : clavier de la Recherche sur son fil, noms et icônes d'ABIB
+3 : réglages rapides, agenda et arrêt dans la Barre
