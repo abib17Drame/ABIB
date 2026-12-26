@@ -23,8 +23,11 @@ mod ecran;
 mod energie;
 mod flatpak;
 mod greetd;
+mod impression;
 mod installateur;
+mod ipp;
 mod machine;
+mod numeriser;
 mod ouvrier;
 mod reglages;
 mod reprise;
@@ -41,6 +44,10 @@ fn main() -> abib_widgets::Resultat {
         Some("secours") => abib_widgets::lancer::<secours::Secours>(),
         Some("mettre-a-jour-applications") => {
             applis::passer();
+            Ok(())
+        }
+        Some("verifier-imprimante") => {
+            impression::verifier();
             Ok(())
         }
         Some("examiner-cles") => {

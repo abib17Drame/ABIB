@@ -1,0 +1,491 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Les imprimantes, ce qui attend, pourquoi ça bloque, et la numérisation (IMP).
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use abib_machine::Outil;
+use abib_widgets::page::Bouton;
+use abib_widgets::{Dire, Geste, Page, Suite};
+
+use crate::ipp::{self, Groupe};
+use crate::numeriser::{self, Scanner};
+use crate::reglages::Message;
+
+abib_textes::textes!("impression");
+
+/// L'imprimante choisie et ce qui la distingue d'une autre du même nom (IMP-007).
+const HABITUELLE: &str = "abib/imprimante";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Quoi {
+    Choisir(String),
+    Annuler(String),
+    Reprendre(String),
+    Chercher,
+    Page(usize),
+    Chargeur(usize),
+    Enregistrer,
+    Jeter,
+    Voir,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Travail {
+    numero: String,
+    nom: String,
+    imprimante: String,
+    /// `papier`, `bourrage`, `encre`… Vide : il avance.
+    cause: &'static str,
+    /// Pages déjà sorties.
+    pages: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Releve {
+    /// Nom, habituelle, cause.
+    imprimantes: Vec<(String, bool, &'static str)>,
+    travaux: Vec<Travail>,
+    /// Branchées en USB, mais elles ne parlent pas le langage commun.
+    muettes: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Reponse {
+    Lu(Releve),
+    Scanners(Vec<Scanner>),
+    Pages(Vec<PathBuf>),
+    Fait(PathBuf),
+    Rate(&'static str),
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Impression {
+    releve: Releve,
+    lu: bool,
+    /// `None` : pas encore cherché.
+    scanners: Option<Vec<Scanner>>,
+    pages: Vec<PathBuf>,
+    travaille: bool,
+    fait: Option<PathBuf>,
+    mot: String,
+}
+
+fn dire(cle: &str) -> String {
+    textes().dire(cle, &[])
+}
+
+/// Les mots du protocole d'impression, rangés par ce que la personne peut faire (IMP-003).
+fn cause(raisons: &[String]) -> &'static str {
+    let a = |mots: &[&str]| {
+        // `-report` et `-low` préviennent, ils ne bloquent rien.
+        let graves = raisons.iter().filter(|r| !r.ends_with("-report") && !r.contains("-low"));
+        graves.into_iter().any(|r| mots.iter().any(|m| r.contains(m)))
+    };
+    if a(&["jam"]) {
+        "bourrage"
+    } else if a(&["media-empty", "media-needed", "input-tray-missing"]) {
+        "papier"
+    } else if a(&["toner-empty", "marker-supply-empty", "ink-empty", "marker-supply-missing"]) {
+        "encre"
+    } else if a(&["cover-open", "door-open", "interlock-open"]) {
+        "capot"
+    } else if a(&["offline", "timed-out", "connecting-to-device", "shutdown", "unreachable"]) {
+        "hors-ligne"
+    } else if a(&["document-format", "document-unprintable", "filter", "job-canceled-at-device"]) {
+        "format"
+    } else if a(&["paused", "stopped", "job-hold"]) {
+        "arretee"
+    } else {
+        ""
+    }
+}
+
+fn texte(g: &Groupe, nom: &str) -> String {
+    g.get(nom).and_then(|v| v.first()).cloned().unwrap_or_default()
+}
+
+fn travaux(groupes: &[Groupe], imprimantes: &[Groupe]) -> Vec<Travail> {
+    let un = |g: &Groupe| {
+        let imprimante = texte(g, "job-printer-uri").rsplit('/').next().unwrap_or_default().to_owned();
+        let raisons = |g: &Groupe, nom: &str| g.get(nom).cloned().unwrap_or_default();
+        let sienne = imprimantes.iter().find(|p| texte(p, "printer-name") == imprimante);
+        let mut tout = sienne.map(|p| raisons(p, "printer-state-reasons")).unwrap_or_default();
+        tout.extend(raisons(g, "job-state-reasons"));
+        Travail {
+            numero: texte(g, "job-id"),
+            nom: texte(g, "job-name"),
+            imprimante,
+            cause: cause(&tout),
+            pages: texte(g, "job-impressions-completed").parse().unwrap_or(0),
+        }
+    };
+    groupes.iter().map(un).filter(|t| !t.numero.is_empty()).collect()
+}
+
+/// IMP-002 : la classe 7 est une imprimante, le protocole 4 celui qui se passe de pilote.
+fn muettes(racine: &Path) -> Vec<String> {
+    let lire = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default().trim().to_owned();
+    let dossiers = || std::fs::read_dir(racine).into_iter().flatten().flatten();
+    let mut toutes = Vec::new();
+    for appareil in dossiers() {
+        let nom = appareil.file_name().to_string_lossy().into_owned();
+        let fonctions: Vec<_> = dossiers()
+            .filter(|f| f.file_name().to_string_lossy().starts_with(&format!("{nom}:")))
+            .filter(|f| lire(f.path().join("bInterfaceClass")) == "07")
+            .map(|f| lire(f.path().join("bInterfaceProtocol")))
+            .collect();
+        if !fonctions.is_empty() && fonctions.iter().all(|p| p != "04") {
+            let mots = [lire(appareil.path().join("manufacturer")), lire(appareil.path().join("product"))];
+            toutes.push(mots.join(" ").trim().to_owned());
+        }
+    }
+    toutes.sort();
+    toutes
+}
+
+fn cups(mut outil: Command, mots: &[&str]) -> Result<String, String> {
+    outil.env_clear().env("LC_ALL", "C.UTF-8").args(mots);
+    for nom in ["HOME", "USER"] {
+        outil.env(nom, std::env::var_os(nom).unwrap_or_default());
+    }
+    let issue = outil.output().map_err(|e| e.to_string())?;
+    if issue.status.success() {
+        Ok(String::from_utf8_lossy(&issue.stdout).trim().to_owned())
+    } else {
+        Err(String::from_utf8_lossy(&issue.stderr).trim().to_owned())
+    }
+}
+
+fn lpstat(mots: &[&str]) -> String {
+    cups(Command::new("/usr/bin/lpstat"), mots).unwrap_or_default()
+}
+
+fn habituelle() -> String {
+    lpstat(&["-d"]).split_once(": ").map(|(_, n)| n.to_owned()).unwrap_or_default()
+}
+
+/// `lpstat -l -e` : le nom, le genre, puis les adresses. Elles portent l'identité de la machine.
+fn identite(liste: &str, nom: &str) -> Option<String> {
+    let ligne = liste.lines().find(|l| l.split_whitespace().next() == Some(nom))?;
+    let adresses: Vec<&str> = ligne.split_whitespace().skip(2).collect();
+    let numero = adresses.iter().find_map(|a| a.split_once("uuid=")).map(|(_, u)| u.to_owned());
+    Some(numero.unwrap_or_else(|| adresses.join(" ")))
+}
+
+fn choisir(nom: &str) -> Result<(), String> {
+    // Le nom vient de CUPS. Il ne peut pas passer pour une option.
+    if nom.starts_with('-') {
+        return Err("imprimante inconnue".into());
+    }
+    let qui = identite(&lpstat(&["-l", "-e"]), nom).unwrap_or_default();
+    // A4 et ajusté à la feuille, pour un document au format américain aussi (IMP-005).
+    let mots = ["-d", nom, "-o", "print-scaling=auto-fit"];
+    cups(Command::new("/usr/bin/lpoptions"), &mots)?;
+    abib_etat::ecrire(&abib_machine::configuration().join(HABITUELLE), format!("{nom}\n{qui}\n").as_bytes())
+        .map_err(|e| e.to_string())
+}
+
+/// Lancé à chaque réseau rejoint. Une autre imprimante du même nom ne reçoit rien sans accord (IMP-007).
+pub(crate) fn verifier() {
+    std::thread::sleep(Duration::from_secs(8));
+    let Ok(note) = std::fs::read_to_string(abib_machine::configuration().join(HABITUELLE)) else { return };
+    let mut lignes = note.lines();
+    let (Some(nom), Some(qui)) = (lignes.next(), lignes.next()) else { return };
+    let Some(ici) = identite(&lpstat(&["-l", "-e"]), nom) else { return };
+    if qui.is_empty() || ici == qui || habituelle() != nom {
+        return;
+    }
+    let fichier = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cups/lpoptions");
+    let Ok(options) = std::fs::read_to_string(&fichier) else { return };
+    let sans = options.replace(&format!("Default {nom}"), &format!("Dest {nom}"));
+    if let Err(e) = abib_etat::ecrire(&fichier, sans.as_bytes()) {
+        eprintln!("imprimante : {e}");
+        return;
+    }
+    let mots = [("nom", nom.replace('_', " ").into())];
+    let _ = crate::services::aviser(&dire("autre"), &textes().dire("autre-dit", &mots));
+}
+
+fn relever() -> Releve {
+    let voulus = ["printer-name", "printer-state-reasons"];
+    let connues = ipp::demander(ipp::IMPRIMANTES, &voulus).unwrap_or_default();
+    let voulus = ["job-id", "job-name", "job-printer-uri", "job-state-reasons", "job-impressions-completed"];
+    let attente = ipp::demander(ipp::TRAVAUX, &voulus).unwrap_or_default();
+    let ici = habituelle();
+    let etat = |nom: &str| {
+        let sienne = connues.iter().find(|p| texte(p, "printer-name") == nom);
+        sienne.and_then(|p| p.get("printer-state-reasons")).map_or("", |r| cause(r))
+    };
+    let liste = lpstat(&["-e"]);
+    let mut imprimantes: Vec<_> = liste.lines().map(|n| (n.to_owned(), n == ici, etat(n))).collect();
+    imprimantes.sort_by_key(|(_, ici, _)| !ici);
+    Releve {
+        travaux: travaux(&attente, &connues),
+        imprimantes,
+        muettes: muettes(Path::new("/sys/bus/usb/devices")),
+    }
+}
+
+/// IMP-S3 : la page coincée ressort, les précédentes non. L'imprimante repart en dernier : relancée avant, elle
+/// reprendrait tout le document.
+fn reprendre(t: &Travail) -> Result<(), String> {
+    let lp =
+        |mots: &[&str]| cups(Command::new("/usr/bin/lp"), &[&["-i", &*t.numero], mots].concat()).map(drop);
+    // Refusé quand il est déjà parti vers la machine : elle reprend alors d'elle-même, à sa page.
+    let retenu = lp(&["-H", "hold"]).is_ok();
+    if retenu && t.pages > 0 {
+        lp(&["-P", &format!("{}-", t.pages + 1)])?;
+    }
+    Outil::Cupsenable.faire(&[&t.imprimante])?;
+    if retenu { lp(&["-H", "resume"]) } else { Ok(()) }
+}
+
+fn documents() -> PathBuf {
+    let dirs =
+        std::fs::read_to_string(abib_machine::configuration().join("user-dirs.dirs")).unwrap_or_default();
+    let maison = std::env::var("HOME").unwrap_or_default();
+    let ligne = dirs.lines().find_map(|l| l.strip_prefix("XDG_DOCUMENTS_DIR="));
+    let lieu = ligne.map(|l| l.trim_matches('"').replace("$HOME", &maison));
+    lieu.map(PathBuf::from).filter(|d| d.is_dir()).unwrap_or_else(|| maison.into())
+}
+
+impl Impression {
+    pub(crate) fn suivre(voix: &Dire<Message>) {
+        let voix = voix.clone();
+        std::thread::spawn(move || {
+            for _ in 0..60 {
+                voix.dire(Message::Impression(Reponse::Lu(relever())));
+                std::thread::sleep(Duration::from_secs(3));
+            }
+        });
+    }
+
+    pub(crate) fn annonce(&self) -> &str {
+        &self.mot
+    }
+
+    pub(crate) fn habituelle(&self) -> Option<String> {
+        self.releve.imprimantes.iter().find(|(_, ici, _)| *ici).map(|(n, ..)| n.replace('_', " "))
+    }
+
+    pub(crate) fn page(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        if !self.mot.is_empty() {
+            page.erreur(&self.mot);
+        }
+        for (nom, ici, cause) in &self.releve.imprimantes {
+            let detail = match (*cause, ici) {
+                ("", true) => dire("ici"),
+                ("", false) => dire("choisir"),
+                (cause, _) => dire(cause),
+            };
+            page.rangee(
+                &nom.replace('_', " "),
+                &detail,
+                "",
+                *ici,
+                (!ici).then(|| Quoi::Choisir(nom.clone())),
+            );
+        }
+        if self.releve.imprimantes.is_empty() && self.lu {
+            page.note(&dire("vide"));
+        }
+        for modele in &self.releve.muettes {
+            page.rangee(
+                &t.dire("muette", &[("modele", modele.clone().into())]),
+                &dire("muette-dit"),
+                "",
+                false,
+                None,
+            );
+        }
+        if !self.releve.travaux.is_empty() {
+            page.section(&dire("attente"));
+        }
+        for travail in &self.releve.travaux {
+            let sorties = [("n", travail.pages.into())];
+            let detail = match travail.cause {
+                "" => t.dire("avance", &sorties),
+                cause => format!("{} {}", dire(cause), dire(&format!("{cause}-faire"))),
+            };
+            page.rangee(&travail.nom, &detail, "", false, None);
+            let mut boutons = vec![(dire("annuler"), Bouton::Simple, Quoi::Annuler(travail.numero.clone()))];
+            if !travail.cause.is_empty() {
+                let mot = if travail.pages > 0 {
+                    t.dire("reprendre-a", &[("n", (travail.pages + 1).into())])
+                } else {
+                    dire("reprendre")
+                };
+                boutons.insert(0, (mot, Bouton::Principal, Quoi::Reprendre(travail.numero.clone())));
+            }
+            page.boutons(boutons);
+        }
+        self.numerisation(page);
+    }
+
+    fn numerisation(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        page.section(&dire("numeriser"));
+        if let Some(fait) = &self.fait {
+            let mot = |n: Option<&std::ffi::OsStr>| n.unwrap_or_default().to_string_lossy().into_owned();
+            let (nom, dossier) = (mot(fait.file_name()), mot(fait.parent().and_then(Path::file_name)));
+            page.texte(&t.dire("fait", &[("nom", nom.into()), ("dossier", dossier.into())]));
+            page.boutons([(dire("voir"), Bouton::Simple, Quoi::Voir)]);
+        }
+        if self.travaille {
+            return page.note(&dire(if self.scanners.is_none() { "cherche" } else { "lecture" }));
+        }
+        let Some(scanners) = &self.scanners else {
+            return page.boutons([(dire("numeriser-ici"), Bouton::Simple, Quoi::Chercher)]);
+        };
+        if scanners.is_empty() {
+            page.note(&dire("sans-scanner"));
+            return page.boutons([(dire("chercher-encore"), Bouton::Simple, Quoi::Chercher)]);
+        }
+        let n = u32::try_from(self.pages.len()).unwrap_or(0);
+        if n > 0 {
+            page.texte(&t.dire("lues", &[("n", n.into())]));
+        }
+        for (i, scanner) in scanners.iter().enumerate() {
+            page.rangee(&scanner.nom, &dire("poser"), "", false, None);
+            let mot = dire(if n == 0 { "une-page" } else { "page-suivante" });
+            let mut boutons = vec![(mot, Bouton::Simple, Quoi::Page(i))];
+            if scanner.chargeur.is_some() {
+                boutons.push((dire("chargeur"), Bouton::Simple, Quoi::Chargeur(i)));
+            }
+            page.boutons(boutons);
+        }
+        if n > 0 {
+            page.boutons([
+                (dire("enregistrer"), Bouton::Principal, Quoi::Enregistrer),
+                (dire("jeter"), Bouton::Simple, Quoi::Jeter),
+            ]);
+        }
+    }
+
+    pub(crate) fn geste(&mut self, quoi: Quoi, geste: &Geste, voix: &Dire<Message>) -> Suite<Quoi> {
+        if *geste != Geste::Toucher || self.travaille {
+            return Suite::Rien;
+        }
+        self.mot.clear();
+        let voix = voix.clone();
+        let relire = move |issue: Result<(), String>, rate, voix: &Dire<Message>| {
+            if let Err(e) = issue {
+                eprintln!("impression : {e}");
+                voix.dire(Message::Impression(Reponse::Rate(rate)));
+            }
+            voix.dire(Message::Impression(Reponse::Lu(relever())));
+        };
+        match quoi {
+            Quoi::Choisir(nom) => {
+                std::thread::spawn(move || relire(choisir(&nom), "rate-choix", &voix));
+            }
+            Quoi::Annuler(numero) => {
+                std::thread::spawn(move || {
+                    let issue = cups(Command::new("/usr/bin/cancel"), &[&numero]).map(drop);
+                    relire(issue, "rate-annuler", &voix);
+                });
+            }
+            Quoi::Reprendre(numero) => {
+                let Some(travail) = self.releve.travaux.iter().find(|t| t.numero == numero).cloned() else {
+                    return Suite::Rien;
+                };
+                std::thread::spawn(move || relire(reprendre(&travail), "rate-reprendre", &voix));
+            }
+            Quoi::Chercher => {
+                (self.travaille, self.scanners, self.fait) = (true, None, None);
+                std::thread::spawn(move || {
+                    voix.dire(Message::Impression(Reponse::Scanners(numeriser::chercher())));
+                });
+            }
+            Quoi::Page(i) | Quoi::Chargeur(i) => {
+                let Some(scanner) = self.scanners.iter().flatten().nth(i).cloned() else {
+                    return Suite::Rien;
+                };
+                (self.travaille, self.fait) = (true, None);
+                let (deja, tout) = (self.pages.len(), matches!(quoi, Quoi::Chargeur(_)));
+                std::thread::spawn(move || {
+                    let reponse = match numeriser::lire(&scanner, deja, tout) {
+                        Ok(pages) => Reponse::Pages(pages),
+                        Err(e) => {
+                            eprintln!("numérisation : {e}");
+                            Reponse::Rate("rate-lecture")
+                        }
+                    };
+                    voix.dire(Message::Impression(reponse));
+                });
+            }
+            Quoi::Enregistrer => {
+                let base = chrono::Local::now().format(&dire("nom-du-fichier")).to_string();
+                match numeriser::enregistrer(&self.pages, &documents(), &base) {
+                    Ok(fait) => return self.recevoir(Reponse::Fait(fait)),
+                    Err(e) => {
+                        eprintln!("numérisation : {e}");
+                        self.mot = dire("rate-enregistrer");
+                    }
+                }
+            }
+            Quoi::Jeter => {
+                numeriser::oublier(&self.pages);
+                self.pages.clear();
+            }
+            Quoi::Voir => {
+                if let Some(dossier) = self.fait.as_deref().and_then(Path::parent) {
+                    crate::machine::ouvrir_dossier(dossier);
+                }
+            }
+        }
+        Suite::Rien
+    }
+
+    pub(crate) fn recevoir(&mut self, reponse: Reponse) -> Suite<Quoi> {
+        match reponse {
+            Reponse::Lu(releve) => (self.releve, self.lu) = (releve, true),
+            Reponse::Scanners(s) => {
+                let suite = if s.is_empty() { Quoi::Chercher } else { Quoi::Page(0) };
+                (self.scanners, self.travaille) = (Some(s), false);
+                return Suite::Tenir(suite);
+            }
+            Reponse::Pages(p) => {
+                self.pages.extend(p);
+                self.travaille = false;
+                return Suite::Tenir(Quoi::Page(0));
+            }
+            Reponse::Fait(fait) => {
+                self.pages.clear();
+                self.fait = Some(fait);
+                return Suite::Tenir(Quoi::Voir);
+            }
+            Reponse::Rate(cle) => (self.mot, self.travaille) = (dire(cle), false),
+        }
+        Suite::Rien
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn imp_s3_la_cause_est_nommee() {
+        let c = |r: &[&str]| cause(&r.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>());
+        assert_eq!(c(&["none"]), "");
+        assert_eq!(c(&["toner-low-warning"]), "", "prévenir n'est pas bloquer");
+        assert_eq!(c(&["paused", "media-jam-error"]), "bourrage", "la vraie cause avant l'arrêt");
+        assert_eq!(c(&["media-empty-error"]), "papier");
+        assert_eq!(c(&["offline-report"]), "");
+        assert_eq!(c(&["document-format-error"]), "format");
+    }
+
+    #[test]
+    fn imp_007_la_meme_ailleurs_n_est_pas_la_meme() {
+        let liste = "Bureau network none ipps://Bureau._ipps._tcp.local/cups?uuid=aaa\nAutre permanent ipp://localhost/printers/Autre ipp://192.0.2.4/ipp/print";
+        assert_eq!(identite(liste, "Bureau").unwrap(), "aaa");
+        assert_eq!(
+            identite(liste, "Autre").unwrap(),
+            "ipp://localhost/printers/Autre ipp://192.0.2.4/ipp/print"
+        );
+        assert_eq!(identite(liste, "Bur"), None);
+    }
+}

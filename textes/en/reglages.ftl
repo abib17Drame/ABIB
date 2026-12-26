@@ -588,15 +588,6 @@ ecran-ouvrir = Arrange displays
 # No sound. 80.
 son-absent = No sound output found. Plug in headphones to try.
 
-# Under the chosen printer. 40.
-imprimante-ici = used by default
-
-# Under another printer. 40.
-imprimante-autre = make it the default printer
-
-# No printer. 120.
-imprimantes-vide = No printer. Network printers appear by themselves, USB ones when plugged in.
-
 # Under the language settings. 70.
 langue-dit = The language changes at the next login.
 

@@ -18,6 +18,7 @@ use crate::connexions::{self, Connexions};
 use crate::copies::{self, Copies};
 use crate::ecran::Affichage;
 use crate::energie::{self, Energie};
+use crate::impression::{self, Impression};
 use crate::ouvrier::{self, Etat, Ordre};
 use crate::reprise::{self, Reprise};
 use crate::services::{Cle, Reseau, Secret};
@@ -50,7 +51,6 @@ pub(crate) enum Quoi {
     Passe,
     Rejoindre,
     Renoncer,
-    Imprimante(String),
     Internet(String),
     AvisDe(String),
     OublierTemoin,
@@ -69,6 +69,7 @@ pub(crate) enum Quoi {
     Comptes(comptes::Quoi),
     Cles(cles::Quoi),
     Energie(energie::Quoi),
+    Impression(impression::Quoi),
     Aide(aide::Quoi),
 }
 
@@ -99,6 +100,7 @@ pub(crate) struct Reglages {
     comptes: Comptes,
     cles: Cles,
     energie: Energie,
+    impression: Impression,
     /// Pour les fils qui travaillent longtemps sans la voie commune.
     voix: Dire<Message>,
     aide: Aide,
@@ -129,6 +131,7 @@ pub(crate) enum Message {
     Comptes(comptes::Reponse),
     Cles(cles::Reponse),
     Energie(energie::Reponse),
+    Impression(impression::Reponse),
     Aide(aide::Reponse),
 }
 
@@ -244,9 +247,7 @@ impl Reglages {
             Rubrique::Ecran => dit("affichage"),
             Rubrique::Son if actif("muet") => Some(t.dire("r-muet", &[])),
             Rubrique::Son => dit("volume").map(|v| t.dire("volume-a", &[("part", v.into())])),
-            Rubrique::Imprimantes => {
-                self.etat.imprimantes.iter().find(|(_, ici)| *ici).map(|(n, _)| n.replace('_', " "))
-            }
+            Rubrique::Imprimantes => self.impression.habituelle(),
             Rubrique::Clavier => dit("clavier"),
             Rubrique::Energie => {
                 self.etat.batterie.map(|part| t.dire("batterie-a", &[("n", u32::from(part).into())]))
@@ -566,6 +567,9 @@ impl Reglages {
             Cles::lire(&self.voix);
         }
         self.energie = Energie::default();
+        if ici == Rubrique::Imprimantes {
+            Impression::suivre(&self.voix);
+        }
         if ici == Rubrique::Energie {
             Energie::suivre(&self.voix);
         }
@@ -691,7 +695,6 @@ impl Reglages {
                 self.a_confirmer = None;
                 self.mot.clear();
             }
-            Quoi::Imprimante(nom) => self.ordonner(Ordre::Imprimante(nom)),
             Quoi::Internet(cle) => {
                 if let Some(liste) = &mut self.etat.temoin
                     && let Some((_, _, _, coupee)) = liste.iter_mut().find(|(c, ..)| *c == cle)
@@ -739,6 +742,7 @@ impl Reglages {
             | Quoi::Comptes(_)
             | Quoi::Cles(_)
             | Quoi::Energie(_)
+            | Quoi::Impression(_)
             | Quoi::Aide(_)
             | Quoi::Oublier(_) => {}
         }
@@ -812,6 +816,9 @@ impl Fenetre for Reglages {
         if ici == Rubrique::Energie {
             Energie::suivre(&dire);
         }
+        if ici == Rubrique::Imprimantes {
+            Impression::suivre(&dire);
+        }
         let applis = if ici == Rubrique::Applications {
             Applis::lire(&dire);
             Applis::nouvelles(etranger.as_deref())
@@ -839,6 +846,7 @@ impl Fenetre for Reglages {
             comptes: Comptes::default(),
             cles: Cles::default(),
             energie: Energie::default(),
+            impression: Impression::default(),
             voix: dire,
             aide,
             ici,
@@ -993,16 +1001,7 @@ impl Fenetre for Reglages {
                 page.boutons([(t.dire("ecran-ouvrir", &[]), Bouton::Simple, Quoi::Ailleurs("displays"))]);
             }
             Rubrique::Son if vide => page.note(&t.dire("son-absent", &[])),
-            Rubrique::Imprimantes => {
-                for (nom, ici) in &self.etat.imprimantes {
-                    let detail = t.dire(if *ici { "imprimante-ici" } else { "imprimante-autre" }, &[]);
-                    let quoi = (!ici).then(|| Quoi::Imprimante(nom.clone()));
-                    page.rangee(&nom.replace('_', " "), &detail, "", *ici, quoi);
-                }
-                if self.etat.imprimantes.is_empty() {
-                    page.note(&t.dire("imprimantes-vide", &[]));
-                }
-            }
+            Rubrique::Imprimantes => page.dans(Quoi::Impression, |p| self.impression.page(p)),
             Rubrique::Clavier => page.note(&t.dire("langue-dit", &[])),
             Rubrique::Energie => page.dans(Quoi::Energie, |p| self.energie.page(p)),
             Rubrique::Avis => self.avis(page),
@@ -1028,6 +1027,7 @@ impl Fenetre for Reglages {
         }
         match self.ici {
             Rubrique::Aide => self.aide.annonce(),
+            Rubrique::Imprimantes if self.mot.is_empty() => self.impression.annonce().to_owned(),
             Rubrique::Energie if self.mot.is_empty() => self.energie.annonce().to_owned(),
             Rubrique::Comptes if self.mot.is_empty() => self.comptes.annonce().to_owned(),
             Rubrique::Reseau if self.mot.is_empty() => self.connexions.annonce().to_owned(),
@@ -1046,6 +1046,9 @@ impl Fenetre for Reglages {
             (Quoi::Recherche, Geste::Ecrire(texte)) => self.cherche = texte,
             (Quoi::Copies(quoi), geste) => {
                 return self.copies.geste(quoi, geste, &self.vers_copies).vers(Quoi::Copies);
+            }
+            (Quoi::Impression(quoi), geste) => {
+                return self.impression.geste(quoi, &geste, &self.voix).vers(Quoi::Impression);
             }
             (Quoi::Energie(quoi), geste) => {
                 return self.energie.geste(quoi, &geste, &self.voix).vers(Quoi::Energie);
@@ -1115,6 +1118,9 @@ impl Fenetre for Reglages {
                     "prete".clone_into(&mut c.presence);
                 }
                 return suite.vers(Quoi::Copies);
+            }
+            Message::Impression(reponse) => {
+                return self.impression.recevoir(reponse).vers(Quoi::Impression);
             }
             Message::Energie(reponse) => return self.energie.recevoir(reponse).vers(Quoi::Energie),
             Message::Cles(reponse) => return self.cles.recevoir(reponse).vers(Quoi::Cles),

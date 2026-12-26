@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Vérifie que l'imprimante habituelle est bien la même sur ce réseau (IMP-007)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages verifier-imprimante
+MemoryHigh=60M
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native

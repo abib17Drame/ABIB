@@ -277,14 +277,7 @@ Deux surfaces portent la lumière du bureau dans la fenêtre. La colonne des rub
 **Limite dite.** L'écran verrouillé, repris de COSMIC, n'a pas de bouton Invité : le raccourci est écrit dans les Réglages.
 **On change d'avis si** l'écran verrouillé accepte un bouton de plus.
 
-## Gabarit
-
-```text
-## ADR-0NN : titre
-Choix. Raison. Écarté. Coût accepté. On change d'avis si.
-```
-
-### ADR-035 : la batterie et les prises, sans nouveau composant
+## ADR-035 : la batterie et les prises, sans nouveau composant
 
 Date : 26 décembre 2026. Statut : décidé par délégation.
 
@@ -292,3 +285,21 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 - **Veille sur batterie** (ENE-010) : le réveil passe par l'horloge matérielle, toutes les 4 h au-dessus de 40 %, toutes les heures jusqu'à 12 %, puis toutes les 20 min. Un réveil fait par une personne laisse la machine debout.
 - **Prises USB** (PER-003) : écran verrouillé, le noyau n'autorise plus d'appareil neuf (`authorized_default`). `abib-accueil usb` décide des deux exceptions. USBGuard fait plus, mais demande une liste d'appareils à tenir. Limite : un clavier neuf est lu pendant 1,2 s au plus quand il n'en reste aucun, le temps de vérifier qu'il n'est que cela.
 - **Limite connue** : Thunderbolt n'est pas couvert ici. L'accès direct à la mémoire dépend de l'IOMMU et de `bolt`. Non vérifié sur une vraie prise.
+
+## ADR-036 : l'impression sans pilote, et Avahi
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+- **Avahi entre dans l'image.** Sans lui, aucune imprimante du réseau n'apparaît (IMP-001). Il ouvre le port 5353 en UDP. Le pare-feu ne le laisse parler que dans la zone de confiance : MEN-003 tient ailleurs.
+- **CUPS n'écoute que sa prise locale** (IMP-010). Un document bloqué attend : il ne disparaît pas.
+- **La cause vient du protocole** : les Réglages lisent les mots d'IPP par la prise de CUPS, sans bibliothèque de plus.
+- **Numériser** : `scanimage` lit, les Réglages écrivent le PDF. Une application de moins à livrer.
+- **Limite dite** : aucun pilote ancien n'est livré, et l'installation d'une application d'impression isolée (IMP-002) reste à faire. ABIB nomme le modèle et propose le PDF.
+- **Limite dite** : l'aperçu (IMP-006) est celui de chaque application. La page 4 se reprend si l'imprimante compte ses pages.
+
+## Gabarit
+
+```text
+## ADR-0NN : titre
+Choix. Raison. Écarté. Coût accepté. On change d'avis si.
+```

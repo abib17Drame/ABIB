@@ -57,12 +57,14 @@ pipewire-pulseaudio
 wireplumber
 
 # --- Impression et numérisation
+avahi
 cups
 cups-filters
 ipp-usb
 nss-mdns
 sane-airscan
 sane-backends
+sane-backends-drivers-scanners
 
 # --- Bureau
 cosmic-applets

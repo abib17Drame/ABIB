@@ -588,15 +588,6 @@ ecran-ouvrir = Disposer les écrans
 # Aucun son. 80.
 son-absent = Aucune sortie de son trouvée. Branche un casque pour essayer.
 
-# Sous l'imprimante choisie. 40.
-imprimante-ici = celle qui sert d'habitude
-
-# Sous une autre imprimante. 40.
-imprimante-autre = choisir comme imprimante habituelle
-
-# Aucune imprimante. 120.
-imprimantes-vide = Aucune imprimante. Celles du réseau apparaissent seules, celles en USB dès qu'on les branche.
-
 # Sous les réglages de langue. 70.
 langue-dit = La langue change à la prochaine ouverture de session.
 

@@ -117,27 +117,10 @@ pub(crate) fn lecteur_d_ecran(oui: bool) -> Result<(), String> {
     Outil::Systemctl.faire(ordre)
 }
 
-/// Le nom et l'état de chaque imprimante connue de CUPS, celle par défaut d'abord.
-pub(crate) fn imprimantes() -> Vec<(String, bool)> {
-    let liste = sortie(Command::new("/usr/bin/lpstat"), &["-e"]).unwrap_or_default();
-    let defaut = sortie(Command::new("/usr/bin/lpstat"), &["-d"]).unwrap_or_default();
-    let defaut = defaut.rsplit(": ").next().unwrap_or_default().to_owned();
-    let mut toutes: Vec<_> = liste.lines().map(|n| (n.to_owned(), n == defaut)).collect();
-    toutes.sort_by_key(|(_, ici)| !ici);
-    toutes
-}
-
-pub(crate) fn imprimante_par_defaut(nom: &str) -> Result<(), String> {
-    // Le nom vient de CUPS, jamais de la personne. Il ne peut pas passer pour une option.
-    if nom.starts_with('-') {
-        return Err("imprimante inconnue".into());
-    }
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    let issue = Command::new("/usr/bin/lpoptions").env_clear().env("HOME", home).args(["-d", nom]).output();
-    match issue {
-        Ok(i) if i.status.success() => Ok(()),
-        Ok(i) => Err(String::from_utf8_lossy(&i.stderr).trim().to_owned()),
-        Err(e) => Err(e.to_string()),
+/// Dans l'application Fichiers.
+pub(crate) fn ouvrir_dossier(dossier: &Path) {
+    if let Err(e) = Command::new("/usr/bin/xdg-open").arg(dossier).spawn() {
+        eprintln!("dossier : {e}");
     }
 }
 

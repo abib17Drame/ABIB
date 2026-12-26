@@ -1,0 +1,8 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Un réseau rejoint : la session présente vérifie son imprimante (IMP-007).
+[ "$2" = up ] || exit 0
+compte=$(loginctl show-seat seat0 --property=ActiveSession --value)
+compte=$(loginctl show-session "$compte" --property=User --value 2> /dev/null)
+[ "${compte:-0}" -ge 1000 ] || exit 0
+exec systemctl --user --machine="$compte@.host" start --no-block abib-imprimante.service

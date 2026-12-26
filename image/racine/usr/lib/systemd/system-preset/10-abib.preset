@@ -6,6 +6,9 @@ enable firewalld.service
 enable ModemManager.service
 enable bluetooth.service
 enable cups.socket
+# Découvre les imprimantes. Le pare-feu ne le laisse parler que sur un réseau de confiance.
+enable avahi-daemon.socket
+enable avahi-daemon.service
 enable cups.path
 enable tuned.service
 enable tuned-ppd.service

@@ -31,7 +31,6 @@ pub(crate) struct Etat {
     pub(crate) sorties: Vec<(String, String)>,
     pub(crate) affichages: Vec<Affichage>,
     pub(crate) reseaux: Vec<Reseau>,
-    pub(crate) imprimantes: Vec<(String, bool)>,
     pub(crate) applications: Vec<(String, String)>,
     pub(crate) regles_avis: Vec<(String, String)>,
     /// Clé, nom, octets du jour, coupée.
@@ -61,7 +60,6 @@ pub(crate) enum Ordre {
     Compter,
     Rejoindre(Reseau, Option<Secret>),
     OublierReseau(String),
-    Imprimante(String),
     Couper(String, bool),
     OublierTemoin,
     Avis(String, &'static str),
@@ -114,7 +112,6 @@ impl Etat {
             Rubrique::Ecran => self.affichages = ecran::choix(),
             Rubrique::Energie => self.batterie = abib_machine::batterie(),
             Rubrique::Son => self.sorties = abib_machine::sorties_nommees(),
-            Rubrique::Imprimantes => self.imprimantes = machine::imprimantes(),
             Rubrique::Avis => {
                 if self.applications.is_empty() {
                     let noms = machine::applications(Langue::du_systeme() == Langue::Anglais);
@@ -268,7 +265,6 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
                 Ok(Ordre::OublierReseau(nom)) => {
                     fait(services.oublier_reseau(&nom), "reseau-oublie", "rate-reglage")
                 }
-                Ok(Ordre::Imprimante(nom)) => fait(machine::imprimante_par_defaut(&nom), "", "rate-reglage"),
                 Ok(Ordre::Couper(cle, oui)) => fait(services.couper(&cle, oui), "", "temoin-arrete"),
                 Ok(Ordre::OublierTemoin) => fait(services.oublier_temoin(), "temoin-oublie", "temoin-arrete"),
                 Ok(Ordre::Avis(id, etat)) => fait(services.regler_avis(&id, etat), "", "rate-avis"),
