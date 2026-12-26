@@ -19,7 +19,7 @@ from registre import lancer
 
 ICI = RACINE / "sortie" / "f2"
 JOURNAL = "/home/essai/barre.log"
-SESSION = "runuser -u essai -- env XDG_RUNTIME_DIR=/run/user/$(id -u essai) WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=COSMIC LANG=fr_FR.UTF-8 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u essai)/bus"
+SESSION = "runuser -u essai -- env HOME=/home/essai USER=essai XDG_RUNTIME_DIR=/run/user/$(id -u essai) WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=COSMIC LANG=fr_FR.UTF-8 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u essai)/bus"
 OUVERTURES, BRANCHEMENTS = 200, 50
 MESURES = {}
 
@@ -71,7 +71,9 @@ def ouvrir_session(m):
     if code:
         raise Echec(f"la session ne s'ouvre pas : {sortie}")
     time.sleep(12)
-    m.executer(f"nohup {SESSION} epreuve-f2 > {JOURNAL} 2>&1 &")
+    # Sa propre unité : sa mémoire se lit sans celle du banc.
+    m.executer(f"install -o essai /dev/null {JOURNAL}; {SESSION} systemd-run --user --unit=abib-barre -p StandardOutput=append:{JOURNAL} "
+               f"-p StandardError=append:{JOURNAL} -E WAYLAND_DISPLAY=wayland-1 -E XDG_CURRENT_DESKTOP=COSMIC -E LANG=fr_FR.UTF-8 epreuve-f2")
     time.sleep(6)
     etape("assistant de COSMIC encore là", m.executer("pkill -u essai -f cosmic-initial-setup && echo oui || echo non")[1])
     etape("processus du bureau", m.executer("ps -u essai -o comm= | sort | uniq -c | grep -i cosmic")[1])
@@ -105,7 +107,7 @@ def lecteur(m):
     time.sleep(1.5)
     m.taper("ter")
     time.sleep(2)
-    code, sortie = m.executer(f"timeout 30 {SESSION} /usr/bin/python3 /usr/libexec/abib-lire epreuve")
+    code, sortie = m.executer(f"timeout 30 {SESSION} /usr/bin/python3 /usr/libexec/abib-lire epreuve-f2")
     etape("lecteur d'écran, Barre", sortie if code == 0 else f"échec : {sortie[-600:]}")
     m.touches("up")
     time.sleep(2)
