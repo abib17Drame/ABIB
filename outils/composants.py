@@ -12,20 +12,22 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
 SORTIE = RACINE / "sortie" / "composants"
+# L'espace de travail de l'interface vit dans le dossier de la Barre.
 INTERFACE = "abib-barre"
+FENETRES = ("abib-reglages",)
 
 
 def compiler(dossier):
-    subprocess.run(["cargo", "build", "--release", "--locked"], cwd=dossier, check=True)
+    subprocess.run(["cargo", "build", "--workspace", "--release", "--locked"], cwd=dossier, check=True)
 
 
 def main(args):
-    services = sorted(p.parent.name for p in RACINE.glob("composants/*/Cargo.toml") if p.parent.name != INTERFACE)
+    services = sorted(p.parent.name for p in RACINE.glob("composants/*/Cargo.toml") if p.parent.name not in (INTERFACE, *FENETRES))
     compiler(RACINE)
     poser = [(RACINE, nom) for nom in services]
     if args != ["services"]:
         compiler(RACINE / "composants" / INTERFACE)
-        poser.append((RACINE / "composants" / INTERFACE, INTERFACE))
+        poser += [(RACINE / "composants" / INTERFACE, nom) for nom in (INTERFACE, *FENETRES)]
     shutil.rmtree(SORTIE, ignore_errors=True)
     SORTIE.mkdir(parents=True)
     for dossier, nom in poser:

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Name[fr]=Réglages
+Comment=Change how this computer works
+Comment[fr]=Changer le fonctionnement de l'ordinateur
+Icon=io.github.abib17drame.Abib.Reglages
+Exec=/usr/libexec/abib-reglages
+Categories=Settings;System;
+Keywords=settings;preferences;control panel;
+Keywords[fr]=paramètres;préférences;panneau de configuration;
+StartupNotify=true

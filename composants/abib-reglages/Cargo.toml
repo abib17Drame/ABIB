@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "abib-reglages"
+description = "Les Réglages et le premier démarrage"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+# Avec la Barre : libcosmic ne se compile qu'une fois.
+workspace = "../abib-barre"
+
+[dependencies]
+abib-widgets = { path = "../../bibliotheques/abib-widgets" }
+abib-jetons = { path = "../../bibliotheques/abib-jetons" }
+abib-mouvement = { path = "../../bibliotheques/abib-mouvement" }
+abib-machine = { path = "../../bibliotheques/abib-machine" }
+abib-etat = { path = "../../bibliotheques/abib-etat" }
+abib-textes = { path = "../../bibliotheques/abib-textes" }
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zbus.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+
+[lints]
+workspace = true

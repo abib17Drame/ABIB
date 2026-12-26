@@ -1,0 +1,808 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Titre de la fenêtre. 24.
+reglages = Réglages
+
+# Indice du champ de recherche. 30.
+chercher = Chercher un réglage
+
+# Titre des résultats. 24.
+trouve = Trouvé
+
+# Aucun résultat. 60.
+rien-trouve = Aucun réglage ne porte ce nom.
+
+# Sous le nom d'une rubrique trouvée. 40.
+ouvrir-rubrique = Ouvrir la page
+
+# État d'un interrupteur. 8.
+oui = oui
+
+# État d'un interrupteur. 8.
+non = non
+
+# Une part. 6.
+pour-cent = { $n } %
+
+# Rubrique. 24.
+rub-reseau = Réseau
+
+# Rubrique. 24.
+rub-ecran = Écran
+
+# Rubrique. 24.
+rub-son = Son
+
+# Rubrique. 24.
+rub-imprimantes = Imprimantes
+
+# Rubrique. 24.
+rub-clavier = Clavier et langues
+
+# Rubrique. 24.
+rub-energie = Énergie
+
+# Rubrique. 24.
+rub-avis = Avis
+
+# Rubrique. 24.
+rub-apparence = Apparence
+
+# Rubrique. 24.
+rub-acces = Accessibilité
+
+# Rubrique. 24.
+rub-applications = Applications et accès
+
+# Rubrique. 24.
+rub-comptes = Comptes
+
+# Rubrique. 24.
+rub-stockage = Stockage et Fil
+
+# Rubrique. 24.
+rub-versions = Mises à jour
+
+# Rubrique. 24.
+rub-assistant = Assistant
+
+# Rubrique. 24.
+rub-machine = Cette machine
+
+# Rubrique des réglages changés. $n : combien. 24.
+rub-modifies = Modifiés ({ $n })
+
+# Titre de la page des réglages changés. 40.
+modifies-titre = Ce que tu as changé
+
+# Aucun réglage changé. 60.
+modifies-vide = Tout est comme à l'origine.
+
+# Mots de recherche, jamais montrés.
+m-rub-reseau = internet connexion wifi box partage
+
+# Mots de recherche, jamais montrés.
+m-rub-ecran = affichage moniteur projecteur
+
+# Mots de recherche, jamais montrés.
+m-rub-son = audio casque haut-parleur
+
+# Mots de recherche, jamais montrés.
+m-rub-imprimantes = imprimante imprimer papier scanner
+
+# Mots de recherche, jamais montrés.
+m-rub-clavier = touches souris pavé langue
+
+# Mots de recherche, jamais montrés.
+m-rub-energie = batterie veille
+
+# Mots de recherche, jamais montrés.
+m-rub-avis = notifications alertes application
+
+# Mots de recherche, jamais montrés.
+m-rub-apparence = thème couleurs
+
+# Mots de recherche, jamais montrés.
+m-rub-acces = handicap vue audition
+
+# Mots de recherche, jamais montrés.
+m-rub-applications = accès autorisations permissions internet couper caméra micro
+
+# Mots de recherche, jamais montrés.
+m-rub-comptes = utilisateur mot de passe invité
+
+# Mots de recherche, jamais montrés.
+m-rub-stockage = disque place espace historique exporter
+
+# Mots de recherche, jamais montrés.
+m-rub-versions = version mise à jour système
+
+# Mots de recherche, jamais montrés.
+m-rub-assistant = ia intelligence artificielle
+
+# Mots de recherche, jamais montrés.
+m-rub-machine = modèle mémoire processeur version batterie
+
+# Nom d'un réglage. 40.
+r-wifi = Wi-Fi
+
+# Mots de recherche, jamais montrés.
+m-wifi = sans fil internet connexion
+
+# Nom d'un réglage. 40.
+r-bluetooth = Bluetooth
+
+# Mots de recherche, jamais montrés.
+m-bluetooth = casque souris appairer
+
+# Nom d'un réglage. 40.
+r-reseau = Toutes les connexions
+
+# Mots de recherche, jamais montrés.
+m-reseau = avion hors ligne internet
+
+# Nom d'un réglage. 40.
+r-lumiere = Lumière
+
+# Mots de recherche, jamais montrés.
+m-lumiere = luminosité clarté
+
+# Nom d'un réglage. 40.
+r-affichage = Taille de l'affichage
+
+# Mots de recherche, jamais montrés.
+m-affichage = résolution définition échelle zoom
+
+# Nom d'un réglage. 40.
+r-volume = Volume
+
+# Mots de recherche, jamais montrés.
+m-volume = bruit fort son
+
+# Nom d'un réglage. 40.
+r-muet = Son coupé
+
+# Mots de recherche, jamais montrés.
+m-muet = silence muet
+
+# Nom d'un réglage. 40.
+r-sortie = Sortie du son
+
+# Mots de recherche, jamais montrés.
+m-sortie = casque enceinte haut-parleur
+
+# Nom d'un réglage. 40.
+r-clavier = Clavier
+
+# Mots de recherche, jamais montrés.
+m-clavier = disposition azerty qwerty touches
+
+# Nom d'un réglage. 40.
+r-langue = Langue
+
+# Mots de recherche, jamais montrés.
+m-langue = français anglais traduire
+
+# Nom d'un réglage. 40.
+r-repetition = Répétition des touches
+
+# Mots de recherche, jamais montrés.
+m-repetition = vitesse délai touche
+
+# Nom d'un réglage. 40.
+r-tapoter = Toucher pour cliquer
+
+# Mots de recherche, jamais montrés.
+m-tapoter = pavé tactile
+
+# Nom d'un réglage. 40.
+r-defilement = La page suit les doigts
+
+# Mots de recherche, jamais montrés.
+m-defilement = défilement naturel inversé pavé
+
+# Nom d'un réglage. 40.
+r-paume = Ignorer le pavé pendant la frappe
+
+# Mots de recherche, jamais montrés.
+m-paume = paume tactile
+
+# Nom d'un réglage. 40.
+r-energie = Profil
+
+# Mots de recherche, jamais montrés.
+m-energie = économie performance ventilateur
+
+# Nom d'un réglage. 40.
+r-ecran-noir = Éteindre l'écran après
+
+# Mots de recherche, jamais montrés.
+m-ecran-noir = veille noir inactif
+
+# Nom d'un réglage. 40.
+r-veille-batterie = Veille sur batterie après
+
+# Mots de recherche, jamais montrés.
+m-veille-batterie = sommeil inactif
+
+# Nom d'un réglage. 40.
+r-veille-secteur = Veille sur secteur après
+
+# Mots de recherche, jamais montrés.
+m-veille-secteur = sommeil inactif prise
+
+# Nom d'un réglage. 40.
+r-silence = Ne pas déranger
+
+# Mots de recherche, jamais montrés.
+m-silence = silence calme notification
+
+# Nom d'un réglage. 40.
+r-avis-verrou = Cacher le contenu au verrou
+
+# Mots de recherche, jamais montrés.
+m-avis-verrou = privé verrouillage notification
+
+# Nom d'un réglage. 40.
+r-nuit = Fenêtres sombres
+
+# Mots de recherche, jamais montrés.
+m-nuit = thème noir nuit
+
+# Nom d'un réglage. 40.
+r-nuit-auto = Sombres le soir, claires le matin
+
+# Mots de recherche, jamais montrés.
+m-nuit-auto = thème automatique soleil
+
+# Nom d'un réglage. 40.
+r-texte = Taille du texte
+
+# Mots de recherche, jamais montrés.
+m-texte = police gros lettres lisible
+
+# Nom d'un réglage. 40.
+r-contraste = Contraste élevé
+
+# Mots de recherche, jamais montrés.
+m-contraste = lisible vue malvoyant
+
+# Nom d'un réglage. 40.
+r-calme = Moins de mouvement
+
+# Mots de recherche, jamais montrés.
+m-calme = animation vertige
+
+# Nom d'un réglage. 40.
+r-lecteur = Lecteur d'écran
+
+# Mots de recherche, jamais montrés.
+m-lecteur = orca voix aveugle
+
+# Nom d'un réglage. 40.
+r-fenetres-suivent = Activer la fenêtre survolée
+
+# Mots de recherche, jamais montrés.
+m-fenetres-suivent = focus souris
+
+# Nom d'un réglage. 40.
+r-trouver-pointeur = Secouer pour trouver le pointeur
+
+# Mots de recherche, jamais montrés.
+m-trouver-pointeur = curseur souris perdu
+
+# Valeur de Clavier. 24.
+v-clavier-fr = Français AZERTY
+
+# Valeur de Clavier. 24.
+v-clavier-fr-bepo = Français BÉPO
+
+# Valeur de Clavier. 24.
+v-clavier-us = Américain QWERTY
+
+# Valeur de Clavier. 24.
+v-clavier-us-intl = QWERTY avec accents
+
+# Valeur de Clavier. 24.
+v-clavier-gb = Britannique
+
+# Valeur de Clavier. 24.
+v-clavier-be = Belge
+
+# Valeur de Clavier. 24.
+v-clavier-ch-fr = Suisse romand
+
+# Valeur de Clavier. 24.
+v-clavier-ca = Canadien français
+
+# Valeur de Langue. 24.
+v-langue-fr-fr = Français
+
+# Valeur de Langue. 24.
+v-langue-en-us = English
+
+# Valeur de Répétition. 24.
+v-repetition-300 = rapide
+
+# Valeur de Répétition. 24.
+v-repetition-600 = normale
+
+# Valeur de Répétition. 24.
+v-repetition-1000 = lente
+
+# Valeur de Profil. 24.
+v-energie-power-saver = Économie
+
+# Valeur de Profil. 24.
+v-energie-balanced = Équilibré
+
+# Valeur de Profil. 24.
+v-energie-performance = Performance
+
+# Une durée. 24.
+v-attente-5 = 5 minutes
+
+# Une durée. 24.
+v-attente-10 = 10 minutes
+
+# Une durée. 24.
+v-attente-15 = 15 minutes
+
+# Une durée. 24.
+v-attente-30 = 30 minutes
+
+# Une durée. 24.
+v-attente-60 = 1 heure
+
+# Aucune durée. 24.
+v-attente-0 = jamais
+
+# Valeur de Taille du texte. 24.
+v-texte-90 = petite
+
+# Valeur de Taille du texte. 24.
+v-texte-100 = normale
+
+# Valeur de Taille du texte. 24.
+v-texte-115 = grande
+
+# Valeur de Taille du texte. 24.
+v-texte-130 = très grande
+
+# Valeur de Taille du texte. 24.
+v-texte-150 = une fois et demie
+
+# Valeur de Taille du texte. 24.
+v-texte-200 = double
+
+# Définition et échelle. 30.
+affichage-valeur = { $l } × { $h }, { $e } %
+
+# Sous un réglage changé. $valeur : celle d'origine. 40.
+origine = à l'origine : { $valeur }
+
+# Remet la valeur d'origine. 16.
+retablir = Rétablir
+
+# Remplace une valeur illisible. 16.
+reparer = Réparer
+
+# Rend définitif un réglage provisoire. 16.
+garder = Garder
+
+# La valeur gardée était illisible. 60.
+abimee = valeur illisible, celle d'origine la remplace
+
+# Réglage provisoire. $quand : sa fin. $retour : la valeur qui revient. 60.
+provisoire = { $quand }, puis { $retour }
+
+# Fin d'un réglage provisoire. 24.
+jusqu-a = jusqu'à { $heure }
+
+# Fin liée à un événement. 24.
+jusqu-a-la-suite = pour l'instant
+
+# Temps restant. $n : minutes. 24.
+encore = encore { $n } min
+
+# Durée proposée. 30.
+moment-15 = Pendant 15 minutes
+
+# Durée proposée. 30.
+moment-60 = Pendant 1 heure
+
+# Durée proposée. 30.
+moment-180 = Pendant 3 heures
+
+# Durée proposée. 30.
+moment-soir = Jusqu'à demain, 7 h
+
+# Titre de l'essai d'un réglage risqué. 40.
+essai = Tout va bien comme ça ?
+
+# Compte à rebours. $n : secondes. 70.
+essai-dit = Sans réponse, l'ancien réglage revient dans { $n } s.
+
+# Dit par le lecteur d'écran cinq secondes avant. 70.
+essai-bientot = L'ancien réglage revient dans cinq secondes.
+
+# Garde le réglage essayé. 24.
+essai-garder = Garder ce réglage
+
+# Reprend l'ancien réglage. 24.
+essai-revenir = Revenir
+
+# L'ancien réglage est revenu. 60.
+essai-revenu = L'ancien réglage est revenu.
+
+# Le réglage essayé reste. 60.
+essai-garde = Réglage gardé.
+
+# Un réglage refusé par le système. 70.
+rate-reglage = Le système a refusé ce réglage. Rien n'a changé.
+
+# Le service des échéances ne répond pas. 80.
+rate-echeance = Les réglages provisoires sont arrêtés. Rien n'a changé.
+
+# Le service des avis ne répond pas. 80.
+rate-avis = Les avis sont arrêtés. Rien n'a changé.
+
+# La page n'a pas pu s'ouvrir. 60.
+rate-ouvrir = Cette page n'a pas pu s'ouvrir.
+
+# État en tête de page. 40.
+sans-carte = Hors ligne
+
+# État en tête de page. 40.
+sans-wifi = Aucun Wi-Fi rejoint
+
+# État en tête de page. $nom : le réseau. 50.
+connecte-a = Connecté à { $nom }
+
+# État en tête de page. 30.
+volume-a = Volume à { $part }
+
+# État en tête de page. $n : pour cent. 30.
+batterie-a = Batterie à { $n } %
+
+# État en tête de page. 30.
+avis-silence = Silence
+
+# État en tête de page. 40.
+avis-ouverts = Ils s'affichent en arrivant
+
+# État en tête de page. 40.
+ciel-nuit = Il fait nuit dans tes fenêtres
+
+# État en tête de page. 40.
+ciel-jour = Il fait jour dans tes fenêtres
+
+# État en tête de page. $taille. 40.
+texte-a = Taille du texte : { $taille }
+
+# État en tête de page. $n : combien. 50.
+coupees = Applications coupées d'internet : { $n }
+
+# État en tête de page. 30.
+assistant-absent = Pas installé
+
+# État en tête de page. $n : combien. 40.
+modifies-n = Réglages changés : { $n }
+
+# Aucune carte. 80.
+reseau-absent = Aucune carte réseau trouvée. Tout le reste marche sans internet.
+
+# Titre de la liste. 40.
+reseaux = Réseaux autour de toi
+
+# Aucun réseau visible. 70.
+reseaux-vide = Aucun réseau en vue. La liste se remplit seule.
+
+# Sous le réseau en cours. 30.
+reseau-ici = connecté
+
+# Sous un réseau déjà rejoint. 30.
+reseau-connu = déjà connu
+
+# Sous un réseau sans mot de passe. 50.
+reseau-ouvert = ouvert, sans chiffrement
+
+# Sous un réseau protégé. 30.
+reseau-passe = mot de passe demandé
+
+# Sous un réseau 802.1X. 40.
+reseau-entreprise = identité demandée
+
+# Force du signal. 16.
+reseau-force = signal { $n } %
+
+# Un réseau retiré de la liste. 40.
+reseau-oublie = Réseau oublié.
+
+# Retire le réseau en cours. 40.
+oublier-reseau = Quitter et oublier ce réseau
+
+# Titre de l'entrée dans un réseau. 60.
+rejoindre-titre = Rejoindre { $nom }
+
+# Bouton. 20.
+rejoindre = Rejoindre
+
+# Bouton sans effet. 20.
+renoncer = Renoncer
+
+# Étape en cours. 40.
+rejoindre-attente = Connexion en cours
+
+# Libellé de champ. 24.
+passe = Mot de passe
+
+# Libellé de champ. 24.
+identite = Identité
+
+# Exemple dans le champ. 40.
+identite-indice = prenom.nom@universite.sn
+
+# Libellé de champ. 40.
+serveur = Nom du serveur attendu
+
+# Exemple dans le champ. 40.
+serveur-indice = radius.universite.sn
+
+# Aide au-dessus des champs. 180.
+entreprise-aide = Ton établissement donne le nom du serveur. ABIB le vérifie : un faux réseau du même nom ne peut pas prendre ton mot de passe.
+
+# Mot de passe trop court. 60.
+manque-passe = Ce mot de passe a au moins 8 caractères.
+
+# Un champ vide. 90.
+manque-entreprise = Il manque l'identité, le mot de passe ou le nom complet du serveur.
+
+# Connexion réussie. 40.
+wifi-entre = Tu es connecté.
+
+# Échec sans cause connue. 70.
+wifi-rate = La connexion a échoué. Essaie encore, plus près de la borne.
+
+# Pas de carte. 60.
+wifi-rate-carte = Cette machine n'a pas de Wi-Fi.
+
+# Échec à l'étape du mot de passe. 80.
+wifi-rate-passe = Le réseau a refusé le mot de passe ou l'identité. Vérifie-les.
+
+# Échec à l'étape de l'adresse. 90.
+wifi-rate-adresse = Le réseau t'a accepté mais n'a pas donné d'adresse. Redémarre la borne.
+
+# Échec à l'étape du signal. 70.
+wifi-rate-signal = Le réseau n'est plus à portée.
+
+# Aucune réponse. 70.
+wifi-rate-attente = Le réseau n'a pas répondu en 30 secondes.
+
+# Ce qui n'est pas ici. 90.
+ecran-ailleurs = Plusieurs écrans, rotation et couleurs se règlent sur une page à part.
+
+# Bouton vers cette page. 40.
+ecran-ouvrir = Disposer les écrans
+
+# Aucun son. 80.
+son-absent = Aucune sortie de son trouvée. Branche un casque pour essayer.
+
+# Sous l'imprimante choisie. 40.
+imprimante-ici = celle qui sert d'habitude
+
+# Sous une autre imprimante. 40.
+imprimante-autre = choisir comme imprimante habituelle
+
+# Aucune imprimante. 120.
+imprimantes-vide = Aucune imprimante. Celles du réseau apparaissent seules, celles en USB dès qu'on les branche.
+
+# Sous les réglages de langue. 70.
+langue-dit = La langue change à la prochaine ouverture de session.
+
+# Titre de section. 30.
+avis-applications = Par application
+
+# Avis d'une application. 20.
+avis-normale = affichés
+
+# Avis d'une application. 20.
+avis-coupee = coupés
+
+# Avis d'une application. 30.
+avis-exception = même en silence
+
+# En haut de la page. 150.
+applications-aide = Couper internet à une application tient même après un redémarrage. L'application ne le sait pas.
+
+# État d'une application. 20.
+internet-permis = internet permis
+
+# État d'une application. 20.
+internet-coupe = internet coupé
+
+# Sous le nom d'une application. $taille. 40.
+envoye = { $taille } envoyés aujourd'hui
+
+# Le Témoin ne répond pas. 90.
+temoin-arrete = La mesure des envois est arrêtée. Les coupures déjà faites tiennent.
+
+# Titre de section. 40.
+effacer-section = Historique des envois
+
+# Avant l'effacement. 100.
+effacer-temoin-dit = Trente jours au plus, gardés sur cette machine. Les effacer ne peut pas s'annuler.
+
+# Bouton. 30.
+effacer-temoin = Effacer l'historique
+
+# Confirmation. 40.
+effacer-temoin-oui = Effacer pour toujours
+
+# Effacement fait. 40.
+temoin-oublie = Historique effacé.
+
+# Sous le nom du compte. 40.
+compte-administre = administre cette machine
+
+# Sous le nom du compte. 40.
+compte-ordinaire = compte ordinaire
+
+# Bouton. 40.
+compte-ouvrir = Mot de passe et autres comptes
+
+# Place libre. 60.
+stockage-place = { $libre } libres sur { $total }
+
+# Taille de l'historique. 90.
+stockage-fil = Dont { $taille } au plus pour les anciens états de tes fichiers. Le Fil en rend dès que la place manque.
+
+# L'historique ne répond pas. 70.
+fil-arrete = L'historique est arrêté. Rien n'est gardé en ce moment.
+
+# Titre de section. 30.
+mes-reglages = Mes réglages
+
+# Avant l'export. 150.
+export-dit = Un fichier dans tes Documents, à emporter sur une autre machine. Sans mot de passe ni réseau. Reprendre lit ce même fichier.
+
+# Bouton. 30.
+exporter = Enregistrer mes réglages
+
+# Bouton. 30.
+importer = Les reprendre
+
+# Nom du fichier. 40.
+export-fichier = Mes réglages ABIB.json
+
+# Export fait. 60.
+exporte = Réglages enregistrés dans tes Documents.
+
+# Export impossible. 60.
+export-rate = L'enregistrement a échoué. Vérifie la place libre.
+
+# Aucun fichier. 90.
+import-absent = Aucun fichier de réglages dans tes Documents. Pose-le là, puis recommence.
+
+# Fichier abîmé. 70.
+import-illisible = Ce fichier de réglages est illisible. Rien n'a changé.
+
+# Import complet. 40.
+importe = Tous les réglages sont repris.
+
+# Import partiel. $noms : les refusés. 120.
+importe-sauf = Réglages repris. Cette machine n'a pas pris : { $noms }.
+
+# Attente. 30.
+lecture = Lecture en cours
+
+# Sous la version. 24.
+version-courante = en service
+
+# Sous la version. 24.
+version-precedente = gardée, prête
+
+# Une version écartée. $nom. 100.
+version-refusee = La version { $nom } n'a pas démarré ici. ABIB est revenu à la précédente et ne la proposera plus.
+
+# Le service ne répond pas. 90.
+maj-absente = Les mises à jour sont arrêtées. La version en service continue.
+
+# Rien à installer. 40.
+maj-a-jour = Cette version est la dernière.
+
+# Bouton. 30.
+maj-verifier = Chercher une version
+
+# Vérification en cours. 40.
+maj-cherche = Recherche et vérification de la signature.
+
+# Vérification finie. 40.
+maj-cherchee = Vérification terminée.
+
+# Une version existe. $nom. 60.
+maj-proposee = La version { $nom } est disponible.
+
+# Bouton. 30.
+maj-preparer = Préparer cette version
+
+# Étape en cours. $nom. 60.
+maj-telechargement = Téléchargement de { $nom }. Tu peux continuer à travailler.
+
+# Prête. $nom. 90.
+maj-prete = La version { $nom } est prête. Elle servira au prochain redémarrage, quand tu voudras.
+
+# Retour choisi. $nom. 70.
+maj-retour = Au prochain redémarrage, la machine revient à { $nom }.
+
+# Annule le retour. 30.
+maj-rester = Rester sur celle-ci
+
+# Titre de section. 40.
+maj-revenir-titre = Revenir en arrière
+
+# Ce que le retour change. 140.
+maj-revenir-dit = Tes documents et applications restent tels quels. Les réglages système changés depuis peuvent être perdus.
+
+# Bouton. 40.
+maj-revenir = Revenir au prochain redémarrage
+
+# Signature refusée. 100.
+erreur-maj-signature = La signature de cette version est fausse. Elle a été refusée et rien n'a changé.
+
+# Disque trop plein. 60.
+erreur-maj-place = Il manque de la place pour préparer une version.
+
+# Pas de réseau. 70.
+erreur-maj-reseau = Le serveur des versions ne répond pas. Vérifie la connexion.
+
+# Autre échec. 60.
+erreur-maj-inconnue = La mise à jour a échoué. La version en service continue.
+
+# État de l'Assistant. 200.
+assistant-dit = Tout marche sans lui. S'il est installé un jour, il tournera sur cette machine, sans réseau, et proposera des actions que tu confirmes.
+
+# Ligne de la fiche. 24.
+fiche-modele = Modèle
+
+# Ligne de la fiche. 24.
+fiche-puce = Processeur
+
+# Ligne de la fiche. 24.
+fiche-memoire = Mémoire
+
+# Ligne de la fiche. 24.
+fiche-stockage = Stockage
+
+# Place libre et totale. 40.
+fiche-stockage-valeur = { $libre } libres sur { $total }
+
+# Ligne de la fiche. 24.
+fiche-batterie = Batterie
+
+# Capacité face à l'usine. 50.
+fiche-batterie-valeur = { $pleine } Wh sur { $usine } à l'origine, { $part } %
+
+# Ligne de la fiche. 24.
+fiche-version = Version
+
+# Ligne de la fiche. 24.
+fiche-noyau = Noyau
+
+# Ligne de la fiche. 30.
+fiche-verifie = Démarrage vérifié
+
+# État du démarrage vérifié. 12.
+actif = actif
+
+# État du démarrage vérifié. 12.
+inactif = inactif
+
+# Bouton. 30.
+copier-resume = Copier le résumé
+
+# Copie faite. 60.
+resume-copie = Résumé copié, sans numéro de série.
+
+# Origine des composants. 160.
+licences = ABIB est un logiciel libre, bâti sur Fedora et COSMIC. Les licences sont dans /usr/share/licenses.

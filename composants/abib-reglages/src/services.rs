@@ -1,0 +1,407 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Les services d'ABIB et `NetworkManager`, par D-Bus. Leur absence se dit, elle ne ferme pas la fenêtre (ARC-004).
+use std::collections::HashMap;
+
+use abib_machine::Outil;
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant};
+
+pub(crate) type Issue<R> = Result<R, String>;
+
+#[derive(Debug)]
+pub(crate) struct Services {
+    moteur: Option<tokio::runtime::Runtime>,
+    session: Option<Connection>,
+    systeme: Option<Connection>,
+}
+
+/// Un réglage provisoire : son échéance, puis ce qui reviendra.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Provisoire {
+    pub id: u32,
+    pub reglage: String,
+    pub condition: String,
+    pub reste: i64,
+    pub retour: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Version {
+    pub etape: String,
+    pub courante: String,
+    pub visee: String,
+    pub precedente: String,
+    pub refusee: String,
+    pub semaines: i64,
+    pub erreur: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cle {
+    Aucune,
+    MotDePasse,
+    /// 802.1X : une identité et un mot de passe, un serveur vérifié (RES-003).
+    Entreprise,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Reseau {
+    pub nom: String,
+    pub force: u8,
+    pub cle: Cle,
+    pub ici: bool,
+    pub connu: bool,
+}
+
+/// Ce qu'il faut pour entrer. Jamais écrit dans un journal.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct Secret {
+    pub passe: String,
+    pub identite: String,
+    /// Le nom du serveur attendu, donné par l'établissement.
+    pub serveur: String,
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret")
+    }
+}
+
+fn erreur(e: &zbus::Error) -> String {
+    e.to_string()
+}
+
+/// Sépare une ligne de `nmcli -t`, où « \: » est un deux-points.
+fn champs(ligne: &str) -> Vec<String> {
+    let mut tous = vec![String::new()];
+    let mut lettres = ligne.chars();
+    while let Some(c) = lettres.next() {
+        let garder = match c {
+            '\\' => lettres.next(),
+            ':' => {
+                tous.push(String::new());
+                None
+            }
+            _ => Some(c),
+        };
+        if let (Some(c), Some(dernier)) = (garder, tous.last_mut()) {
+            dernier.push(c);
+        }
+    }
+    tous
+}
+
+/// Un nom par réseau, le signal le plus fort de ses bornes, le réseau en cours d'abord.
+fn reseaux(liste: &str, connus: &[String]) -> Vec<Reseau> {
+    let mut tous: Vec<Reseau> = Vec::new();
+    for ligne in liste.lines() {
+        let champs = champs(ligne);
+        let [actif, nom, force, securite] = champs.as_slice() else { continue };
+        if nom.is_empty() {
+            continue;
+        }
+        let cle = if securite.contains("802.1X") {
+            Cle::Entreprise
+        } else if securite.is_empty() || securite == "--" {
+            Cle::Aucune
+        } else {
+            Cle::MotDePasse
+        };
+        let (ici, force) = (actif == "yes", force.parse().unwrap_or(0));
+        if let Some(deja) = tous.iter_mut().find(|r| r.nom == *nom) {
+            deja.ici |= ici;
+            deja.force = deja.force.max(force);
+        } else {
+            tous.push(Reseau { nom: nom.clone(), force, cle, ici, connu: connus.contains(nom) });
+        }
+    }
+    tous.sort_by_key(|r| (!r.ici, !r.connu, u8::MAX - r.force));
+    tous
+}
+
+type Bloc<'a> = HashMap<&'a str, Variant<'a>>;
+
+/// La connexion à créer, dans les mots de `NetworkManager`.
+fn connexion<'a>(nom: &'a str, cle: Cle, secret: &'a Secret) -> HashMap<&'a str, Bloc<'a>> {
+    let mut tout = HashMap::from([
+        ("connection", HashMap::from([("id", nom.into()), ("type", "802-11-wireless".into())])),
+        (
+            "802-11-wireless",
+            // RES-006 : une adresse au hasard, la même à chaque retour sur ce réseau.
+            HashMap::from([("ssid", nom.as_bytes().into()), ("assigned-mac-address", "stable".into())]),
+        ),
+    ]);
+    match cle {
+        Cle::Aucune => {}
+        Cle::MotDePasse => {
+            let bloc = HashMap::from([("key-mgmt", "wpa-psk".into()), ("psk", secret.passe.as_str().into())]);
+            tout.insert("802-11-wireless-security", bloc);
+        }
+        Cle::Entreprise => {
+            tout.insert("802-11-wireless-security", HashMap::from([("key-mgmt", "wpa-eap".into())]));
+            let externe = secret.identite.split_once('@').map(|(_, domaine)| format!("anonymous@{domaine}"));
+            let mut bloc: Bloc<'_> = HashMap::from([
+                ("eap", vec!["peap", "ttls"].into()),
+                ("phase2-auth", "mschapv2".into()),
+                ("identity", secret.identite.as_str().into()),
+                ("password", secret.passe.as_str().into()),
+                // Le serveur se prouve par une autorité connue et par son nom. Aucun moyen de passer outre (RES-004).
+                ("system-ca-certs", true.into()),
+                ("domain-suffix-match", secret.serveur.as_str().into()),
+            ]);
+            if let Some(externe) = externe {
+                bloc.insert("anonymous-identity", externe.into());
+            }
+            tout.insert("802-1x", bloc);
+        }
+    }
+    tout
+}
+
+/// RES-005 : l'étape où la connexion s'est arrêtée. Les nombres sont ceux de `NMDeviceStateReason`.
+const fn etape_ratee(raison: u32) -> &'static str {
+    match raison {
+        7..=11 => "wifi-rate-passe",
+        5 | 15..=17 | 20..=22 => "wifi-rate-adresse",
+        53 => "wifi-rate-signal",
+        _ => "wifi-rate",
+    }
+}
+
+const NM: &str = "org.freedesktop.NetworkManager";
+const PROPRIETES: &str = "org.freedesktop.DBus.Properties";
+
+impl Services {
+    pub(crate) fn ouvrir() -> Self {
+        let moteur = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().ok();
+        let ouvrir = |c: zbus::connection::Builder<'static>| {
+            let attente = std::time::Duration::from_secs(25);
+            moteur.as_ref()?.block_on(c.method_timeout(attente).build()).ok()
+        };
+        let session = ouvrir(zbus::connection::Builder::session());
+        let systeme = ouvrir(zbus::connection::Builder::system());
+        Self { moteur, session, systeme }
+    }
+
+    /// Un appel, et sa réponse déjà lue.
+    fn demander<C, R>(
+        &self,
+        bus: Option<&Connection>,
+        (service, objet, interface): (&str, &str, &str),
+        methode: &str,
+        corps: &C,
+    ) -> Issue<R>
+    where
+        C: serde::Serialize + zbus::Type + Sync,
+        R: serde::de::DeserializeOwned + zbus::Type,
+    {
+        let (bus, moteur) = bus.zip(self.moteur.as_ref()).ok_or("bus absent")?;
+        let reponse = moteur.block_on(bus.call_method(Some(service), objet, Some(interface), methode, corps));
+        reponse.map_err(|e| erreur(&e))?.body().deserialize().map_err(|e| erreur(&e))
+    }
+
+    fn appeler<C, R>(&self, bus: Option<&Connection>, service: &str, methode: &str, corps: &C) -> Issue<R>
+    where
+        C: serde::Serialize + zbus::Type + Sync,
+        R: serde::de::DeserializeOwned + zbus::Type,
+    {
+        let nom = format!("sn.abib.{service}");
+        self.demander(bus, (&nom, &format!("/sn/abib/{service}"), &nom), methode, corps)
+    }
+
+    pub(crate) fn provisoires(&self) -> Vec<Provisoire> {
+        type Brut = Vec<(u32, String, i64, Vec<(String, String, String)>)>;
+        let lus: Brut = self.appeler(self.session.as_ref(), "Echeance1", "Lister", &()).unwrap_or_default();
+        lus.into_iter()
+            .flat_map(|(id, condition, reste, reglages)| {
+                reglages.into_iter().map(move |(reglage, retour, _)| Provisoire {
+                    id,
+                    reglage,
+                    condition: condition.clone(),
+                    reste,
+                    retour,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn appliquer(&self, reglage: &str, valeur: &str, condition: &str) -> Issue<()> {
+        let corps = (vec![(reglage, valeur)], condition);
+        self.appeler::<_, u32>(self.session.as_ref(), "Echeance1", "Appliquer", &corps).map(drop)
+    }
+
+    pub(crate) fn finir(&self, id: u32) -> Issue<()> {
+        self.appeler(self.session.as_ref(), "Echeance1", "Retablir", &id)
+    }
+
+    pub(crate) fn garder(&self, id: u32) -> Issue<()> {
+        self.appeler(self.session.as_ref(), "Echeance1", "Garder", &id)
+    }
+
+    /// Les applications dont les avis ne sont pas ceux d'origine : `coupee` ou `exception`.
+    pub(crate) fn regles_avis(&self) -> Issue<Vec<(String, String)>> {
+        self.appeler(self.session.as_ref(), "Avis1", "Regles", &())
+    }
+
+    pub(crate) fn regler_avis(&self, application: &str, etat: &str) -> Issue<()> {
+        self.appeler(self.session.as_ref(), "Avis1", "Regler", &(application, etat))
+    }
+
+    /// Clé, nom, octets du jour, coupée.
+    pub(crate) fn applications(&self) -> Issue<Vec<(String, String, u64, bool)>> {
+        let lues: Vec<(String, String, u64, u64, bool)> =
+            self.appeler(self.systeme.as_ref(), "Temoin1", "Etat", &())?;
+        Ok(lues.into_iter().map(|(cle, nom, _, jour, coupee)| (cle, nom, jour, coupee)).collect())
+    }
+
+    pub(crate) fn couper(&self, cle: &str, oui: bool) -> Issue<()> {
+        if oui {
+            return self.appeler(self.systeme.as_ref(), "Temoin1", "Couper", &(cle, 0_u32));
+        }
+        self.appeler(self.systeme.as_ref(), "Temoin1", "Retablir", &cle)
+    }
+
+    pub(crate) fn oublier_temoin(&self) -> Issue<()> {
+        self.appeler(self.systeme.as_ref(), "Temoin1", "Oublier", &())
+    }
+
+    /// Octets occupés par l'historique des fichiers.
+    pub(crate) fn poids_du_fil(&self) -> Option<u64> {
+        let ou = ("sn.abib.Fil1", "/sn/abib/Fil1", PROPRIETES);
+        let lu: OwnedVariant =
+            self.demander(self.session.as_ref(), ou, "Get", &("sn.abib.Fil1", "Poids")).ok()?;
+        u64::try_from(i64::try_from(lu).ok()?).ok()
+    }
+
+    /// Dit chaque progression d'un téléchargement, sur son propre fil.
+    pub(crate) fn suivre_telechargement(&self, vers: std::sync::mpsc::Sender<u8>) {
+        let Some((bus, moteur)) = self.systeme.clone().zip(self.moteur.as_ref()) else { return };
+        moteur.spawn(async move {
+            let regle = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal);
+            let Ok(regle) = regle.interface("sn.abib.Maj1").member("Progression").build() else { return };
+            let place = std::num::NonZeroUsize::new(16);
+            let Ok(mut flux) = zbus::MessageStream::for_match_rule(regle, &bus, place).await else { return };
+            while let Some(Ok(message)) = futures_util::StreamExt::next(&mut flux).await {
+                if let Ok((_, _, part)) = message.body().deserialize::<(u32, String, u8)>()
+                    && vers.send(part).is_err()
+                {
+                    return;
+                }
+            }
+        });
+    }
+
+    pub(crate) fn version(&self) -> Issue<Version> {
+        let (etape, courante, visee, precedente, refusee, semaines, erreur) =
+            self.appeler(self.systeme.as_ref(), "Maj1", "Etat", &())?;
+        Ok(Version { etape, courante, visee, precedente, refusee, semaines, erreur })
+    }
+
+    /// La clé de texte de l'erreur, s'il y en a une.
+    pub(crate) fn verifier(&self) -> Issue<()> {
+        self.appeler::<_, String>(self.systeme.as_ref(), "Maj1", "Verifier", &()).map(drop)
+    }
+
+    pub(crate) fn preparer(&self) -> Issue<()> {
+        self.appeler::<_, u32>(self.systeme.as_ref(), "Maj1", "Preparer", &()).map(drop)
+    }
+
+    pub(crate) fn choisir_demarrage(&self, version: &str) -> Issue<()> {
+        self.appeler(self.systeme.as_ref(), "Maj1", "ChoisirDemarrage", &version)
+    }
+
+    #[allow(clippy::unused_self, reason = "avec les autres services")]
+    pub(crate) fn reseaux(&self) -> Vec<Reseau> {
+        let connus = Outil::Nmcli.lire(&["-t", "-f", "NAME", "connection", "show"]).unwrap_or_default();
+        let connus: Vec<String> = connus.lines().filter_map(|l| champs(l).into_iter().next()).collect();
+        let ordre = ["-t", "-f", "ACTIVE,SSID,SIGNAL,SECURITY", "device", "wifi", "list"];
+        Outil::Nmcli.lire(&ordre).map_or_else(Vec::new, |t| reseaux(&t, &connus))
+    }
+
+    fn lire_nm<R: TryFrom<OwnedVariant>>(&self, objet: &str, interface: &str, nom: &str) -> Option<R> {
+        let lu: OwnedVariant =
+            self.demander(self.systeme.as_ref(), (NM, objet, PROPRIETES), "Get", &(interface, nom)).ok()?;
+        R::try_from(lu).ok()
+    }
+
+    /// Entre dans un réseau et attend la fin. L'erreur est la clé d'un texte (RES-005).
+    pub(crate) fn rejoindre(&self, reseau: &Reseau, secret: Option<&Secret>) -> Issue<()> {
+        let bus = self.systeme.as_ref();
+        let ou = (NM, "/org/freedesktop/NetworkManager", NM);
+        let appareils: Vec<OwnedObjectPath> = self.demander(bus, ou, "GetDevices", &()).unwrap_or_default();
+        let carte = format!("{NM}.Device");
+        let sans_fil =
+            |a: &&OwnedObjectPath| self.lire_nm::<u32>(a.as_str(), &carte, "DeviceType") == Some(2);
+        let appareil = appareils.iter().find(sans_fil).ok_or("wifi-rate-carte")?;
+        if reseau.connu && secret.is_none() {
+            // Un nom de réseau peut commencer par un tiret : `id` le met hors des options.
+            Outil::Nmcli
+                .faire(&["--wait", "0", "connection", "up", "id", &reseau.nom])
+                .map_err(|_| "wifi-rate")?;
+        } else {
+            let defaut = Secret::default();
+            let blocs = connexion(&reseau.nom, reseau.cle, secret.unwrap_or(&defaut));
+            let borne = OwnedObjectPath::try_from("/").map_err(|e| e.to_string())?;
+            let corps = (blocs, appareil, borne);
+            self.demander::<_, (OwnedObjectPath, OwnedObjectPath)>(
+                bus,
+                ou,
+                "AddAndActivateConnection",
+                &corps,
+            )
+            .map_err(|_| "wifi-rate")?;
+        }
+        for _ in 0..120 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            match self.lire_nm::<u32>(appareil.as_str(), &carte, "State") {
+                Some(100) => return Ok(()),
+                Some(120) => {
+                    let raison = self.lire_nm::<(u32, u32)>(appareil.as_str(), &carte, "StateReason");
+                    if !reseau.connu {
+                        // Un mot de passe faux ne reste pas dans la liste des réseaux connus.
+                        let _ = Outil::Nmcli.faire(&["connection", "delete", "id", &reseau.nom]);
+                    }
+                    return Err(etape_ratee(raison.map_or(0, |(_, r)| r)).into());
+                }
+                _ => {}
+            }
+        }
+        Err("wifi-rate-attente".into())
+    }
+
+    #[allow(clippy::unused_self, reason = "avec les autres services")]
+    pub(crate) fn oublier_reseau(&self, nom: &str) -> Issue<()> {
+        Outil::Nmcli.faire(&["connection", "delete", "id", nom])
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn les_bornes_d_un_reseau_n_en_font_qu_un() {
+        let liste = "no:Voisin:40:WPA2\nyes:UCAD\\: salle 2:55:WPA2 802.1X\nno:UCAD\\: salle 2:80:WPA2 802.1X\nno::90:WPA2\nno:Café:70:\nno:Maison:20:WPA3";
+        let lus = reseaux(liste, &["Maison".into()]);
+        let vus: Vec<_> = lus.iter().map(|r| (r.nom.as_str(), r.force, r.cle)).collect();
+        let attendus = [
+            ("UCAD: salle 2", 80, Cle::Entreprise),
+            ("Maison", 20, Cle::MotDePasse),
+            ("Café", 70, Cle::Aucune),
+            ("Voisin", 40, Cle::MotDePasse),
+        ];
+        assert_eq!(vus, attendus);
+    }
+
+    #[test]
+    fn un_reseau_d_entreprise_exige_toujours_le_bon_serveur() {
+        let secret =
+            Secret { passe: "x".into(), identite: "awa@ucad.sn".into(), serveur: "radius.ucad.sn".into() };
+        let blocs = connexion("UCAD", Cle::Entreprise, &secret);
+        let bloc = blocs.get("802-1x").expect("présent");
+        assert_eq!(bloc.get("domain-suffix-match"), Some(&Variant::from("radius.ucad.sn")));
+        assert_eq!(bloc.get("system-ca-certs"), Some(&Variant::from(true)));
+        assert_eq!(bloc.get("anonymous-identity"), Some(&Variant::from("anonymous@ucad.sn")));
+        assert!(!format!("{secret:?}").contains("awa"));
+    }
+}

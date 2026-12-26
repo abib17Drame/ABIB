@@ -13,7 +13,7 @@ ORIGINE = {
     "com.system76.CosmicTheme.Mode/v1/is_dark": "false",
     "com.system76.CosmicTheme.Mode/v1/auto_switch": "false",
     "com.system76.CosmicBackground/v1/same-on-all": "true",
-    "com.system76.CosmicBackground/v1/all": '(output: "all", source: Path("/usr/share/backgrounds/abib/jour.png"), filter_by_theme: false, '
+    "com.system76.CosmicBackground/v1/all": '(output: "all", source: Path("/usr/share/backgrounds/abib/jour.jpg"), filter_by_theme: false, '
         "rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)",
 }
 

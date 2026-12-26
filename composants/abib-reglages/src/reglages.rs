@@ -1,0 +1,966 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! La fenêtre des Réglages : une rubrique à la fois, et tout ce qu'elle change se voit et s'annule.
+use std::collections::BTreeMap;
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
+
+use abib_jetons::{Ambiance, Contraste};
+use abib_mouvement::Mouvements;
+use abib_widgets::page::Bouton;
+use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite};
+
+use crate::catalogue::{CATALOGUE, Definition, Genre, RUBRIQUES, Rubrique, Valeur, definition};
+use crate::ecran::Affichage;
+use crate::ouvrier::{self, Etat, Ordre};
+use crate::services::{Cle, Reseau, Secret};
+use crate::textes;
+
+/// REG-004.
+const ESSAI: Duration = Duration::from_secs(15);
+const MOMENTS: [(&str, &str); 4] = [
+    ("moment-15", "duree:900"),
+    ("moment-60", "duree:3600"),
+    ("moment-180", "duree:10800"),
+    ("moment-soir", "heure:07:00"),
+];
+const AVIS: [&str; 3] = ["normale", "coupee", "exception"];
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Quoi {
+    Rubrique(usize),
+    Modifies,
+    Recherche,
+    Reglage(&'static str),
+    Retablir(&'static str),
+    Garder(&'static str),
+    GarderEssai,
+    Revenir,
+    Reseau(String),
+    Oublier(String),
+    Identite,
+    Serveur,
+    Passe,
+    Rejoindre,
+    Renoncer,
+    Imprimante(String),
+    Internet(String),
+    AvisDe(String),
+    OublierTemoin,
+    Verifier,
+    Preparer,
+    Demarrer(String),
+    Copier,
+    Exporter,
+    Importer,
+    Ailleurs(&'static str),
+    Confirmer(Box<Quoi>),
+}
+
+/// Un réglage risqué, tant que la personne n'a pas dit qu'elle voit encore son écran.
+#[derive(Debug)]
+struct Essai {
+    id: &'static str,
+    avant: String,
+    fin: Instant,
+}
+
+#[derive(Debug)]
+struct Entree {
+    reseau: Reseau,
+    secret: Secret,
+    en_cours: bool,
+}
+
+pub(crate) struct Reglages {
+    voie: Sender<Ordre>,
+    ici: Rubrique,
+    cherche: String,
+    etat: Etat,
+    essai: Option<Essai>,
+    entree: Option<Entree>,
+    a_confirmer: Option<Quoi>,
+    /// La dernière chose faite ou ratée, dite et montrée.
+    mot: String,
+    rate: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Message {
+    Etat(Box<Etat>),
+    /// Clé de texte, puis réussite.
+    Fait(String, bool),
+    Entre(Result<(), String>),
+    /// Le compte à rebours d'un essai.
+    Seconde,
+    Importe(Vec<String>),
+}
+
+fn sans_accents(texte: &str) -> String {
+    let pli = |c: char| match c {
+        'à' | 'â' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'î' | 'ï' => 'i',
+        'ô' | 'ö' => 'o',
+        'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        '’' => '\'',
+        c => c,
+    };
+    texte.to_lowercase().chars().map(pli).collect()
+}
+
+pub(crate) fn cle_valeur(d: &Definition, valeur: &str) -> String {
+    let prefixe =
+        if matches!(d.id, "ecran-noir" | "veille-batterie" | "veille-secteur") { "attente" } else { d.id };
+    format!("v-{prefixe}-{}", valeur.split('.').next().unwrap_or(valeur)).to_lowercase().replace('_', "-")
+}
+
+pub(crate) fn apparence(valeurs: &BTreeMap<&'static str, Valeur>) -> Apparence {
+    let vrai = |id: &str| valeurs.get(id).is_some_and(|v| v.brute == "true");
+    Apparence {
+        ambiance: if vrai("nuit") { Ambiance::Nuit } else { Ambiance::Jour },
+        contraste: if vrai("contraste") { Contraste::Eleve } else { Contraste::Normal },
+        mouvements: if vrai("calme") { Mouvements::Reduits } else { Mouvements::Vivants },
+        echelle: valeurs.get("texte").and_then(|v| v.brute.parse().ok()).unwrap_or(100),
+    }
+}
+
+impl Reglages {
+    fn ordonner(&self, ordre: Ordre) {
+        let _ = self.voie.send(ordre);
+    }
+
+    fn valeur_en_mots(&self, d: &Definition, valeur: &str) -> String {
+        let t = textes();
+        match d.genre {
+            Genre::Bascule => t.dire(if valeur == "true" { "oui" } else { "non" }, &[]),
+            Genre::Curseur => t.dire("pour-cent", &[("n", valeur.parse::<u32>().unwrap_or(0).into())]),
+            Genre::Choix(valeurs) if valeurs.contains(&valeur) => t.dire(&cle_valeur(d, valeur), &[]),
+            Genre::Choix(_) => valeur.to_uppercase(),
+            Genre::Materiel => {
+                if let Some(a) = Affichage::depuis(valeur) {
+                    let mots = [("l", a.large.into()), ("h", a.haut.into()), ("e", a.echelle.into())];
+                    return t.dire("affichage-valeur", &mots);
+                }
+                self.etat
+                    .sorties
+                    .iter()
+                    .find(|(id, _)| id == valeur)
+                    .map_or_else(|| valeur.to_owned(), |(_, nom)| nom.clone())
+            }
+        }
+    }
+
+    fn options(&self, d: &Definition, valeur: &str) -> Vec<String> {
+        match d.genre {
+            Genre::Choix(valeurs) => {
+                let mut tous: Vec<String> = valeurs.iter().map(|v| (*v).to_owned()).collect();
+                if !valeurs.contains(&valeur) {
+                    tous.insert(0, valeur.to_owned());
+                }
+                tous
+            }
+            Genre::Materiel if d.id == "affichage" => {
+                self.etat.affichages.iter().map(Affichage::valeur).collect()
+            }
+            Genre::Materiel => self.etat.sorties.iter().map(|(id, _)| id.clone()).collect(),
+            Genre::Bascule | Genre::Curseur => Vec::new(),
+        }
+    }
+
+    fn modifie(&self, d: &Definition) -> bool {
+        let v = self.etat.valeurs.get(d.id);
+        v.is_some_and(|v| !d.origine.is_empty() && (v.brute != d.origine || v.abimee))
+    }
+
+    fn modifies(&self) -> Vec<&'static Definition> {
+        CATALOGUE.iter().filter(|d| self.modifie(d)).collect()
+    }
+
+    /// Sous le titre : ce qui est vrai maintenant, en une ligne.
+    fn resume(&self) -> String {
+        let t = textes();
+        let dit = |id: &str| {
+            let d = definition(id)?;
+            Some(self.valeur_en_mots(d, &self.etat.valeurs.get(id)?.brute))
+        };
+        let actif = |id: &str| self.etat.valeurs.get(id).is_some_and(|v| v.brute == "true");
+        let fiche = |i: usize| self.etat.fiche.get(i).map(|(_, v)| v.clone());
+        let texte = match self.ici {
+            Rubrique::Reseau => Some(self.etat.reseaux.iter().find(|r| r.ici).map_or_else(
+                || {
+                    t.dire(
+                        if self.etat.valeurs.contains_key("reseau") { "sans-wifi" } else { "sans-carte" },
+                        &[],
+                    )
+                },
+                |r| t.dire("connecte-a", &[("nom", r.nom.clone().into())]),
+            )),
+            Rubrique::Ecran => dit("affichage"),
+            Rubrique::Son if actif("muet") => Some(t.dire("r-muet", &[])),
+            Rubrique::Son => dit("volume").map(|v| t.dire("volume-a", &[("part", v.into())])),
+            Rubrique::Imprimantes => {
+                self.etat.imprimantes.iter().find(|(_, ici)| *ici).map(|(n, _)| n.replace('_', " "))
+            }
+            Rubrique::Clavier => dit("clavier"),
+            Rubrique::Energie => {
+                self.etat.batterie.map(|part| t.dire("batterie-a", &[("n", u32::from(part).into())]))
+            }
+            Rubrique::Avis => {
+                Some(t.dire(if actif("silence") { "avis-silence" } else { "avis-ouverts" }, &[]))
+            }
+            Rubrique::Apparence => Some(t.dire(if actif("nuit") { "ciel-nuit" } else { "ciel-jour" }, &[])),
+            Rubrique::Acces => dit("texte").map(|v| t.dire("texte-a", &[("taille", v.into())])),
+            Rubrique::Applications => {
+                let n = self.etat.temoin.iter().flatten().filter(|(.., coupee)| *coupee).count();
+                Some(t.dire("coupees", &[("n", u32::try_from(n).unwrap_or(0).into())]))
+            }
+            Rubrique::Comptes => Some(self.etat.compte.0.clone()),
+            Rubrique::Stockage => self.etat.place.map(|(total, libre)| {
+                t.dire(
+                    "stockage-place",
+                    &[("libre", t.taille(libre).into()), ("total", t.taille(total).into())],
+                )
+            }),
+            Rubrique::Versions => {
+                self.etat.version.as_ref().and_then(|v| v.as_ref().ok()).map(|v| v.courante.clone())
+            }
+            Rubrique::Assistant => Some(t.dire("assistant-absent", &[])),
+            Rubrique::Machine => fiche(0),
+            Rubrique::Modifies => {
+                let n = u32::try_from(self.modifies().len()).unwrap_or(0);
+                Some(t.dire("modifies-n", &[("n", n.into())]))
+            }
+        };
+        texte.unwrap_or_default()
+    }
+
+    fn montrer_reglage(&self, page: &mut Page<Quoi>, d: &'static Definition) {
+        let t = textes();
+        let Some(valeur) = self.etat.valeurs.get(d.id) else { return };
+        let mots = self.valeur_en_mots(d, &valeur.brute);
+        let controle = match d.genre {
+            Genre::Bascule => Controle::Bascule(valeur.brute == "true", mots),
+            Genre::Curseur => Controle::Curseur(valeur.brute.parse().unwrap_or(0), mots),
+            Genre::Choix(_) | Genre::Materiel => {
+                let options = self.options(d, &valeur.brute);
+                let ici = options.iter().position(|o| *o == valeur.brute);
+                Controle::Choix(options.iter().map(|o| self.valeur_en_mots(d, o)).collect(), ici)
+            }
+        };
+        let mut ligne = Ligne::nouvelle(t.dire(&format!("r-{}", d.id), &[]), controle, Quoi::Reglage(d.id));
+        let provisoire =
+            d.echeance().and_then(|r| self.etat.provisoires.iter().find(|p| p.reglage == r.nom()));
+        if let Some(p) = provisoire {
+            let retour = self.valeur_en_mots(d, &p.retour);
+            let quand = moment(&p.condition, p.reste);
+            ligne.detail = t.dire("provisoire", &[("quand", quand.into()), ("retour", retour.into())]);
+            ligne.liens = vec![
+                (t.dire("garder", &[]), Quoi::Garder(d.id)),
+                (t.dire("retablir", &[]), Quoi::Retablir(d.id)),
+            ];
+            ligne.provisoire = true;
+        } else if valeur.abimee {
+            ligne.detail = t.dire("abimee", &[]);
+            ligne.liens = vec![(t.dire("reparer", &[]), Quoi::Retablir(d.id))];
+        } else if self.modifie(d) {
+            ligne.detail = t.dire("origine", &[("valeur", self.valeur_en_mots(d, d.origine).into())]);
+            ligne.liens = vec![(t.dire("retablir", &[]), Quoi::Retablir(d.id))];
+        }
+        page.ligne(ligne);
+    }
+
+    fn reseaux(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        if let Some(entree) = &self.entree {
+            self.entrer(page, entree);
+            return;
+        }
+        if self.etat.valeurs.get("wifi").is_none_or(|v| v.brute != "true") {
+            return;
+        }
+        page.section(&t.dire("reseaux", &[]));
+        if self.etat.reseaux.is_empty() {
+            page.note(&t.dire("reseaux-vide", &[]));
+        }
+        for r in &self.etat.reseaux {
+            let detail = match (r.ici, r.connu, r.cle) {
+                (true, ..) => "reseau-ici",
+                (_, true, _) => "reseau-connu",
+                (_, _, Cle::Aucune) => "reseau-ouvert",
+                (_, _, Cle::MotDePasse) => "reseau-passe",
+                (_, _, Cle::Entreprise) => "reseau-entreprise",
+            };
+            let force = t.dire("reseau-force", &[("n", u32::from(r.force).into())]);
+            page.rangee(&r.nom, &t.dire(detail, &[]), &force, r.ici, Some(Quoi::Reseau(r.nom.clone())));
+        }
+    }
+
+    fn entrer(&self, page: &mut Page<Quoi>, entree: &Entree) {
+        let t = textes();
+        page.section(&t.dire("rejoindre-titre", &[("nom", entree.reseau.nom.clone().into())]));
+        if entree.reseau.cle == Cle::Entreprise {
+            page.note(&t.dire("entreprise-aide", &[]));
+            page.champ(
+                &t.dire("identite", &[]),
+                &entree.secret.identite,
+                &t.dire("identite-indice", &[]),
+                false,
+                Quoi::Identite,
+            );
+            page.champ(
+                &t.dire("serveur", &[]),
+                &entree.secret.serveur,
+                &t.dire("serveur-indice", &[]),
+                false,
+                Quoi::Serveur,
+            );
+        }
+        if entree.reseau.cle != Cle::Aucune {
+            page.champ(&t.dire("passe", &[]), &entree.secret.passe, "", true, Quoi::Passe);
+        }
+        if entree.en_cours {
+            page.progres(None, &t.dire("rejoindre-attente", &[]));
+            page.note(&t.dire("rejoindre-attente", &[]));
+        }
+        page.boutons([
+            (t.dire("rejoindre", &[]), Bouton::Principal, Quoi::Rejoindre),
+            (t.dire("renoncer", &[]), Bouton::Lien, Quoi::Renoncer),
+        ]);
+    }
+
+    fn applications(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        if self.etat.temoin.is_none() {
+            page.texte(&t.dire("temoin-arrete", &[]));
+        }
+        page.note(&t.dire("applications-aide", &[]));
+        for (cle, nom, jour, coupee) in self.etat.temoin.iter().flatten() {
+            let mot = t.dire(if *coupee { "internet-coupe" } else { "internet-permis" }, &[]);
+            let mut ligne =
+                Ligne::nouvelle(nom.clone(), Controle::Bascule(!coupee, mot), Quoi::Internet(cle.clone()));
+            ligne.detail = t.dire("envoye", &[("taille", t.taille(*jour).into())]);
+            page.ligne(ligne);
+        }
+        page.section(&t.dire("effacer-section", &[]));
+        self.irreversible(page, Quoi::OublierTemoin, "effacer-temoin", "effacer-temoin-dit");
+    }
+
+    /// Un bouton qui dit d'abord ce qu'il fait perdre, puis demande une seconde fois (C4).
+    fn irreversible(&self, page: &mut Page<Quoi>, quoi: Quoi, cle: &str, dit: &str) {
+        let t = textes();
+        page.note(&t.dire(dit, &[]));
+        if self.a_confirmer.as_ref() == Some(&quoi) {
+            page.boutons([
+                (t.dire(&format!("{cle}-oui"), &[]), Bouton::Irreversible, Quoi::Confirmer(Box::new(quoi))),
+                (t.dire("renoncer", &[]), Bouton::Lien, Quoi::Renoncer),
+            ]);
+        } else {
+            page.boutons([(t.dire(cle, &[]), Bouton::Simple, quoi)]);
+        }
+    }
+
+    fn avis(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        page.section(&t.dire("avis-applications", &[]));
+        let options: Vec<String> = AVIS.iter().map(|a| t.dire(&format!("avis-{a}"), &[])).collect();
+        for (id, nom) in &self.etat.applications {
+            let etat =
+                self.etat.regles_avis.iter().find(|(a, _)| a == id).map_or(AVIS[0], |(_, e)| e.as_str());
+            let ici = AVIS.iter().position(|a| *a == etat);
+            page.ligne(Ligne::nouvelle(
+                nom.clone(),
+                Controle::Choix(options.clone(), ici),
+                Quoi::AvisDe(id.clone()),
+            ));
+        }
+    }
+
+    fn versions(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        let v = match &self.etat.version {
+            None => return page.progres(None, &t.dire("lecture", &[])),
+            Some(Err(_)) => return page.texte(&t.dire("maj-absente", &[])),
+            Some(Ok(v)) => v,
+        };
+        page.rangee(&v.courante, &t.dire("version-courante", &[]), "", true, None);
+        if !v.precedente.is_empty() {
+            page.rangee(&v.precedente, &t.dire("version-precedente", &[]), "", false, None);
+        }
+        page.espace(14.0);
+        if !v.erreur.is_empty() {
+            page.erreur(&t.dire(&v.erreur, &[]));
+        }
+        if !v.refusee.is_empty() {
+            page.note(&t.dire("version-refusee", &[("nom", v.refusee.clone().into())]));
+        }
+        let nom = [("nom", v.visee.clone().into())];
+        match v.etape.as_str() {
+            "telechargement" => {
+                page.progres(
+                    self.etat.progression.map(|p| f32::from(p) / 100.0),
+                    &t.dire("maj-telechargement", &nom),
+                );
+                page.note(&t.dire("maj-telechargement", &nom));
+            }
+            "prete" => page.texte(&t.dire("maj-prete", &nom)),
+            "retour" => page.texte(&t.dire("maj-retour", &nom)),
+            "proposee" => {
+                page.texte(&t.dire("maj-proposee", &nom));
+                page.boutons([(t.dire("maj-preparer", &[]), Bouton::Principal, Quoi::Preparer)]);
+            }
+            _ => {
+                page.texte(&t.dire("maj-a-jour", &[]));
+                page.boutons([(t.dire("maj-verifier", &[]), Bouton::Principal, Quoi::Verifier)]);
+            }
+        }
+        if v.etape == "retour" {
+            page.boutons([(t.dire("maj-rester", &[]), Bouton::Simple, Quoi::Demarrer(v.courante.clone()))]);
+        } else if !v.precedente.is_empty() {
+            page.section(&t.dire("maj-revenir-titre", &[]));
+            page.note(&t.dire("maj-revenir-dit", &[]));
+            page.boutons([(
+                t.dire("maj-revenir", &[]),
+                Bouton::Simple,
+                Quoi::Demarrer(v.precedente.clone()),
+            )]);
+        }
+    }
+
+    fn stockage(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        if let Some((total, libre)) = self.etat.place {
+            #[allow(clippy::cast_precision_loss, reason = "une part de disque à l'écran")]
+            let part = (total.saturating_sub(libre)) as f32 / total.max(1) as f32;
+            let mots = [("libre", t.taille(libre).into()), ("total", t.taille(total).into())];
+            page.espace(8.0);
+            page.progres(Some(part), &t.dire("stockage-place", &mots));
+        }
+        match self.etat.fil {
+            Some(poids) => page.note(&t.dire("stockage-fil", &[("taille", t.taille(poids).into())])),
+            None => page.note(&t.dire("fil-arrete", &[])),
+        }
+        page.section(&t.dire("mes-reglages", &[]));
+        page.note(&t.dire("export-dit", &[]));
+        page.boutons([
+            (t.dire("exporter", &[]), Bouton::Simple, Quoi::Exporter),
+            (t.dire("importer", &[]), Bouton::Simple, Quoi::Importer),
+        ]);
+    }
+
+    fn machine(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        for (nom, valeur) in &self.etat.fiche {
+            page.ligne(Ligne::nouvelle(nom.clone(), Controle::Valeur(valeur.clone()), Quoi::Copier));
+        }
+        page.boutons([(t.dire("copier-resume", &[]), Bouton::Principal, Quoi::Copier)]);
+        page.note(&t.dire("licences", &[]));
+    }
+
+    fn appliquer(&mut self, d: &'static Definition, valeur: String) {
+        let avant = self.etat.valeurs.get(d.id).map(|v| v.brute.clone());
+        if d.risque
+            && let Some(avant) = avant
+            && avant != valeur
+        {
+            // Un second essai revient toujours à la valeur d'avant le premier.
+            let avant = self.essai.take().filter(|e| e.id == d.id).map_or(avant, |e| e.avant);
+            self.essai = Some(Essai { id: d.id, avant, fin: Instant::now() + ESSAI });
+            self.ordonner(Ordre::Compter);
+        }
+        // La valeur se voit tout de suite. La relecture dira si elle a tenu.
+        self.etat.valeurs.insert(d.id, Valeur { brute: valeur.clone(), abimee: false });
+        self.ordonner(Ordre::Regler(d.id, valeur));
+    }
+
+    fn revenir(&mut self) {
+        if let Some(essai) = self.essai.take()
+            && let Some(d) = definition(essai.id)
+        {
+            self.etat.valeurs.insert(d.id, Valeur { brute: essai.avant.clone(), abimee: false });
+            self.ordonner(Ordre::Regler(d.id, essai.avant));
+            self.annoncer("essai-revenu", false);
+        }
+    }
+
+    fn annoncer(&mut self, cle: &str, rate: bool) {
+        self.mot = textes().dire(cle, &[]);
+        self.rate = rate;
+    }
+
+    fn aller(&mut self, ici: Rubrique) {
+        self.ici = ici;
+        self.cherche.clear();
+        self.entree = None;
+        self.a_confirmer = None;
+        self.mot.clear();
+        self.ordonner(Ordre::Voir(ici));
+    }
+
+    fn rejoindre(&mut self) {
+        if let Some(entree) = &mut self.entree {
+            let manque = match entree.reseau.cle {
+                Cle::Aucune => false,
+                Cle::MotDePasse => entree.secret.passe.chars().count() < 8,
+                Cle::Entreprise => {
+                    entree.secret.passe.is_empty()
+                        || entree.secret.identite.is_empty()
+                        || !entree.secret.serveur.contains('.')
+                }
+            };
+            if manque {
+                let cle =
+                    if entree.reseau.cle == Cle::Entreprise { "manque-entreprise" } else { "manque-passe" };
+                return self.annoncer(cle, true);
+            }
+            entree.en_cours = true;
+            let ordre = Ordre::Rejoindre(entree.reseau.clone(), Some(entree.secret.clone()));
+            self.mot.clear();
+            self.ordonner(ordre);
+        }
+    }
+
+    fn geste_reglage(&mut self, d: &'static Definition, geste: Geste) -> Suite<Quoi> {
+        let ancienne = self.etat.valeurs.get(d.id).map(|v| v.brute.clone()).unwrap_or_default();
+        match geste {
+            Geste::Toucher if d.genre == Genre::Bascule => {
+                self.appliquer(d, (ancienne != "true").to_string());
+            }
+            Geste::Regler(v) => self.appliquer(d, v.to_string()),
+            // Le menu des moments partage la voie des choix : une bascule n'en a pas d'autre.
+            Geste::Choisir(i) if d.genre == Genre::Bascule => {
+                if let (Some((_, condition)), Some(r)) = (MOMENTS.get(i), d.echeance()) {
+                    let valeur = (ancienne != "true").to_string();
+                    self.ordonner(Ordre::Provisoire(r.nom(), valeur, condition));
+                }
+            }
+            Geste::Choisir(i) => {
+                if let Some(v) = self.options(d, &ancienne).into_iter().nth(i) {
+                    self.appliquer(d, v);
+                }
+            }
+            Geste::Menu if d.genre == Genre::Bascule && d.echeance().is_some() => {
+                let mots = MOMENTS.iter().map(|(cle, _)| textes().dire(cle, &[])).collect();
+                return Suite::Proposer(Quoi::Reglage(d.id), mots);
+            }
+            _ => {}
+        }
+        Suite::Rien
+    }
+
+    fn faire(&mut self, quoi: Quoi) -> Suite<Quoi> {
+        match quoi {
+            Quoi::Rubrique(i) => {
+                if let Some((r, _)) = RUBRIQUES.get(i) {
+                    self.aller(*r);
+                }
+            }
+            Quoi::Modifies => self.aller(Rubrique::Modifies),
+            Quoi::Retablir(id) => {
+                let Some(d) = definition(id) else { return Suite::Rien };
+                let provisoire =
+                    d.echeance().and_then(|r| self.etat.provisoires.iter().find(|p| p.reglage == r.nom()));
+                match provisoire.map(|p| p.id) {
+                    Some(n) => self.ordonner(Ordre::Finir(n)),
+                    None if d.risque => self.appliquer(d, d.origine.to_owned()),
+                    None => {
+                        self.etat.valeurs.insert(id, Valeur { brute: d.origine.to_owned(), abimee: false });
+                        self.ordonner(Ordre::Retablir(id));
+                    }
+                }
+                return Suite::Tenir(Quoi::Reglage(id));
+            }
+            Quoi::Garder(id) => {
+                let r = definition(id).and_then(Definition::echeance).map(abib_machine::Reglage::nom);
+                if let Some(p) = self.etat.provisoires.iter().find(|p| Some(p.reglage.as_str()) == r) {
+                    self.ordonner(Ordre::Garder(p.id));
+                }
+                return Suite::Tenir(Quoi::Reglage(id));
+            }
+            Quoi::GarderEssai => {
+                self.essai = None;
+                self.annoncer("essai-garde", false);
+            }
+            Quoi::Revenir => self.revenir(),
+            Quoi::Reseau(nom) => {
+                let Some(r) = self.etat.reseaux.iter().find(|r| r.nom == nom).cloned() else {
+                    return Suite::Rien;
+                };
+                if r.ici {
+                    return Suite::Proposer(Quoi::Oublier(nom), vec![textes().dire("oublier-reseau", &[])]);
+                }
+                let direct = r.connu || r.cle == Cle::Aucune;
+                self.entree = Some(Entree { reseau: r.clone(), secret: Secret::default(), en_cours: direct });
+                self.mot.clear();
+                if direct {
+                    self.ordonner(Ordre::Rejoindre(r, None));
+                } else {
+                    return Suite::Tenir(if r.cle == Cle::Entreprise { Quoi::Identite } else { Quoi::Passe });
+                }
+            }
+            Quoi::Rejoindre => self.rejoindre(),
+            Quoi::Renoncer => {
+                self.entree = None;
+                self.a_confirmer = None;
+                self.mot.clear();
+            }
+            Quoi::Imprimante(nom) => self.ordonner(Ordre::Imprimante(nom)),
+            Quoi::Internet(cle) => {
+                if let Some(liste) = &mut self.etat.temoin
+                    && let Some((_, _, _, coupee)) = liste.iter_mut().find(|(c, ..)| *c == cle)
+                {
+                    *coupee = !*coupee;
+                    let ordre = Ordre::Couper(cle, *coupee);
+                    self.ordonner(ordre);
+                }
+            }
+            Quoi::OublierTemoin => {
+                self.a_confirmer = Some(quoi);
+                // Jamais le bouton irréversible : le clavier attend sur « Renoncer ».
+                return Suite::Tenir(Quoi::Renoncer);
+            }
+            Quoi::Confirmer(quoi) => {
+                self.a_confirmer = None;
+                if *quoi == Quoi::OublierTemoin {
+                    self.ordonner(Ordre::OublierTemoin);
+                }
+            }
+            Quoi::Verifier => {
+                self.annoncer("maj-cherche", false);
+                self.ordonner(Ordre::Verifier);
+            }
+            Quoi::Preparer => self.ordonner(Ordre::Preparer),
+            Quoi::Demarrer(version) => self.ordonner(Ordre::Demarrer(version)),
+            Quoi::Copier => {
+                self.annoncer("resume-copie", false);
+                let lignes = self.etat.fiche.iter().map(|(n, v)| format!("{n}\u{a0}: {v}"));
+                return Suite::Copier(lignes.collect::<Vec<_>>().join("\n"));
+            }
+            Quoi::Exporter => self.ordonner(Ordre::Exporter),
+            Quoi::Importer => self.ordonner(Ordre::Importer),
+            Quoi::Ailleurs(page) => self.ordonner(Ordre::Ouvrir(page)),
+            Quoi::Reglage(_)
+            | Quoi::Recherche
+            | Quoi::Identite
+            | Quoi::Serveur
+            | Quoi::Passe
+            | Quoi::AvisDe(_)
+            | Quoi::Oublier(_) => {}
+        }
+        Suite::Rien
+    }
+}
+
+fn icone(rubrique: Rubrique) -> &'static [u8] {
+    use abib_widgets::icone;
+    match rubrique {
+        Rubrique::Reseau => icone!("reseau"),
+        Rubrique::Ecran => icone!("ecran"),
+        Rubrique::Son => icone!("son"),
+        Rubrique::Imprimantes => icone!("impression"),
+        Rubrique::Clavier => icone!("clavier"),
+        Rubrique::Energie => icone!("batterie"),
+        Rubrique::Avis => icone!("avis"),
+        Rubrique::Apparence => icone!("nuit"),
+        Rubrique::Acces => icone!("accessibilite"),
+        Rubrique::Applications => icone!("applications"),
+        Rubrique::Comptes => icone!("compte"),
+        Rubrique::Stockage => icone!("fil"),
+        Rubrique::Versions => icone!("version"),
+        Rubrique::Assistant => icone!("suivant"),
+        Rubrique::Machine => icone!("disque"),
+        Rubrique::Modifies => icone!("reglages"),
+    }
+}
+
+/// La fin d'un réglage provisoire, en mots.
+fn moment(condition: &str, reste: i64) -> String {
+    let t = textes();
+    if let Some(heure) = condition.strip_prefix("heure:") {
+        return t.dire("jusqu-a", &[("heure", heure.into())]);
+    }
+    if reste < 0 {
+        return t.dire("jusqu-a-la-suite", &[]);
+    }
+    t.dire("encore", &[("n", ((reste + 59) / 60).into())])
+}
+
+impl Fenetre for Reglages {
+    type Quoi = Quoi;
+    type Message = Message;
+    const ID: &'static str = "io.github.abib17drame.Abib.Reglages";
+
+    fn ouvrir(dire: Dire<Message>) -> Self {
+        let demandee = std::env::args().nth(1).and_then(|voulue| {
+            RUBRIQUES
+                .iter()
+                .find(|(_, cle)| cle.strip_prefix("rub-") == Some(voulue.as_str()))
+                .map(|(r, _)| *r)
+        });
+        let ici = demandee.unwrap_or(Rubrique::Reseau);
+        let voie = ouvrier::lancer(ici, dire);
+        Self {
+            voie,
+            ici,
+            cherche: String::new(),
+            etat: Etat::vite(),
+            essai: None,
+            entree: None,
+            a_confirmer: None,
+            mot: String::new(),
+            rate: false,
+        }
+    }
+
+    fn nom(&self) -> String {
+        textes().dire("reglages", &[])
+    }
+
+    fn apparence(&self) -> Apparence {
+        apparence(&self.etat.valeurs)
+    }
+
+    fn lieu(&self) -> usize {
+        let cherche = usize::from(!self.cherche.is_empty()) * 100;
+        cherche + RUBRIQUES.iter().position(|(r, _)| *r == self.ici).unwrap_or(99)
+    }
+
+    fn rubriques(&self) -> Vec<abib_widgets::Rubrique<Quoi>> {
+        let t = textes();
+        let libre = self.cherche.is_empty();
+        let mut toutes: Vec<_> = RUBRIQUES
+            .iter()
+            .enumerate()
+            .map(|(i, (r, cle))| abib_widgets::Rubrique {
+                nom: t.dire(cle, &[]),
+                icone: icone(*r),
+                quoi: Quoi::Rubrique(i),
+                ici: libre && self.ici == *r,
+            })
+            .collect();
+        let n = self.modifies().len();
+        if n > 0 || self.ici == Rubrique::Modifies {
+            toutes.push(abib_widgets::Rubrique {
+                nom: t.dire("rub-modifies", &[("n", u32::try_from(n).unwrap_or(0).into())]),
+                icone: icone(Rubrique::Modifies),
+                quoi: Quoi::Modifies,
+                ici: libre && self.ici == Rubrique::Modifies,
+            });
+        }
+        toutes
+    }
+
+    fn recherche(&self) -> Option<(String, String, Quoi)> {
+        Some((self.cherche.clone(), textes().dire("chercher", &[]), Quoi::Recherche))
+    }
+
+    fn page(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        if let Some(essai) = &self.essai {
+            let reste = essai.fin.saturating_duration_since(Instant::now()).as_secs() + 1;
+            page.section(&t.dire("essai", &[]));
+            page.texte(&t.dire("essai-dit", &[("n", reste.min(15).into())]));
+            page.boutons([
+                (t.dire("essai-garder", &[]), Bouton::Principal, Quoi::GarderEssai),
+                (t.dire("essai-revenir", &[]), Bouton::Simple, Quoi::Revenir),
+            ]);
+        }
+        if !self.cherche.is_empty() {
+            page.tete(&t.dire("trouve", &[]), &self.cherche);
+            let mots: Vec<String> =
+                sans_accents(&self.cherche).split_whitespace().map(str::to_owned).collect();
+            let correspond = |d: &&Definition| {
+                let valeurs: Vec<_> = self.options(d, "").iter().map(|v| self.valeur_en_mots(d, v)).collect();
+                let (nom, mots_cles) =
+                    (t.dire(&format!("r-{}", d.id), &[]), t.dire(&format!("m-{}", d.id), &[]));
+                let texte = format!("{nom} {mots_cles} {}", valeurs.join(" "));
+                let texte = sans_accents(&texte);
+                mots.iter().all(|m| texte.contains(m)) && self.etat.valeurs.contains_key(d.id)
+            };
+            let trouves: Vec<_> = CATALOGUE.iter().filter(correspond).collect();
+            for d in &trouves {
+                self.montrer_reglage(page, d);
+            }
+            let rubriques: Vec<_> = RUBRIQUES
+                .iter()
+                .enumerate()
+                .map(|(i, (_, cle))| (i, t.dire(cle, &[]), t.dire(&format!("m-{cle}"), &[])))
+                .filter(|(_, nom, mots_cles)| {
+                    let texte = sans_accents(&format!("{nom} {mots_cles}"));
+                    mots.iter().all(|m| texte.contains(m))
+                })
+                .collect();
+            for (i, nom, _) in &rubriques {
+                page.rangee(nom, &t.dire("ouvrir-rubrique", &[]), "", false, Some(Quoi::Rubrique(*i)));
+            }
+            if trouves.is_empty() && rubriques.is_empty() {
+                page.note(&t.dire("rien-trouve", &[]));
+            }
+            return;
+        }
+        let cle = RUBRIQUES.iter().find(|(r, _)| *r == self.ici).map_or("modifies-titre", |(_, cle)| cle);
+        page.tete(&t.dire(cle, &[]), &self.resume());
+        if !self.mot.is_empty() {
+            if self.rate { page.erreur(&self.mot) } else { page.note(&self.mot) }
+        }
+        if self.ici == Rubrique::Modifies {
+            let tous = self.modifies();
+            for d in &tous {
+                self.montrer_reglage(page, d);
+            }
+            if tous.is_empty() {
+                page.note(&t.dire("modifies-vide", &[]));
+            }
+            return;
+        }
+        let avant = page.haut;
+        for d in CATALOGUE.iter().filter(|d| d.rubrique == self.ici) {
+            self.montrer_reglage(page, d);
+        }
+        let vide = (page.haut - avant).abs() < 1.0;
+        match self.ici {
+            Rubrique::Reseau if vide && !self.etat.valeurs.contains_key("reseau") => {
+                page.note(&t.dire("reseau-absent", &[]))
+            }
+            Rubrique::Reseau => self.reseaux(page),
+            Rubrique::Ecran => {
+                page.espace(8.0);
+                page.note(&t.dire("ecran-ailleurs", &[]));
+                page.boutons([(t.dire("ecran-ouvrir", &[]), Bouton::Simple, Quoi::Ailleurs("displays"))]);
+            }
+            Rubrique::Son if vide => page.note(&t.dire("son-absent", &[])),
+            Rubrique::Imprimantes => {
+                for (nom, ici) in &self.etat.imprimantes {
+                    let detail = t.dire(if *ici { "imprimante-ici" } else { "imprimante-autre" }, &[]);
+                    let quoi = (!ici).then(|| Quoi::Imprimante(nom.clone()));
+                    page.rangee(&nom.replace('_', " "), &detail, "", *ici, quoi);
+                }
+                if self.etat.imprimantes.is_empty() {
+                    page.note(&t.dire("imprimantes-vide", &[]));
+                }
+            }
+            Rubrique::Clavier => page.note(&t.dire("langue-dit", &[])),
+            Rubrique::Avis => self.avis(page),
+            Rubrique::Applications => self.applications(page),
+            Rubrique::Comptes => {
+                let (nom, administre) = &self.etat.compte;
+                page.rangee(
+                    nom,
+                    &t.dire(if *administre { "compte-administre" } else { "compte-ordinaire" }, &[]),
+                    "",
+                    true,
+                    None,
+                );
+                page.espace(12.0);
+                page.boutons([(t.dire("compte-ouvrir", &[]), Bouton::Simple, Quoi::Ailleurs("users"))]);
+            }
+            Rubrique::Stockage => self.stockage(page),
+            Rubrique::Versions => self.versions(page),
+            Rubrique::Assistant => page.texte(&t.dire("assistant-dit", &[])),
+            Rubrique::Machine => self.machine(page),
+            _ => {}
+        }
+    }
+
+    fn annonce(&self) -> String {
+        if let Some(essai) = &self.essai {
+            // Une fois au début, une fois à cinq secondes : pas quinze.
+            let reste = essai.fin.saturating_duration_since(Instant::now()).as_secs();
+            return textes().dire(if reste > 5 { "essai" } else { "essai-bientot" }, &[]);
+        }
+        self.mot.clone()
+    }
+
+    fn geste(&mut self, quoi: Quoi, geste: Geste) -> Suite<Quoi> {
+        match (quoi, geste) {
+            (Quoi::Recherche, Geste::Ecrire(texte)) => self.cherche = texte,
+            (Quoi::Reglage(id), geste) => {
+                if let Some(d) = definition(id) {
+                    return self.geste_reglage(d, geste);
+                }
+            }
+            (Quoi::AvisDe(id), Geste::Choisir(i)) => {
+                if let Some(etat) = AVIS.get(i) {
+                    self.etat.regles_avis.retain(|(a, _)| *a != id);
+                    self.etat.regles_avis.push((id.clone(), (*etat).to_owned()));
+                    self.ordonner(Ordre::Avis(id, etat));
+                }
+            }
+            (Quoi::Oublier(nom), Geste::Choisir(_)) => self.ordonner(Ordre::OublierReseau(nom)),
+            (champ @ (Quoi::Identite | Quoi::Serveur | Quoi::Passe), Geste::Ecrire(texte)) => {
+                if let Some(entree) = &mut self.entree {
+                    match champ {
+                        Quoi::Identite => entree.secret.identite = texte,
+                        Quoi::Serveur => entree.secret.serveur = texte,
+                        _ => entree.secret.passe = texte,
+                    }
+                }
+            }
+            (Quoi::Identite, Geste::Valider) => return Suite::Tenir(Quoi::Serveur),
+            (Quoi::Serveur, Geste::Valider) => return Suite::Tenir(Quoi::Passe),
+            (Quoi::Passe, Geste::Valider) => self.rejoindre(),
+            (quoi, Geste::Toucher) => return self.faire(quoi),
+            _ => {}
+        }
+        Suite::Rien
+    }
+
+    fn recevoir(&mut self, message: Message) -> Suite<Quoi> {
+        match message {
+            Message::Etat(etat) => self.etat = *etat,
+            Message::Fait(cle, bien) => self.annoncer(&cle, !bien),
+            Message::Entre(Ok(())) => {
+                self.entree = None;
+                self.annoncer("wifi-entre", false);
+            }
+            Message::Entre(Err(cle)) => {
+                if let Some(entree) = &mut self.entree {
+                    entree.en_cours = false;
+                    if entree.reseau.connu {
+                        self.entree = None;
+                    }
+                }
+                self.annoncer(&cle, true);
+            }
+            Message::Seconde => {
+                if self.essai.as_ref().is_some_and(|e| Instant::now() >= e.fin) {
+                    self.revenir();
+                }
+            }
+            Message::Importe(refuses) => {
+                let t = textes();
+                let noms: Vec<_> =
+                    refuses
+                        .iter()
+                        .map(|id| {
+                            if definition(id).is_some() {
+                                t.dire(&format!("r-{id}"), &[])
+                            } else {
+                                id.clone()
+                            }
+                        })
+                        .collect();
+                self.rate = false;
+                self.mot = if noms.is_empty() {
+                    t.dire("importe", &[])
+                } else {
+                    t.dire("importe-sauf", &[("noms", noms.join(", ").into())])
+                };
+            }
+        }
+        Suite::Rien
+    }
+
+    /// Fermer pendant un essai, c'est ne pas l'avoir confirmé.
+    fn fermer(&mut self) -> bool {
+        if self.essai.is_some() {
+            // Sur place : le fil de travail s'arrête avec la fenêtre.
+            if let Some(essai) = self.essai.take()
+                && let Some(d) = definition(essai.id)
+            {
+                return d.ecrire(&essai.avant).is_ok();
+            }
+        }
+        true
+    }
+}

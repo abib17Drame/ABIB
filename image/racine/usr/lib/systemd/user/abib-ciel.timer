@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Le ciel change à 5, 9, 17 et 21 heures
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=0
+OnCalendar=*-*-* 05,09,17,21:00:00

@@ -7,6 +7,9 @@ if [ "${1-}" != "--prete" ] && [ -n "${SHELL-}" ]; then
 fi
 set -u
 export XDG_CURRENT_DESKTOP=COSMIC XDG_SESSION_DESKTOP=COSMIC XDG_SESSION_TYPE=wayland DCONF_PROFILE=cosmic
+# La langue choisie dans les Réglages. Une valeur inconnue du système casserait toutes les applications.
+langue="$(head -c 32 "${XDG_CONFIG_HOME:-$HOME/.config}/abib/langue" 2> /dev/null)"
+case "$langue" in fr_FR.UTF-8 | en_US.UTF-8) export LANG="$langue" LANGUAGE="${langue%%_*}" ;; esac
 export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland,x11 QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=cosmic _JAVA_AWT_WM_NONREPARENTING=1
 if [ -d "$XDG_RUNTIME_DIR/keyring" ]; then
   # Ouvert par le mot de passe de connexion. Sans lui, chaque application redemanderait le trousseau.

@@ -15,11 +15,13 @@ ICONE = "io.github.abib17drame.Abib."
 APPLICATIONS = {
     "com.system76.CosmicFiles": ("Files", "Fichiers", "Browse folders and documents", "Parcourir les dossiers et les documents", "Fichiers"),
     "com.system76.CosmicTerm": ("Terminal", "Terminal", "Type commands", "Taper des commandes", "Terminal"),
-    "com.system76.CosmicSettings": ("Settings", "Réglages", "Change how this computer works", "Changer le fonctionnement de l'ordinateur", "Reglages"),
     "com.system76.CosmicStore": ("Applications", "Applications", "Find, install and remove applications", "Trouver, installer et retirer des applications", "Applications"),
     "com.system76.CosmicEdit": ("Text", "Texte", "Write plain text", "Écrire du texte simple", "Texte"),
     "com.system76.CosmicScreenshot": ("Screenshot", "Capture", "Take a picture of the screen", "Prendre une image de l'écran", None),
 }
+
+# Nos Réglages l'ouvrent page par page. Deux applications du même nom perdraient la personne.
+CACHEES = ("com.system76.CosmicSettings",)
 
 
 def couper(texte):
@@ -55,6 +57,11 @@ def main(dossier=DOSSIER):
         fichier = dossier / f"{nom}.desktop"
         if fichier.exists():
             fichier.write_text(habiller(fichier.read_text(encoding="utf-8"), *valeurs), encoding="utf-8")
+    for nom in CACHEES:
+        fichier = dossier / f"{nom}.desktop"
+        if fichier.exists():
+            texte = re.sub(r"(?m)^NoDisplay\s*=.*\n", "", fichier.read_text(encoding="utf-8"))
+            fichier.write_text(texte.replace("[Desktop Entry]\n", "[Desktop Entry]\nNoDisplay=true\n", 1), encoding="utf-8")
     if restes := visibles_nommees(dossier):
         sys.exit(f"applications encore nommées COSMIC : {', '.join(restes)}")
 

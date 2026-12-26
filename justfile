@@ -24,7 +24,7 @@ rouge scenario:
 
 # Format, lint et essais de la Barre. À part : libcosmic est long à compiler
 interface:
-    cd composants/abib-barre && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+    cd composants/abib-barre && cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked
 
 # Relie exigences, scénarios, tests et commits
 trace:
