@@ -78,7 +78,7 @@ def marque(m):
 
 
 def demarrage(m):
-    return m.executer("cat /proc/sys/kernel/random/boot_id")[1]
+    return m.executer("cat /proc/sys/kernel/random/boot_id", 5)[1]
 
 
 def redemarrer(m, delai=420):
@@ -142,6 +142,33 @@ def identites(m):
     etape("retour choisi, comptes", {"version": revenu, "compte supprimé absent": absent, "nouveau mot de passe gardé": garde})
     if revenu != avant or not absent or not garde:
         raise Echec("le retour a ramené d'anciens comptes")
+
+
+def casser(m):
+    """MAJ-S3 : la version E ne montre jamais son écran de connexion. La machine doit revenir seule à C."""
+    code, sortie = m.executer("bootc upgrade 2>&1", 900)
+    if code:
+        raise Echec(f"version cassée non préparée : {sortie[-500:]}")
+    avant, compte = demarrage(m), int(m.executer("journalctl --list-boots -q | wc -l")[1])
+    m.executer("systemd-run --on-active=1 systemctl reboot")
+    fin, vues = time.monotonic() + 900, []
+    while time.monotonic() < fin:
+        time.sleep(5)
+        try:
+            if demarrage(m) in ("", avant):
+                continue
+            version = marque(m)
+        except (Echec, OSError, ValueError):
+            continue
+        if vues[-1:] != [version]:
+            vues.append(version)
+        if version == "C":
+            break
+    essais = int(m.executer("journalctl --list-boots -q | wc -l")[1]) - compte - 1
+    etape("retour après version cassée", {"versions vues": vues, "démarrages de E": essais})
+    # Sans démarrage de E, revenir à C ne prouverait rien.
+    if vues[-1:] != ["C"] or essais < 1:
+        raise Echec("la version cassée n'a pas été essayée puis abandonnée")
 
 
 def sain(m):
@@ -259,19 +286,7 @@ def main(version, mode="", nombre="20", graine="1"):
         refus(m, "clé étrangère")
         preparer(version, "E", "oui")
         publier("E")
-        m.executer("bootc upgrade", 900)
-        m.executer("systemd-run --on-active=1 systemctl reboot")
-        fin = time.monotonic() + 900
-        while time.monotonic() < fin:
-            time.sleep(20)
-            try:
-                if marque(m) == "C":
-                    break
-            except (Echec, OSError, ValueError):
-                continue
-        etape("retour après version cassée", marque(m))
-        if marque(m) != "C":
-            raise Echec("la version cassée est restée en place")
+        casser(m)
         m.photo(ESSAI / "ecran-retour.png")
     except (Echec, OSError):
         try:
