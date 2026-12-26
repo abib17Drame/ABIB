@@ -44,6 +44,10 @@ pub enum Demande {
     /// Point, mode du contrat, puis la date déjà écrite.
     Restaurer(String, &'static str, String),
     Oublier(String),
+    /// Ce que veut dire oublier ce document, avant de le faire (C4).
+    AvantOubli(PathBuf),
+    /// Vrai : il ne sera plus jamais suivi.
+    OublierFichier(PathBuf, bool),
     Garder(u32),
     Retablir(u32),
     Prolonger(u32),

@@ -625,3 +625,33 @@ fin-abandon-eteindre = La machine reste allumée
 
 # Après un abandon. 60.
 fin-abandon-redemarrer = La machine ne redémarre pas
+
+# Dernière ligne de l'histoire d'un document. 40.
+fil-histoire = Toute l'histoire de ce document
+
+# Bouton : efface toute l'histoire. 24.
+fil-oublier-tout = Oublier ce fichier
+
+# Sous le nom du document, avant d'effacer son histoire. 80.
+fil-oubli-sous = Effacer une histoire est définitif. Le document lui-même reste.
+
+# Premier choix. 60.
+fil-garder-dit = Garder tous ses états passés
+
+# Bouton. 24.
+fil-garder = Garder l'histoire
+
+# Deuxième choix. 60.
+fil-oublier-dit = Effacer ses états passés, puis reprendre de zéro
+
+# Troisième choix. 60.
+fil-prive-dit = Effacer ses états passés et ne plus jamais le suivre
+
+# Bouton. 24.
+fil-prive = Ne plus le suivre
+
+# Après l'effacement. 60.
+fil-oublie = Ses états passés sont effacés.
+
+# Après le marquage privé. 80.
+fil-prive-fait = Ses états passés sont effacés. Il n'est plus suivi.

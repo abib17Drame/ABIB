@@ -409,6 +409,10 @@ impl Services {
         self.copie("NonSauvegarde", &())
     }
 
+    pub(crate) fn abimes_de_copie(&self, id: &str) -> Issue<Vec<String>> {
+        self.copie("Abimes", &id)
+    }
+
     pub(crate) fn procedure(&self, id: &str) -> Issue<String> {
         self.copie("Procedure", &id)
     }

@@ -219,9 +219,52 @@ def disque_menteur(a, ident, disque):
     abimes = a.lire("Abimes", "s", ident)[0]
     seuil("SAU-S2 : la date « tout relu » n'avance pas", e["cause"], e["complete"] == complete and e["cause"] == "erreur-sauvegarde-abimee")
     seuil("SAU-S2 : les fichiers touchés sont nommés", f"{len(abimes)}, dont {abimes[:1]}", 1 <= len(abimes) <= 3 and all(x.startswith(("Documents/", ".config/")) for x in abimes))
+    a.lire("Sauvegarder", "s", ident)
+    seuil("SAU-S2 : une copie de plus n'efface pas l'alerte", "", a.attendre()["cause"] == "erreur-sauvegarde-abimee")
     avis = json.dumps(a.lire("Lister", nom="Avis1"), ensure_ascii=False)
     seuil("SAU-S2 : un avis important", "", "fichiers abîmés" in avis)
     return avis
+
+
+def machine_allumee(a, ident):
+    """« Remplacer » n'écrase pas le disque d'une machine virtuelle allumée : la copie d'avant ne l'a pas (SAU-008)."""
+    images = a.maison / ".local/share/libvirt/images"
+    images.mkdir(parents=True)
+    (images / "windows.qcow2").write_text("avant")
+    a.lire("Sauvegarder", "s", ident)
+    a.attendre()
+    version = a.lire("Versions", "s", ident)[0][0][0]
+    with (images / "windows.qcow2").open("w") as tenu:
+        tenu.write("travail en cours")
+        tenu.flush()
+        refus = [a.appeler("Restaurer", "ssass", ident, version, str(len(c)), *c, "remplacer")[1] for c in ([], [".local/share"], [".local/share/libvirt/images/windows.qcow2"])]
+        seuil("machine allumée : « remplacer » refuse", refus[0], all("sauvegarde-machine" in r for r in refus))
+        seuil("machine allumée : son disque est intact", "", (images / "windows.qcow2").read_text() == "travail en cours")
+        ailleurs = a.appeler("Restaurer", "ssass", ident, version, "1", ".config", "remplacer")[1]
+        a.attendre()
+        seuil("machine allumée : le reste se remplace", ailleurs, not ailleurs and not a.etat()["cause"])
+
+
+def cle_perdue(a, disque):
+    """Le papier est perdu : le même disque sert encore, et l'ancienne sauvegarde reste."""
+    _, erreur = a.appeler("Ajouter", "sssa{ss}", "partage", "Disque bleu", str(disque), "0")
+    seuil("une sauvegarde déjà là se dit", erreur, "deja-la" in erreur)
+    ident, cle = a.lire("Ajouter", "sssa{ss}", "partage", "Disque bleu", str(disque), "1", "a-cote", "1")
+    a.lire("Retirer", "s", ident)
+    (rouverte,) = a.lire("Rouvrir", "sssa{ss}s", "partage", "Disque bleu", str(disque), "0", cle)
+    seuil("la clé dit laquelle ouvrir", len(list(disque.glob("*/depot/config"))), len(list(disque.glob("*/depot/config"))) == 2)
+    a.lire("Retirer", "s", rouverte)
+
+
+def registre_abime(a):
+    """Le registre est vide après une coupure : la copie le remplace, le service ne s'arrête pas."""
+    registre = a.maison / ".local/state/abib/sauvegarde/registre.json"
+    registre.write_text("")
+    a.arreter()
+    b = Machine(a.maison, a.milieu["DBUS_SESSION_BUS_ADDRESS"])
+    seuil("registre vide : les destinations reviennent", b.etat()["nom"], b.etat()["nom"] == "Disque bleu")
+    seuil("registre vide : l'abîmé est mis de côté", "", len(list(registre.parent.glob("registre.abime-*"))) == 1)
+    return b
 
 
 def main():
@@ -239,9 +282,12 @@ def main():
             ident, cle = cle_et_retour(a, disque, (lieu / "neuve", bus[1][1]))
             sans_abib(disque, cle, lieu)
             interruption(a, ident, disque)
+            machine_allumee(a, ident)
             disque_menteur(a, ident, disque)
+            a = registre_abime(a)
             a.lire("Retirer", "s", ident)
             seuil("retirer n'efface pas les sauvegardes", "", (disque / "Sauvegarde ABIB/depot/config").exists() and a.lire("Etat")[0] == [])
+            cle_perdue(a, disque)
         finally:
             a.arreter()
             for r, _ in bus:

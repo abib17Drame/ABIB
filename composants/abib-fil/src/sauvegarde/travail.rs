@@ -347,6 +347,37 @@ pub(crate) enum Facon {
     Remplacer,
 }
 
+/// Ce que la copie d'avant n'a pas pu prendre ne s'écrase pas. Rend les motifs à laisser en place quand on reprend tout.
+pub(super) fn epargner(chemins: &[String], illisibles: &[String]) -> Result<Vec<String>, &'static str> {
+    let maison = lieux::maison();
+    let touche = |c: &str| chemins.is_empty() || chemins.iter().any(|v| domaine::se_touchent(v, c));
+    let mut epargnes = Vec::new();
+    for (raison, chemin) in lieux::laisses() {
+        match raison.as_str() {
+            "machine-allumee" if touche(&chemin) => return Err("erreur-sauvegarde-machine"),
+            "autre-disque" => epargnes.push(chemin),
+            _ => {}
+        }
+    }
+    let sous = |c: &String| {
+        let chemin = Path::new(c);
+        chemin.strip_prefix(&maison).unwrap_or(chemin).to_string_lossy().trim_start_matches("./").to_owned()
+    };
+    epargnes.extend(illisibles.iter().map(sous));
+    // restic ne sait pas à la fois choisir et exclure.
+    if !chemins.is_empty() && epargnes.iter().any(|c| touche(c)) {
+        return Err("erreur-sauvegarde-ecraserait");
+    }
+    Ok(if chemins.is_empty() { epargnes.iter().map(|c| domaine::motif(c)).collect() } else { Vec::new() })
+}
+
+/// La dernière version d'aujourd'hui. La copie d'avant la restauration deviendra la dernière à son tour.
+fn derniere(depot: &Depot) -> Result<String, &'static str> {
+    let lues = depot.dire(&["snapshots", "latest", "--no-lock"])?;
+    let id = lues.as_array().and_then(|v| v.last()).and_then(|v| v.get("id")).and_then(Value::as_str);
+    id.map(str::to_owned).ok_or("erreur-sauvegarde-introuvable")
+}
+
 pub(crate) fn restaurer(
     suivi: &Suivi,
     d: &Destination,
@@ -356,6 +387,7 @@ pub(crate) fn restaurer(
 ) -> Bilan {
     let depot = lieux::depot(d).ok_or("erreur-sauvegarde-absente")?;
     let _ = depot.dire(&["unlock"]);
+    let (mut epargnes, mut version) = (Vec::new(), version.to_owned());
     let (cible, regle) = match facon {
         Facon::ACote(dossier) => {
             std::fs::create_dir_all(dossier).map_err(|_| "erreur-sauvegarde-place-locale")?;
@@ -363,15 +395,24 @@ pub(crate) fn restaurer(
         }
         Facon::Manquants => (lieux::maison(), "never"),
         Facon::Remplacer => {
-            sauvegarder(suivi, d, "avant-restauration")?;
+            if version == "latest" {
+                version = derniere(&depot)?;
+            }
+            // Une machine virtuelle allumée n'entre pas dans la copie d'avant : l'écraser perdrait son état (SAU-008).
+            epargner(chemins, &[])?;
+            let (illisibles, _) = sauvegarder(suivi, d, "avant-restauration")?;
+            epargnes = epargner(chemins, &illisibles)?;
             (lieux::maison(), "if-changed")
         }
     };
     let motifs: Vec<String> = chemins.iter().map(|c| domaine::motif(c)).collect();
-    let mut arguments = mots(&["restore", version, "--verify", "--overwrite", regle, "--target"]);
+    let mut arguments = mots(&["restore", &version, "--verify", "--overwrite", regle, "--target"]);
     arguments.push(cible.as_os_str());
     for motif in &motifs {
         arguments.extend([OsStr::new("--include"), OsStr::new(motif)]);
+    }
+    for motif in &epargnes {
+        arguments.extend([OsStr::new("--exclude"), OsStr::new(motif)]);
     }
     let issue = suivi.lancer(&depot, "restauration", &arguments, Path::new("/"), |_| {})?;
     if issue.code == 0 { Ok(()) } else { Err(cause(d, issue.cause())) }

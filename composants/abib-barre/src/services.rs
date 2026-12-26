@@ -92,7 +92,36 @@ impl Services {
                 Err(_) => return arretee(feuille, "fil-arrete", "abib-fil.service"),
             };
         feuille.rangees = points.into_iter().map(|p| rangee_du_fil(t, p)).collect();
+        if let Some(document) = document {
+            let oublier = Demande::AvantOubli(document.to_owned());
+            feuille.rangees.push(Rangee {
+                milieu: t.dire("fil-histoire", &[]),
+                actes: vec![Acte::nouveau(t.dire("fil-oublier-tout", &[]), oublier)],
+                ..Rangee::default()
+            });
+        }
         feuille
+    }
+
+    /// Entrée tout de suite ne perd rien : le premier choix garde tout.
+    fn avant_oubli(document: &Path) -> Feuille {
+        let t = textes();
+        let choix = |dit: &str, mot: &str, quoi: Demande| Rangee {
+            milieu: t.dire(dit, &[]),
+            actes: vec![Acte::nouveau(t.dire(mot, &[]), quoi)],
+            ..Rangee::default()
+        };
+        let d = || document.to_owned();
+        Feuille {
+            titre: document.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            sous: t.dire("fil-oubli-sous", &[]),
+            rangees: vec![
+                choix("fil-garder-dit", "fil-garder", Demande::MontrerFil(Some(d()))),
+                choix("fil-oublier-dit", "fil-oublier-tout", Demande::OublierFichier(d(), false)),
+                choix("fil-prive-dit", "fil-prive", Demande::OublierFichier(d(), true)),
+            ],
+            ..Feuille::default()
+        }
     }
 
     async fn echeances(&self) -> Feuille {
@@ -247,6 +276,7 @@ impl Services {
     async fn feuille(&self) -> Option<Feuille> {
         Some(match self.ouverte.as_ref()? {
             Demande::MontrerFil(document) => self.fil(document.as_deref()).await,
+            Demande::AvantOubli(document) => Self::avant_oubli(document),
             Demande::Montrer(Onglet::Fil) => self.fil(None).await,
             Demande::Montrer(Onglet::Echeances) => self.echeances().await,
             Demande::Montrer(Onglet::Sort) => self.sort().await,
@@ -291,6 +321,7 @@ impl Services {
         let issue: Issue<()> = match demande {
             Demande::Montrer(_)
             | Demande::MontrerFil(_)
+            | Demande::AvantOubli(_)
             | Demande::Fermer
             | Demande::Apercu(_)
             | Demande::Comprendre(_)
@@ -318,6 +349,14 @@ impl Services {
                 });
             }
             Demande::Oublier(point) => appeler(bus, "Fil1", "Oublier", &format!("point:{point}")).await,
+            Demande::OublierFichier(document, prive) => {
+                let quoi = format!("{}:{}", if prive { "prive" } else { "fichier" }, document.display());
+                let issue = appeler::<_, ()>(bus, "Fil1", "Oublier", &quoi).await;
+                return Some(match issue {
+                    Ok(()) => t.dire(if prive { "fil-prive-fait" } else { "fil-oublie" }, &[]),
+                    Err(e) => refus(t, &e),
+                });
+            }
             Demande::Garder(id) => appeler(bus, "Echeance1", "Garder", &id).await,
             Demande::OublierRappel(id) => appeler(bus, "Echeance1", "OublierRappel", &id).await,
             Demande::Retablir(id) => appeler(bus, "Echeance1", "Retablir", &id).await,
@@ -589,8 +628,11 @@ pub async fn servir(
                         continue;
                     }
                     Demande::Fermer => { s.ouverte = None; continue; }
-                    Demande::Montrer(_) | Demande::MontrerFil(_) => s.ouverte = Some(demande),
+                    Demande::Montrer(_) | Demande::MontrerFil(_) | Demande::AvantOubli(_) => s.ouverte = Some(demande),
                     autre => {
+                        if let Demande::OublierFichier(document, _) = &autre {
+                            s.ouverte = Some(Demande::MontrerFil(Some(document.clone())));
+                        }
                         let phrase = s.agir(autre).await;
                         s.compter().await;
                         dire(Recu::Signes(s.signes.clone()));

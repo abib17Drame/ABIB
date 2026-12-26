@@ -81,6 +81,10 @@ pub(crate) enum Quoi {
     Retirer(String),
     RetirerOui(String),
     Laisses,
+    Abimes(String),
+    /// L'endroit choisi porte déjà une sauvegarde : l'ouvrir, ou en commencer une à côté.
+    AvecCle,
+    ACote,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,6 +106,7 @@ pub(crate) enum Demande {
     Restaurer(String, String, Vec<String>, Facon),
     Retirer(String),
     Laisses,
+    Abimes(String),
     Imprimer(String, String),
 }
 
@@ -115,6 +120,7 @@ pub(crate) enum Reponse {
     Versions(Vec<Version>),
     Contenu(Vec<Element>),
     Laisses(Vec<(String, String)>),
+    Abimes(Vec<String>),
     Retiree,
     Imprimee,
     Ratee(String),
@@ -135,6 +141,7 @@ enum Vue {
     Facon,
     Retirer(String),
     Laisses,
+    Abimes,
 }
 
 #[derive(Debug, Default)]
@@ -162,6 +169,9 @@ pub(crate) struct Copies {
     repris: Option<String>,
     facon: Option<Facon>,
     laisses: Vec<(String, String)>,
+    abimes: Vec<String>,
+    /// Une sauvegarde existe déjà à l'endroit choisi.
+    deja_la: bool,
     operation: Option<(u32, String, u8)>,
     /// Où est allée la dernière restauration.
     vers: Option<String>,
@@ -258,6 +268,7 @@ pub(crate) fn servir<M: Send + 'static>(demande: Demande, voix: Dire<M>, emballe
                 .map(|(n, ou)| Reponse::Partie(n, (facon == Facon::ACote).then_some(ou))),
             Demande::Retirer(id) => s.retirer_copie(&id).map(|()| Reponse::Retiree),
             Demande::Laisses => s.laisses().map(Reponse::Laisses),
+            Demande::Abimes(id) => s.abimes_de_copie(&id).map(Reponse::Abimes),
             Demande::Imprimer(id, cle) => {
                 imprimer(&s, &id, &cle).map(|()| Reponse::Imprimee).map_err(|_| "impression".into())
             }
@@ -285,6 +296,7 @@ impl Copies {
             Vue::Facon => 8,
             Vue::Retirer(_) => 9,
             Vue::Laisses => 10,
+            Vue::Abimes => 11,
         }
     }
 
@@ -315,6 +327,7 @@ impl Copies {
             Vue::Dossier => "copie-dossier-titre",
             Vue::Facon => "copie-facon-titre",
             Vue::Laisses => "copie-laisses-titre",
+            Vue::Abimes => "copie-abimes-titre",
         })
     }
 
@@ -403,6 +416,7 @@ impl Copies {
             }
             Vue::Dossier => self.dossier(page),
             Vue::Facon => self.facon(page),
+            Vue::Abimes => self.abimes(page),
             Vue::Laisses => {
                 page.texte(&dire("copie-laisses-dit"));
                 for (raison, chemin) in &self.laisses {
@@ -412,6 +426,22 @@ impl Copies {
                 page.boutons([(dire("copie-retour"), Bouton::Lien, Quoi::Liste)]);
             }
         }
+    }
+
+    fn abimes(&self, page: &mut Page<Quoi>) {
+        if self.abimes.iter().any(|a| a == ".") {
+            page.texte(&dire("copie-abimes-inconnus"));
+        } else {
+            page.texte(&dire("copie-abimes-dit"));
+            for chemin in &self.abimes {
+                page.rangee(chemin, "", "", false, None);
+            }
+        }
+        page.espace(12.0);
+        page.boutons([
+            (dire("copie-verifier"), Bouton::Simple, Quoi::Verifier(self.id.clone())),
+            (dire("copie-retour"), Bouton::Lien, Quoi::Liste),
+        ]);
     }
 
     fn sous_titre(&self) -> String {
@@ -450,12 +480,20 @@ impl Copies {
                 ("echantillon", date(c.echantillon).into()),
                 ("complete", date(c.complete).into()),
             ];
-            for cle in ["copie-date-terminee", "copie-date-echantillon", "copie-date-complete"] {
+            let abimee = c.cause == "erreur-sauvegarde-abimee";
+            // Une sauvegarde abîmée ne se lit pas « vérifiée », même si elle l'a été un jour.
+            let troisieme = if abimee { "copie-date-saine" } else { "copie-date-complete" };
+            for cle in ["copie-date-terminee", "copie-date-echantillon", troisieme] {
                 page.note(&t.dire(cle, &dates));
             }
-            if c.echecs > 0 && !c.cause.is_empty() {
+            if abimee {
+                page.erreur(&dire("copie-abimee"));
+                page.boutons([(dire("copie-abimes"), Bouton::Simple, Quoi::Abimes(c.id.clone()))]);
+            } else if c.echecs > 0 && !c.cause.is_empty() {
                 let mots = [("n", c.echecs.into()), ("cause", dire(&c.cause).into())];
                 page.erreur(&t.dire("copie-echecs", &mots));
+            } else if !c.cause.is_empty() {
+                page.erreur(&dire(&c.cause));
             }
             match (&self.operation, c.presence.as_str()) {
                 (Some((_, etape, part)), "en-cours") => {
@@ -513,6 +551,14 @@ impl Copies {
     }
 
     fn choisir(&self, page: &mut Page<Quoi>) {
+        if self.deja_la {
+            page.boutons([
+                (dire("copie-rouvrir"), Bouton::Principal, Quoi::AvecCle),
+                (dire("copie-a-cote"), Bouton::Simple, Quoi::ACote),
+            ]);
+            page.note(&dire("copie-a-cote-dit"));
+            return page.boutons([(dire("copie-retour"), Bouton::Lien, Quoi::Choisir)]);
+        }
         page.texte(&dire(if self.rouvre { "copie-rouvrir-dit" } else { "copie-choisir-dit" }));
         for (uuid, nom, libre) in &self.disques {
             let detail = textes().dire("copie-libre", &[("taille", textes().taille(*libre).into())]);
@@ -590,7 +636,7 @@ impl Copies {
         self.ordonner(voie, Demande::Contenu(self.id.clone(), version, dossier));
     }
 
-    fn poser(&mut self, voie: &Sender<Demande>) {
+    fn poser(&mut self, voie: &Sender<Demande>, a_cote: bool) {
         if self.vue == Vue::Service {
             if !self.adresse.starts_with("https://") || self.acces.is_empty() || self.secret.is_empty() {
                 return self.mot(dire("copie-service-manque"), true);
@@ -608,9 +654,12 @@ impl Copies {
                 ("AWS_ACCESS_KEY_ID".to_owned(), self.acces.clone()),
                 ("AWS_SECRET_ACCESS_KEY".to_owned(), self.secret.clone()),
             ]
+        } else if a_cote {
+            vec![("a-cote".to_owned(), "1".to_owned())]
         } else {
             Vec::new()
         };
+        self.deja_la = false;
         let cle = self.rouvre.then(|| self.tapee.clone());
         self.ordonner(voie, Demande::Poser { genre, nom, lieu, acces, cle });
     }
@@ -629,7 +678,7 @@ impl Copies {
             (Quoi::Champ(Champ::Cle), Geste::Valider) if self.vue == Vue::Retaper => {
                 return self.geste(Quoi::Confirmer, Geste::Toucher, voie);
             }
-            (Quoi::Champ(_), Geste::Valider) => self.poser(voie),
+            (Quoi::Champ(_), Geste::Valider) => self.poser(voie, false),
             // Un double appui n'ouvre pas deux dépôts.
             (_, Geste::Toucher) if self.attend => {}
             (quoi, Geste::Toucher) => match quoi {
@@ -643,6 +692,7 @@ impl Copies {
                     if self.vue == Vue::Liste {
                         self.rouvre = quoi == Quoi::Rouvrir;
                     }
+                    self.deja_la = false;
                     self.aller(Vue::Choisir);
                     self.ordonner(voie, Demande::Disques);
                 }
@@ -655,7 +705,7 @@ impl Copies {
                 }
                 Quoi::Lieu(genre, nom, lieu) => {
                     self.lieu = Some((genre, nom, lieu));
-                    self.poser(voie);
+                    self.poser(voie, false);
                     if self.vue == Vue::Lire {
                         return Suite::Tenir(Quoi::Champ(Champ::Cle));
                     }
@@ -664,7 +714,7 @@ impl Copies {
                     self.aller(Vue::Service);
                     return Suite::Tenir(Quoi::Champ(Champ::Adresse));
                 }
-                Quoi::Poser => self.poser(voie),
+                Quoi::Poser => self.poser(voie, false),
                 Quoi::CopierCle => {
                     self.mot(dire("copie-copiee"), false);
                     return Suite::Copier(self.cle.clone());
@@ -726,6 +776,18 @@ impl Copies {
                     self.aller(Vue::Laisses);
                     self.ordonner(voie, Demande::Laisses);
                 }
+                Quoi::Abimes(id) => {
+                    self.id.clone_from(&id);
+                    self.abimes.clear();
+                    self.aller(Vue::Abimes);
+                    self.ordonner(voie, Demande::Abimes(id));
+                }
+                Quoi::ACote => self.poser(voie, true),
+                Quoi::AvecCle => {
+                    (self.rouvre, self.deja_la) = (true, false);
+                    self.poser(voie, false);
+                    return Suite::Tenir(Quoi::Champ(Champ::Cle));
+                }
                 Quoi::Champ(_) => {}
             },
             _ => {}
@@ -786,13 +848,17 @@ impl Copies {
                 self.contenu = contenu;
             }
             Reponse::Laisses(laisses) => self.laisses = laisses,
+            Reponse::Abimes(abimes) => self.abimes = abimes,
             Reponse::Retiree => {
                 self.aller(Vue::Liste);
                 self.mot(dire("copie-retiree"), false);
             }
             Reponse::Imprimee => self.mot(dire("copie-imprimee"), false),
             Reponse::Ratee(e) if e == "impression" => self.mot(dire("copie-impression-ratee"), true),
-            Reponse::Ratee(e) => self.mot(cause(&e), true),
+            Reponse::Ratee(e) => {
+                self.deja_la = self.vue == Vue::Choisir && e.contains("erreur-sauvegarde-deja-la");
+                self.mot(cause(&e), true);
+            }
             Reponse::Progression(..) => {}
         }
         Suite::Rien
@@ -831,6 +897,24 @@ mod essais {
         assert_eq!((c.vue.clone(), c.rate), (Vue::Retaper, true));
         c.recevoir(Reponse::Confirmee);
         assert!(c.cle.is_empty() && c.tapee.is_empty());
+    }
+
+    #[test]
+    fn une_cle_perdue_ne_condamne_pas_le_disque() {
+        let (voie, demandes) = channel();
+        let mut c = Copies::default();
+        c.geste(Quoi::Choisir, Geste::Toucher, &voie);
+        c.recevoir(Reponse::Disques(vec![("1234".into(), "Disque bleu".into(), 9)], Vec::new()));
+        c.geste(Quoi::Lieu("disque", "Disque bleu".into(), "1234".into()), Geste::Toucher, &voie);
+        c.recevoir(Reponse::Ratee("sn.abib.X: erreur-sauvegarde-deja-la".into()));
+        assert!(c.deja_la && c.rate);
+        c.geste(Quoi::ACote, Geste::Toucher, &voie);
+        let Some(Demande::Poser { acces, cle: None, .. }) = demandes.try_iter().last() else { panic!() };
+        assert_eq!(acces, [("a-cote".to_owned(), "1".to_owned())]);
+        // Ou bien la clé est retrouvée : on l'ouvre.
+        c.recevoir(Reponse::Ratee("erreur-sauvegarde-deja-la".into()));
+        c.geste(Quoi::AvecCle, Geste::Toucher, &voie);
+        assert_eq!((c.vue.clone(), c.rouvre), (Vue::Lire, true));
     }
 
     #[test]
