@@ -32,20 +32,67 @@ pub(crate) enum Apercu {
 pub(crate) fn decoder() -> Result<(), Box<dyn std::error::Error>> {
     let mut octets = Vec::new();
     std::io::stdin().lock().take(PLUS_LOURD).read_to_end(&mut octets)?;
+    let petite = if octets.starts_with(b"GIF8") {
+        premiere_du_gif(&octets)?.thumbnail(COTE, COTE).into_rgba8()
+    } else {
+        photo_decodee(&octets).or_else(|e| dessin(&octets).ok_or(e))?
+    };
+    let mut sortie = std::io::stdout().lock();
+    sortie.write_all(&petite.width().to_le_bytes())?;
+    sortie.write_all(&petite.height().to_le_bytes())?;
+    sortie.write_all(petite.as_raw())?;
+    Ok(sortie.flush()?)
+}
+
+fn photo_decodee(octets: &[u8]) -> Result<image::RgbaImage, Box<dyn std::error::Error>> {
     let mut lecteur = image::ImageReader::new(BufReader::new(Cursor::new(octets))).with_guessed_format()?;
     let mut limites = image::Limits::default();
     limites.max_alloc = Some(MEMOIRE);
     lecteur.limits(limites);
     let mut decodeur = lecteur.into_decoder()?;
     let sens = image::ImageDecoder::orientation(&mut decodeur)?;
-    let mut petite = image::DynamicImage::from_decoder(decodeur)?.thumbnail(COTE, COTE);
+    let entiere = image::DynamicImage::from_decoder(decodeur)?;
+    // Une petite icône garde sa taille : agrandie, elle serait floue.
+    let grande = entiere.width() > COTE || entiere.height() > COTE;
+    let mut petite = if grande { entiere.thumbnail(COTE, COTE) } else { entiere };
     petite.apply_orientation(sens);
-    let petite = petite.into_rgba8();
-    let mut sortie = std::io::stdout().lock();
-    sortie.write_all(&petite.width().to_le_bytes())?;
-    sortie.write_all(&petite.height().to_le_bytes())?;
-    sortie.write_all(petite.as_raw())?;
-    Ok(sortie.flush()?)
+    Ok(petite.into_rgba8())
+}
+
+fn premiere_du_gif(octets: &[u8]) -> Result<image::DynamicImage, Box<dyn std::error::Error>> {
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    options.set_memory_limit(gif::MemoryLimit::Bytes(std::num::NonZeroU64::new(MEMOIRE).ok_or("mémoire")?));
+    let mut lecteur = options.read_info(octets)?;
+    let image = lecteur.read_next_frame()?.ok_or("GIF vide")?;
+    let points = image::RgbaImage::from_raw(image.width.into(), image.height.into(), image.buffer.to_vec());
+    Ok(points.ok_or("GIF coupé")?.into())
+}
+
+/// Un SVG. Les fichiers qu'il cite n'existent pas dans le bac : il se dessine sans eux.
+pub(crate) fn dessin(octets: &[u8]) -> Option<image::RgbaImage> {
+    let mut options = resvg::usvg::Options::default();
+    let polices = options.fontdb_mut();
+    polices.load_system_fonts();
+    // Sans nom présent ici, un texte SVG ne se dessine pas du tout. La première police droite fait l'affaire.
+    let droite = |f: &&resvg::usvg::fontdb::FaceInfo| {
+        f.style == resvg::usvg::fontdb::Style::Normal && f.weight.0 == 400 && !f.monospaced
+    };
+    let choix = polices.faces().find(droite).or_else(|| polices.faces().next());
+    if let Some((nom, _)) = choix.and_then(|f| f.families.first()).cloned() {
+        polices.set_serif_family(&nom);
+        polices.set_sans_serif_family(&nom);
+        options.font_family = nom;
+    }
+    let arbre = resvg::usvg::Tree::from_data(octets, &options).ok()?;
+    let cote = f32::from(u16::try_from(COTE).ok()?);
+    let echelle = cote / arbre.size().width().max(arbre.size().height());
+    let taille = arbre.size().to_int_size().scale_to(resvg::tiny_skia::IntSize::from_wh(COTE, COTE)?);
+    let mut toile = resvg::tiny_skia::Pixmap::new(taille.width().min(COTE), taille.height().min(COTE))?;
+    resvg::render(&arbre, resvg::tiny_skia::Transform::from_scale(echelle, echelle), &mut toile.as_mut());
+    let points = toile.pixels().iter().map(|p| p.demultiply());
+    let points = points.flat_map(|p| [p.red(), p.green(), p.blue(), p.alpha()]).collect();
+    image::RgbaImage::from_raw(toile.width(), toile.height(), points)
 }
 
 /// `/usr` pour les bibliothèques, et rien d'autre.
@@ -192,10 +239,16 @@ fn dixiemes(points: f64) -> u32 {
     (points * 254.0 / 72.0).clamp(1.0, 50_000.0) as u32
 }
 
+/// Les points d'une image, sortis du bac et vérifiés.
+pub(crate) fn vignette(fichier: &Path) -> Option<image::RgbaImage> {
+    let Apercu::Image((large, haut), Points::Rgba { pixels, .. }) = image(fichier)? else { return None };
+    image::RgbaImage::from_raw(large, haut, pixels.to_vec())
+}
+
 /// Une photo, étirée à la page comme CUPS le fait.
 pub(crate) fn photo(fichier: &Path) -> Option<Feuillet> {
-    let Apercu::Image((large, haut), Points::Rgba { pixels, .. }) = image(fichier)? else { return None };
-    let points = image::RgbaImage::from_raw(large, haut, pixels.to_vec())?;
+    let points = vignette(fichier)?;
+    let (large, haut) = points.dimensions();
     let mut fond = image::RgbaImage::from_pixel(large, haut, image::Rgba([u8::MAX; 4]));
     image::imageops::overlay(&mut fond, &points, 0, 0);
     Some(Feuillet { points: image::DynamicImage::ImageRgba8(fond).into_rgb8(), taille: (large, haut) })

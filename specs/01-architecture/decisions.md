@@ -484,6 +484,10 @@ Fichiers de COSMIC 1.12 écrit une copie directement sous son nom final, sans la
 
 **Aperçus.** Le décodage se fait dans `bwrap`, sans réseau, sans dossier personnel, sans fichier : l'image entre par un tuyau, des points en sortent, et leurs nombres sont vérifiés (MEN-002). La bibliothèque `image`, déjà compilée par libcosmic, devient une dépendance directe des Réglages, en PNG et JPEG seulement.
 
+**Miniatures.** Fichiers demande les siennes à des fiches `.thumbnailer`. L'image n'en garde que deux, qui passent par le bac. `thumb_cfg` lui interdit de décoder lui-même au-delà de 1 Mo. En dessous, il décode toujours, et aucun réglage ne l'arrête. Les images des dossiers personnels reçoivent donc leur miniature dès leur arrivée, dans la réserve commune que Fichiers lit d'abord. Une image qui ne se décode pas reçoit une icône neutre. `png`, `url`, `gif` et `resvg` deviennent des dépendances directes, à la version que libcosmic compile déjà.
+
+**Limite dite (MEN-002).** Une image de moins de 1 Mo, sur une clé ou ouverte dans la seconde de son arrivée, est encore décodée dans Fichiers. Il lit aussi l'en-tête de chaque image. Ses décodeurs sont en Rust, ce qui écarte les fautes de mémoire courantes, pas toutes les fautes. Les polices sont lues par chaque application. Un fork réglerait la première, C5 l'interdit : la demande va à l'amont.
+
 **Limite dite.** Copier et coller dans Fichiers garde le comportement de COSMIC. Proposer nos garanties à l'amont reste à faire.
 
 **Partage local (FIC-011).** ABIB 1 n'a pas de partage entre appareils : aucun service n'écoute, et le pare-feu refuse les entrées. Un test tient cette porte fermée. Écrire notre protocole serait un composant de plus, exposé au réseau : C11 dit non. On change d'avis avec un outil libre, audité, qui sait s'ouvrir pour un temps et demander l'accord du destinataire.

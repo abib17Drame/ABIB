@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Dans un bac sans réseau ni documents : l'image entre par un tuyau, des points en sortent (MEN-002, ADR-057).
+[Thumbnailer Entry]
+TryExec=/usr/libexec/abib-reglages
+Exec=/usr/libexec/abib-reglages miniature %s %i %o
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;image/svg+xml;image/svg+xml-compressed;application/pdf;

@@ -10,6 +10,8 @@
 //!     abib-reglages mettre-a-jour-applications  le passage quotidien, sans fenêtre
 //!     abib-reglages copier FICHIERS  copie, relit, et reprend après un arrêt
 //!     abib-reglages imprimer FICHIER  l'aperçu d'un PDF ou d'une image, puis l'impression
+//!     abib-reglages miniature COTE FICHIER IMAGE  pour Fichiers, dans le même bac
+//!     abib-reglages miniatures [DOSSIER]  celles des images reçues, avant que le dossier s'ouvre
 //!     abib-reglages decoder     un aperçu, dans son bac : une image entre, des points sortent
 //!     abib-reglages accueil     le premier démarrage
 //!     abib-reglages installer   l'installateur, sur la clé
@@ -44,6 +46,7 @@ mod ipp;
 mod machine;
 mod materiel;
 mod micrologiciels;
+mod miniatures;
 mod numeriser;
 mod ouvrier;
 mod ouvrir;
@@ -74,6 +77,14 @@ fn main() -> abib_widgets::Resultat {
         }
         Some("copier") => abib_widgets::lancer::<copier::Copier>(),
         Some("imprimer") => abib_widgets::lancer::<imprimer::Imprimer>(),
+        Some("miniature") => {
+            let bien = miniatures::une().is_some();
+            std::process::exit(i32::from(!bien));
+        }
+        Some("miniatures") => {
+            miniatures::toutes();
+            Ok(())
+        }
         Some("decoder") => {
             // Sans un mot : l'appelant dit qu'il n'y a pas d'aperçu.
             let bien = apercu::decoder().is_ok();
