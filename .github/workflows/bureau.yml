@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Construit l'image, puis joue l'épreuve F2 : la vraie Barre dans une vraie session COSMIC. Ne publie rien.
+name: bureau
+on:
+  workflow_dispatch:
+  push:
+    paths: ["image/paquets.txt", "essais/machine/**", "essais/epreuves/f2/**", "bibliotheques/**", outils/machine.py, outils/epreuve_bureau.py, .github/workflows/bureau.yml]
+permissions:
+  contents: read
+concurrency:
+  group: bureau-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  bureau:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      VERSION: 2026.12.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Préparer la machine jetable
+        run: |
+          sudo touch /etc/abib-machine-jetable
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf skopeo
+          df -h /
+      - name: Compiler la Barre pendant que l'image se construit
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libwayland-dev pkg-config
+          (cd essais/epreuves/f2 && cargo build --release --locked; echo $? > "$RUNNER_TEMP/barre.fin") > "$RUNNER_TEMP/barre.txt" 2>&1 &
+      - run: sudo python3 outils/image.py telecharger
+      - run: sudo python3 outils/image.py construire "$VERSION"
+      - name: Attendre la Barre
+        run: |
+          while [ ! -e "$RUNNER_TEMP/barre.fin" ]; do sleep 2; done
+          tail -30 "$RUNNER_TEMP/barre.txt"; [ "$(cat "$RUNNER_TEMP/barre.fin")" = 0 ]
+          install -D essais/epreuves/f2/target/release/epreuve-f2 sortie/f2/epreuve-f2
+      - run: sudo python3 outils/epreuve_bureau.py "$VERSION"
+      - name: Montrer
+        if: always()
+        run: |
+          sudo chmod -R a+rX sortie/f2 || true
+          cat sortie/f2/mesures.json || true
+          tail -c 6000 sortie/f2/vm/console.txt || true
+          for f in sortie/f2/ecran-*.png; do echo "PHOTO $f"; base64 -w 4000 "$f"; done || true

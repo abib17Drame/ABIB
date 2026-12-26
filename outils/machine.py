@@ -24,9 +24,9 @@ def exiger_jetable():
 
 
 class Machine:
-    def __init__(self, disque, dossier, memoire=3072):
+    def __init__(self, disque, dossier, memoire=3072, ecrans=1):
         exiger_jetable()
-        self.disque, self.dossier, self.memoire = Path(disque), Path(dossier), memoire
+        self.disque, self.dossier, self.memoire, self.ecrans = Path(disque), Path(dossier), memoire, ecrans
         self.dossier.mkdir(parents=True, exist_ok=True)
         self.variables = self.dossier / "variables.fd"
         if not self.variables.exists():
@@ -43,7 +43,7 @@ class Machine:
             "-drive", f"if=pflash,format=raw,unit=1,file={self.variables}",
             "-drive", f"file={self.disque},format=raw,if=virtio,cache=none",
             "-netdev", "user,id=r", "-device", "virtio-net-pci,netdev=r", "-device", "virtio-rng-pci",
-            "-device", "virtio-vga,xres=1366,yres=768", "-display", "none", "-device", "virtio-serial",
+            "-device", f"virtio-vga,xres=1366,yres=768,max_outputs={self.ecrans}", "-display", "none", "-device", "virtio-serial",
             "-chardev", f"socket,id=c,path={self.dossier / 'commande'},server=on,wait=off",
             "-device", "virtserialport,chardev=c,name=abib.essai",
             "-serial", f"file:{self.dossier / 'console.txt'}", "-qmp", f"unix:{self.dossier / 'qmp'},server=on,wait=off"])
@@ -95,6 +95,15 @@ class Machine:
                     pass
             if "error" in reponse:
                 raise Echec(str(reponse["error"]))
+
+    def touches(self, *noms):
+        """Un accord : enfoncé dans l'ordre, relâché ensemble. Noms QKeyCode de QEMU."""
+        self.qmp("send-key", keys=[{"type": "qcode", "data": n} for n in noms], **{"hold-time": 40})
+
+    def taper(self, texte):
+        for lettre in texte:
+            self.touches(lettre)
+            time.sleep(0.07)
 
     def photo(self, chemin):
         self.qmp("screendump", filename=str(Path(chemin).resolve()), format="png")

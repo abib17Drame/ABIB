@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Épreuve F2 : la Barre ABIB dans une vraie session COSMIC, avec de vraies frappes.
+
+    epreuve_bureau.py VERSION   sur une machine jetable, avec sortie/f2/epreuve-f2 déjà compilé
+"""
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+
+from image import RACINE
+from machine import Echec, Machine, exiger_jetable
+
+ICI = RACINE / "sortie" / "f2"
+JOURNAL = "/home/essai/barre.log"
+SESSION = "runuser -u essai -- env XDG_RUNTIME_DIR=/run/user/$(id -u essai) WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=COSMIC LANG=fr_FR.UTF-8"
+OUVERTURES, BRANCHEMENTS = 200, 50
+MESURES = {}
+
+
+def lancer(*args):
+    print("+", *args, flush=True)
+    subprocess.run([str(a) for a in args], check=True)
+
+
+def etape(nom, valeur):
+    MESURES[nom] = valeur
+    print(f"=== {nom} : {valeur}", flush=True)
+    (ICI / "mesures.json").write_text(json.dumps(MESURES, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def installer(version):
+    lancer("podman", "build", "-q", "--build-arg", f"ORIGINE=localhost/abib:{version}", "-t", "localhost/essai:f2",
+           "-f", RACINE / "essais/epreuves/f2/Containerfile", RACINE)
+    disque = ICI / "disque.raw"
+    lancer("truncate", "-s", "20G", disque)
+    lancer("podman", "run", "--rm", "--privileged", "--pid=host", "--security-opt", "label=type:unconfined_t", "-v", "/dev:/dev",
+           "-v", "/var/lib/containers:/var/lib/containers", "-v", f"{ICI}:/essai", "localhost/essai:f2", "bootc", "install", "to-disk",
+           "--via-loopback", "--generic-image", "--skip-fetch-check", "--karg", "console=ttyS0", "/essai/disque.raw")
+    return disque
+
+
+def journal(m, commande=f"cat {JOURNAL}"):
+    return m.executer(commande)[1]
+
+
+def etat(m):
+    m.executer(f"{SESSION} epreuve-f2 etat")
+    time.sleep(0.05)
+    lignes = re.findall(r'^etat (\w+) "(.*)" (\d+)$', journal(m), re.M)
+    if not lignes:
+        raise Echec("la Barre ne dit pas son état")
+    return lignes[-1]
+
+
+def exiger(m, mode, requete=None):
+    trouve = etat(m)
+    if trouve[0] != mode or (requete is not None and trouve[1] != requete):
+        raise Echec(f"attendu {mode} {requete!r}, trouvé {trouve}")
+
+
+def ouvrir_session(m):
+    m.executer("useradd -m -G wheel essai; restorecon -R /home/essai; systemctl restart cosmic-greeter")
+    code, sortie = m.executer("for i in $(seq 90); do [ -S /run/user/$(id -u essai)/wayland-1 ] && exit 0; sleep 1; done; "
+                              "journalctl -b --no-pager | tail -40; exit 1", 120)
+    if code:
+        raise Echec(f"la session ne s'ouvre pas : {sortie}")
+    time.sleep(12)
+    m.executer(f"nohup {SESSION} epreuve-f2 > {JOURNAL} 2>&1 &")
+    time.sleep(6)
+    etape("processus du bureau", m.executer("ps -u essai -o comm= | sort | uniq -c | grep -i cosmic")[1])
+
+
+def parcours(m):
+    """Le chemin d'une personne : ouvrir, chercher, lancer, réduire, ramener."""
+    m.photo(ICI / "ecran-1-barre.png")
+    m.touches("meta_l")
+    time.sleep(1.5)
+    exiger(m, "Recherche", "")
+    m.photo(ICI / "ecran-2-recherche.png")
+    m.taper("ter")
+    time.sleep(1)
+    m.photo(ICI / "ecran-3-resultat.png")
+    m.touches("ret")
+    time.sleep(6)
+    mode, _, fenetres = etat(m)
+    m.photo(ICI / "ecran-4-fenetre.png")
+    if (mode, fenetres) != ("Applications", "1"):
+        raise Echec(f"le terminal ne s'est pas ouvert : {mode}, {fenetres} fenêtre(s)")
+    etape("parcours au clavier", "Super, trois lettres, Entrée : le terminal s'ouvre et la Barre le montre")
+
+
+def ouvertures(m):
+    avant = len(journal(m))
+    rates = []
+    for i in range(OUVERTURES):
+        m.touches("meta_l")
+        time.sleep(0.12 + (i % 4) * 0.06)
+        m.taper("f")
+        time.sleep(0.15)
+        mode, requete, _ = etat(m)
+        if (mode, requete) != ("Recherche", "f"):
+            rates.append((i, mode, requete))
+        if mode == "Recherche":
+            m.touches("esc")
+            time.sleep(0.15)
+    texte = journal(m)[avant:]
+    temps = sorted(float(t) for t in re.findall(r"premiere_image_ms (\S+)", texte))
+    etape("ouvertures sans la frappe", f"{len(rates)} sur {OUVERTURES} {rates[:5]}")
+    etape("focus perdus", texte.count("focus_perdu"))
+    if temps:
+        etape("ordre reçu à première image (ms)", {"n": len(temps), "médiane": statistics.median(temps),
+              "p95": temps[int(len(temps) * 0.95)], "max": temps[-1]})
+
+
+def ecrans(m):
+    """Le connecteur du second écran est forcé par le noyau, comme un câble branché puis retiré."""
+    pids = "pgrep -x cosmic-comp -u essai; pgrep -x epreuve-f2"
+    avant = m.executer(pids)[1]
+    code, sortie = m.executer(f"""
+        c=$(ls -d /sys/class/drm/card*-Virtual-2) || exit 3
+        for i in $(seq {BRANCHEMENTS}); do echo on > $c/status; sleep .4; echo off > $c/status; sleep .4; done
+        cat $c/status""", 120)
+    if code:
+        etape("branchements d'écran", f"non mesuré : {sortie}")
+        return
+    time.sleep(2)
+    etape("branchements d'écran", f"{BRANCHEMENTS}, session {'gardée' if m.executer(pids)[1] == avant else 'PERDUE'}")
+    m.touches("meta_l")
+    time.sleep(1)
+    exiger(m, "Recherche")
+    m.photo(ICI / "ecran-5-apres.png")
+    m.touches("esc")
+
+
+def repos(m):
+    time.sleep(3)
+    calcul = "awk '{print $14+$15}' /proc/$(pgrep -x epreuve-f2)/stat"
+    code, sortie = m.executer(f"a=$({calcul}); sleep 20; b=$({calcul}); echo $((b-a)); grep VmRSS /proc/$(pgrep -x epreuve-f2)/status", 60)
+    etape("processeur au repos (centièmes de seconde sur 20 s) et mémoire", sortie if code == 0 else f"non mesuré : {sortie}")
+
+
+def main(version):
+    exiger_jetable()
+    ICI.mkdir(parents=True, exist_ok=True)
+    m = Machine(installer(version), ICI / "vm", ecrans=2)
+    try:
+        m.demarrer()
+        m.attendre(480)
+        ouvrir_session(m)
+        parcours(m)
+        ouvertures(m)
+        repos(m)
+        ecrans(m)
+    finally:
+        try:
+            m.photo(ICI / "ecran-fin.png")
+            print(journal(m, f"head -c 1500 {JOURNAL}; echo; journalctl -b --no-pager _UID=$(id -u essai) -p warning | tail -30"))
+        except (Echec, OSError) as e:
+            print("pas de journal :", e)
+        m.couper()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    os.umask(0o022)
+    try:
+        main(sys.argv[1])
+    except (Echec, subprocess.CalledProcessError) as e:
+        sys.exit(f"ÉCHEC {e}")

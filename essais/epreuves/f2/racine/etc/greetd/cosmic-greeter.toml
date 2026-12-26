@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[terminal]
+vt = "1"
+
+[general]
+service = "cosmic-greeter"
+
+[initial_session]
+command = "start-cosmic"
+user = "essai"
+
+[default_session]
+command = "cosmic-greeter-start"
+user = "cosmic-greeter"
