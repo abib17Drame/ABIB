@@ -99,6 +99,26 @@ Une décision se remplace, elle ne s'efface pas. ADR-001 à ADR-012 sont **déci
 2. **Une seule Barre.** Verrou, applications, Recherche, Fil et réglages sont le même objet flottant qui change de forme. Il ne se ferme pas, il se retransforme.
 3. **De vraies matières.** Fenêtres à rayon 18 avec ombre portée, Barre en laque sombre et opaque, icônes d'applications en couleur, texte en Mona Sans (OFL 1.1).
 
+| Valeur ADR-016 | Jour | Nuit |
+|---|---|---|
+| `plan` | `#F6F9FA` | `#16212A` |
+| `champ` | `#FFFFFF` | `#101A22` |
+| `encre` | `#0C1820` | `#F0F5F7` |
+| `encre-2` | `#4C5D67` | `#A9BAC5` |
+| `ici` | `#FFC800` | `#FFC800` |
+| `sort` | `#1F66E5` | `#7DB0FF` |
+| `barre` | `#0C151C` | `#0C151C` |
+| `barre-texte` | `#F2F6F8` | `#F2F6F8` |
+| `sur-ici` | `#14130A` | `#14130A` |
+
+| Mesure ADR-016 | Valeur |
+|---|---|
+| Rayons | 0 ancré, 10 contrôle, 18 fenêtre, 22 barre |
+| Barre | 64, à 12 du bord |
+| `ample` | 1300 ms, 0,92 |
+
+Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour donne 5,1.
+
 **Remplace.** Dans `direction.md` : la Barre pleine largeur, « des mots avant des icônes », « aucune ombre ». Dans `jetons.md` : JET-003 pour les ombres et dégradés de surface, les rayons 4 et 10, Noto Sans comme police d'interface, la hauteur 40 de la Barre. Dans `anti-generique.md` : les signes 1 et 4 pour ces surfaces nommées. Ajoute le ressort `ample` : réponse 1300 ms, amortissement 0,92, réservé à la lumière et au décor.
 **Garde.** La grammaire : le soufre dit « tu es ici », le bleu dit « ça sort », les hachures disent « provisoire », le rouge dit « sans retour ». Les contrastes, le clavier, le lecteur d'écran, MOU-004 et le plafond de MOU-005. Pas de flou derrière les surfaces : coûteux, et non vérifié sur `cosmic-comp`. Noto reste la police des autres écritures.
 **Raison.** Décision explicite du fondateur, le 26 décembre 2026. Il a refusé le premier prototype, fidèle aux specs : « c'est un système d'exploitation, pas un tableau d'administration ». Il a approuvé le second.

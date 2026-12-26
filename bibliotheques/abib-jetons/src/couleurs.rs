@@ -73,34 +73,34 @@ pub struct Palette {
     pub sur_ici: Couleur,
 }
 
-const ENCRE_JOUR: Couleur = Couleur::hexa(0x0D_1B_24);
-const ENCRE_NUIT: Couleur = Couleur::hexa(0xE9_EF_F2);
+const ENCRE_JOUR: Couleur = Couleur::hexa(0x0C_18_20);
+const ENCRE_NUIT: Couleur = Couleur::hexa(0xF0_F5_F7);
 
 const JOUR: Palette = Palette {
     fond: Couleur::hexa(0xCB_D5_DA),
     fond_forme: Couleur::hexa(0xBE_CA_CF),
-    plan: Couleur::hexa(0xEE_F2_F4),
+    plan: Couleur::hexa(0xF6_F9_FA),
     champ: Couleur::hexa(0xFF_FF_FF),
     encre: ENCRE_JOUR,
-    encre_2: Couleur::hexa(0x41_52_5D),
+    encre_2: Couleur::hexa(0x4C_5D_67),
     trait_: Couleur::hexa(0x5C_6D_77),
-    ici: Couleur::hexa(0xF5_C4_00),
-    sort: Couleur::hexa(0x0B_4F_C4),
+    ici: Couleur::hexa(0xFF_C8_00),
+    sort: Couleur::hexa(0x1F_66_E5),
     irreversible: Couleur::hexa(0xB3_12_1D),
-    barre: ENCRE_JOUR,
-    barre_texte: ENCRE_NUIT,
+    barre: Couleur::hexa(0x0C_15_1C),
+    barre_texte: Couleur::hexa(0xF2_F6_F8),
     barre_sort: Couleur::hexa(0x7D_B0_FF),
     barre_forme: Couleur::hexa(0x1B_2D_39),
-    sur_ici: ENCRE_JOUR,
+    sur_ici: Couleur::hexa(0x14_13_0A),
 };
 
 const NUIT: Palette = Palette {
     fond: Couleur::hexa(0x0A_12_17),
     fond_forme: Couleur::hexa(0x10_1B_22),
-    plan: Couleur::hexa(0x15_21_2A),
-    champ: Couleur::hexa(0x0E_18_1F),
+    plan: Couleur::hexa(0x16_21_2A),
+    champ: Couleur::hexa(0x10_1A_22),
     encre: ENCRE_NUIT,
-    encre_2: Couleur::hexa(0xA3_B3_BD),
+    encre_2: Couleur::hexa(0xA9_BA_C5),
     trait_: Couleur::hexa(0x66_7A_87),
     sort: Couleur::hexa(0x7D_B0_FF),
     irreversible: Couleur::hexa(0xFF_8A_84),

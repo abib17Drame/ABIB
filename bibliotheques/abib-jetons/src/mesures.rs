@@ -25,7 +25,7 @@ echelle!(Espace { E2 = 2, E4 = 4, E8 = 8, E12 = 12, E16 = 16, E24 = 24, E40 = 40
 
 echelle!(
     /// La forme dit ce qui bouge.
-    Rayon { Ancre = 0, Controle = 4, Detachable = 10 }
+    Rayon { Ancre = 0, Controle = 10, Fenetre = 18, Barre = 22 }
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -96,10 +96,13 @@ pub const fn hauteur_controle(pointage: Pointage) -> u16 {
     }
 }
 
-/// 40 px, puis 40 × l'échelle du texte au-dessus de 100 %.
+/// Distance entre la Barre et le bord de l'écran.
+pub const MARGE_BARRE: u16 = 12;
+
+/// 64 px, puis 64 × l'échelle du texte au-dessus de 100 %.
 #[must_use]
 pub fn hauteur_barre(echelle: EchelleTexte) -> u16 {
-    40_u16.max(echelle.appliquer(40))
+    64_u16.max(echelle.appliquer(64))
 }
 
 /// La matière d'un mouvement (ADR-015).
@@ -111,10 +114,12 @@ pub enum Ressort {
     Souple,
     /// Fenêtre, pièce du Cran, objet lancé.
     Vif,
+    /// Lumière et décor, rien d'autre.
+    Ample,
 }
 
 impl Ressort {
-    pub const TOUS: &[Self] = &[Self::Net, Self::Souple, Self::Vif];
+    pub const TOUS: &[Self] = &[Self::Net, Self::Souple, Self::Vif, Self::Ample];
 
     /// Période du ressort sans frottement.
     #[must_use]
@@ -123,6 +128,7 @@ impl Ressort {
             Self::Net => 200,
             Self::Souple => 340,
             Self::Vif => 440,
+            Self::Ample => 1300,
         })
     }
 
@@ -133,6 +139,7 @@ impl Ressort {
             Self::Net => 1.0,
             Self::Souple => 0.86,
             Self::Vif => 0.68,
+            Self::Ample => 0.92,
         }
     }
 }

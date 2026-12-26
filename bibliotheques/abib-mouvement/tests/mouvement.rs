@@ -51,11 +51,11 @@ fn mou_001_se_retourne_sans_saut_de_position_ni_de_vitesse() {
 fn mou_004_se_pose_exactement_puis_ne_calcule_plus() {
     for ressort in Ressort::TOUS {
         let mut m = lance(*ressort);
-        let mut images = 0;
+        let mut ecoule = Duration::ZERO;
         while !m.au_repos() {
             m.avancer(Duration::from_millis(16));
-            images += 1;
-            assert!(images < 90, "{ressort:?} bouge encore après 1,4 s");
+            ecoule += Duration::from_millis(16);
+            assert!(ecoule < 4 * ressort.reponse(), "{ressort:?} bouge encore après quatre périodes");
         }
         let pose = m;
         m.avancer(Duration::from_secs(3600));

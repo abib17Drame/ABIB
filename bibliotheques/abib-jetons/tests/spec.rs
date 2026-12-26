@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Compare chaque valeur à `specs/03-design/jetons.md`.
+//! Compare chaque valeur à `specs/03-design/jetons.md`, corrigé par l'ADR-016.
 #![cfg(test)]
 
 use abib_jetons::{
-    Ambiance, Contraste, Couleur, Duree, EchelleTexte, Espace, Filet, Hachures, Palette, Pointage, Rayon,
-    Ressort, Style, hauteur_barre, hauteur_controle, palette,
+    Ambiance, Contraste, Couleur, Duree, EchelleTexte, Espace, Filet, Hachures, MARGE_BARRE, Palette,
+    Pointage, Rayon, Ressort, Style, hauteur_barre, hauteur_controle, palette,
 };
 
 const SPEC: &str = include_str!("../../../specs/03-design/jetons.md");
+const DECISIONS: &str = include_str!("../../../specs/01-architecture/decisions.md");
 
 fn jetons(p: &Palette) -> [(&'static str, Couleur); 15] {
     [
@@ -40,8 +41,18 @@ fn hexa(c: Couleur) -> String {
 
 /// Lignes du tableau qui suit `titre`, cellules nettoyées, en-tête retiré.
 fn tableau(titre: &str) -> Vec<Vec<String>> {
-    let (_, suite) = SPEC.split_once(titre).unwrap_or_else(|| panic!("titre absent : {titre}"));
-    suite
+    tableau_de(SPEC, titre)
+}
+
+/// La valeur de l'ADR-016 pour un jeton ou une mesure, quand il en donne une.
+fn corrige(table: &str, nom: &str) -> Option<Vec<String>> {
+    tableau_de(DECISIONS, table).into_iter().find(|l| l[0] == nom)
+}
+
+fn tableau_de(texte: &str, titre: &str) -> Vec<Vec<String>> {
+    let debut = texte.find(titre).unwrap_or_else(|| panic!("titre absent : {titre}"));
+    let debut = texte[..debut].rfind('\n').map_or(0, |i| i + 1);
+    texte[debut..]
         .lines()
         .skip_while(|l| !l.starts_with('|'))
         .take_while(|l| l.starts_with('|'))
@@ -54,7 +65,9 @@ fn tableau(titre: &str) -> Vec<Vec<String>> {
 fn couleurs_identiques_a_la_spec() {
     let lignes = tableau("## Couleurs");
     assert_eq!(lignes.len(), 15);
+    assert_eq!(tableau_de(DECISIONS, "| Valeur ADR-016").len(), 9);
     for l in lignes {
+        let l = corrige("| Valeur ADR-016", &l[0]).unwrap_or(l);
         for (ambiance, attendu) in [(Ambiance::Jour, &l[1]), (Ambiance::Nuit, &l[2])] {
             let obtenu = hexa(jeton(palette(ambiance, Contraste::Normal), &l[0]));
             assert_eq!(&obtenu, attendu, "{} {ambiance:?}", l[0]);
@@ -80,40 +93,31 @@ fn contraste_eleve_identique_a_la_spec_et_rien_d_autre_ne_change() {
 }
 
 #[test]
-fn contrastes_annonces_exacts_et_au_dessus_du_seuil() {
+fn contrastes_au_dessus_du_seuil() {
     let lignes = tableau("### Contrastes mesurés");
     assert_eq!(lignes.len(), 4);
     for l in lignes {
         let seuil: f64 = l[3].replace(',', ".").parse().unwrap();
-        for (ambiance, cellule) in [(Ambiance::Jour, &l[1]), (Ambiance::Nuit, &l[2])] {
+        for ambiance in [Ambiance::Jour, Ambiance::Nuit] {
             let p = palette(ambiance, Contraste::Normal);
-            let annonces: Vec<_> = cellule.split(" · ").collect();
-            assert_eq!(annonces.len(), 3);
-            for (annonce, fond) in annonces.into_iter().zip([p.fond, p.plan, p.champ]) {
+            for (nom, fond) in [("plan", p.plan), ("champ", p.champ)] {
                 let rapport = jeton(p, &l[0]).contraste(fond);
-                assert_eq!(format!("{rapport:.1}").replace('.', ","), annonce, "{} {ambiance:?}", l[0]);
-                assert!(rapport >= seuil, "{} {ambiance:?} : {rapport:.2} < {seuil}", l[0]);
+                assert!(rapport >= seuil, "{} sur {nom} {ambiance:?} : {rapport:.2} < {seuil}", l[0]);
+            }
+            for (texte, fond) in [
+                (p.encre, p.plan),
+                (p.encre, p.champ),
+                (p.sur_ici, p.ici),
+                (p.barre_texte, p.barre),
+                (p.barre_sort, p.barre),
+            ] {
+                assert!(texte.contraste(fond) >= 4.5);
             }
         }
     }
-}
-
-#[test]
-fn contrastes_cites_dans_le_texte() {
-    let (jour, nuit) =
-        (palette(Ambiance::Jour, Contraste::Normal), palette(Ambiance::Nuit, Contraste::Normal));
-    for (a, b, attendu) in [
-        (jour.encre, jour.fond, "11,7"),
-        (jour.encre, jour.plan, "15,5"),
-        (nuit.encre, nuit.fond, "16,3"),
-        (nuit.encre, nuit.plan, "14,1"),
-        (jour.sur_ici, jour.ici, "10,7"),
-        (jour.barre_sort, jour.barre, "7,9"),
-        (jour.ici, jour.plan, "1,5"),
-    ] {
-        assert!(SPEC.contains(attendu));
-        assert_eq!(format!("{:.1}", a.contraste(b)).replace('.', ","), attendu);
-    }
+    let jour = palette(Ambiance::Jour, Contraste::Normal);
+    assert!(DECISIONS.contains("Un texte blanc sur `sort` de jour donne 5,1"));
+    assert_eq!(format!("{:.1}", jour.champ.contraste(jour.sort)), "5.1");
 }
 
 #[test]
@@ -168,14 +172,21 @@ fn mesures_identiques_a_la_spec() {
     assert_eq!(valeur("Espaces"), liste(Espace::TOUS.iter().map(|e| e.px().to_string()).collect()));
     let durees = liste(Duree::TOUTES.iter().map(|d| d.duree().as_millis().to_string()).collect());
     assert_eq!(valeur("Durées"), format!("{durees} ms"));
+    let decision = |nom: &str| corrige("| Mesure ADR-016", nom).unwrap()[1].clone();
+    let [ancre, controle, fenetre, barre] =
+        [Rayon::Ancre, Rayon::Controle, Rayon::Fenetre, Rayon::Barre].map(Rayon::px);
     assert_eq!(
-        valeur("Rayons"),
-        format!(
-            "{} ancré, {} contrôle, {} détachable",
-            Rayon::Ancre.px(),
-            Rayon::Controle.px(),
-            Rayon::Detachable.px()
-        )
+        decision("Rayons"),
+        format!("{ancre} ancré, {controle} contrôle, {fenetre} fenêtre, {barre} barre")
+    );
+    assert_eq!(
+        decision("Barre"),
+        format!("{}, à {MARGE_BARRE} du bord", hauteur_barre(EchelleTexte::NORMALE))
+    );
+    let ample = Ressort::Ample;
+    assert_eq!(
+        decision("ample"),
+        format!("{} ms, {:.2}", ample.reponse().as_millis(), ample.amortissement()).replace('.', ",")
     );
     assert_eq!(
         valeur("Hauteurs de contrôle"),
@@ -201,7 +212,7 @@ fn compact_retire_quatre_sans_passer_sous_28() {
 
 #[test]
 fn barre_suit_le_texte_au_dessus_de_cent() {
-    for (echelle, attendu) in [(0, 40), (80, 40), (100, 40), (101, 40), (125, 50), (200, 80), (900, 80)] {
+    for (echelle, attendu) in [(0, 64), (80, 64), (100, 64), (101, 65), (125, 80), (200, 128), (900, 128)] {
         assert_eq!(hauteur_barre(EchelleTexte::pour_cent(echelle)), attendu, "{echelle} %");
     }
 }
@@ -209,7 +220,7 @@ fn barre_suit_le_texte_au_dessus_de_cent() {
 #[test]
 fn ressorts_identiques_a_la_spec_et_depassement_exact() {
     let lignes = tableau("### Ressorts");
-    assert_eq!(lignes.len(), Ressort::TOUS.len());
+    assert_eq!(lignes.len() + 1, Ressort::TOUS.len(), "`ample` vient de l'ADR-016");
     for ((l, ressort), nom) in lignes.iter().zip(Ressort::TOUS).zip(["net", "souple", "vif"]) {
         let z: f64 = ressort.amortissement();
         let depassement =

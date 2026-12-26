@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Les valeurs visuelles d'ABIB, et rien d'autre.
 //!
-//! `specs/03-design/jetons.md` est la source : `tests/spec.rs` échoue au moindre écart.
+//! `specs/03-design/jetons.md`, corrigé par l'ADR-016, est la source : `tests/spec.rs` échoue au moindre écart.
 //! Une [`Couleur`] n'a pas de constructeur public (JET-001) :
 //!
 //! ```compile_fail
@@ -18,6 +18,6 @@ mod typographie;
 
 pub use couleurs::{Ambiance, Contraste, Couleur, Palette, palette};
 pub use mesures::{
-    Duree, Espace, Filet, Hachures, Pointage, Rayon, Ressort, hauteur_barre, hauteur_controle,
+    Duree, Espace, Filet, Hachures, MARGE_BARRE, Pointage, Rayon, Ressort, hauteur_barre, hauteur_controle,
 };
 pub use typographie::{EchelleTexte, Famille, Style, StyleTexte};
