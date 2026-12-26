@@ -85,7 +85,7 @@ pub enum Message {
     Sortie,
     Zone(crate::zoneur::GesteZone),
     /// Une image ou un film est rangé, ou n'a pas pu l'être.
-    Prise(Result<std::path::PathBuf, String>),
+    Prise(Result<crate::prise::Rangee, String>),
 }
 
 pub struct Bureau {

@@ -712,6 +712,12 @@ prise-film-range = Recording saved in Pictures
 # Sous l'annonce. 70.
 prise-film-dit = It has no sound. Touch here to open it.
 
+# Annonce : disque plein, ou fenêtre filmée fermée. 50.
+prise-film-coupe = The recording stopped by itself
+
+# Sous l'annonce. 70.
+prise-film-coupe-dit = The beginning is in Pictures. Touch here to open it.
+
 # Annonce. 50.
 prise-ratee = The screen could not be taken
 

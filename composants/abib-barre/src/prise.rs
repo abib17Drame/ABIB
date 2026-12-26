@@ -210,6 +210,14 @@ fn libre(dossier: &Path, nom: &str, genre: &str) -> PathBuf {
     candidats.into_iter().find(|c| !c.exists()).unwrap_or_default()
 }
 
+/// Une capture rangée.
+#[derive(Clone, Debug)]
+pub struct Rangee {
+    ou: PathBuf,
+    /// Le film s'est arrêté sans qu'on le demande.
+    coupee: bool,
+}
+
 fn ranger(film: bool) -> Issue<PathBuf> {
     let dossier = images();
     std::fs::create_dir_all(&dossier).map_err(dit)?;
@@ -219,11 +227,14 @@ fn ranger(film: bool) -> Issue<PathBuf> {
     Ok(libre(&dossier, &nom, if film { "webm" } else { "png" }))
 }
 
-/// GStreamer crée le fichier avant de savoir s'il aura une image.
-fn oter_si_vide(fichier: &Path) {
-    if fichier.metadata().is_ok_and(|m| m.len() == 0) {
-        let _ = std::fs::remove_file(fichier);
+/// Ce qu'un film laisse. Coupé par un disque plein ou une fenêtre fermée, son début se lit encore.
+fn film_range(ou: PathBuf, issue: Issue<()>) -> Issue<Rangee> {
+    if ou.metadata().is_ok_and(|m| m.len() > 0) {
+        return Ok(Rangee { ou, coupee: issue.is_err() });
     }
+    // GStreamer crée le fichier avant de savoir s'il aura une image.
+    let _ = std::fs::remove_file(&ou);
+    Err(issue.err().unwrap_or_else(|| "film vide".into()))
 }
 
 fn reussi(commande: &mut std::process::Command) -> Issue<()> {
@@ -269,17 +280,25 @@ async fn couper(flux: u64) {
     let _ = hors_du_fil(commande).await;
 }
 
+/// Rien ne relie un flux à sa session, et une session peut encore n'être qu'une question, sans flux.
+/// Le partage n'est fini que si un flux est vraiment parti, et si chaque reste a sa session.
+fn est_fini(avant: usize, restes: usize, permis: usize) -> bool {
+    restes == 0 || (restes < avant && restes <= permis)
+}
+
 /// Finit un partage, et le vérifie. Le portail oublie la session, mais son flux continue (ADR-051).
 pub async fn finir(bus: &Connection, session: &str) -> Issue<()> {
+    // PipeWire muet : aucun flux ne semblera parti, donc tout se coupe.
+    let avant = lire_les_flux().await.map_or(0, |f| f.len());
     let _ = fermer(bus, session).await;
     tokio::time::sleep(PARTI).await;
     let encore = partages(bus).await;
     let permis = encore.len() + enfants(bus, &format!("{SESSIONS}/abib")).await.len();
     let restes = lire_les_flux().await?;
-    if restes.len() <= permis {
+    if est_fini(avant, restes.len(), permis) {
         return Ok(());
     }
-    // Rien ne relie un flux à sa session : dans le doute, plus personne ne regarde.
+    // Dans le doute, plus personne ne regarde.
     for (autre, _) in encore {
         let _ = fermer(bus, &autre).await;
     }
@@ -296,31 +315,33 @@ async fn rendre_l_ecran(bus: &Connection, noeud: u32) {
     tokio::time::sleep(Duration::from_millis(200)).await;
 }
 
-async fn image(source: Source) -> Issue<PathBuf> {
+async fn image(source: Source) -> Issue<Rangee> {
     tokio::time::sleep(CACHEE).await;
     let bus = Connection::session().await.map_err(dit)?;
-    let (noeud, taille) = ouvrir(&bus, &source, false).await?;
+    // Avant d'ouvrir l'écran : sans dossier, personne ne le rendrait.
     let ou = ranger(false)?;
+    let (noeud, taille) = ouvrir(&bus, &source, false).await?;
     let mut commande = Outil::GstLaunch.commande();
     commande.args(chaine(&source, noeud, taille, false, &ou));
     let issue = hors_du_fil(commande).await;
     rendre_l_ecran(&bus, noeud).await;
     if issue.is_err() {
-        oter_si_vide(&ou);
+        // Une moitié d'image ne garde pas le nom d'une capture.
+        let _ = std::fs::remove_file(&ou);
     }
     issue?;
     if let Err(erreur) = copier(&ou).await {
         eprintln!("presse-papiers : {erreur}");
     }
-    Ok(ou)
+    Ok(Rangee { ou, coupee: false })
 }
 
 /// Finit quand on l'arrête, ou quand la fenêtre filmée se ferme. Le film a sa mémoire à lui.
-async fn filmer(source: Source) -> Issue<PathBuf> {
+async fn filmer(source: Source) -> Issue<Rangee> {
     tokio::time::sleep(CACHEE).await;
     let bus = Connection::session().await.map_err(dit)?;
-    let (noeud, taille) = ouvrir(&bus, &source, true).await?;
     let ou = ranger(true)?;
+    let (noeud, taille) = ouvrir(&bus, &source, true).await?;
     let mut commande = Outil::SystemdRun.commande();
     commande
         .args(["--user", "--quiet", "--collect", "--wait", "--expand-environment=no"])
@@ -329,9 +350,7 @@ async fn filmer(source: Source) -> Issue<PathBuf> {
     commande.arg("/usr/bin/gst-launch-1.0").args(chaine(&source, noeud, taille, true, &ou));
     let issue = hors_du_fil(commande).await;
     rendre_l_ecran(&bus, noeud).await;
-    // Une fenêtre fermée finit le film par une erreur, mais les images d'avant sont là.
-    oter_si_vide(&ou);
-    if ou.exists() { Ok(ou) } else { Err(issue.err().unwrap_or_default()) }
+    film_range(ou, issue)
 }
 
 /// Un film laissé par une Barre tombée : personne ne pourrait plus l'arrêter.
@@ -481,7 +500,7 @@ impl Bureau {
         Task::none()
     }
 
-    pub fn dire_la_prise(&mut self, issue: Issue<PathBuf>) -> Task<Message> {
+    pub fn dire_la_prise(&mut self, issue: Issue<Rangee>) -> Task<Message> {
         let film = std::mem::take(&mut self.barre.film);
         self.barre.cachee = false;
         self.prise.revenue = false;
@@ -490,6 +509,7 @@ impl Bureau {
         let t = textes();
         let (cle, sous) = match (&issue, film) {
             (Ok(_), false) => ("prise-rangee", "prise-rangee-dit"),
+            (Ok(prise), true) if prise.coupee => ("prise-film-coupe", "prise-film-coupe-dit"),
             (Ok(_), true) => ("prise-film-range", "prise-film-dit"),
             (Err(erreur), _) => {
                 eprintln!("capture : {erreur}");
@@ -497,7 +517,7 @@ impl Bureau {
             }
         };
         let id = if issue.is_ok() { RANGEE } else { 0 };
-        self.prise.derniere = issue.ok().or(self.prise.derniere.take());
+        self.prise.derniere = issue.ok().map(|p| p.ou).or(self.prise.derniere.take());
         let suite = self.annoncer(Annonce {
             id,
             application: String::new(),
@@ -655,6 +675,26 @@ mod essais {
             {"id":35,"info":{"props":{"node.name":"alsa_input"}}},{"id":36,"info":null},{"id":37}]"#;
         assert_eq!(flux(objets), [34]);
         assert!(flux("").is_empty());
+    }
+
+    #[test]
+    fn aud_s4_un_partage_n_est_fini_que_si_son_flux_est_parti() {
+        assert!(est_fini(1, 0, 0));
+        assert!(est_fini(2, 1, 1), "l'autre partage continue");
+        assert!(!est_fini(1, 1, 1), "une question en attente ne couvre pas le flux resté");
+        assert!(!est_fini(3, 2, 1));
+        assert!(!est_fini(0, 1, 1), "PipeWire était muet");
+    }
+
+    #[test]
+    fn un_film_coupe_le_dit() {
+        let ou = std::env::temp_dir().join(format!("abib-film-{}.webm", std::process::id()));
+        std::fs::write(&ou, "début").unwrap();
+        assert!(film_range(ou.clone(), Err("disque plein".into())).unwrap().coupee);
+        assert!(!film_range(ou.clone(), Ok(())).unwrap().coupee);
+        std::fs::write(&ou, "").unwrap();
+        assert!(film_range(ou.clone(), Err("rien".into())).is_err());
+        assert!(!ou.exists());
     }
 
     #[test]

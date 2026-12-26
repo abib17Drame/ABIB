@@ -712,6 +712,12 @@ prise-film-range = Film rangé dans Images
 # Sous l'annonce. 70.
 prise-film-dit = Il est muet. Touche ici pour l'ouvrir.
 
+# Annonce : disque plein, ou fenêtre filmée fermée. 50.
+prise-film-coupe = Le film s'est arrêté seul
+
+# Sous l'annonce. 70.
+prise-film-coupe-dit = Le début est dans Images. Touche ici pour l'ouvrir.
+
 # Annonce. 50.
 prise-ratee = L'écran n'a pas pu être pris
 

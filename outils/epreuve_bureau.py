@@ -255,6 +255,41 @@ def volets(m):
     exiger(m, "Applications")
 
 
+def captures(m):
+    """AUD-S3 : l'écran, puis une zone, au clavier. Un avis affiché n'y est pas, et la zone est exacte."""
+    images = "$(runuser -u essai -- env HOME=/home/essai xdg-user-dir PICTURES)"
+
+    def prendre(nom, *touches):
+        m.touches("print")
+        time.sleep(1)
+        for touche in touches:
+            m.touches(touche)
+            time.sleep(0.8)
+        time.sleep(4)
+        m.executer(f'd="{images}"; mv "$d/$(ls -t "$d" | head -n1)" /tmp/{nom}.png')
+        return m.executer(f"/usr/bin/python3 -c \"import struct; print(*struct.unpack('>II', open('/tmp/{nom}.png','rb').read(24)[16:]))\"")[1]
+
+    def ecart(a, b, rogne=""):
+        """La part des octets qui diffèrent entre deux images décodées, en pour cent."""
+        lire = "gst-launch-1.0 -q filesrc location=/tmp/{}.png ! pngdec ! videoconvert ! {} video/x-raw,format=RGB ! filesink location=/tmp/{}.rgb"
+        return m.executer(f"{lire.format(a, rogne, a)} && {lire.format(b, '', b)} && "
+                          f"n=$(stat -c %s /tmp/{b}.rgb) && [ $n = $(stat -c %s /tmp/{a}.rgb) ] && "
+                          f"echo $(( $(cmp -l /tmp/{a}.rgb /tmp/{b}.rgb | wc -l) * 100 / n ))", 60)
+
+    entiere = prendre("entiere", "ret")
+    seuil("capture de l'écran", entiere, entiere == "1366 768")
+    m.executer(f"{SESSION} gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications "
+               "--method org.freedesktop.Notifications.Notify essai 0 '' 'Un avis privé' 'Il ne doit pas être dans l image' '[]' '{}' 20000")
+    time.sleep(1.5)
+    m.photo(ICI / "ecran-8-avis.png")
+    prendre("sans-avis", "ret")
+    vu = ecart("entiere", "sans-avis")
+    seuil("capture sans l'avis (écart en %)", vu[1], vu == (0, "0"))
+    zone = prendre("zone", "down", "ret", "ret")
+    vu = ecart("sans-avis", "zone", "videocrop left=342 right=341 top=192 bottom=192 !")
+    seuil("zone au clavier, exacte (taille, écart en %)", f"{zone}, {vu[1]}", zone == "683 384" and vu == (0, "0"))
+
+
 def repos(m):
     """BUR-009 : processeur au repos, et mémoire telle que systemd la compte pour l'unité de la Barre."""
     time.sleep(3)
@@ -282,6 +317,7 @@ def main(version):
         lecteur(m)
         ouvertures(m)
         volets(m)
+        captures(m)
         repos(m)
         ecrans(m)
         if FAUTES:
