@@ -39,7 +39,8 @@ jobs:
           key: composants-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
       - name: Compiler les composants
         run: |
-          sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libwayland-dev pkg-config
+          sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libwayland-dev pkg-config clang libbpf-dev
+          sudo install -d -o "$USER" sortie
           python3 outils/composants.py
       - run: sudo python3 outils/image.py construire "$VERSION"
       - run: sudo podman images; df -h /
