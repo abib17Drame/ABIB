@@ -155,3 +155,6 @@ rate-demarrage = La puce est prête, mais le démarrage ne la demande pas encore
 
 # Refus. 140.
 rate-effacement = Le disque n'est pas effacé. Ne donne pas encore cette machine.
+
+# Bouton. 40.
+refaire = Choisir un nouveau code

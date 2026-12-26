@@ -33,6 +33,7 @@ mod installateur;
 mod ipp;
 mod machine;
 mod materiel;
+mod micrologiciels;
 mod numeriser;
 mod ouvrier;
 mod reglages;

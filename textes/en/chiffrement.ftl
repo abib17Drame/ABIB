@@ -155,3 +155,6 @@ rate-demarrage = The chip is ready, but startup does not ask for it yet. Your pa
 
 # Refus. 140.
 rate-effacement = The disk is not erased. Do not hand over this computer yet.
+
+# Bouton. 40.
+refaire = Choose a new code

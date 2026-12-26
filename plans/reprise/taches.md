@@ -80,7 +80,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 - [ ] **G8. Accueil.** Chaque explication en situation une fois au plus, coupée en bloc (ACC-006).
 - [ ] **G9. Session.** Priorités sous manque de mémoire (SES-005). À la fermeture, nommer l'application qui bloque (SES-007).
 - [x] **G10. Entretien.** Vérification Btrfs chaque mois, sur secteur, fichier nommé (STO-004). Rien n'existe encore.
-- [ ] **G11. Micrologiciels.** `fwupd` est dans l'image. Il manque la page, le secteur et les 30 % exigés (MAJ-012), et le certificat de 2023 (CHI-008).
+- [x] **G11. Micrologiciels.** `fwupd` est dans l'image. Il manque la page, le secteur et les 30 % exigés (MAJ-012), et le certificat de 2023 (CHI-008).
 - [x] **G12. Chiffrement.** Changer la phrase (CHI-009), TPM2 avec code (CHI-007), effacement avant revente (CHI-010).
 
 ## H. La Barre

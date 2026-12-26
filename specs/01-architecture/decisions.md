@@ -437,3 +437,11 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 `pipewire-utils` manquait : sans `pw-dump`, la Barre ne pouvait pas dire qui écoute (TEM-004). Les captures ont besoin de `wl-clipboard`, et la vidéo de `pipewire-gstreamer` et `gstreamer1-plugins-good`, en VP8 et WebM, sans brevet à payer (AUD-012). Les téléphones ont besoin de `gvfs-mtp` et `gvfs-gphoto2` (PER-008). `dracut` n'embarque la puce TPM2 qu'avec `tpm2-tools` (CHI-007).
 
 Écarté : écrire ces fonctions nous-mêmes, à cause de C5 et C11. Coût accepté : quelques mégaoctets, à mesurer dans la prochaine image. On change d'avis si l'un d'eux entraîne un paquet au code fermé.
+
+## ADR-049 : un chargeur de démarrage que la machine ne connaît pas n'est pas posé
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+CHI-S5 interdit de préparer une version dont le shim n'est signé que par le certificat de 2023, quand le micrologiciel ne le connaît pas. Préparer une version ne touche pas au shim : seul `bootloader-update.service` le remplace, au démarrage suivant. La garde est donc là. `abib-chargeur-sur` lit les certificats du micrologiciel et ceux du shim neuf. Il refuse la pose si aucun ne correspond et si Secure Boot est actif. La version s'installe, l'ancien shim continue de démarrer, et la page « Mises à jour » dit quoi faire.
+
+Écarté : refuser toute la version, ce qui priverait la machine de ses correctifs de sécurité. Coût accepté : une révocation de l'ancien shim par le fabricant arrêterait le démarrage. Le Secours reste alors la sortie.

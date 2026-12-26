@@ -24,6 +24,7 @@ use crate::enligne::{self, EnLigne};
 use crate::famille::{self, Famille};
 use crate::impression::{self, Impression};
 use crate::materiel::{self, Muet};
+use crate::micrologiciels::{self, Micrologiciels};
 use crate::ouvrier::{self, Etat, Ordre};
 use crate::reprise::{self, Reprise};
 use crate::services::{Cle, Reseau, Secret};
@@ -74,6 +75,7 @@ pub(crate) enum Quoi {
     Connexions(connexions::Quoi),
     Comptes(comptes::Quoi),
     Chiffre(chiffre::Quoi),
+    Micrologiciels(micrologiciels::Quoi),
     Cles(cles::Quoi),
     Energie(energie::Quoi),
     Famille(famille::Quoi),
@@ -110,6 +112,7 @@ pub(crate) struct Reglages {
     connexions: Connexions,
     comptes: Comptes,
     chiffre: Chiffre,
+    micrologiciels: Micrologiciels,
     cles: Cles,
     energie: Energie,
     famille: Famille,
@@ -149,6 +152,7 @@ pub(crate) enum Message {
     Connexions(connexions::Reponse),
     Comptes(comptes::Reponse),
     Chiffre(chiffre::Reponse),
+    Micrologiciels(micrologiciels::Reponse),
     Cles(cles::Reponse),
     Energie(energie::Reponse),
     Famille(famille::Reponse),
@@ -595,6 +599,10 @@ impl Reglages {
             Comptes::lire(&self.voix);
         }
         self.chiffre = Chiffre::default();
+        self.micrologiciels = Micrologiciels::default();
+        if ici == Rubrique::Versions {
+            Micrologiciels::lire(&self.voix);
+        }
         self.cles = Cles::default();
         if ici == Rubrique::Stockage {
             Cles::lire(&self.voix);
@@ -792,6 +800,7 @@ impl Reglages {
             | Quoi::Connexions(_)
             | Quoi::Comptes(_)
             | Quoi::Chiffre(_)
+            | Quoi::Micrologiciels(_)
             | Quoi::Cles(_)
             | Quoi::Energie(_)
             | Quoi::Famille(_)
@@ -870,6 +879,9 @@ impl Fenetre for Reglages {
             Cles::lire(&dire);
             Chiffre::lire(&dire);
         }
+        if ici == Rubrique::Versions {
+            Micrologiciels::lire(&dire);
+        }
         if ici == Rubrique::Energie {
             Energie::suivre(&dire);
         }
@@ -917,6 +929,7 @@ impl Fenetre for Reglages {
             connexions: Connexions::default(),
             comptes: Comptes::default(),
             chiffre: Chiffre::default(),
+            micrologiciels: Micrologiciels::default(),
             cles: Cles::default(),
             energie: Energie::default(),
             famille: Famille::default(),
@@ -1100,7 +1113,10 @@ impl Fenetre for Reglages {
                 page.boutons([(t.dire("compte-ouvrir", &[]), Bouton::Simple, Quoi::Ailleurs("users"))]);
             }
             Rubrique::Stockage => self.stockage(page),
-            Rubrique::Versions => self.versions(page),
+            Rubrique::Versions => {
+                self.versions(page);
+                page.dans(Quoi::Micrologiciels, |p| self.micrologiciels.page(p));
+            }
             Rubrique::Assistant => page.dans(Quoi::EnLigne, |p| self.en_ligne.page(p)),
             Rubrique::Machine => self.machine(page),
             _ => {}
@@ -1124,6 +1140,9 @@ impl Fenetre for Reglages {
             Rubrique::Comptes if self.mot.is_empty() => self.comptes.annonce().to_owned(),
             Rubrique::Reseau if self.mot.is_empty() => self.connexions.annonce().to_owned(),
             Rubrique::Applications if self.mot.is_empty() => self.applis.annonce().to_owned(),
+            Rubrique::Versions if !self.micrologiciels.annonce().is_empty() => {
+                self.micrologiciels.annonce().to_owned()
+            }
             Rubrique::Stockage if !self.chiffre.annonce().is_empty() => self.chiffre.annonce().to_owned(),
             Rubrique::Stockage if self.reprise.occupe() => self.reprise.annonce().to_owned(),
             Rubrique::Stockage if self.mot.is_empty() && !self.cles.annonce().is_empty() => {
@@ -1156,6 +1175,9 @@ impl Fenetre for Reglages {
             }
             (Quoi::Energie(quoi), geste) => {
                 return self.energie.geste(quoi, &geste, &self.voix).vers(Quoi::Energie);
+            }
+            (Quoi::Micrologiciels(quoi), geste) => {
+                return self.micrologiciels.geste(&quoi, &geste, &self.voix).vers(Quoi::Micrologiciels);
             }
             (Quoi::Chiffre(quoi), geste) => {
                 return self.chiffre.geste(quoi, geste, &self.voix).vers(Quoi::Chiffre);
@@ -1235,6 +1257,9 @@ impl Fenetre for Reglages {
             Message::Famille(reponse) => return self.famille.recevoir(reponse).vers(Quoi::Famille),
             Message::EnLigne(reponse) => return self.en_ligne.recevoir(reponse).vers(Quoi::EnLigne),
             Message::Energie(reponse) => return self.energie.recevoir(reponse).vers(Quoi::Energie),
+            Message::Micrologiciels(reponse) => {
+                return self.micrologiciels.recevoir(reponse).vers(Quoi::Micrologiciels);
+            }
             Message::Chiffre(reponse) => return self.chiffre.recevoir(reponse).vers(Quoi::Chiffre),
             Message::Cles(reponse) => return self.cles.recevoir(reponse).vers(Quoi::Cles),
             Message::Comptes(reponse) => return self.comptes.recevoir(reponse).vers(Quoi::Comptes),
