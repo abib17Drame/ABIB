@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Un écran jamais vu : étendre, dupliquer ou lui seul (AFF-003)
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/abib-reglages ecran
+Slice=app.slice
+Restart=no
+MemoryHigh=250M
+SystemCallArchitectures=native

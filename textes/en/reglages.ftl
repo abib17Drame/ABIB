@@ -580,7 +580,7 @@ wifi-rate-signal = The network is out of reach.
 wifi-rate-attente = The network did not answer within 30 seconds.
 
 # What is not here. 90.
-ecran-ailleurs = Several displays, rotation and colours have their own page.
+ecran-ailleurs = Rotation and colours have their own page.
 
 # Button to that page. 40.
 ecran-ouvrir = Arrange displays

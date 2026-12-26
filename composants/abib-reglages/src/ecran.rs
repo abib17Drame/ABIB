@@ -13,7 +13,7 @@ pub(crate) struct Affichage {
     pub echelle: u32,
 }
 
-fn randr() -> Command {
+pub(crate) fn randr() -> Command {
     let mut c = Command::new("/usr/bin/cosmic-randr");
     c.env_clear().env("LC_ALL", "C.UTF-8");
     for nom in ["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"] {

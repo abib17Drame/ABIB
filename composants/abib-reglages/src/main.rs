@@ -20,6 +20,7 @@ mod comptes;
 mod connexions;
 mod copies;
 mod ecran;
+mod ecrans;
 mod energie;
 mod flatpak;
 mod greetd;
@@ -34,6 +35,7 @@ mod reprise;
 mod ron;
 mod secours;
 mod services;
+mod son;
 
 abib_textes::textes!("reglages");
 

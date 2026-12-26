@@ -580,7 +580,7 @@ wifi-rate-signal = Le réseau n'est plus à portée.
 wifi-rate-attente = Le réseau n'a pas répondu en 30 secondes.
 
 # Ce qui n'est pas ici. 90.
-ecran-ailleurs = Plusieurs écrans, rotation et couleurs se règlent sur une page à part.
+ecran-ailleurs = Rotation et couleurs se règlent sur une page à part.
 
 # Bouton vers cette page. 40.
 ecran-ouvrir = Disposer les écrans

@@ -290,12 +290,22 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 
 Date : 26 décembre 2026. Statut : décidé par délégation.
 
-- **Avahi entre dans l'image.** Sans lui, aucune imprimante du réseau n'apparaît (IMP-001). Il ouvre le port 5353 en UDP. Le pare-feu ne le laisse parler que dans la zone de confiance : MEN-003 tient ailleurs.
+- **Avahi est demandé et activé.** La base de Fedora l'apportait, sans que rien ne le garantisse. Sans lui, aucune imprimante du réseau n'apparaît (IMP-001). Il ouvre le port 5353 en UDP. Le pare-feu ne le laisse parler que dans la zone de confiance : MEN-003 tient ailleurs.
 - **CUPS n'écoute que sa prise locale** (IMP-010). Un document bloqué attend : il ne disparaît pas.
 - **La cause vient du protocole** : les Réglages lisent les mots d'IPP par la prise de CUPS, sans bibliothèque de plus.
 - **Numériser** : `scanimage` lit, les Réglages écrivent le PDF. Une application de moins à livrer.
 - **Limite dite** : aucun pilote ancien n'est livré, et l'installation d'une application d'impression isolée (IMP-002) reste à faire. ABIB nomme le modèle et propose le PDF.
 - **Limite dite** : l'aperçu (IMP-006) est celui de chaque application. La page 4 se reprend si l'imprimante compte ses pages.
+
+## ADR-037 : le son et les écrans, avec les outils de l'amont
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+- **Casque arraché** (AUD-001) : WirePlumber coupe les haut-parleurs et met les lecteurs en pause. Un réglage de l'amont, aucun code maison.
+- **Au-delà de 100 %** (AUD-005) : un bouton séparé, une seule marche à 125 %, et l'avertissement reste affiché.
+- **Nouvel ensemble d'écrans** (AFF-003) : `abib-echeance` reconnaît la plaque de chaque écran. Jamais vu, il ouvre la page Écran. Le compositeur remet les ensembles connus (AFF-002).
+- **Toujours un écran allumé** : une disposition allume avant d'éteindre, et revient seule après 15 s (AFF-004). Fermer les Réglages pendant l'essai garde la disposition.
+- **Limite dite** : la lumière chaude (AFF-007) attend un réglage de couleur dans `cosmic-comp`. Non vérifié dans la version livrée.
 
 ## Gabarit
 

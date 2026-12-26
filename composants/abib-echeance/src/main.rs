@@ -2,6 +2,7 @@
 //! `sn.abib.Echeance1` : un réglage pour un moment, puis le retour.
 mod batterie;
 mod domaine;
+mod ecrans;
 mod essais;
 mod monde;
 mod moteur;
@@ -104,6 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sortie = SignalEmitter::new(&bus, "/sn/abib/Echeance1")?;
     let ligne = bus.clone();
     std::thread::spawn(move || batterie::garder(&ligne));
+    std::thread::spawn(|| ecrans::guetter(&registre().with_file_name("ecrans-connus")));
     loop {
         for suite in suites {
             let (id, etat) = match suite {
