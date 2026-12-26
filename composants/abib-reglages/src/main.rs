@@ -39,6 +39,7 @@ mod secours;
 mod services;
 mod son;
 mod trousseau;
+mod windows;
 
 abib_textes::textes!("reglages");
 

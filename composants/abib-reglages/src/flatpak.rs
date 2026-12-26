@@ -211,7 +211,7 @@ fn donnees(id: &str) -> PathBuf {
 }
 
 /// Sans suivre de lien : un lien vers le disque entier ne compte pas.
-fn poids(dossier: &Path) -> u64 {
+pub(crate) fn poids(dossier: &Path) -> u64 {
     let entrees = std::fs::read_dir(dossier).into_iter().flatten().flatten();
     let un = |e: std::fs::DirEntry| match e.metadata() {
         Ok(m) if m.is_dir() => poids(&e.path()),
@@ -235,6 +235,10 @@ fn en_attente() -> Attente {
 fn garder(attentes: &Attente) -> Result<(), String> {
     let texte = serde_json::to_vec_pretty(attentes).map_err(|e| e.to_string())?;
     abib_etat::ecrire(&attente(), &texte).map_err(|e| e.to_string())
+}
+
+pub(crate) fn presente(id: &str) -> bool {
+    flatpak(&["info", "--show-ref", id]).is_ok()
 }
 
 pub(crate) fn lire() -> Result<Vec<Application>, String> {

@@ -98,8 +98,8 @@ pub(crate) fn oublier() -> Result<(), ()> {
     })
 }
 
-/// La personne choisit un fichier, dans la fenêtre du système. `None` : elle a renoncé.
-pub(crate) fn choisir_un_fichier(titre: &str) -> Result<Option<PathBuf>, ()> {
+/// La personne choisit un fichier, ou un dossier, dans la fenêtre du système. `None` : elle a renoncé.
+pub(crate) fn choisir(titre: &str, dossier: bool) -> Result<Option<PathBuf>, ()> {
     let adresse = attendre(async {
         let bus = Connection::session().await?;
         // Le chemin de la réponse se calcule d'avance : elle peut arriver avant qu'on l'écoute.
@@ -114,7 +114,8 @@ pub(crate) fn choisir_un_fichier(titre: &str) -> Result<Option<PathBuf>, ()> {
             .build()?;
         let mut flux =
             zbus::MessageStream::for_match_rule(regle, &bus, std::num::NonZeroUsize::new(2)).await?;
-        let options = HashMap::from([("handle_token", Variant::from(jeton))]);
+        let options =
+            HashMap::from([("handle_token", Variant::from(jeton)), ("directory", Variant::from(dossier))]);
         let _: OwnedObjectPath = bus
             .call_method(
                 Some("org.freedesktop.portal.Desktop"),

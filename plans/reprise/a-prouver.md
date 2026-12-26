@@ -22,6 +22,7 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Moteur local | `bwrap` présent dans l'image, `Approfondir` avec un vrai moteur, seuil de pression mesuré | `moteur.rs` |
 | Service en ligne | Un vrai service en `https`, le choix d'un fichier par le portail, un PDF, la clé après un redémarrage | `enligne.rs`, `trousseau.rs` |
 | Épreuve de l'Assistant | 300 cas écrits par des personnes | `essais/assistant` |
+| Programmes Windows | Le vrai Wine en Wayland seul, un installateur `.msi`, les raccourcis trouvés, le retrait | `windows.rs` |
 | Diagnostic | « Agir » puis « Défaire » sur la vraie machine | `abib-assistant` |
 | Secours | Les six actions | `epreuve_secours.py` |
 | Sauvegarde | Un stockage S3 | `sauvegarde` |

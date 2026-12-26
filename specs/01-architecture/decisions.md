@@ -353,6 +353,17 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 - **Retirer** (ASS-008) efface clé, adresse et modèle local, et éteint les propositions. Le diagnostic reste.
 - **Limites dites** : textes et PDF jusqu'à 20 000 signes. Un trousseau fermé demande de rouvrir la session.
 
+## ADR-042 : un vrai bac par programme Windows, avec Wine plutôt que Bottles
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+- **Wine de Flathub, pas Bottles.** La spec cite Bottles. Il range tous ses environnements dans un même bac : un programme y lit ceux des autres par `Z:\`, ce que CMP-002 interdit. `org.winehq.Wine` contient tout et ne télécharge rien ensuite.
+- **`flatpak run --sandbox`** retire tous les droits de Wine, même son dossier de données. ABIB rend le bac du programme, l'installateur en lecture, et le dossier choisi.
+- **Fermés d'origine** : internet, son et micro. Un interrupteur chacun.
+- **Wayland seul.** Avec X11, un programme lirait le clavier des autres. Certains vieux programmes s'afficheront mal.
+- **La base ne promet rien** (CMP-004). « Marche » exige une date et une version de Wine, un essai du dépôt le contrôle. Aucun programme n'est encore dans ce cas.
+- **Limites dites** : un installateur en plusieurs fichiers demande de montrer son dossier. Une faille du noyau traverse le bac.
+
 ## Gabarit
 
 ```text

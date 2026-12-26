@@ -40,9 +40,9 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 ## C. Applications Windows (CMP, lot 5)
 
-- [ ] **C1.** Ouvrir un `.exe` ou un `.msi` ne lance rien. `composants/abib-reglages` a déjà un écran `etranger` pour les paquets étrangers : l'étendre. Dire ce que c'est, l'équivalent libre, la version Linux, sinon l'essai avec Bottles en Flatpak.
-- [ ] **C2.** Un environnement par programme, sans dossier personnel, sauf dossier choisi. `Z:\` ne montre rien d'autre (CMP-S2).
-- [ ] **C3.** Une base datée en données dans le dépôt. Sans essai connu : « non testé ». Dire que Wine ne protège pas. Annoncer Office récent et les jeux à anti-triche comme non fonctionnels.
+- [x] **C1.** Ouvrir un `.exe` ou un `.msi` ne lance rien. `composants/abib-reglages` a déjà un écran `etranger` pour les paquets étrangers : l'étendre. Dire ce que c'est, l'équivalent libre, la version Linux, sinon l'essai avec Bottles en Flatpak.
+- [x] **C2.** Un environnement par programme, sans dossier personnel, sauf dossier choisi. `Z:\` ne montre rien d'autre (CMP-S2).
+- [x] **C3.** Une base datée en données dans le dépôt. Sans essai connu : « non testé ». Dire que Wine ne protège pas. Annoncer Office récent et les jeux à anti-triche comme non fonctionnels.
 
 ## D. Claviers et saisie (SAI)
 

@@ -1,0 +1,17 @@
+{
+  "releve": "2026-12-26",
+  "connus": [
+    {"mots": ["officesetup", "microsoft office", "office365", "office 365", "winword", "msoffice"], "nom": "Microsoft Office", "etat": "ne-marche-pas", "raison": "office", "libre": ["LibreOffice", "org.libreoffice.LibreOffice"]},
+    {"mots": ["valorant", "riotclient", "riot client"], "nom": "Valorant", "etat": "ne-marche-pas", "raison": "anti-triche"},
+    {"mots": ["leagueoflegends", "league of legends"], "nom": "League of Legends", "etat": "ne-marche-pas", "raison": "anti-triche"},
+    {"mots": ["fortnite", "epicinstaller", "epicgameslauncher"], "nom": "Fortnite", "etat": "ne-marche-pas", "raison": "anti-triche"},
+    {"mots": ["rainbowsix", "rainbow six"], "nom": "Rainbow Six Siege", "etat": "ne-marche-pas", "raison": "anti-triche"},
+    {"mots": ["battlefield"], "nom": "Battlefield", "etat": "ne-marche-pas", "raison": "anti-triche"},
+    {"mots": ["callofduty", "call of duty"], "nom": "Call of Duty", "etat": "ne-marche-pas", "raison": "anti-triche"},
+    {"mots": ["faceit"], "nom": "FACEIT", "etat": "ne-marche-pas", "raison": "anti-triche"},
+    {"mots": ["photoshop"], "nom": "Photoshop", "etat": "non-teste", "libre": ["Krita", "org.kde.krita"]},
+    {"mots": ["illustrator"], "nom": "Illustrator", "etat": "non-teste", "libre": ["Inkscape", "org.inkscape.Inkscape"]},
+    {"mots": ["premiere_pro", "premiere pro"], "nom": "Premiere Pro", "etat": "non-teste", "libre": ["Kdenlive", "org.kde.kdenlive"]},
+    {"mots": ["paint.net", "paintdotnet"], "nom": "Paint.NET", "etat": "non-teste", "libre": ["GIMP", "org.gimp.GIMP"]}
+  ]
+}

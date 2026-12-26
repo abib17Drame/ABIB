@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! « Applications et accès » : ce qui est ouvert, ce qui est installé, et la fiche de chacune (APP, ISO, MIG-005).
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::PathBuf;
 
 use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Dire, Geste, Page, Suite};
 
 use crate::flatpak::{self, Application, Ouverte};
 use crate::reglages::Message;
+use crate::windows::{self, Windows};
 
 abib_textes::textes!("applications");
 
@@ -46,6 +47,7 @@ pub(crate) enum Quoi {
     Renoncer,
     Retour,
     Boutique(String),
+    Windows(windows::Quoi),
 }
 
 #[derive(Clone, Debug)]
@@ -69,8 +71,9 @@ pub(crate) struct Applis {
     lues: Option<Vec<Application>>,
     noms: BTreeMap<String, String>,
     fiche: Option<String>,
-    /// Un fichier fait pour un autre système : son nom.
-    etranger: Option<String>,
+    /// Un fichier fait pour un autre système.
+    etranger: Option<PathBuf>,
+    windows: Windows,
     demande: Demande,
     attend: bool,
     mot: String,
@@ -109,24 +112,27 @@ fn travailler(voix: &Dire<Message>, faire: impl FnOnce() -> Reponse + Send + 'st
 impl Applis {
     pub(crate) fn nouvelles(etranger: Option<&str>) -> Self {
         let anglais = abib_textes::Langue::du_systeme() == abib_textes::Langue::Anglais;
-        let nom = |chemin: &str| Path::new(chemin).file_name().map(|n| n.to_string_lossy().into_owned());
         Self {
             noms: crate::machine::applications(anglais),
-            etranger: etranger.and_then(nom),
+            etranger: etranger.and_then(|c| std::path::absolute(c).ok()),
             ..Self::default()
         }
     }
 
     pub(crate) fn lire(voix: &Dire<Message>) {
         let voix = voix.clone();
+        Windows::lire(&voix);
         std::thread::spawn(move || voix.dire(Message::Applis(Reponse::Lues(flatpak::lire()))));
     }
 
     pub(crate) fn occupe(&self) -> bool {
-        self.fiche.is_some() || self.etranger.is_some()
+        self.fiche.is_some() || self.etranger.is_some() || self.windows.occupe()
     }
 
     pub(crate) fn lieu(&self) -> usize {
+        if self.windows.occupe() {
+            return 5;
+        }
         match (&self.etranger, &self.fiche, self.demande) {
             (Some(_), ..) => 1,
             (_, None, _) => 0,
@@ -137,7 +143,11 @@ impl Applis {
     }
 
     pub(crate) fn annonce(&self) -> &str {
-        &self.mot
+        if self.mot.is_empty() { self.windows.annonce() } else { &self.mot }
+    }
+
+    pub(crate) fn windows(&mut self, reponse: windows::Reponse) {
+        self.windows.recevoir(reponse);
     }
 
     fn nom(&self, id: &str) -> String {
@@ -164,6 +174,7 @@ impl Applis {
         if vide {
             page.note(&dire("ouvertes-aucune"));
         }
+        page.dans(Quoi::Windows, |p| self.windows.liste(p));
         page.section(&dire("installees"));
         match &self.lues {
             None => page.progres(None, &dire("lecture")),
@@ -190,8 +201,15 @@ impl Applis {
     }
 
     pub(crate) fn page(&self, page: &mut Page<Quoi>, ouvertes: &[Ouverte]) {
-        if let Some(nom) = &self.etranger {
-            return page_etrangere(page, nom);
+        if self.windows.occupe() {
+            return page.dans(Quoi::Windows, |p| self.windows.page(p));
+        }
+        if let Some(fichier) = &self.etranger {
+            let nom = fichier.file_name().unwrap_or_default().to_string_lossy();
+            if windows::est(&nom) {
+                return page.dans(Quoi::Windows, |p| self.windows.fichier(p, &nom, equivalent(&nom)));
+            }
+            return page_etrangere(page, &nom);
         }
         let Some(id) = &self.fiche else { return };
         let t = textes();
@@ -272,6 +290,17 @@ impl Applis {
         ouvertes: &[Ouverte],
         voix: &Dire<Message>,
     ) -> Suite<Quoi> {
+        if let Quoi::Windows(quoi) = quoi {
+            // Quitter le fichier ouvert, ou le bac d'un programme : la liste revient.
+            if quoi == windows::Quoi::Retour && !self.windows.occupe() {
+                self.etranger = None;
+            }
+            let suite = self.windows.geste(quoi, geste, self.etranger.as_deref(), voix);
+            if self.windows.occupe() {
+                self.etranger = None;
+            }
+            return suite.vers(Quoi::Windows);
+        }
         if !matches!(geste, Geste::Toucher) {
             return Suite::Rien;
         }

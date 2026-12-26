@@ -139,6 +139,7 @@ pub(crate) enum Message {
     Copies(copies::Reponse),
     Reprise(reprise::Reponse),
     Applis(applis::Reponse),
+    Windows(crate::windows::Reponse),
     Connexions(connexions::Reponse),
     Comptes(comptes::Reponse),
     Cles(cles::Reponse),
@@ -1204,6 +1205,7 @@ impl Fenetre for Reglages {
                 return self.connexions.recevoir(reponse).vers(Quoi::Connexions);
             }
             Message::Applis(reponse) => self.applis.recevoir(reponse),
+            Message::Windows(reponse) => self.applis.windows(reponse),
             Message::Reprise(reponse) => {
                 return self.reprise.recevoir(reponse, &self.voix).vers(Quoi::Reprise);
             }

@@ -366,7 +366,7 @@ impl EnLigne {
                 }
             }
             (Quoi::Document, Geste::Toucher) => self.lancer(voix, || {
-                vec![match trousseau::choisir_un_fichier(&dire("document-choisir")) {
+                vec![match trousseau::choisir(&dire("document-choisir"), false) {
                     Ok(Some(chemin)) => {
                         lire_document(&chemin).map_or_else(Reponse::Rate, |lu| Reponse::Document(Some(lu)))
                     }

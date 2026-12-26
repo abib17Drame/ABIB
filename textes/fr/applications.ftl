@@ -238,7 +238,7 @@ etranger-deb = Ce paquet est fait pour Debian et Ubuntu. ABIB ne l'installe pas�
 etranger-rpm = Ce paquet change le système lui-même. ABIB ne l'installe pas : chaque version est testée entière.
 
 # Explication. 200.
-etranger-exe = Ce programme est fait pour Windows. Certains marchent avec Bottles, à prendre dans la boutique. Aucun n'est garanti.
+etranger-exe = Ce fichier n'est pas reconnu. ABIB ne l'ouvre pas.
 
 # Explication. 200.
 etranger-apk = Cette application est faite pour les téléphones Android. ABIB ne sait pas l'ouvrir.
