@@ -76,7 +76,8 @@ fn fil_009_la_part_choisie_est_tenue() {
     let texte = |c: &str| c.repeat(4096);
     let ids: Vec<String> = ["a", "b", "c", "d"].map(|c| lieu.enregistrer(&texte(c))).to_vec();
     rustix::fs::sync();
-    let prise = crate::place::total(&lieu.depot.tous().unwrap()).unwrap();
+    let (points, documents) = lieu.depot.tous().unwrap();
+    let prise = crate::place::total(&points, &documents).unwrap();
     assert_eq!(prise, 4 * 4096);
     // La moitié d'un disque de quatre blocs.
     lieu.depot.base.noter("part", "50").unwrap();
@@ -84,6 +85,64 @@ fn fil_009_la_part_choisie_est_tenue() {
     let restent: BTreeSet<String> = lieu.depot.base.tous().unwrap().into_iter().map(|p| p.id).collect();
     assert_eq!(restent, BTreeSet::from([ids[0].clone(), ids[3].clone()]));
     assert_eq!(lieu.depot.plafonner(4 * 4096).unwrap(), 0);
+}
+
+/// Un lien dur tient ici lieu de clone : les deux noms ont les mêmes blocs, comme sur Btrfs.
+#[test]
+fn fil_009_un_document_encore_la_ne_chasse_pas_l_histoire() {
+    let mut lieu = Lieu::nouveau();
+    let photo = lieu.racine.join("Documents/photo.jpg");
+    fs::write(&photo, vec![7; 40 * 4096]).unwrap();
+    let id = lieu.depot.capturer(&photo).unwrap().unwrap().id;
+    fs::remove_file(&photo).unwrap();
+    fs::hard_link(lieu.depot.du_point(&id), &photo).unwrap();
+    for c in ["a", "b", "c", "d"] {
+        lieu.enregistrer(&c.repeat(4096));
+    }
+    rustix::fs::sync();
+    let (points, documents) = lieu.depot.tous().unwrap();
+    assert_eq!(crate::place::total(&points, &documents).unwrap(), 4 * 4096);
+    // Trente blocs permis : la photo en compte quarante, mais n'en coûte aucun.
+    assert_eq!(lieu.depot.plafonner(300 * 4096).unwrap(), 0);
+    // Effacée, elle ne vit plus que dans le Fil : elle compte.
+    fs::remove_file(&photo).unwrap();
+    assert!(lieu.depot.plafonner(300 * 4096).unwrap() > 0);
+}
+
+/// Un fichier déposé par-dessus avec sa vieille date et la même taille (mv, archive) est un autre contenu.
+#[test]
+fn fil_001_un_fichier_pose_par_dessus_avec_sa_vieille_date_se_garde() {
+    let mut lieu = Lieu::nouveau();
+    HEURE.with(|h| h.store(vraie() - 60 * SECONDE, Ordering::Relaxed));
+    fs::write(&lieu.document, "AAAA").unwrap();
+    let vieux = std::time::SystemTime::now() - Duration::from_secs(90 * 86400);
+    let dater =
+        |c: &std::path::Path| File::options().write(true).open(c).unwrap().set_modified(vieux).unwrap();
+    dater(&lieu.document);
+    lieu.depot.capturer(&lieu.document).unwrap().unwrap();
+    assert!(lieu.depot.capturer(&lieu.document).unwrap().is_none(), "rien n'a changé");
+    let autre = lieu.racine.join("autre");
+    fs::write(&autre, "BBBB").unwrap();
+    dater(&autre);
+    fs::rename(&autre, &lieu.document).unwrap();
+    assert!(lieu.depot.capturer(&lieu.document).unwrap().is_some());
+    assert!(lieu.contenus().contains(&"BBBB".to_owned()));
+}
+
+/// Le courant coupé juste après l'échange : le vieux contenu, déjà gardé, ne traîne pas. Un travail inconnu se montre.
+#[test]
+fn fil_011_une_restauration_coupee_s_acheve_au_demarrage() {
+    let mut lieu = Lieu::nouveau();
+    let (un, deux) = (lieu.enregistrer("un"), lieu.enregistrer("deux"));
+    let dossier = lieu.racine.join("Documents");
+    let noms = || fs::read_dir(&dossier).unwrap().count();
+    for (marque, contenu, restent) in [("X1", "deux", 1), ("X2", "un travail neuf", 2)] {
+        lieu.depot.base.noter("restauration", &format!("{marque} {un} {deux}")).unwrap();
+        fs::write(dossier.join(format!(".abib-{marque}")), contenu).unwrap();
+        lieu.depot = Depot::ouvrir(lieu.racine.join("fil"), copier, heure).unwrap();
+        assert_eq!(noms(), restent, "{contenu}");
+    }
+    assert_eq!(fs::read_to_string(dossier.join("X2 Mémoire.odt")).unwrap(), "un travail neuf");
 }
 
 /// Ce qui change pendant une pause se lit à la reprise, sans attendre un nouvel enregistrement.

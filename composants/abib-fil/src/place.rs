@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! La place vraiment prise par les points. Deux états d'un même fichier partagent leurs blocs : un bloc partagé ne
-//! compte qu'une fois (FIL-009).
+//! compte qu'une fois, et un bloc encore dans le document ne coûte rien (FIL-009).
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 
 const BLOC: u64 = 4096;
@@ -24,6 +25,28 @@ pub(crate) struct Occupe {
 }
 
 impl Occupe {
+    /// Part de ce que les documents occupent déjà : l'oublier effacerait l'histoire pour des blocs qui ne partiraient
+    /// pas.
+    fn autour(vivants: &[Etendue]) -> Self {
+        let mut occupe = Self::default();
+        vivants.iter().for_each(|e| occupe.ajouter(&Etendue { a_part: 0, ..e.clone() }));
+        occupe.octets = 0;
+        occupe
+    }
+
+    /// Ce que cette étendue ajouterait.
+    fn cout(&self, etendue: &Etendue) -> u64 {
+        let mut blocs = 0;
+        for &(debut, fin) in &etendue.bandes {
+            let avant = self.bandes.range(..=debut).next_back();
+            let suite = self.bandes.range((Bound::Excluded(debut), Bound::Excluded(fin)));
+            let deja: u64 =
+                avant.into_iter().chain(suite).map(|(d, f)| fin.min(*f).saturating_sub(debut.max(*d))).sum();
+            blocs += (fin - debut) - deja;
+        }
+        blocs * BLOC + etendue.a_part
+    }
+
     pub(crate) fn ajouter(&mut self, etendue: &Etendue) {
         self.octets += etendue.a_part;
         for &(mut debut, mut fin) in &etendue.bandes {
@@ -64,16 +87,17 @@ fn lire(dit: &str) -> HashMap<PathBuf, Etendue> {
     lues
 }
 
+fn demander(lot: &[PathBuf]) -> io::Result<HashMap<PathBuf, Etendue>> {
+    let mut filefrag = std::process::Command::new("/usr/sbin/filefrag");
+    let sortie = filefrag.env("LC_ALL", "C").args(["-v", "-b4096"]).args(lot).output()?;
+    Ok(lire(&String::from_utf8_lossy(&sortie.stdout)))
+}
+
 /// Sans ouvrir le contenu : le noyau dit seulement où il est.
 pub(crate) fn mesurer(points: &[PathBuf]) -> io::Result<HashMap<PathBuf, Etendue>> {
     let mut lues = HashMap::new();
     for lot in points.chunks(500) {
-        let sortie = std::process::Command::new("/usr/sbin/filefrag")
-            .env("LC_ALL", "C")
-            .args(["-v", "-b4096"])
-            .args(lot)
-            .output()?;
-        lues.extend(lire(&String::from_utf8_lossy(&sortie.stdout)));
+        lues.extend(demander(lot)?);
     }
     // Un fichier vide n'a pas de morceau, mais il est nommé. Un point non lu fausserait le compte : on le dit.
     if points.iter().any(|p| !lues.contains_key(p) && p.exists()) {
@@ -82,32 +106,46 @@ pub(crate) fn mesurer(points: &[PathBuf]) -> io::Result<HashMap<PathBuf, Etendue
     Ok(lues)
 }
 
-/// Octets pris par ces fichiers, ensemble.
-pub(crate) fn total(points: &[PathBuf]) -> io::Result<u64> {
-    let mut occupe = Occupe::default();
+/// Les documents d'aujourd'hui. Un fichier effacé ou renommé pendant la mesure n'arrête rien.
+pub(crate) fn vivants(documents: &[PathBuf]) -> io::Result<Vec<Etendue>> {
+    let mut lues = Vec::new();
+    for lot in documents.chunks(500) {
+        lues.extend(demander(lot)?.into_values());
+    }
+    Ok(lues)
+}
+
+/// Octets que ces points prennent en plus des documents.
+pub(crate) fn total(points: &[PathBuf], documents: &[PathBuf]) -> io::Result<u64> {
+    let mut occupe = Occupe::autour(&vivants(documents)?);
     mesurer(points)?.values().for_each(|e| occupe.ajouter(e));
     Ok(occupe.octets)
 }
 
 /// Les points à rendre pour tenir sous `plafond`. `ordre` : le premier à partir en tête. Les `proteges` restent, et
-/// comptent d'abord.
+/// comptent d'abord. Un point qui ne rendrait aucun bloc reste aussi : l'effacer ne servirait à rien.
 pub(crate) fn de_trop<'a>(
     ordre: &'a [PathBuf],
     proteges: &[PathBuf],
     lues: &HashMap<PathBuf, Etendue>,
+    vivants: &[Etendue],
     plafond: u64,
 ) -> HashSet<&'a Path> {
-    let mut occupe = Occupe::default();
+    let mut occupe = Occupe::autour(vivants);
     proteges.iter().filter_map(|p| lues.get(p)).for_each(|e| occupe.ajouter(e));
-    let mut gardes = ordre.len();
+    let mut plein = false;
+    let mut partent = HashSet::new();
     for point in ordre.iter().rev() {
-        occupe.ajouter(lues.get(point).unwrap_or(&Etendue::default()));
-        if occupe.octets > plafond {
-            break;
+        let Some(etendue) = lues.get(point) else { continue };
+        let cout = occupe.cout(etendue);
+        plein |= cout > 0 && occupe.octets + cout > plafond;
+        if plein && cout > 0 {
+            partent.insert(point.as_path());
+        } else {
+            occupe.ajouter(etendue);
         }
-        gardes -= 1;
     }
-    ordre.iter().take(gardes).map(PathBuf::as_path).collect()
+    partent
 }
 
 #[cfg(test)]
@@ -130,6 +168,7 @@ mod essais {
             (vec![(5, 45)], 40),
             (vec![(100, 101)], 41),
         ] {
+            assert_eq!(o.cout(&en(&bandes)), blocs * BLOC - o.octets, "{bandes:?}");
             o.ajouter(&en(&bandes));
             assert_eq!(o.octets, blocs * BLOC, "{bandes:?}");
         }
@@ -151,6 +190,21 @@ mod essais {
     }
 
     #[test]
+    fn fil_009_une_photo_jamais_changee_ne_chasse_personne() {
+        let noms: Vec<PathBuf> = ["photo", "memoire 1", "memoire 2"].map(PathBuf::from).to_vec();
+        let lues = HashMap::from([
+            (noms[0].clone(), en(&[(0, 1000)])),
+            (noms[1].clone(), en(&[(2000, 2010)])),
+            (noms[2].clone(), en(&[(2000, 2008), (3000, 3002)])),
+        ]);
+        let vivants = [en(&[(0, 1000)]), en(&[(2000, 2008), (3000, 3002)])];
+        let partent = |blocs: u64| de_trop(&noms, &[], &lues, &vivants, blocs * BLOC);
+        assert!(partent(2).is_empty());
+        // Même sans place, seul part ce qui en rend.
+        assert_eq!(partent(1), HashSet::from([noms[1].as_path()]));
+    }
+
+    #[test]
     fn les_plus_anciens_partent_et_le_protege_reste() {
         let noms: Vec<PathBuf> = ["vieux", "moyen", "neuf"].map(PathBuf::from).to_vec();
         let garde = vec![PathBuf::from("avant")];
@@ -160,7 +214,7 @@ mod essais {
             (noms[2].clone(), en(&[(0, 10), (30, 31)])),
             (garde[0].clone(), en(&[(90, 100)])),
         ]);
-        let partent = |blocs: u64| de_trop(&noms, &garde, &lues, blocs * BLOC).len();
+        let partent = |blocs: u64| de_trop(&noms, &garde, &lues, &[], blocs * BLOC).len();
         // 10 protégés, puis 11 pour le neuf, 2 de plus pour le moyen, 10 de plus pour le vieux.
         assert_eq!([33, 32, 23, 22, 21, 20, 0].map(partent), [0, 1, 1, 2, 2, 3, 3]);
     }

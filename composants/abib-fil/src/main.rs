@@ -180,7 +180,7 @@ impl Service {
     #[zbus(property)]
     fn poids(&self) -> i64 {
         let points = prendre(&self.0).depot.tous();
-        let octets = points.ok().and_then(|p| place::total(&p).ok());
+        let octets = points.ok().and_then(|(p, d)| place::total(&p, &d).ok());
         octets.and_then(|o| i64::try_from(o).ok()).unwrap_or(-1)
     }
 

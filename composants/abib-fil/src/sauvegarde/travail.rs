@@ -124,19 +124,11 @@ pub(crate) fn sauvegarder(
     }
     let liste = lieux::etat().join("exclus");
     abib_etat::ecrire(&liste, exclus.join("\n").as_bytes()).map_err(|_| "erreur-sauvegarde-place-locale")?;
-    let mut illisibles = Vec::new();
     let arguments = ["backup", ".", "--host", "abib", "--tag", etiquette, "--exclude-file"];
     let mut arguments = mots(&arguments);
     arguments.push(liste.as_os_str());
     let issue = suivi.lancer(&depot, "copie", &arguments, &maison, |_| {})?;
-    for ligne in issue.erreurs.lines() {
-        let Ok(v) = serde_json::from_str::<Value>(ligne) else { continue };
-        if illisibles.len() < 100
-            && let Some(chemin) = v.get("item").and_then(Value::as_str)
-        {
-            illisibles.push(chemin.to_owned());
-        }
-    }
+    let illisibles = domaine::illisibles(&issue.erreurs);
     let version = issue.resume.get("snapshot_id").and_then(Value::as_str).unwrap_or_default();
     // 3 : la version existe, mais des fichiers n'ont pas pu être lus.
     if !matches!(issue.code, 0 | 3) || version.is_empty() {
@@ -402,6 +394,10 @@ pub(crate) fn restaurer(
             epargner(chemins, &[])?;
             let (illisibles, _) = sauvegarder(suivi, d, "avant-restauration")?;
             epargnes = epargner(chemins, &illisibles)?;
+            // Au-delà, le noyau refuserait la commande : mieux vaut le dire et ne rien toucher.
+            if epargnes.iter().map(String::len).sum::<usize>() > 1_000_000 {
+                return Err("erreur-sauvegarde-ecraserait");
+            }
             (lieux::maison(), "if-changed")
         }
     };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Les points sur le disque : les prendre, les rendre, les oublier.
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, ErrorKind, Read};
 use std::os::fd::AsRawFd;
@@ -38,6 +38,9 @@ pub(crate) fn cloner(source: &File, but: &File) -> io::Result<()> {
         issue => Ok(issue?),
     }
 }
+
+/// Une restauration commencée : le nom du provisoire, le point voulu, le point d'avant.
+const EN_COURS: &str = "restauration";
 
 #[derive(Debug)]
 pub(crate) enum Echec {
@@ -196,6 +199,7 @@ impl Depot {
             retires: Vec::new(),
         };
         depot.verifier()?;
+        depot.achever()?;
         Ok(depot)
     }
 
@@ -209,7 +213,7 @@ impl Depot {
 
     /// Après une coupure : un point sans ses octets n'est pas un point, un clone sans ligne ne sert à rien.
     fn verifier(&self) -> Result<(), Echec> {
-        let mut connus = std::collections::BTreeSet::new();
+        let mut connus = BTreeSet::new();
         for p in self.base.tous()? {
             let bon =
                 fs::metadata(self.du_point(&p.id)).is_ok_and(|m| i64::try_from(m.len()) == Ok(p.taille));
@@ -285,7 +289,13 @@ impl Depot {
             && i64::try_from(etat.len()) == Ok(d.taille)
             && etat.mtime() * SECONDE + etat.mtime_nsec() / 1000 < d.instant
         {
-            return Ok(None);
+            // Une archive ou un déplacement pose un autre fichier avec sa vieille date. Seule l'heure du changement,
+            // que personne ne choisit, le trahit : alors le contenu décide.
+            let touche = etat.ctime() * SECONDE + etat.ctime_nsec() / 1000 >= d.instant;
+            let ici = PathBuf::from(format!("/proc/self/fd/{}", source.as_raw_fd()));
+            if !touche || identiques(&ici, &self.du_point(&d.id)).unwrap_or(false) {
+                return Ok(None);
+            }
         }
         let point = self.prendre(&source, etat.len(), fichier, false)?;
         // Le neuf est confirmé avant que l'ancien parte.
@@ -343,17 +353,66 @@ impl Depot {
         Ok((point, chemin))
     }
 
+    /// Une restauration coupée laisse un fichier caché à côté du document. Ce que l'on a déjà en point s'enlève ; le
+    /// reste est un travail, et se montre.
+    fn achever(&self) -> Result<(), Echec> {
+        let note = self.base.note(EN_COURS)?.unwrap_or_default();
+        let mots: Vec<&str> = note.split(' ').collect();
+        let [marque, voulu, avant] = mots.as_slice() else { return Ok(()) };
+        if let Ok((_, chemin)) = self.trouver(voulu) {
+            let provisoire = chemin.with_file_name(format!(".abib-{marque}"));
+            if let Ok(etat) = fs::symlink_metadata(&provisoire) {
+                if !etat.is_file() || !libre(&etat) {
+                    return Ok(());
+                }
+                let connu = [voulu, avant]
+                    .into_iter()
+                    .any(|p| identiques(&provisoire, &self.du_point(p)).unwrap_or(false));
+                if connu {
+                    fs::remove_file(&provisoire)?;
+                } else {
+                    self.montrer(marque, &provisoire, &chemin)?;
+                }
+            }
+        }
+        Ok(self.base.noter(EN_COURS, "")?)
+    }
+
+    /// Un travail caché prend un nom visible, à côté du document.
+    fn montrer(&self, id: &str, provisoire: &Path, chemin: &Path) -> Result<(), Echec> {
+        let nom = chemin.file_name().unwrap_or_default().to_string_lossy();
+        let but = chemin.with_file_name(format!("{id} {nom}"));
+        Ok(renameat_with(CWD, provisoire, CWD, &but, RenameFlags::NOREPLACE).map_err(io::Error::from)?)
+    }
+
     /// Remplace le fichier par un état passé. L'état actuel devient un point protégé un jour. Rend ce point.
     pub(crate) fn restaurer(&mut self, id: &str) -> Result<Option<Point>, Echec> {
         self.relever()?;
         let (point, chemin) = self.trouver(id)?;
-        let provisoire = chemin.with_file_name(format!(".abib-{}", ulid(self.maintenant())?));
-        let Ok(actuel) = File::open(&chemin) else {
-            self.poser(&point, &provisoire)?;
+        let marque = ulid(self.maintenant())?;
+        let provisoire = chemin.with_file_name(format!(".abib-{marque}"));
+        let issue = self.remplacer(&point, &chemin, &provisoire, &marque);
+        if fs::symlink_metadata(&provisoire).is_err() {
+            self.base.noter(EN_COURS, "")?;
+        }
+        issue
+    }
+
+    fn remplacer(
+        &mut self,
+        point: &Point,
+        chemin: &Path,
+        provisoire: &Path,
+        marque: &str,
+    ) -> Result<Option<Point>, Echec> {
+        let id = &point.id;
+        let Ok(actuel) = File::open(chemin) else {
+            self.base.noter(EN_COURS, &format!("{marque} {id} {id}"))?;
+            self.poser(point, provisoire)?;
             // Effacé depuis : s'il est revenu entre-temps, on n'écrase rien.
-            let issue = renameat_with(CWD, &provisoire, CWD, &chemin, RenameFlags::NOREPLACE);
+            let issue = renameat_with(CWD, provisoire, CWD, chemin, RenameFlags::NOREPLACE);
             if let Err(e) = issue {
-                fs::remove_file(&provisoire)?;
+                fs::remove_file(provisoire)?;
                 return Err(io::Error::from(e).into());
             }
             return Ok(None);
@@ -364,25 +423,25 @@ impl Depot {
         }
         let doute = frais(&etat, SystemTime::now());
         let avant = self.prendre(&actuel, etat.len(), point.fichier, true)?;
-        let pose = self.poser(&point, &provisoire).and_then(|()| {
-            fs::set_permissions(&provisoire, etat.permissions())?;
+        self.base.noter(EN_COURS, &format!("{marque} {id} {}", avant.id))?;
+        let pose = self.poser(point, provisoire).and_then(|()| {
+            fs::set_permissions(provisoire, etat.permissions())?;
             // Une seule opération : personne ne voit jamais le document absent ou tronqué (FIL-011).
-            Ok(renameat_with(CWD, &provisoire, CWD, &chemin, RenameFlags::EXCHANGE)
-                .map_err(io::Error::from)?)
+            Ok(renameat_with(CWD, provisoire, CWD, chemin, RenameFlags::EXCHANGE).map_err(io::Error::from)?)
         });
         if let Err(e) = pose {
-            let _ = fs::remove_file(&provisoire);
+            let _ = fs::remove_file(provisoire);
             return Err(e);
         }
         // L'ancien fichier est maintenant à la place du provisoire. Une écriture arrivée entre-temps y est.
-        match self.recueillir(&provisoire, &etat, doute, &avant) {
+        match self.recueillir(provisoire, &etat, doute, &avant) {
             Ok(retire) => self.retires.push(retire),
             Err(e) => {
-                self.defaire(&point, &provisoire, &chemin)?;
+                self.defaire(point, provisoire, chemin)?;
                 return Err(e);
             }
         }
-        fs::remove_file(&provisoire)?;
+        fs::remove_file(provisoire)?;
         if let Some(dossier) = chemin.parent() {
             File::open(dossier)?.sync_all()?;
         }
@@ -442,9 +501,7 @@ impl Depot {
         if identiques(provisoire, &self.du_point(&point.id))? {
             fs::remove_file(provisoire)?;
         } else {
-            let nom = chemin.file_name().unwrap_or_default().to_string_lossy();
-            let but = chemin.with_file_name(format!("{} {nom}", point.id));
-            renameat_with(CWD, provisoire, CWD, &but, RenameFlags::NOREPLACE).map_err(io::Error::from)?;
+            self.montrer(&point.id, provisoire, chemin)?;
         }
         Ok(())
     }
@@ -515,16 +572,24 @@ impl Depot {
         domaine::ordre_de_sacrifice(&mut ordre, maintenant);
         let chemins: Vec<_> = ordre.iter().map(|p| self.du_point(&p.id)).collect();
         let lues = place::mesurer(&[chemins.as_slice(), &proteges].concat())?;
+        let vivants = place::vivants(&self.tous()?.1)?;
         let plafond = disque.saturating_mul(u64::from(self.part()?)) / 100;
-        let partent = place::de_trop(&chemins, &proteges, &lues, plafond);
+        let partent = place::de_trop(&chemins, &proteges, &lues, &vivants, plafond);
         for p in ordre.iter().filter(|p| partent.contains(self.du_point(&p.id).as_path())) {
             self.effacer(&p.id)?;
         }
         Ok(partent.len())
     }
 
-    /// Les fichiers des points : leur mesure se fait sans tenir le verrou.
-    pub(crate) fn tous(&self) -> Result<Vec<PathBuf>, Echec> {
-        Ok(self.base.tous()?.iter().map(|p| self.du_point(&p.id)).collect())
+    /// Les fichiers des points, puis les documents dont ils viennent : leur mesure se fait sans tenir le verrou.
+    pub(crate) fn tous(&self) -> Result<(Vec<PathBuf>, Vec<PathBuf>), Echec> {
+        let points = self.base.tous()?;
+        let fichiers: BTreeSet<i64> = points.iter().map(|p| p.fichier).collect();
+        let mut documents = Vec::new();
+        for fichier in fichiers {
+            let chemin = self.base.chemin(fichier)?;
+            documents.extend(chemin.filter(|c| fs::symlink_metadata(c).is_ok_and(|m| m.is_file())));
+        }
+        Ok((points.iter().map(|p| self.du_point(&p.id)).collect(), documents))
     }
 }

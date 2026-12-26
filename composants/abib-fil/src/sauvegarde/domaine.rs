@@ -123,7 +123,8 @@ impl Destination {
         self.terminee = maintenant;
         self.essai = maintenant;
         self.inachevee = false;
-        self.illisibles = illisibles;
+        // Cent suffisent pour prévenir.
+        self.illisibles = illisibles.into_iter().take(100).collect();
         // Une copie de plus ne répare rien : seule une relecture complète et saine efface l'alerte (SAU-S2).
         if self.abimes.is_empty() {
             self.echecs = 0;
@@ -327,6 +328,12 @@ pub(crate) fn traduire(texte: &str, code: i32) -> &'static str {
     }
 }
 
+/// Les fichiers que restic n'a pas pu lire. Tous, sans borne : ce qui manque ici, « Remplacer » l'écraserait (SAU-008).
+pub(crate) fn illisibles(erreurs: &str) -> Vec<String> {
+    let lignes = erreurs.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
+    lignes.filter_map(|v| Some(v.get("item")?.as_str()?.to_owned())).collect()
+}
+
 /// Ce que restic déclare abîmé ou absent : « pack <empreinte> … [blob <empreinte>: … ».
 /// Un paquet mêle des centaines de fichiers. Les morceaux, quand ils sont nommés, disent lesquels.
 pub(crate) fn abimes(texte: &str) -> Vec<(String, Vec<String>)> {
@@ -427,6 +434,15 @@ mod essais {
             "U".into(),
             0,
         )
+    }
+
+    #[test]
+    fn sau_008_aucun_fichier_illisible_n_est_oublie() {
+        let dit: String = (0..150)
+            .map(|n| format!("{{\"message_type\":\"error\",\"item\":\"/home/awa/{n}.odt\"}}\npas du json\n"))
+            .collect();
+        let lus = illisibles(&dit);
+        assert_eq!((lus.len(), lus.last().map(String::as_str)), (150, Some("/home/awa/149.odt")));
     }
 
     #[test]
