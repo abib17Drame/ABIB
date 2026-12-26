@@ -74,9 +74,16 @@ def travailler(point, hasard):
     with open(point / "reserve", "wb") as f:
         os.posix_fallocate(f.fileno(), 0, RESERVE_MO << 20)
         os.fsync(f.fileno())
-    n = 0
+    n, avant_terme = 0, None
     while occupation(point) < PLEIN:
-        (lest / f"{n}").write_bytes(hasard.randbytes(8 << 20 if occupation(point) < PLEIN - 0.02 else 1 << 20))
+        try:
+            (lest / f"{n}").write_bytes(hasard.randbytes(8 << 20 if occupation(point) < PLEIN - 0.02 else 1 << 20))
+        except OSError as e:
+            if e.errno != errno.ENOSPC:
+                raise
+            # Btrfs peut refuser alors que `statvfs` annonce encore de la place : on le note, et on continue plein.
+            avant_terme = round(occupation(point), 4)
+            break
         n += 1
     os.sync()
     attendus, refus, faits = {}, 0, 0
@@ -101,7 +108,7 @@ def travailler(point, hasard):
             continue
         attendus[faits] = (nom, hashlib.sha256(contenu).hexdigest())
         faire("dmsetup", "message", "f4", "0", "mark", f"fait-{faits}")
-    return attendus, refus, faits
+    return attendus, refus, avant_terme
 
 
 def journal(chemin):
@@ -212,7 +219,7 @@ def main(coupures, graine):
     try:
         faire("mkfs.btrfs", "-q", "-L", "abib-essai", "/dev/mapper/f4")
         faire("mount", "-t", "btrfs", "-o", "noatime,compress=zstd:1", "/dev/mapper/f4", point)
-        attendus, refus, faits = travailler(point, hasard)
+        attendus, refus, avant_terme = travailler(point, hasard)
         plein = occupation(point)
         faire("umount", point)
     finally:
@@ -223,7 +230,7 @@ def main(coupures, graine):
     entrees = list(journal(notes))
     premiere = next(i for i, e in enumerate(entrees) if e[4].startswith("fait-"))
     instants = sorted(hasard.sample(range(premiere, len(entrees)), min(coupures, len(entrees) - premiere)))
-    r = {"noyau": os.uname().release, "graine": graine, "disque Mo": TAILLE_MO, "occupé": round(plein, 4), "écritures": len(entrees),
+    r = {"noyau": os.uname().release, "graine": graine, "disque Mo": TAILLE_MO, "occupé": round(plein, 4), "refus avant 97 %, à": avant_terme, "écritures": len(entrees),
          "documents confirmés": len(attendus), "refus propres, disque plein": refus, "coupures": len(instants)}
     print(json.dumps(r, ensure_ascii=False), flush=True)
     lecture, cible = os.open(notes, os.O_RDONLY), os.open(base, os.O_RDWR)
