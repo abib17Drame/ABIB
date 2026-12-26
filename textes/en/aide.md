@@ -198,6 +198,15 @@ Check the Caps Lock light first, then the keyboard layout.
 
 Before typing a password, write it once in a visible field.
 
+## cle-execution : A program does not start from my USB stick
+This is on purpose. No program starts by itself from a stick or a card, and a double click does not start it.
+
+1. Copy the file to your home folder if you know where it comes from.
+2. Better, look for the application in the Store.
+3. Open photos and documents as usual.
+
+This protection lowers the risk without removing it. A program already here, such as Python, can still read a script on the stick.
+
 ## venir : I come from Windows or macOS
 Before you install, note five things and back up your documents. Afterwards, the old disk is read without being changed.
 

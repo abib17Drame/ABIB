@@ -198,6 +198,15 @@ Regarde d'abord le voyant de Verr. maj., puis la disposition du clavier.
 
 Avant de taper un mot de passe, écris-le une fois dans un champ visible.
 
+## cle-execution : Un programme ne se lance pas depuis ma clé
+C'est voulu. Aucun programme ne part tout seul d'une clé ou d'une carte, et un double-clic ne le lance pas.
+
+1. Copie le fichier dans ton dossier personnel si tu en connais l'origine.
+2. Cherche plutôt l'application dans la Boutique.
+3. Ouvre les photos et les documents comme d'habitude.
+
+Cette protection réduit le risque sans l'annuler. Un programme déjà présent, comme Python, peut encore lire un script de la clé.
+
 ## venir : Je viens de Windows ou de macOS
 Avant d'installer, note cinq choses et sauvegarde tes documents. Après, l'ancien disque se lit sans être modifié.
 
