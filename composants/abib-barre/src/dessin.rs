@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! La Barre peinte. Toute valeur visuelle vient des jetons.
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use abib_jetons::{Palette, Rayon, Style};
 use cosmic::iced::advanced::svg;
@@ -12,9 +13,14 @@ use cosmic::iced::{Point, Rectangle, Size, Vector, mouse};
 use crate::affichage::Message;
 use crate::barre::{Barre, CHAMP, ETATS, LIGNE, Mode, TUILE, Zone};
 use crate::etats::{Etats, Reseau};
+use crate::pages::hachures;
 use crate::textes::TEXTES;
 use crate::trouve::Trouve;
 use crate::volets::tenir;
+
+/// La session prêtée : son dossier vit en mémoire et part avec elle.
+pub static INVITE: LazyLock<bool> =
+    LazyLock::new(|| std::env::var_os("HOME").is_some_and(|m| m == "/run/abib-invite"));
 
 pub use abib_widgets::dessin::{arrondi, charger_polices, couvert, ecrit, fondre, mesurer, px, teinte};
 
@@ -330,6 +336,11 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         cadre.fill(&arrondi(x, y, l, h, rayon), canvas::Fill::from(laque));
         let reflet = canvas::Stroke::default().with_width(1.0).with_color(teinte(p.barre_texte, 0.1));
         cadre.stroke(&arrondi(x + 0.5, y + 0.5, l - 1.0, h - 1.0, rayon), reflet);
+        // Dans la marge, sous rien d'écrit : chez l'Invité, tout est provisoire (CPT-006).
+        if *INVITE {
+            let marge = Rectangle::new(Point::new(x + 6.0, y + 4.0), Size::new(8.0, h - 8.0));
+            hachures(&mut cadre, marge, teinte(p.barre_texte, 0.7));
+        }
         let vues = self.barre.volets.each_ref().map(|v| px(v.valeur() / 100.0).clamp(0.0, 1.0));
         let volet = vues.into_iter().fold(0.0, f32::max);
         // Des couches séparées : une zone rognée collée dans un cadre passe sous ses formes.

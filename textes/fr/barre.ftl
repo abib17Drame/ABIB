@@ -349,6 +349,18 @@ page-aide = Aide et diagnostic
 page-machine = Cette machine
 
 # Un résultat de la Recherche. 40.
+page-preter = Prêter l'ordinateur
+
+# Un résultat de la Recherche. 40.
+page-ejecter = Éjecter une clé USB
+
+# Un résultat de la Recherche. 40.
+page-vpn = VPN
+
+# Lu par le lecteur d'écran, quand l'ordinateur est prêté. 60.
+voix-invite = Barre d'ABIB, session Invité
+
+# Un résultat de la Recherche. 40.
 panne-lenteur = Chercher pourquoi c'est lent
 
 # Un résultat de la Recherche. 40.

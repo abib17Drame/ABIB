@@ -13,6 +13,7 @@ use abib_textes::FluentValue;
 use chrono::Datelike;
 
 use crate::barre::{Barre, Mode, Zone};
+use crate::dessin::INVITE;
 use crate::systeme::Bascule;
 use crate::textes::TEXTES;
 use crate::volets;
@@ -68,7 +69,7 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
     let mut racine = Node::new(Role::Window);
     let focus = match barre.mode {
         Mode::Applications => {
-            racine.set_label(TEXTES.barre);
+            racine.set_label(if *INVITE { dire("voix-invite", &[]) } else { TEXTES.barre.to_owned() });
             let mut enfants = vec![CRAN];
             noeuds.push((CRAN, bouton(&dire("voix-ouvrir-recherche", &[]))));
             for place in &barre.places {

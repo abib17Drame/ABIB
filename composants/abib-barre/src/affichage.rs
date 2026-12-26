@@ -435,7 +435,10 @@ impl Bureau {
             }
             Message::Clavier(Nouvelle::Agencement(nom)) => {
                 let titre = carte::nom(&nom);
-                return self.recevoir(Recu::Phrase(titre));
+                // Un clavier virtuel n'a pas toujours de nom : une annonce vide n'apprend rien.
+                if !titre.trim().is_empty() {
+                    return self.recevoir(Recu::Phrase(titre));
+                }
             }
             Message::Clavier(Nouvelle::Tenu(pris)) => {
                 self.focus = self.focus.wrapping_add(1);

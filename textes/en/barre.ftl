@@ -349,6 +349,18 @@ page-aide = Help and diagnosis
 page-machine = This computer
 
 # Un résultat de la Recherche. 40.
+page-preter = Lend the computer
+
+# Un résultat de la Recherche. 40.
+page-ejecter = Eject a USB drive
+
+# Un résultat de la Recherche. 40.
+page-vpn = VPN
+
+# Lu par le lecteur d'écran, quand l'ordinateur est prêté. 60.
+voix-invite = ABIB Bar, Guest session
+
+# Un résultat de la Recherche. 40.
 panne-lenteur = Find out why it is slow
 
 # Un résultat de la Recherche. 40.

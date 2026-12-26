@@ -58,11 +58,7 @@ pub const PAGES: &[(&[&str], &str, &str)] = &[
          desinstaller retirer supprimer un programme programmes et fonctionnalites ajouter uninstall remove \
          autorisations permissions acces fermer figee bloquee force quit",
     ),
-    (
-        &["reseau"],
-        "page-reseau",
-        "internet wifi connexion centre reseau et partage ethernet network vpn proxy",
-    ),
+    (&["reseau"], "page-reseau", "internet wifi connexion centre reseau et partage ethernet network proxy"),
     (
         &["ecran"],
         "page-ecran",
@@ -111,6 +107,22 @@ pub const PAGES: &[(&[&str], &str, &str)] = &[
         &["machine"],
         "page-machine",
         "a propos infos systeme processeur memoire modele about this mac properties",
+    ),
+    (
+        &["comptes"],
+        "page-preter",
+        "preter l'ordinateur la machine session invite a quelqu'un ami lend guest borrow someone",
+    ),
+    (
+        &["stockage"],
+        "page-ejecter",
+        "ejecter retirer enlever debrancher demonter en toute securite une cle usb disque externe carte sd \
+         eject safely remove unplug drive stick",
+    ),
+    (
+        &["reseau"],
+        "page-vpn",
+        "vpn tunnel wireguard openvpn reseau prive virtuel virtual private network tunnelblick",
     ),
     (&["aide", "lenteur"], "panne-lenteur", "mon ordinateur est lent rame lenteur slow computer laggy"),
     (&["aide", "pas-de-son"], "panne-son", "pas de son muet n'entends plus rien no sound silent"),
@@ -310,6 +322,11 @@ mod essais {
             ("windows update", "page-versions"),
             ("mon ordinateur est lent", "panne-lenteur"),
             ("time machine", "page-stockage"),
+            ("preter", "page-preter"),
+            ("lend my computer", "page-preter"),
+            ("ejecter la cle", "page-ejecter"),
+            ("retirer en toute securite", "page-ejecter"),
+            ("vpn", "page-vpn"),
         ] {
             let trouvees = pages(tape);
             let Some((_, Trouve::Page(i))) = trouvees.first() else { panic!("{tape} : rien") };

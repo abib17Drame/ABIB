@@ -397,7 +397,7 @@ impl Bureau {
 }
 
 /// Quatre traits en biais dans la marge : c'est provisoire.
-fn hachures(cadre: &mut Frame, ou: Rectangle, encre: Color) {
+pub fn hachures(cadre: &mut Frame, ou: Rectangle, encre: Color) {
     let trait_ = Stroke::default().with_width(2.0).with_color(encre);
     let mut y = ou.y + 6.0;
     while y + 8.0 < ou.y + ou.height {

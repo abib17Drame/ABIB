@@ -594,13 +594,23 @@ async fn ecouter(bus: &Connection) -> Issue<MessageStream> {
 }
 
 /// Logind prie une session de se verrouiller. Celle d'une autre personne efface aussi : mieux vaut trop que pas assez.
-async fn verrou(bus: &Connection) -> Issue<MessageStream> {
+async fn verrou(
+    bus: &Connection,
+) -> Issue<impl StreamExt<Item = zbus::Result<zbus::Message>> + Unpin + use<>> {
     let regle = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface("org.freedesktop.login1.Session")
         .member("Lock")
         .build()?;
-    MessageStream::for_match_rule(regle, bus, None).await
+    let verrou = MessageStream::for_match_rule(regle, bus, None).await?;
+    // Avant la veille, le verrou se ferme seul, sans que logind le demande.
+    let regle = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.login1.Manager")
+        .member("PrepareForSleep")
+        .build()?;
+    let veille = MessageStream::for_match_rule(regle, bus, None).await?;
+    Ok(cosmic::iced::futures::stream::select(verrou, veille))
 }
 
 /// Tient jusqu'à la fin de la Barre. `captures` : ce que PipeWire dit du micro, de la caméra et de l'écran.
