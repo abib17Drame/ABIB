@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>ABIB, le bureau vivant</title>
+<meta name="claude:search" content="Prototype interactif du bureau ABIB, un système d'exploitation libre. Un fond en relief éclairé par un soleil qui se déplace, et une seule Barre qui se transforme en verrou, applications, recherche, historique et réglages. Aussi appelé maquette d'OS, démo d'interface, desktop prototype.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preload" href="mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="cadre">
+  <div id="scene" role="application" aria-label="ABIB">
+    <canvas id="fond" aria-hidden="true"></canvas>
+    <div id="horloge"><div class="d"></div><div class="h"></div></div>
+    <div id="place" hidden></div>
+    <div id="fenetres"></div>
+    <button id="goutte" hidden></button>
+    <nav id="barre">
+      <div class="volet" id="v-verrou"><div class="invite"></div><div class="perles"></div><input id="phrase" type="text" autocomplete="off" autocapitalize="off"></div>
+      <div class="volet" id="v-apps">
+        <div id="soufre"></div>
+        <button id="cran"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 1a7 7 0 0 0 0 14z"/><path d="M10 1h4v22h-4z"/><path class="j" d="M16 9a7 7 0 0 1 0 14z"/></svg></button>
+        <div id="apps"></div>
+        <button id="etats"></button>
+      </div>
+      <div class="volet" id="v-recherche"><div class="liste"></div><div class="champ"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M17.500 17.500L23 23"/></svg><input id="requete" autocomplete="off" autocapitalize="off" spellcheck="false"></div></div>
+      <div class="volet" id="v-fil"><div class="haut"><b class="mesure"></b><span></span><button></button></div><div class="piste"><div class="tete"></div></div></div>
+      <div class="volet" id="v-reglages"></div>
+    </nav>
+    <div id="ombre"></div>
+    <svg id="pointeur" viewBox="0 0 26 26" hidden><path d="M4 3v18l5-4.500 3.200 7 3.200-1.500-3.200-6.700h7z"/></svg>
+  </div>
+</main>
+<footer id="reglette">
+  <button class="principal" id="r-visite"></button>
+  <button id="r-soleil"></button>
+  <button id="r-lent" aria-pressed="false"></button>
+  <button id="r-reduits" aria-pressed="false"></button>
+  <button id="r-langue"></button>
+  <p id="r-note"></p>
+</footer>
+<script src="mouvement.js"></script>
+<script src="fond.js"></script>
+<script src="prototype.js"></script>
+</body>
+</html>

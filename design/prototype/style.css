@@ -1,0 +1,161 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+@font-face { font-family: "Mona Sans"; src: url(mona-sans.woff2) format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; }
+@font-face { font-family: "Mona Sans"; src: url(mona-sans-ext.woff2) format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; unicode-range: U+100-130, U+132-137, U+139-148, U+14A-151, U+154-17E, U+192, U+1E9E; }
+
+:root {
+  /* thème interpolé image par image par prototype.js */
+  --plan: #F6F9FA; --plan-2: #E7EEF0; --champ: #FFFFFF; --encre: #0C1820; --encre-2: #4C5D67; --filet: #0C182018; --bord: #FFFFFFB0;
+  --ici: #FFC800; --sur-ici: #14130A; --sort: #2F7BFF;
+  --laque: #0C151C; --laque-2: #1A2731; --laque-texte: #F2F6F8; --laque-2e: #9DB0BC;
+  --ombre: 0 2px 6px #04101A24, 0 14px 32px -8px #04101A40, 0 44px 90px -24px #04101A73;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; background: #060B10; overflow: hidden; }
+body { font: 450 15px/22px "Mona Sans", "Noto Sans", sans-serif; color: var(--encre); display: flex; flex-direction: column; -webkit-tap-highlight-color: transparent; -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: default; text-align: left; }
+[hidden] { display: none !important; }
+svg { display: block; overflow: visible; }
+.gras { font-weight: 650; } .note { font-size: 13px; line-height: 18px; color: var(--encre-2); }
+.mesure { font-variant-numeric: lining-nums; }
+:focus-visible { outline: 3px solid var(--ici); outline-offset: 2px; }
+
+#cadre { flex: 1; position: relative; overflow: hidden; min-height: 0; touch-action: none; }
+#reglette { flex: none; display: flex; gap: 6px; align-items: center; padding: 8px 12px; background: #060B10; color: #C9D6DD; overflow-x: auto; scrollbar-width: none; }
+#reglette button { flex: none; height: 34px; padding: 0 14px; border-radius: 17px; background: #17222B; font-size: 14px; font-weight: 550; white-space: nowrap; }
+#reglette button.principal { background: #FFC800; color: #14130A; font-weight: 700; }
+#reglette button[aria-pressed=true] { background: #F2F6F8; color: #0C1820; }
+#reglette p { margin-left: auto; padding-left: 16px; font-size: 13px; color: #8296A2; flex: none; }
+
+#scene { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; user-select: none; -webkit-user-select: none; background: linear-gradient(200deg, #4ABAC4, #C4ECE2); perspective: 1600px; }
+#scene > * { position: absolute; }
+#fond { left: 0; top: 0; width: 100%; height: 100%; }
+#fenetres { left: 0; top: 0; width: 0; height: 0; isolation: isolate; perspective: 1600px; }
+
+/* --- Horloge du verrou --- */
+#horloge { left: 0; top: 0; color: #fff; will-change: transform; pointer-events: none; }
+#horloge .h { display: flex; font-size: 196px; line-height: 184px; font-weight: 750; font-stretch: 100%; letter-spacing: -0.04em; }
+#horloge .h span { display: block; will-change: transform; }
+#horloge .d { font-size: 26px; line-height: 34px; font-weight: 550; margin: 0 0 6px 10px; }
+
+/* --- Fenêtres --- */
+.fenetre { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; border-radius: 18px; background: var(--plan); box-shadow: var(--ombre); will-change: transform; }
+.fenetre .dedans { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+.fenetre::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--bord); pointer-events: none; }
+.poignee { position: absolute; left: 0; right: 0; top: 0; height: 52px; z-index: 5; touch-action: none; }
+.poignee .nom { position: absolute; left: 22px; top: 15px; font-weight: 650; }
+.fermer { position: absolute; right: 12px; top: 12px; width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--encre) 9%, transparent); z-index: 6; }
+.fermer:hover { background: color-mix(in srgb, var(--encre) 20%, transparent); }
+.fermer svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.fenetre.sombre, .sombre { --encre: #fff; --encre-2: #ffffffb8; }
+
+/* Écrire */
+.page { position: absolute; inset: 52px 0 0; padding: 26px 14% 0; background: var(--champ); overflow: hidden; }
+.bloc { overflow: hidden; margin: 0 -14px; padding: 0 14px; border-radius: 10px; }
+.bloc > div { padding-bottom: 14px; }
+.bloc { font-size: 16px; line-height: 26px; }
+.bloc h1 { font-size: 40px; line-height: 44px; font-weight: 750; letter-spacing: -0.025em; padding-bottom: 6px; }
+.bloc h2 { font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -0.01em; padding-top: 6px; }
+
+/* Photos */
+.galerie { position: absolute; inset: 60px 16px 16px; }
+.photo { position: absolute; left: 0; top: 0; overflow: hidden; will-change: transform; }
+.photo canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
+.photo p { position: absolute; left: 24px; bottom: 20px; color: #fff; font-size: 26px; line-height: 30px; font-weight: 700; letter-spacing: -0.02em; text-shadow: 0 1px 16px #0008; }
+
+/* Musique */
+.musique { position: absolute; inset: 0; color: #fff; }
+.musique canvas.pochette { position: absolute; inset: 0; width: 100%; height: 100%; }
+.musique .voile { position: absolute; inset: 0; background: linear-gradient(#0000 34%, #0009 100%); }
+.musique .t { position: absolute; left: 24px; bottom: 132px; }
+.musique .t b { display: block; font-size: 30px; line-height: 34px; font-weight: 750; letter-spacing: -0.02em; }
+.onde { position: absolute; left: 24px; right: 24px; bottom: 78px; height: 44px; touch-action: none; }
+.onde i { position: absolute; bottom: 0; width: 4px; border-radius: 2px; background: #fff; transform-origin: 50% 50%; top: 0; }
+.commandes { position: absolute; left: 24px; right: 24px; bottom: 22px; display: flex; align-items: center; gap: 14px; }
+.rond { width: 44px; height: 44px; border-radius: 22px; background: #fff; color: #0C1820; display: grid; place-items: center; }
+.rond svg { width: 18px; height: 18px; fill: currentColor; }
+
+/* Web */
+.web { position: absolute; inset: 52px 0 0; background: var(--champ); display: grid; place-items: center; }
+.depot { width: 78%; height: 78%; border-radius: 26px; background: var(--plan-2); display: grid; align-content: center; justify-items: center; gap: 14px; text-align: center; position: relative; overflow: hidden; }
+.depot .niveau { position: absolute; inset: 0; background: var(--sort); transform-origin: 50% 100%; transform: scaleY(0); }
+.depot > *:not(.niveau) { position: relative; }
+.depot b { font-size: 24px; line-height: 28px; font-weight: 700; letter-spacing: -0.02em; }
+.bouton { height: 44px; padding: 0 22px; border-radius: 22px; background: var(--encre); color: var(--champ); font-weight: 650; }
+
+/* Fichiers */
+.fichiers { position: absolute; inset: 60px 14px 14px; }
+.objet { position: absolute; left: 0; top: 0; width: 132px; text-align: center; font-size: 13px; line-height: 17px; font-weight: 550; padding-top: 104px; touch-action: none; }
+.objet .forme { position: absolute; left: 24px; top: 8px; width: 84px; height: 84px; }
+.objet .nom { display: inline; padding: 2px 8px; border-radius: 8px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.objet.choisi .nom { background: var(--ici); color: var(--sur-ici); }
+
+/* --- La Barre : un seul objet, du démarrage à la fermeture --- */
+#barre { left: 0; top: 0; background: linear-gradient(#17232C, #0A1218); color: var(--laque-texte); overflow: hidden; will-change: transform, width, height; box-shadow: inset 0 1px 0 #ffffff24, inset 0 0 0 1px #ffffff12, 0 2px 6px #04101A40, 0 18px 44px -8px #04101A8C; touch-action: none; }
+#barre .volet { position: absolute; left: 50%; bottom: 0; will-change: transform, opacity; }
+#soufre { position: absolute; left: 0; top: 0; background: linear-gradient(#FFD429, #FFC000); box-shadow: 0 0 22px #FFC80059; pointer-events: none; }
+.app { position: absolute; left: 0; top: 8px; height: 48px; display: flex; align-items: center; touch-action: none; }
+.app .tuile { position: absolute; left: 4px; top: 4px; width: 40px; height: 40px; will-change: transform; }
+.app .nom { position: absolute; left: 54px; top: 13px; font-weight: 700; white-space: nowrap; color: var(--sur-ici); }
+.app i { position: absolute; left: 21px; bottom: -4px; width: 6px; height: 3px; border-radius: 2px; background: var(--laque-2e); }
+#cran { position: absolute; left: 8px; top: 8px; width: 48px; height: 48px; display: grid; place-items: center; }
+#cran svg { width: 28px; height: 28px; fill: #fff; } #cran .j { fill: var(--ici); }
+#etats { position: absolute; top: 8px; height: 48px; right: 8px; display: flex; align-items: center; gap: 12px; padding: 0 14px; font-weight: 600; border-radius: 16px; }
+#etats:hover { background: #ffffff12; }
+#etats svg { width: 19px; height: 19px; fill: currentColor; }
+
+#goutte { left: 0; top: 0; height: 52px; border-radius: 26px; background: linear-gradient(#4A8DFF, #1F68F0); color: #fff; font-weight: 650; display: flex; align-items: center; gap: 10px; padding: 0 20px 0 14px; white-space: nowrap; box-shadow: inset 0 1px 0 #ffffff4d, 0 14px 34px -8px #0A3FA8B0; }
+#goutte svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* volet verrou */
+#v-verrou { width: 340px; margin-left: -170px; height: 64px; }
+#v-verrou .invite { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 600; color: var(--laque-texte); }
+#v-verrou .perle { position: absolute; left: 0; top: 0; width: 14px; height: 14px; border-radius: 7px; background: var(--ici); }
+#phrase { position: absolute; inset: 0; width: 100%; opacity: 0; }
+
+/* volet recherche */
+#v-recherche { width: 640px; }
+#v-recherche .liste { position: relative; margin: 10px 10px 0; }
+#v-recherche .ligne { position: absolute; left: 0; right: 0; top: 0; height: 60px; display: flex; align-items: center; gap: 16px; padding: 0 16px; white-space: nowrap; }
+#v-recherche .ligne .tuile { width: 40px; height: 40px; flex: none; }
+#v-recherche .ligne .nom { flex: 1; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+#v-recherche .ligne .quoi { color: var(--laque-2e); font-size: 14px; }
+#v-recherche .ligne.vise, #v-recherche .ligne.vise .quoi { color: var(--sur-ici); }
+#v-recherche .soufre { position: absolute; left: 0; right: 0; top: 0; border-radius: 16px; background: linear-gradient(#FFD429, #FFC000); }
+#v-recherche .champ { height: 72px; display: flex; align-items: center; padding: 0 26px; gap: 14px; }
+#v-recherche .champ svg { width: 26px; height: 26px; stroke: var(--ici); stroke-width: 3; fill: none; stroke-linecap: round; }
+#requete { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 28px; font-weight: 650; letter-spacing: -0.02em; caret-color: var(--ici); user-select: text; -webkit-user-select: text; }
+#requete::placeholder { color: #ffffff52; }
+.trait { position: absolute; left: 0; bottom: 0; height: 5px; border-radius: 3px; background: var(--sur-ici); }
+
+/* volet Fil */
+#v-fil .haut { position: absolute; left: 28px; right: 16px; top: 16px; display: flex; align-items: center; gap: 16px; }
+#v-fil .haut b { font-size: 26px; line-height: 32px; font-weight: 720; letter-spacing: -0.02em; }
+#v-fil .haut span { flex: 1; color: var(--laque-2e); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#v-fil .haut button { height: 40px; padding: 0 18px; border-radius: 20px; background: var(--laque-texte); color: var(--laque); font-weight: 680; flex: none; }
+#v-fil .piste { position: absolute; left: 0; right: 0; bottom: 0; height: 92px; touch-action: none; }
+#v-fil .piste i { position: absolute; bottom: 30px; width: 4px; border-radius: 2px; background: #ffffff66; transform-origin: 50% 100%; }
+#v-fil .piste em { position: absolute; bottom: 7px; font-style: normal; font-size: 12px; line-height: 16px; font-weight: 550; color: var(--laque-2e); transform: translateX(-50%); white-space: nowrap; }
+#v-fil .tete { position: absolute; bottom: 24px; left: 0; width: 12px; height: 60px; border-radius: 6px; background: linear-gradient(#FFD429, #FFC000); box-shadow: 0 0 24px #FFC80080; }
+
+/* volet réglages */
+#v-reglages { width: 400px; margin-left: -200px; height: 404px; }
+.reglage { position: absolute; left: 16px; width: 368px; height: 64px; border-radius: 22px; background: #ffffff14; overflow: hidden; touch-action: none; }
+.reglage .plein { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: #F2F6F8; transform-origin: 0 50%; }
+.reglage span { position: absolute; left: 22px; top: 21px; font-weight: 680; mix-blend-mode: difference; color: #fff; }
+.reglage .val { left: auto; right: 22px; }
+#soleil { height: 118px; background: none; }
+#soleil canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 22px; }
+#soleil .astre { position: absolute; left: 0; top: 0; width: 44px; height: 44px; border-radius: 22px; background: var(--ici); box-shadow: 0 0 34px #FFC800A6; }
+#soleil span { mix-blend-mode: normal; top: 14px; }
+.bascules { position: absolute; left: 16px; right: 16px; bottom: 16px; display: flex; gap: 10px; }
+.bascule { flex: 1; height: 92px; border-radius: 22px; background: #ffffff14; padding: 14px 16px; font-weight: 650; line-height: 19px; display: flex; flex-direction: column; justify-content: space-between; }
+.bascule svg { width: 24px; height: 24px; fill: currentColor; }
+.bascule[aria-pressed=true] { background: var(--laque-texte); color: var(--laque); }
+
+#place { left: 0; top: 0; border-radius: 22px; background: #ffffff38; box-shadow: inset 0 0 0 2px #ffffffcc; pointer-events: none; }
+.fantome { position: absolute; left: 0; top: 0; border-radius: 18px; background: var(--champ); box-shadow: var(--ombre); transform-origin: 50% 0; }
+#ombre { inset: 0; background: #000; pointer-events: none; opacity: 0; }
+#pointeur { left: 0; top: 0; width: 26px; height: 26px; pointer-events: none; filter: drop-shadow(0 3px 6px #0006); }
+#pointeur path { fill: #0C1820; stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; }
+#pointeur circle { fill: none; stroke: #fff; stroke-width: 2; }

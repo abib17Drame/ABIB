@@ -5,6 +5,7 @@ const RESSORTS = {
   net: { reponse: 0.200, amortissement: 1.00 },
   souple: { reponse: 0.340, amortissement: 0.86 },
   vif: { reponse: 0.440, amortissement: 0.68 },
+  ample: { reponse: 1.300, amortissement: 0.92 }, // lumière et décor
 };
 
 const Boucle = {

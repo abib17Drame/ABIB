@@ -1,20 +1,28 @@
-# Prototype du mouvement
+# Prototype du bureau vivant
 
-Maquette interactive d'ADR-015. Ce n'est pas le système : c'est ce que le système doit faire ressentir. Ouvrir `index.html` dans un navigateur, ou servir le dossier avec `python3 -m http.server`. `mouvement.js` reprend la formule de `bibliotheques/abib-mouvement`, avec les mêmes ressorts.
+Maquette interactive des décisions ADR-015 et ADR-016. Ce n'est pas le système : c'est ce que le système doit faire ressentir. Servir le dossier avec `python3 -m http.server`, puis ouvrir la page. Tout est dessiné par le code, sans image ni bibliothèque.
+
+| Fichier | Rôle |
+|---|---|
+| `mouvement.js` | les ressorts, même formule que `bibliotheques/abib-mouvement`, et la boucle qui s'éteint au repos |
+| `fond.js` | le Cran en relief et son soleil |
+| `prototype.js` | la Barre, les fenêtres, le Fil, la Recherche, le verrou, la démo |
 
 ## Justification
 
-**Fait.** La personne ouvre son ordinateur pour reprendre un travail. Elle sait où elle s'est arrêtée, pas forcément ce qu'elle a cassé.
-
-**Données d'essai.** Mémoire de droit de 47 pages dont un chapitre a disparu, nom de fichier long, trou daté dans l'historique, envoi en cours, réglage provisoire.
+**Fait.** La personne ouvre son ordinateur pour reprendre un travail. Elle sait où elle s'est arrêtée, pas forcément ce qu'elle a perdu.
 
 **Réflexes repérés**
-1. Fondu et agrandissement à l'ouverture d'une fenêtre : remplacé, la fenêtre sort de son nom dans la Barre.
-2. Surbrillance qui saute d'une ligne à l'autre : remplacée par le soufre qui coule, et le texte change d'encre au pixel près sous lui.
-3. Flou derrière les panneaux : refusé, coûteux et sans information.
-4. Bascule jour et nuit en fondu : remplacée par la pièce « maintenant » qui traverse l'écran.
-5. Icône qui tourne pendant l'attente : refusée, la quantité envoyée compte.
+1. Un panneau par fonction : remplacé, la Barre se transforme et garde sa place.
+2. Surbrillance qui saute : remplacée, le soufre coule d'un élément à l'autre.
+3. Verre flou : refusé, coûteux et non vérifié sur `cosmic-comp`.
+4. Jour et nuit en fondu : remplacé, le soleil se déplace et les ombres tournent.
+5. Liste de versions : remplacée, le temps est une distance et le document change sous les yeux.
 
-**Structures envisagées.** A, chaque surface anime seule sa partie. B, un chef d'orchestre joue des séquences minutées. C, toutes les surfaces sont des objets attachés par des ressorts, et une seule boucle les fait avancer. Retenue : C. A donnait un code plus court, B des enchaînements plus réglés. Aucun des deux ne supporte qu'on change d'avis au milieu.
+**Structures envisagées.** A, un dock et des panneaux. B, un bureau vide piloté par la Recherche. C, un seul objet qui change de forme. Retenue : C. A est plus familier, B plus calme. Aucun des deux ne donne un geste à retenir.
 
-**Retiré à la relecture.** Traînée derrière les fenêtres lancées, ondes au clic, inclinaison du tiroir.
+**Premier essai refusé.** Zinc gris, Barre pleine largeur, blocs carrés : fidèle aux specs, jugé laid par le fondateur. Il reste dans les images de `design/reference/`.
+
+## Limites connues
+
+Les pièces du décor n'ont pas été mesurées sur la machine Plancher. Le menu « détails » d'une fenêtre, l'état « 30 fenêtres » (BUR-006) et le lecteur d'écran ne sont pas dessinés ici. Le contenu du mémoire reste en français dans la version anglaise : c'est un document, pas l'interface.

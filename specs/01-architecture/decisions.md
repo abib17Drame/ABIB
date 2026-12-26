@@ -91,6 +91,20 @@ Une décision se remplace, elle ne s'efface pas. ADR-001 à ADR-012 sont **déci
 **Coût accepté.** Plus d'images à calculer sur la machine Plancher. MOU-005 mesure et coupe si besoin.
 **On change d'avis si** les tests montrent une gêne, une lenteur ressentie, ou plus de 5 % d'images perdues.
 
+## ADR-016 : la lumière et la Barre qui se transforme
+
+**Choix.** L'interface quitte l'aplat gris. Trois idées la portent.
+
+1. **Un décor en relief.** Le Cran est un volume éclairé par un soleil. L'aube, le jour, le soir et la nuit sont quatre positions de la même lumière. Le thème clair ou sombre la suit.
+2. **Une seule Barre.** Verrou, applications, Recherche, Fil et réglages sont le même objet flottant qui change de forme. Il ne se ferme pas, il se retransforme.
+3. **De vraies matières.** Fenêtres à rayon 18 avec ombre portée, Barre en laque sombre et opaque, icônes d'applications en couleur, texte en Mona Sans (OFL 1.1).
+
+**Remplace.** Dans `direction.md` : la Barre pleine largeur, « des mots avant des icônes », « aucune ombre ». Dans `jetons.md` : JET-003 pour les ombres et dégradés de surface, les rayons 4 et 10, Noto Sans comme police d'interface, la hauteur 40 de la Barre. Dans `anti-generique.md` : les signes 1 et 4 pour ces surfaces nommées. Ajoute le ressort `ample` : réponse 1300 ms, amortissement 0,92, réservé à la lumière et au décor.
+**Garde.** La grammaire : le soufre dit « tu es ici », le bleu dit « ça sort », les hachures disent « provisoire », le rouge dit « sans retour ». Les contrastes, le clavier, le lecteur d'écran, MOU-004 et le plafond de MOU-005. Pas de flou derrière les surfaces : coûteux, et non vérifié sur `cosmic-comp`. Noto reste la police des autres écritures.
+**Raison.** Décision explicite du fondateur, le 26 décembre 2026. Il a refusé le premier prototype, fidèle aux specs : « c'est un système d'exploitation, pas un tableau d'administration ». Il a approuvé le second.
+**Coût accepté.** Un décor à calculer, donc dessiné seulement quand il bouge et en image fixe sur la machine Plancher. Des captures de référence à refaire. Les jetons Rust à aligner avant F2.
+**On change d'avis si** la mesure MOU-005 échoue sur la machine Plancher, ou si l'épreuve « Grammaire » descend sous son seuil.
+
 ## Gabarit
 
 ```text
