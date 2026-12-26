@@ -13,6 +13,7 @@
 mod accueil;
 mod aide;
 mod applis;
+mod bluetooth;
 mod catalogue;
 mod chiffre;
 mod cles;

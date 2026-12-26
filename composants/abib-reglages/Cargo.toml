@@ -22,8 +22,8 @@ chrono.workspace = true
 serde.workspace = true
 qrcodegen = "=1.8.0"
 serde_json.workspace = true
-zbus.workspace = true
-tokio.workspace = true
+zbus = { workspace = true, features = ["service"] }
+tokio = { workspace = true, features = ["sync"] }
 futures-util.workspace = true
 
 [lints]
