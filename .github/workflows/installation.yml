@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Construit la clé d'installation, installe ABIB sur un disque vide, puis le démarre. Ne publie rien.
+name: installation
+# Sur demande seulement : ces épreuves sont longues. Lancer une fois par lot de changements, pas à chaque commit.
+on:
+  workflow_dispatch:
+  # Hors de la branche par défaut, GitHub ignore la demande : ce fichier en tient lieu.
+  push:
+    paths: [essais/lancements/installation.txt]
+permissions:
+  contents: read
+concurrency:
+  group: installation-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  installation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      VERSION: 2026.12.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Préparer la machine jetable
+        run: |
+          sudo touch /etc/abib-machine-jetable
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf skopeo btrfs-progs dosfstools mtools xorriso squashfs-tools
+          df -h /
+      - run: sudo python3 outils/image.py telecharger
+      - run: sudo python3 outils/image.py telecharger-cle
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            composants/abib-barre/target
+          key: composants-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Compiler les composants
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libwayland-dev pkg-config clang libbpf-dev
+          sudo install -d -o "$USER" sortie
+          python3 outils/composants.py
+      - run: sudo python3 outils/image.py construire "$VERSION"
+      - run: sudo python3 outils/epreuve_installation.py "$VERSION"
+      - name: Montrer
+        if: always()
+        run: |
+          sudo chmod -R a+rX sortie/installation || true
+          cat sortie/installation/mesures.json || true
+          tail -c 6000 sortie/installation/vm/console.txt || true
+          for f in sortie/installation/ecran-*.png; do echo "PHOTO $f"; base64 -w 4000 "$f"; done || true

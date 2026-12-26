@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Le système de la clé : ABIB, plus Anaconda et de quoi démarrer sans disque. Construit par outils/iso.py, sans réseau.
+ARG ORIGINE
+FROM ${ORIGINE}
+COPY image/cle/racine/ /
+RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /run/rpms/*.rpm \
+ && useradd --create-home --groups wheel --comment ABIB --shell /usr/bin/bash abib && passwd --delete abib \
+ && systemctl mask abib-majd.service abib-accueil.socket greenboot-healthcheck.service greenboot-set-rollback-trigger.service greenboot-success.target bootloader-update.service \
+ && systemctl enable abib-installation.socket abib-support.service \
+ && noyau=$(ls /usr/lib/modules) \
+ && DRACUT_NO_XATTR=1 dracut --force --no-hostonly --add "dmsquash-live dmsquash-live-autooverlay" --kver "$noyau" "/usr/lib/modules/$noyau/initramfs.img" \
+ && rm -rf /var/cache/* /var/tmp/* /tmp/*

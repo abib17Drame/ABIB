@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Vérifie la clé d'installation
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/abib-support
+Restart=no
+Nice=10
+IOSchedulingClass=idle
+MemoryHigh=200M
+NoNewPrivileges=yes
+ProtectHome=yes
+TimeoutStartSec=20min
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

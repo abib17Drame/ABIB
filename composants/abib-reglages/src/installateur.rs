@@ -178,6 +178,7 @@ impl Installateur {
             }
             Etape::Retape => return Suite::Tenir(Quoi::Retapee),
             Etape::Resume if self.a_recopier() => return Suite::Tenir(Quoi::Recopie),
+            Etape::Resume => return Suite::Tenir(Quoi::Ecrire),
             _ => {}
         }
         Suite::Rien
@@ -222,8 +223,7 @@ impl Installateur {
             Etape::Phrase => self.aller(Etape::Cle),
             Etape::Cle => self.aller(Etape::Retape),
             Etape::Retape => {
-                let plier = |t: &str| t.split_whitespace().collect::<String>().to_lowercase();
-                if plier(&self.retapee) == self.cle {
+                if Choix::cle_pareille(&self.retapee, &self.cle) {
                     self.aller(Etape::Resume)
                 } else {
                     let _ = self.refuser("cle-fausse");

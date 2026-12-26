@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Installe ABIB sur le disque choisi
+# La fin de la vérification, réussie ou non : le programme lit la marque et répond.
+After=abib-support.service
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/libexec/abib-accueil installer
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# Une installation ratée ne repart jamais seule.
+Restart=no
+# Anaconda a besoin de tout le système : partitions, montages, démarrage. Ce service n'existe que sur la clé.
+MemoryHigh=80%
+SystemCallArchitectures=native

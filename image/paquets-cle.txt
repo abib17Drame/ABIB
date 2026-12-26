@@ -1,0 +1,20 @@
+# Ce que la clé d'installation ajoute au système. Absent du système installé.
+anaconda-core
+dracut-live
+grub2-efi-x64-cdboot
+shim-x64
+efibootmgr
+dosfstools
+e2fsprogs
+btrfs-progs
+cryptsetup
+libblockdev-btrfs
+libblockdev-crypto
+libblockdev-dm
+libblockdev-fs
+libblockdev-loop
+libblockdev-lvm
+libblockdev-mdraid
+libblockdev-nvme
+libblockdev-part
+libblockdev-swap

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Installation d'ABIB
+
+[Socket]
+ListenStream=/run/abib-installation.sock
+SocketUser=abib
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target

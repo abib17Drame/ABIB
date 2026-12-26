@@ -1,6 +1,5 @@
 # Écrit par ABIB dans la mémoire vive, effacé après l'installation : la phrase du disque y est.
 cmdline
-poweroff
 lang fr_FR.UTF-8
 keyboard --vckeymap=us-intl --xlayouts="us (intl)"
 timezone Etc/UTC --utc

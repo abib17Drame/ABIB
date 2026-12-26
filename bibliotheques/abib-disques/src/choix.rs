@@ -92,6 +92,13 @@ impl Disque {
 }
 
 impl Choix {
+    /// Majuscules, espaces et traits ne comptent pas : c'est une note prise à la main.
+    pub fn cle_pareille(a: &str, b: &str) -> bool {
+        let plier =
+            |t: &str| t.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
+        plier(a) == plier(b)
+    }
+
     /// `presents` : les disques relus à l'instant. Le disque visé doit être exactement celui du résumé (INS-003).
     pub fn verifier(&self, presents: &[Disque]) -> Result<(), Refus> {
         if !presents.contains(&self.disque) {
@@ -109,7 +116,7 @@ impl Choix {
             return Err(Refus::Phrase);
         }
         let cle_sure = self.cle.len() == 39 && self.cle.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
-        if !cle_sure || !pareil(&self.cle, &self.cle_retapee) {
+        if !cle_sure || !Self::cle_pareille(&self.cle, &self.cle_retapee) {
             return Err(Refus::Cle);
         }
         let simple = |t: &str| {
@@ -137,7 +144,7 @@ mod essais {
             mode,
             recopie: "samsung ssd 980".into(),
             phrase: "canard violon pluie".into(),
-            cle_retapee: cle.to_uppercase(),
+            cle_retapee: cle.to_uppercase().replace('-', " "),
             cle,
             langue: "fr_FR.UTF-8".into(),
             clavier: "fr".into(),

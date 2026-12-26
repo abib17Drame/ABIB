@@ -4,6 +4,8 @@
 
     image.py verrouiller          résout les paquets et réécrit image/verrous/
     image.py telecharger          remplit sortie/rpms/ et contrôle chaque empreinte
+    image.py verrouiller-cle      résout ce que la clé d'installation ajoute, sans toucher aux autres verrous
+    image.py telecharger-cle      remplit sortie/rpms/cle
     image.py construire VERSION   construit sans réseau
 """
 import hashlib
@@ -115,8 +117,29 @@ def verrouiller():
         print(f"{nom} : {len(trouves)} paquets verrouillés")
 
 
-def telecharger():
-    for nom in ENSEMBLES:
+def verrouiller_cle():
+    """Par-dessus le système verrouillé : la clé et le disque installé portent les mêmes versions."""
+    telecharger()
+    construire_identite("2000.01.0")
+    dossier = RPMS / "cle"
+    preparer(dossier)
+    paquets = " ".join(lignes_utiles((IMAGE / "paquets-cle.txt").read_text(encoding="utf-8")))
+    dans_la_base(
+        f"dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /systeme/*.rpm /identite/*.rpm > /dev/null; "
+        f"{DNF} install --enablerepo=updates-archive --store=/tmp/t {paquets}; find /tmp/t -name '*.rpm' -exec mv -t /rpms {{}} +",
+        (RPMS / "systeme", "/systeme:ro"), (IDENTITE, "/identite:ro"), (dossier, "/rpms"))
+    trouves = inventorier(dossier)
+    corps = "".join(f"{e}  {n}\n" for n, e in sorted(trouves.items()))
+    (VERROUS / "cle.txt").write_text(f"# Écrit par outils/image.py verrouiller-cle. Ne pas éditer.\n{corps}", encoding="utf-8")
+    print(f"cle : {len(trouves)} paquets verrouillés")
+
+
+def telecharger_cle():
+    telecharger(("cle",))
+
+
+def telecharger(noms=tuple(ENSEMBLES)):
+    for nom in noms:
         verrou, dossier = lire_verrou((VERROUS / f"{nom}.txt").read_text(encoding="utf-8")), RPMS / nom
         dossier.mkdir(parents=True, exist_ok=True)
         if not any(dossier.glob("*.rpm")) or ecarts(verrou, inventorier(dossier)):
@@ -152,7 +175,7 @@ def construire(version):
 
 
 def main(args):
-    commandes = {"verrouiller": (verrouiller, 0), "telecharger": (telecharger, 0), "construire": (construire, 1)}
+    commandes = {"verrouiller": (verrouiller, 0), "verrouiller-cle": (verrouiller_cle, 0), "telecharger-cle": (telecharger_cle, 0), "telecharger": (telecharger, 0), "construire": (construire, 1)}
     if not args or args[0] not in commandes or len(args) - 1 != commandes[args[0]][1]:
         print(__doc__, file=sys.stderr)
         return 2

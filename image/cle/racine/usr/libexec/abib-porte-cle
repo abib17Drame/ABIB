@@ -1,0 +1,5 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# L'installateur d'abord. Fermé par « Essayer ABIB », il laisse la place au bureau, sans rien écrire sur les disques.
+systemd-cat -t abib-installateur cosmic-comp /usr/libexec/abib-reglages installer
+exec /usr/libexec/abib-session

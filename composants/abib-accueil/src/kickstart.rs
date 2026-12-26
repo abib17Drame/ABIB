@@ -56,7 +56,6 @@ pub(crate) fn kickstart(choix: &Choix) -> Option<String> {
         "# Écrit par ABIB dans la mémoire vive, effacé après l'installation : la phrase du disque y est."
             .into(),
         "cmdline".into(),
-        "poweroff".into(),
         format!("lang {}", choix.langue),
         format!("keyboard --vckeymap={} --xlayouts={}", choix.clavier, citer(&graphique)),
         "timezone Etc/UTC --utc".into(),

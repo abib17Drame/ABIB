@@ -24,9 +24,11 @@ def exiger_jetable():
 
 
 class Machine:
-    def __init__(self, disque, dossier, memoire=3072, ecrans=1):
+    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None):
         exiger_jetable()
         self.disque, self.dossier, self.memoire, self.ecrans = Path(disque), Path(dossier), memoire, ecrans
+        # Une clé USB à brancher au démarrage. La remettre à None la retire.
+        self.cle = cle
         self.dossier.mkdir(parents=True, exist_ok=True)
         self.variables = self.dossier / "variables.fd"
         if not self.variables.exists():
@@ -37,6 +39,8 @@ class Machine:
     def demarrer(self):
         for nom in ("commande", "qmp"):
             (self.dossier / nom).unlink(missing_ok=True)
+        cle = ["-drive", f"if=none,id=cle,file={self.cle},format=raw,readonly=on", "-device", "qemu-xhci",
+               "-device", "usb-storage,drive=cle,removable=on,bootindex=0"] if self.cle else []
         self.processus = subprocess.Popen([
             "qemu-system-x86_64", "-machine", "q35,smm=on,accel=kvm", "-cpu", "host", "-smp", "2", "-m", str(self.memoire),
             "-global", "driver=cfi.pflash01,property=secure,value=on",
@@ -47,7 +51,7 @@ class Machine:
             "-device", f"virtio-vga,xres=1366,yres=768,max_outputs={self.ecrans}", "-display", "none", "-device", "virtio-serial",
             "-chardev", f"socket,id=c,path={self.dossier / 'commande'},server=on,wait=off",
             "-device", "virtserialport,chardev=c,name=abib.essai",
-            "-serial", f"file:{self.dossier / 'console.txt'}", "-qmp", f"unix:{self.dossier / 'qmp'},server=on,wait=off"])
+            "-serial", f"file:{self.dossier / 'console.txt'}", "-qmp", f"unix:{self.dossier / 'qmp'},server=on,wait=off", *cle])
 
     def executer(self, script, delai=120):
         """Rend (code, sortie). Lève Echec si la machine ne répond pas à temps."""

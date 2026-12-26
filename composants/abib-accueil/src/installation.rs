@@ -67,7 +67,7 @@ fn anaconda() -> Result<(), &'static str> {
     let attendus: u64 =
         read_to_string(format!("{SOURCE}.octets")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
     let lance = Command::new("/usr/bin/anaconda")
-        .args(["--cmdline", "--nosave=all", "--kickstart", "/run/abib-installation/ks"])
+        .args(["--liveinst", "--cmdline", "--nosave=all", "--kickstart", "/run/abib-installation/ks"])
         .env_clear()
         .envs([("PATH", "/usr/sbin:/usr/bin"), ("HOME", "/root"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")])
         .stdin(Stdio::null())

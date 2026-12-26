@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Propose le verrou de la clé d'installation. Une personne ou un agent le relit, puis le commite.
+name: verrouiller-cle
+on:
+  workflow_dispatch:
+  push:
+    paths: [image/paquets-cle.txt, .github/workflows/verrouiller-cle.yml]
+permissions:
+  contents: read
+jobs:
+  verrouiller:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: sudo python3 outils/image.py verrouiller-cle
+      - run: |
+          echo "=== cle"; cat image/verrous/cle.txt; echo "=== fin"
+          sudo du -sh sortie/rpms/*

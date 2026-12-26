@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Épreuve de l'installation : la clé, un disque vide, le clavier seul, puis le premier démarrage (INS-S1, CHI-S1).
+
+    epreuve_installation.py VERSION   sur une machine jetable, après image.py construire
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+from image import RACINE
+from iso import construire
+from machine import Echec, Machine, exiger_jetable
+import registre
+from registre import lancer
+
+ICI = RACINE / "sortie" / "installation"
+# La touche à enfoncer pour obtenir ce signe sur un clavier AZERTY. QEMU nomme les touches par leur place en QWERTY.
+AZERTY = {"a": "q", "q": "a", "z": "w", "w": "z", "m": "semicolon", " ": "spc", "-": "6"}
+SESSION = ("runuser -u abib -- env HOME=/var/home/abib XDG_RUNTIME_DIR=/run/user/$(id -u abib) "
+           "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u abib)/bus")
+MESURES = {}
+
+
+def etape(nom, valeur):
+    MESURES[nom] = valeur
+    print(f"=== {nom} : {valeur}", flush=True)
+    (ICI / "mesures.json").write_text(json.dumps(MESURES, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def taper(m, texte):
+    for lettre in texte:
+        m.touches(AZERTY.get(lettre, lettre))
+        time.sleep(0.08)
+
+
+def touches(m, *noms):
+    for nom in noms:
+        m.touches(nom)
+        time.sleep(0.4)
+    time.sleep(2)
+
+
+def ecran(m):
+    """Ce qu'un lecteur d'écran entend. L'épreuve voit l'installateur comme une personne aveugle (C8)."""
+    return m.executer(f"{SESSION} /usr/libexec/abib-lire")[1]
+
+
+def attendre_ecran(m, texte, delai, chaque=2):
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        if texte in (lu := ecran(m)):
+            return lu
+        time.sleep(chaque)
+    raise Echec(f"« {texte} » attendu, l'écran dit :\n{lu}")
+
+
+def installer(m):
+    m.demarrer()
+    m.attendre(400)
+    try:
+        attendre_ecran(m, "Bonjour", 120)
+        m.photo(ICI / "ecran-1-langue.png")
+        touches(m, "tab", "ret")
+        attendre_ecran(m, "Essaie ton clavier", 10)
+        touches(m, "ret")
+        attendre_ecran(m, "Que veux-tu faire", 10)
+        touches(m, "tab", "tab", "ret")
+        attendre_ecran(m, "Go, vide", 20)
+        m.photo(ICI / "ecran-2-disque.png")
+        touches(m, "tab", "ret")
+        lu = attendre_ecran(m, "Une phrase pour le disque", 10)
+        phrase = re.search(r"valeur='([a-z ]{12,})'", lu) or re.search(r"\b((?:[a-z]{4,8} ){4}[a-z]{4,8})\b", lu)
+        m.photo(ICI / "ecran-3-phrase.png")
+        touches(m, "ret")
+        cle = "-".join(re.findall(r"\b([A-Z]{4}(?:-[A-Z]{4}){3})\b", lu_cle := attendre_ecran(m, "Note cette clé", 10))[:2])
+        if not phrase or len(cle) != 39:
+            raise Echec(f"phrase ou clé illisible :\n{lu}\n{lu_cle}")
+        touches(m, "ret")
+        attendre_ecran(m, "Recopie la clé", 10)
+        taper(m, cle.lower())
+        touches(m, "ret")
+        attendre_ecran(m, "Tout est prêt", 10)
+        m.photo(ICI / "ecran-4-resume.png")
+        debut = time.monotonic()
+        touches(m, "ret")
+        attendre_ecran(m, "ABIB s'installe", 10)
+        time.sleep(45)
+        m.photo(ICI / "ecran-5-copie.png")
+        attendre_ecran(m, "C'est installé", 1500, 10)
+        etape("durée de la copie, en secondes", round(time.monotonic() - debut))
+        m.photo(ICI / "ecran-6-fin.png")
+        restes = m.executer("ls /run/abib-installation 2>&1; journalctl -b --no-pager | grep -cF -- '%s' || true" % phrase[1])[1]
+        etape("phrase restée en clair", restes)
+        return phrase[1], cle.lower()
+    except Echec:
+        m.photo(ICI / "ecran-rate.png")
+        print(m.executer("journalctl -b --no-pager -u 'abib-installation*' -u abib-support -t abib-installateur -t greetd | tail -80; "
+                         "tail -60 /tmp/anaconda.log /tmp/storage.log; findmnt; lsblk -f", 60)[1])
+        raise
+
+
+def premier_demarrage(m, phrase):
+    """Sans la clé USB. La phrase se tape avec le clavier choisi pendant l'installation (IMG-S3)."""
+    m.cle = None
+    m.demarrer()
+    time.sleep(35)
+    m.photo(ICI / "ecran-7-phrase.png")
+    taper(m, phrase)
+    m.photo(ICI / "ecran-7-tapee.png")
+    m.touches("ret")
+    try:
+        m.attendre(300)
+    except Echec:
+        m.photo(ICI / "ecran-rate.png")
+        raise
+    etape("disques", m.executer("lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS; btrfs subvolume list /sysroot; findmnt -t btrfs")[1])
+    etape("version", m.executer("bootc status --format yaml | grep -E 'image:|transport|signature|version' | head")[1])
+    luks = m.executer("p=$(blkid -t TYPE=crypto_LUKS -o device); cryptsetup luksDump $p | grep -E 'Version|PBKDF|Memory|Keyslots|^  [0-9]: luks2'")[1]
+    etape("chiffrement", luks)
+    if luks.count("argon2id") != 2:
+        raise Echec("deux clés Argon2id attendues : la phrase et la clé de secours")
+    code, _ = m.executer("for i in $(seq 90); do pgrep -f 'abib-reglages accueil' > /dev/null && exit 0; sleep 1; done; exit 1", 120)
+    time.sleep(8)
+    m.photo(ICI / "ecran-8-accueil.png")
+    if code:
+        raise Echec("l'accueil ne s'ouvre pas après l'installation")
+
+
+def main(version):
+    exiger_jetable()
+    ICI.mkdir(parents=True, exist_ok=True)
+    registre.ouvrir()
+    lancer("podman", "build", "-q", "--build-arg", f"ORIGINE=localhost/abib:{version}", "-t", "localhost/essai:f2",
+           "-f", RACINE / "essais/epreuves/f2/Containerfile", RACINE)
+    iso = construire(version, "localhost/essai:f2", "console=ttyS0")
+    etape("taille de la clé, en Go", round(iso.stat().st_size / 1e9, 2))
+    disque = ICI / "disque.raw"
+    lancer("truncate", "-s", "60G", disque)
+    m = Machine(disque, ICI / "vm", memoire=6144, cle=iso)
+    try:
+        phrase, _ = installer(m)
+        m.couper()
+        premier_demarrage(m, phrase)
+    finally:
+        m.couper()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    os.umask(0o022)
+    try:
+        main(sys.argv[1])
+    except (Echec, subprocess.CalledProcessError) as e:
+        sys.exit(f"ÉCHEC {e}")
