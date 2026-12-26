@@ -508,3 +508,15 @@ AFF-007 demande une lumière chaude. `cosmic-comp` 1.12, lu dans son code, ne sa
 **Écarté.** Suivre le lever du soleil : il faudrait la position. Un fond animé : énergie, et gêne pour qui réduit les mouvements.
 
 **Coût accepté.** À Dakar ou à Montréal, les heures sont les mêmes toute l'année. Le changement est franc, sans fondu. Un fond choisi par la personne n'est jamais remplacé.
+
+## ADR-063 : la clé d'installation porte la signature
+
+**Date.** 26 décembre 2026. Décidé par délégation.
+
+**Problème.** L'essai d'installation n° 9 s'est arrêté sur notre propre politique : l'image de la clé, au format `oci`, est refusée. Ce format ne sait pas porter de signature.
+
+**Choix.** L'image est rangée au format `dir`, avec sa signature au nom du dépôt. La politique accepte ce dossier seulement signé par la clé d'ABIB. Une clé USB altérée est donc refusée par la machine elle-même (PUB-001). `iso.py` refuse de fabriquer une clé sans signature.
+
+**Écarté.** Accepter tout ce qui est sur la clé : la politique du système installé serait la même, donc affaiblie pour toujours.
+
+**Coût accepté.** La règle vise le chemin réel `/run/initramfs/live/abib`, car la politique ne suit pas les liens. Une vraie clé ne peut être fabriquée qu'après la signature humaine de la version.

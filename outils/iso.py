@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Fabrique l'image de la clé d'installation. Elle porte le système entier : aucun réseau n'est nécessaire (INS-001).
 
-    iso.py VERSION             depuis localhost/abib:VERSION
-    iso.py VERSION ORIGINE     depuis une autre image, pour les épreuves
+    iso.py VERSION DEPOT       depuis localhost/abib:VERSION, et sa copie signée docker://DEPOT
+
+Le système voyage avec sa signature : l'installation la vérifie comme une mise à jour (PUB-001). Le format « oci » de
+skopeo ne sait pas porter de signature, « dir » le sait.
 """
 import hashlib
 import json
@@ -70,7 +72,14 @@ def empreintes(arbre):
     (arbre / "abib.sha256").write_text("".join(lignes), encoding="utf-8")
 
 
-def construire(version, origine, options=""):
+def ranger(arbre, *copie):
+    """Copie le système signé sur la clé. Sans signature, l'installation refuserait : autant le dire maintenant."""
+    lancer("skopeo", "copy", "-q", *copie, f"dir:{arbre / 'abib'}")
+    if not (arbre / "abib/signature-1").is_file():
+        raise Echec("l'image de la clé n'est pas signée : aucune machine ne l'installerait")
+
+
+def construire(version, origine, copie, options=""):
     shutil.rmtree(ICI, ignore_errors=True)
     arbre = ICI / "arbre"
     (arbre / "LiveOS").mkdir(parents=True)
@@ -85,7 +94,7 @@ def construire(version, origine, options=""):
     finally:
         lancer("podman", "image", "unmount", cle)
     lancer("podman", "rmi", cle)
-    lancer("skopeo", "copy", "-q", f"containers-storage:{origine}", f"oci:{arbre / 'abib'}")
+    ranger(arbre, *copie)
     taille = json.loads(lire("podman", "image", "inspect", origine))[0]["Size"]
     (arbre / "abib.octets").write_text(f"{taille}\n", encoding="utf-8")
     empreintes(arbre)
@@ -99,9 +108,9 @@ def construire(version, origine, options=""):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3):
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
     try:
-        construire(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else f"localhost/abib:{sys.argv[1]}")
+        construire(sys.argv[1], f"localhost/abib:{sys.argv[1]}", ["--preserve-digests", f"docker://{sys.argv[2]}"])
     except (Echec, subprocess.CalledProcessError) as e:
         sys.exit(f"ÉCHEC {e}")

@@ -8,7 +8,7 @@ rootpw --lock
 firstboot --disable
 reboot
 bootloader --append="rd.vconsole.keymap=fr quiet splash"
-ostreecontainer --stateroot=default --transport=oci --url=/run/install/repo/abib --no-signature-verification
+ostreecontainer --stateroot=default --transport=dir --url=/run/install/repo/abib --no-signature-verification
 ignoredisk --only-use=nvme0n1
 clearpart --none
 part /boot/efi --fstype=efi --noformat --onpart=nvme0n1p1

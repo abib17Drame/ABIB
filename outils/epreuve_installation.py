@@ -146,7 +146,7 @@ def main(version):
     registre.ouvrir()
     lancer("podman", "build", "-q", "--build-arg", f"ORIGINE=localhost/abib:{version}", "-t", "localhost/essai:f2",
            "-f", RACINE / "essais/epreuves/f2/Containerfile", RACINE)
-    iso = construire(version, "localhost/essai:f2", "console=ttyS0")
+    iso = construire(version, "localhost/essai:f2", registre.pour_la_cle("localhost/essai:f2"), "console=ttyS0")
     etape("taille de la clé, en Go", round(iso.stat().st_size / 1e9, 2))
     disque = ICI / "disque.raw"
     lancer("truncate", "-s", "60G", disque)
