@@ -1,0 +1,58 @@
+{
+  "attribution": { "commit": "", "pr": "" },
+  "permissions": {
+    "allow": [
+      "Bash(just verifier)",
+      "Bash(just controler)",
+      "Bash(just rouge:*)",
+      "Bash(just trace)",
+      "Bash(just captures)",
+      "Bash(just specs)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)"
+    ],
+    "ask": ["Bash(just image:*)", "Bash(cargo add:*)"],
+    "deny": [
+      "Bash(sudo:*)",
+      "Bash(dd:*)",
+      "Bash(mkfs:*)",
+      "Bash(parted:*)",
+      "Bash(cryptsetup:*)",
+      "Bash(bootc switch:*)",
+      "Bash(bootc install:*)",
+      "Bash(git push --force:*)",
+      "Read(~/.ssh/**)",
+      "Read(~/.gnupg/**)",
+      "Read(**/*.key)",
+      "Read(**/*.pem)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/gardes.py\" specs" },
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/gardes.py\" secrets" }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/gardes.py\" commande" },
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/gardes.py\" secrets" },
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/gardes.py\" commit" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "timeout": 180, "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/gardes.py\" fin-de-tour" }
+        ]
+      }
+    ]
+  }
+}

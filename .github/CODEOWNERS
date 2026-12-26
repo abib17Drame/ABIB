@@ -1,0 +1,8 @@
+# PUB-006, HAR-004 : ces fichiers exigent l'approbation du fondateur.
+# Prend effet quand la protection de branche « Require review from Code Owners » est activée.
+/specs/                 @abib17Drame
+/essais/acceptation/    @abib17Drame
+/essais/images/         @abib17Drame
+/image/verrous/         @abib17Drame
+/.github/               @abib17Drame
+/.claude/               @abib17Drame
