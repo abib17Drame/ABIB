@@ -528,6 +528,7 @@ impl Reglages {
         page.dans(Quoi::Copies, |p| self.copies.page(p, self.etat.copies.as_deref()));
         page.dans(Quoi::Reprise, |p| self.reprise.page(p));
         page.dans(Quoi::Chiffre, |p| self.chiffre.liste(p));
+        crate::entretien::page(page, &self.etat.entretien);
         page.section(&t.dire("mes-reglages", &[]));
         page.note(&t.dire("export-dit", &[]));
         page.boutons([

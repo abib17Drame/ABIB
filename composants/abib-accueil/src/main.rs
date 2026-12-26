@@ -7,6 +7,7 @@
 //!     abib-accueil chiffrement  change la phrase, relie la puce TPM2, efface avant une vente (CHI)
 //!     abib-accueil famille      pose un cadre avec un enfant, `famille-garde` le tient (FAM)
 //!     abib-accueil usb          retient les appareils neufs, écran verrouillé (PER-003)
+//!     abib-accueil verifier     relit le disque chaque mois et nomme un fichier abîmé (STO-004)
 //!     abib-accueil secours      répare, depuis la clé ou le menu de démarrage (SEC)
 //!
 //! systemd ouvre la prise et la réserve à l'écran d'accueil. Dès qu'une personne a son compte, toute demande est
@@ -14,6 +15,7 @@
 mod chiffre;
 mod comptes;
 mod domaine;
+mod entretien;
 mod famille;
 mod installation;
 mod kickstart;
@@ -152,6 +154,7 @@ fn main() {
         Some("installer") => return installation::repondre(),
         Some("comptes") => return comptes::repondre(),
         Some("chiffrement") => return chiffre::repondre(),
+        Some("verifier") => std::process::exit(i32::from(!entretien::verifier())),
         Some("famille") => return famille::repondre(),
         Some("famille-garde") => return famille::tenir(),
         Some("usb") => std::process::exit(i32::from(usb::garder() != std::process::ExitCode::SUCCESS)),

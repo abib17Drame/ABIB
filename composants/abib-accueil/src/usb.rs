@@ -166,6 +166,11 @@ fn session() -> (bool, bool) {
     etat(&dire(&["show-session", &ici, "--property=LockedHint", "--property=Class"]))
 }
 
+/// Une personne travaille devant l'écran.
+pub(crate) fn quelqu_un() -> bool {
+    session().1
+}
+
 fn etat(proprietes: &str) -> (bool, bool) {
     let a = |ligne: &str| proprietes.lines().any(|l| l == ligne);
     let verrouillee = a("LockedHint=yes");

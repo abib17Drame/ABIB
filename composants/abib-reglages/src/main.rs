@@ -24,6 +24,7 @@ mod ecran;
 mod ecrans;
 mod energie;
 mod enligne;
+mod entretien;
 mod famille;
 mod flatpak;
 mod greetd;
@@ -68,6 +69,10 @@ fn main() -> abib_widgets::Resultat {
         }
         Some("examiner-materiel") => {
             materiel::examiner();
+            Ok(())
+        }
+        Some("examiner-disque") => {
+            entretien::examiner();
             Ok(())
         }
         Some("corbeille") => {

@@ -40,6 +40,7 @@ pub(crate) struct Etat {
     pub(crate) version: Option<Result<Version, String>>,
     pub(crate) progression: Option<u8>,
     pub(crate) place: Option<(u64, u64)>,
+    pub(crate) entretien: crate::entretien::Etat,
     pub(crate) batterie: Option<u8>,
     pub(crate) fil: Option<u64>,
     /// Les destinations de sauvegarde. `None` : le service ne répond pas.
@@ -132,6 +133,7 @@ impl Etat {
             }
             Rubrique::Stockage => {
                 self.place = machine::place("/var");
+                self.entretien = crate::entretien::lire();
                 self.fil = services.poids_du_fil();
                 self.copies = services.copies();
             }

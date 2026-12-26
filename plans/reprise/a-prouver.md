@@ -37,6 +37,7 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Appareil muet | L'avis paraît quand on branche un appareil USB sans pilote, et le compte peut lire le journal du noyau | `materiel.rs`, `82-abib-materiel.rules` |
 | Wi-Fi refusé | Le diagnostic distingue la clé fausse du signal trop faible | `services.rs`, `pannes.json` |
 | Téléphones | Un Android et un appareil photo paraissent dans Fichiers | `gvfs-mtp`, `gvfs-gphoto2` |
+| Santé du disque | Une vérification Btrfs entière, un octet abîmé exprès, le fichier nommé, l'avis chez son propriétaire seulement | `entretien.rs`, STO-S3 |
 | Versions | La page des mises à jour avec une vraie version prête | `abib-majd` |
 
 ## Déjà prouvé

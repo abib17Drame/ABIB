@@ -8,6 +8,7 @@ version = "0.0.0"
 dependencies = [
  "abib-disques",
  "abib-etat",
+ "abib-machine",
  "chrono",
  "rustix",
  "serde",

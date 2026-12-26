@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Nomme un fichier abîmé, une seule fois (STO-004)
+After=abib-avis.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages examiner-disque
+MemoryHigh=80M
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+Nice=10
