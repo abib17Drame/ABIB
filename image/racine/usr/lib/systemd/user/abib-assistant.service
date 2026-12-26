@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Assistant : diagnostic par mesures et aide
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=sn.abib.Assistant1
+ExecStart=/usr/libexec/abib-assistant
+Restart=on-failure
+RestartSec=2
+MemoryHigh=60M
+NoNewPrivileges=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# Aucune connexion : il mesure ici, et ne transmet rien (C3).
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native

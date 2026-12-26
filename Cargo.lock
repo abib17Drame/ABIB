@@ -3,6 +3,19 @@
 version = 4
 
 [[package]]
+name = "abib-assistant"
+version = "0.0.0"
+dependencies = [
+ "abib-machine",
+ "abib-textes",
+ "chrono",
+ "rustix",
+ "serde",
+ "serde_json",
+ "zbus",
+]
+
+[[package]]
 name = "abib-avis"
 version = "0.0.0"
 dependencies = [

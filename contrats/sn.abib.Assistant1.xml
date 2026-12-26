@@ -1,0 +1,48 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<node>
+  <interface name="sn.abib.Assistant1">
+    <method name="Pannes">
+      <arg type="a(ss)" direction="out"/>
+    </method>
+    <method name="Diagnostiquer">
+      <arg name="sujet" type="s" direction="in"/>
+      <arg type="u" direction="out"/>
+    </method>
+    <method name="Observer">
+      <arg name="panne" type="s" direction="in"/>
+      <arg type="u" direction="out"/>
+    </method>
+    <method name="Arreter">
+      <arg name="op" type="u" direction="in"/>
+    </method>
+    <method name="Conclusion">
+      <arg name="op" type="u" direction="in"/>
+      <arg type="(sa(ssssb)a(ss))" direction="out"/>
+    </method>
+    <method name="Agir">
+      <arg name="op" type="u" direction="in"/>
+      <arg name="rang" type="u" direction="in"/>
+      <arg type="b" direction="out"/>
+    </method>
+    <method name="Defaire">
+      <arg name="op" type="u" direction="in"/>
+    </method>
+    <method name="Rapport">
+      <arg name="op" type="u" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <method name="Aide">
+      <arg name="demande" type="s" direction="in"/>
+      <arg type="a(ss)" direction="out"/>
+    </method>
+    <method name="Page">
+      <arg name="id" type="s" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <signal name="Progression">
+      <arg name="op" type="u"/>
+      <arg name="etape" type="s"/>
+      <arg name="valeur" type="y"/>
+    </signal>
+  </interface>
+</node>

@@ -192,6 +192,15 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Coût accepté.** Qui lit le compte lit la clé, mais il lit déjà les documents. restic demande plusieurs centaines de Mo pour un très gros dépôt : non mesuré.
 **On change d'avis si** une version de restic perd des données, ou si la mesure sur 200 Go dépasse la mémoire de la machine Plancher.
 
+## ADR-026 : le diagnostic est un fichier de règles, servi par `abib-assistant`
+
+**Choix.** `abib-assistant` sert `sn.abib.Assistant1`. Les vingt pannes sont dans `pannes.json` : mesures, seuils, action, réversibilité. Les conclusions et l'aide sont incluses dans le programme. D-Bus le démarre à la première question.
+**Raison.** Un seuil se relit et se corrige sans lire du Rust. Une mesure impossible à prendre reste absente et ne prouve rien (DIA-002). `Interpreter` et le signal `Proposition` arrivent avec le lot 5, sans changer les méthodes d'ici.
+**Actions.** Cinq verbes, liste fermée : ouvrir une page, lire l'aide, régler, relancer, fermer. Aucun texte ne devient une commande (C6).
+**Vérification du réseau.** Le seul nom demandé est celui que NetworkManager interroge déjà. Aucune destination de plus (C3).
+**Écarté.** Lancer le diagnostic à chaque session : de la mémoire pour rien. Scripts par panne : non testables ensemble.
+**On change d'avis si** le banc cite la mauvaise cause dans plus de deux pannes sur vingt (DIA-S1).
+
 ## Gabarit
 
 ```text

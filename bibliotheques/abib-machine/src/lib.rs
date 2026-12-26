@@ -9,7 +9,10 @@ use std::process::Command;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outil {
     Busctl,
+    Coredumpctl,
+    Cupsenable,
     Loginctl,
+    Lpstat,
     Nmcli,
     Systemctl,
     Wpctl,
@@ -30,7 +33,10 @@ impl Outil {
     pub fn commande(self) -> Command {
         let mut commande = match self {
             Self::Busctl => Command::new("/usr/bin/busctl"),
+            Self::Coredumpctl => Command::new("/usr/bin/coredumpctl"),
+            Self::Cupsenable => Command::new("/usr/sbin/cupsenable"),
             Self::Loginctl => Command::new("/usr/bin/loginctl"),
+            Self::Lpstat => Command::new("/usr/bin/lpstat"),
             Self::Nmcli => Command::new("/usr/bin/nmcli"),
             Self::Systemctl => Command::new("/usr/bin/systemctl"),
             Self::Wpctl => Command::new("/usr/bin/wpctl"),

@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `sn.abib.Assistant1` : répond à « pourquoi ? » par une mesure, puis propose une action (ADR-026).
+//! Des règles écrites en données. Aucun modèle, aucune destination réseau.
+mod aide;
+mod domaine;
+#[cfg(test)]
+mod essais;
+mod local;
+mod releve;
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use abib_machine::{Outil, Reglage};
+use abib_textes::{Langue, Textes};
+use domaine::{Cause, Mesures, Panne, Savoir, Valeur};
+use local::Local;
+use releve::Releve;
+use zbus::object_server::SignalEmitter;
+
+abib_textes::textes!("assistant");
+
+const CHEMIN: &str = "/sn/abib/Assistant1";
+const OBSERVATION: Duration = Duration::from_mins(10);
+const PAS: Duration = Duration::from_secs(20);
+/// Les conclusions gardées, en mémoire seulement.
+const GARDEES: usize = 8;
+
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "sn.abib.Erreur.Assistant")]
+enum Erreur {
+    #[zbus(error)]
+    Bus(zbus::Error),
+    PanneInconnue(String),
+    OperationInconnue(String),
+    EnCours(String),
+    /// Cette action ouvre une page : c'est à l'interface de le faire.
+    ActionDeLInterface(String),
+    ActionRefusee(String),
+    PageInconnue(String),
+}
+
+#[derive(Debug, Default)]
+struct Operation {
+    panne: String,
+    arretee: bool,
+    finie: bool,
+    lues: Mesures,
+    causes: Vec<Cause>,
+    /// De quoi défaire la dernière action.
+    avant: Option<(String, String)>,
+}
+
+#[derive(Debug, Default)]
+struct Etat {
+    derniere: u32,
+    operations: BTreeMap<u32, Operation>,
+}
+
+type Partage = Arc<Mutex<Etat>>;
+
+fn prendre(partage: &Partage) -> MutexGuard<'_, Etat> {
+    partage.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Une valeur telle qu'on la lit dans une phrase : « 8 % », « 2,9 Go », « 91 °C ».
+fn montrer(textes: &Textes, savoir: &Savoir, nom: &str, valeur: &Valeur) -> String {
+    let v = match valeur {
+        Valeur::Mot(mot) => {
+            let cle = format!("valeur-{}", domaine::plier(mot).trim().replace(' ', "-"));
+            let dit = textes.dire(&cle, &[]);
+            return if dit == cle { mot.clone() } else { dit };
+        }
+        Valeur::Nombre(v) => *v,
+    };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "une mesure positive")]
+    let entier = v.round().max(0.0) as u64;
+    match savoir.unites.get(nom).map(String::as_str) {
+        None => entier.to_string(),
+        Some("octets") => textes.taille(entier),
+        Some("W") => {
+            let texte = format!("{v:.1}\u{a0}W");
+            if textes.langue == Langue::Francais { texte.replace('.', ",") } else { texte }
+        }
+        Some("%") if textes.langue == Langue::Anglais => format!("{entier}%"),
+        Some(unite) => format!("{entier}\u{a0}{unite}"),
+    }
+}
+
+fn phrase(textes: &Textes, savoir: &Savoir, panne: &str, regle: &str, lues: &Mesures) -> String {
+    let valeurs: Vec<(&str, _)> =
+        lues.iter().map(|(n, v)| (n.as_str(), montrer(textes, savoir, n, v).into())).collect();
+    textes.dire(&format!("cause-{panne}-{regle}"), &valeurs)
+}
+
+fn bouton(textes: &Textes, cause: &Cause) -> String {
+    let cle = match cause.action.as_str() {
+        "aide" | "fermer" => format!("action-{}", cause.action),
+        action => format!("action-{action}-{}", cause.cible.split('=').next().unwrap_or_default()),
+    };
+    let nom = domaine::application(&cause.cible).map(|a| releve::Monde::nom(&Local, &a)).unwrap_or_default();
+    textes.dire(&cle, &[("cible", nom.into())])
+}
+
+/// Phrase, bouton, action, cible, annulable.
+type Conclue = (String, String, String, String, bool);
+/// La panne, ses causes, puis les contrôles faits : nom et valeur.
+type Conclusion = (String, Vec<Conclue>, Vec<(String, String)>);
+
+fn conclure(textes: &Textes, savoir: &Savoir, o: &Operation) -> Conclusion {
+    let causes = o.causes.iter().map(|c| {
+        let dite = phrase(textes, savoir, &o.panne, &c.regle, &o.lues);
+        (dite, bouton(textes, c), c.action.clone(), c.cible.clone(), c.annulable)
+    });
+    let controles =
+        savoir.panne(&o.panne).map(|p| p.controles.as_slice()).unwrap_or_default().iter().map(|n| {
+            let valeur = o.lues.get(n).map(|v| montrer(textes, savoir, n, v));
+            (
+                textes.dire(&format!("mesure-{n}"), &[]),
+                valeur.unwrap_or_else(|| textes.dire("assistant-non-mesuree", &[])),
+            )
+        });
+    let mut causes: Vec<Conclue> = causes.collect();
+    if causes.is_empty() {
+        // DIA-002 : le dire, et proposer d'observer.
+        let (rien, observer) = (textes.dire("assistant-rien", &[]), textes.dire("assistant-observer", &[]));
+        causes.push((rien, observer, "observer".into(), o.panne.clone(), true));
+    }
+    (o.panne.clone(), causes, controles.collect())
+}
+
+/// Le rapport à partager : tout ce qui partirait, en texte, sans nom de réseau ni d'appareil (VIE-003).
+fn rapport(textes: &Textes, savoir: &Savoir, o: &Operation) -> String {
+    const PERSONNELLES: [&str; 6] = ["reseau-nom", "adresse", "casque", "imprimante", "micro", "son-sortie"];
+    let mut sures = o.lues.clone();
+    for nom in PERSONNELLES {
+        if let Some(v) = sures.get_mut(nom) {
+            *v = Valeur::Mot(textes.dire("assistant-masque", &[]));
+        }
+    }
+    let mut lignes = vec![
+        textes.dire("assistant-rapport", &[]),
+        String::new(),
+        format!("ABIB {}", env!("CARGO_PKG_VERSION")),
+    ];
+    let titre = aide::pages(textes.langue).into_iter().find(|p| p.id == o.panne).map_or("", |p| p.titre);
+    lignes.extend([titre.to_owned(), String::new()]);
+    lignes.extend(o.causes.iter().map(|c| phrase(textes, savoir, &o.panne, &c.regle, &sures)));
+    if o.causes.is_empty() {
+        lignes.push(textes.dire("assistant-rien", &[]));
+    }
+    lignes.push(String::new());
+    lignes.extend(sures.iter().filter(|(n, _)| !n.ends_with("-unite")).map(|(n, v)| {
+        format!("{} = {}", textes.dire(&format!("mesure-{n}"), &[]), montrer(textes, savoir, n, v))
+    }));
+    lignes.join("\n")
+}
+
+/// Fait ce que la règle propose. La liste est fermée : aucune commande libre (C6).
+fn agir(action: &str, cible: &str) -> Result<Option<(String, String)>, String> {
+    match action {
+        "regler" => {
+            let (nom, valeur) = cible.split_once('=').ok_or("réglage mal écrit")?;
+            let reglage = Reglage::trouver(nom).ok_or("réglage inconnu")?;
+            let avant = reglage.lire().ok_or("réglage absent")?;
+            reglage.ecrire(valeur)?;
+            Ok(Some((nom.to_owned(), avant)))
+        }
+        "fermer" if cible.starts_with("app-") => {
+            Outil::Systemctl.faire(&["--user", "stop", "--", cible]).map(|()| None)
+        }
+        "relancer" => match cible {
+            "son" => {
+                let unites = ["pipewire.service", "pipewire-pulse.service", "wireplumber.service"];
+                Outil::Systemctl.faire(&[&["--user", "restart"][..], &unites].concat()).map(|()| None)
+            }
+            "micro" => {
+                Outil::Wpctl.faire(&["set-mute", "@DEFAULT_AUDIO_SOURCE@", "0"])?;
+                Ok(Some(("micro".into(), "1".into())))
+            }
+            "reseau" => {
+                let active =
+                    Outil::Nmcli.lire(&["-g", "UUID", "connection", "show", "--active"]).unwrap_or_default();
+                let uuid =
+                    active.lines().next().filter(|u| !u.is_empty()).ok_or("aucune connexion à relancer")?;
+                Outil::Nmcli.faire(&["connection", "up", "uuid", uuid]).map(|()| None)
+            }
+            "imprimante" => {
+                let liste = Outil::Lpstat.lire(&["-p"]).unwrap_or_default();
+                let arretee =
+                    liste.lines().filter(|l| l.contains(" disabled ")).find_map(|l| l.split(' ').nth(1));
+                Outil::Cupsenable.faire(&["--", arretee.ok_or("aucune imprimante en pause")?]).map(|()| None)
+            }
+            _ => Err("action inconnue".into()),
+        },
+        _ => Err("action inconnue".into()),
+    }
+}
+
+struct Service {
+    partage: Partage,
+    savoir: Arc<Savoir>,
+}
+
+#[zbus::interface(name = "sn.abib.Assistant1")]
+impl Service {
+    /// Les pannes connues : identifiant et titre.
+    fn pannes(&self) -> Vec<(String, String)> {
+        let pages = aide::pages(textes().langue);
+        pages.into_iter().map(|p| (p.id.to_owned(), p.titre.to_owned())).collect()
+    }
+
+    /// `sujet` : un identifiant de panne, ou une phrase. Rend l'opération, puis `Progression` annonce la fin.
+    fn diagnostiquer(&self, sujet: &str, #[zbus(connection)] bus: &zbus::Connection) -> Result<u32, Erreur> {
+        self.lancer(sujet, None, bus)
+    }
+
+    /// Mesure pendant 10 min, et s'arrête à la première cause (DIA-S2).
+    fn observer(&self, panne: &str, #[zbus(connection)] bus: &zbus::Connection) -> Result<u32, Erreur> {
+        self.lancer(panne, Some(OBSERVATION), bus)
+    }
+
+    fn arreter(&self, op: u32) -> Result<(), Erreur> {
+        let mut etat = prendre(&self.partage);
+        let operation =
+            etat.operations.get_mut(&op).ok_or_else(|| Erreur::OperationInconnue(op.to_string()))?;
+        operation.arretee = true;
+        Ok(())
+    }
+
+    /// La panne, les causes (phrase, bouton, action, cible, annulable), et ce qui a été contrôlé (nom, valeur).
+    /// Sans cause trouvée, la seule ligne le dit et propose d'observer.
+    fn conclusion(&self, op: u32) -> Result<Conclusion, Erreur> {
+        self.finie(op, |o| conclure(textes(), &self.savoir, o))
+    }
+
+    /// Fait l'action d'une cause. La personne vient de la demander. Rend vrai si `Defaire` peut l'annuler.
+    fn agir(&self, op: u32, rang: u32) -> Result<bool, Erreur> {
+        let cause = self.finie(op, |o| usize::try_from(rang).ok().and_then(|r| o.causes.get(r)).cloned())?;
+        let cause = cause.ok_or_else(|| Erreur::OperationInconnue(format!("{op}/{rang}")))?;
+        if ["aide", "ouvrir"].contains(&cause.action.as_str()) {
+            return Err(Erreur::ActionDeLInterface(cause.action));
+        }
+        let avant = agir(&cause.action, &cause.cible).map_err(Erreur::ActionRefusee)?;
+        let annulable = avant.is_some();
+        if let Some(o) = prendre(&self.partage).operations.get_mut(&op) {
+            o.avant = avant;
+        }
+        Ok(annulable)
+    }
+
+    fn defaire(&self, op: u32) -> Result<(), Erreur> {
+        let avant = self.finie(op, |o| o.avant.clone())?;
+        let (nom, valeur) = avant.ok_or_else(|| Erreur::ActionRefusee("rien à défaire".into()))?;
+        let issue = match Reglage::trouver(&nom) {
+            Some(reglage) => reglage.ecrire(&valeur),
+            None => Outil::Wpctl.faire(&["set-mute", "@DEFAULT_AUDIO_SOURCE@", &valeur]),
+        };
+        issue.map_err(Erreur::ActionRefusee)?;
+        if let Some(o) = prendre(&self.partage).operations.get_mut(&op) {
+            o.avant = None;
+        }
+        Ok(())
+    }
+
+    /// Le texte entier d'un rapport à relire et à modifier. Ce service ne l'envoie nulle part (DIA-008).
+    fn rapport(&self, op: u32) -> Result<String, Erreur> {
+        self.finie(op, |o| rapport(textes(), &self.savoir, o))
+    }
+
+    /// Les pages d'aide qui répondent, la meilleure d'abord : identifiant et titre.
+    fn aide(&self, demande: &str) -> Vec<(String, String)> {
+        let pages = aide::chercher(textes().langue, demande);
+        pages.into_iter().map(|p| (p.id.to_owned(), p.titre.to_owned())).collect()
+    }
+
+    /// Une page d'aide, en Markdown.
+    fn page(&self, id: &str) -> Result<String, Erreur> {
+        let page = aide::pages(textes().langue).into_iter().find(|p| p.id == id);
+        page.map(|p| format!("# {}\n\n{}\n", p.titre, p.corps)).ok_or_else(|| Erreur::PageInconnue(id.into()))
+    }
+
+    /// Étapes : `mesure`, `observation`, puis `prete` ou `arretee`.
+    #[zbus(signal)]
+    async fn progression(sortie: &SignalEmitter<'_>, op: u32, etape: &str, valeur: u8) -> zbus::Result<()>;
+}
+
+impl Service {
+    fn finie<T>(&self, op: u32, lire: impl FnOnce(&Operation) -> T) -> Result<T, Erreur> {
+        let etat = prendre(&self.partage);
+        let operation = etat.operations.get(&op).ok_or_else(|| Erreur::OperationInconnue(op.to_string()))?;
+        if operation.finie { Ok(lire(operation)) } else { Err(Erreur::EnCours(op.to_string())) }
+    }
+
+    fn lancer(&self, sujet: &str, duree: Option<Duration>, bus: &zbus::Connection) -> Result<u32, Erreur> {
+        let panne = self.savoir.panne(sujet).or_else(|| self.savoir.comprendre(sujet).into_iter().next());
+        let panne = panne.ok_or_else(|| Erreur::PanneInconnue("assistant-inconnue".into()))?;
+        let mut etat = prendre(&self.partage);
+        etat.derniere = etat.derniere.wrapping_add(1);
+        let numero = etat.derniere;
+        etat.operations.insert(numero, Operation { panne: panne.id.clone(), ..Operation::default() });
+        while etat.operations.len() > GARDEES {
+            etat.operations.pop_first();
+        }
+        drop(etat);
+        let (partage, savoir, id, bus) =
+            (Arc::clone(&self.partage), Arc::clone(&self.savoir), panne.id.clone(), bus.clone());
+        std::thread::spawn(move || {
+            if let Some(panne) = savoir.panne(&id) {
+                travailler(&partage, panne, numero, duree, &bus);
+            }
+        });
+        Ok(numero)
+    }
+}
+
+fn travailler(
+    partage: &Partage,
+    panne: &Panne,
+    numero: u32,
+    duree: Option<Duration>,
+    bus: &zbus::Connection,
+) {
+    let dire = |etape: &str, part: f64| {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "borné entre 0 et 100")]
+        let valeur = (part * 100.0).clamp(0.0, 100.0) as u8;
+        if let Ok(sortie) = SignalEmitter::new(bus, CHEMIN) {
+            let _ = zbus::block_on(Service::progression(&sortie, numero, etape, valeur));
+        }
+    };
+    let arretee = || prendre(partage).operations.get(&numero).is_none_or(|o| o.arretee);
+    let depart = Instant::now();
+    let besoins = panne.besoins();
+    let mut fin = "prete";
+    'mesures: loop {
+        let mut releve = Releve::nouveau(&Local);
+        for (rang, nom) in besoins.iter().enumerate() {
+            if arretee() {
+                fin = "arretee";
+                break 'mesures;
+            }
+            releve.demander(nom);
+            if duree.is_none() {
+                #[allow(clippy::cast_precision_loss, reason = "quelques dizaines de mesures")]
+                dire("mesure", rang as f64 / besoins.len() as f64);
+            }
+        }
+        let causes = panne.juger(&releve.lues);
+        let trouvee = !causes.is_empty();
+        if let Some(o) = prendre(partage).operations.get_mut(&numero) {
+            (o.lues, o.causes) = (releve.lues, causes);
+        }
+        let Some(duree) = duree.filter(|d| !trouvee && depart.elapsed() < *d) else { break };
+        dire("observation", depart.elapsed().as_secs_f64() / duree.as_secs_f64());
+        let reprise = Instant::now() + PAS;
+        while Instant::now() < reprise && !arretee() {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+    if let Some(o) = prendre(partage).operations.get_mut(&numero) {
+        o.finie = true;
+    }
+    dire(fin, 1.0);
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let service = Service { partage: Partage::default(), savoir: Arc::new(domaine::savoir()?) };
+    let _bus = zbus::block_on(
+        zbus::connection::Builder::session().serve_at(CHEMIN, service).name("sn.abib.Assistant1").build(),
+    )?;
+    loop {
+        std::thread::park();
+    }
+}

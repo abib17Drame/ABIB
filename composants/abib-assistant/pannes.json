@@ -1,0 +1,908 @@
+{
+ "schema": 1,
+ "unites": {
+  "memoire-libre": "%",
+  "processeur": "%",
+  "attente-disque": "%",
+  "place-libre": "%",
+  "disque-usure": "%",
+  "batterie-sante": "%",
+  "batterie-niveau": "%",
+  "wifi-signal": "%",
+  "volume": "%",
+  "micro-volume": "%",
+  "casque-batterie": "%",
+  "lumiere": "%",
+  "premier-processeur": "%",
+  "temperature": "°C",
+  "place-octets": "octets",
+  "corbeille": "octets",
+  "telechargements": "octets",
+  "caches": "octets",
+  "points": "octets",
+  "premier-memoire": "octets",
+  "consommation": "W",
+  "wifi-bande": "MHz",
+  "ventilateur": "tr/min"
+ },
+ "pannes": [
+  {
+   "id": "lenteur",
+   "mots": ["lent", "rame", "ralenti", "saccade", "bloque", "fige", "slow", "lag", "freeze", "stutter", "sluggish"],
+   "controles": ["memoire-libre", "processeur", "attente-disque", "temperature", "place-libre", "profil"],
+   "regles": [
+    {
+     "id": "memoire",
+     "si": [
+      ["memoire-libre", "<", 10],
+      ["premier-memoire-nom", "present"]
+     ],
+     "action": "fermer",
+     "cible": "$premier-memoire-unite",
+     "annulable": false
+    },
+    {
+     "id": "memoire-diffuse",
+     "si": [
+      ["memoire-libre", "<", 10]
+     ],
+     "action": "aide",
+     "cible": "lenteur",
+     "annulable": true
+    },
+    {
+     "id": "place",
+     "si": [
+      ["place-libre", "<", 3]
+     ],
+     "action": "ouvrir",
+     "cible": "stockage",
+     "annulable": true
+    },
+    {
+     "id": "chaleur",
+     "si": [
+      ["temperature", ">", 92]
+     ],
+     "action": "aide",
+     "cible": "chaleur",
+     "annulable": true
+    },
+    {
+     "id": "processeur",
+     "si": [
+      ["processeur", ">", 85],
+      ["premier-processeur-nom", "present"]
+     ],
+     "action": "fermer",
+     "cible": "$premier-processeur-unite",
+     "annulable": false
+    },
+    {
+     "id": "disque",
+     "si": [
+      ["attente-disque", ">", 25]
+     ],
+     "action": "aide",
+     "cible": "lenteur",
+     "annulable": true
+    },
+    {
+     "id": "economie",
+     "si": [
+      ["profil", "=", "power-saver"]
+     ],
+     "action": "regler",
+     "cible": "energie=balanced",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "chaleur",
+   "mots": ["chaud", "chaleur", "brulant", "surchauffe", "ventilateur", "bruit", "hot", "heat", "overheat", "fan", "noisy"],
+   "controles": ["temperature", "ventilateur", "processeur", "premier-processeur-nom", "profil", "capot"],
+   "regles": [
+    {
+     "id": "ventilateur",
+     "si": [
+      ["temperature", ">", 80],
+      ["ventilateur", "=", 0]
+     ],
+     "action": "aide",
+     "cible": "chaleur",
+     "annulable": true
+    },
+    {
+     "id": "application",
+     "si": [
+      ["temperature", ">", 75],
+      ["processeur", ">", 60],
+      ["premier-processeur-nom", "present"]
+     ],
+     "action": "fermer",
+     "cible": "$premier-processeur-unite",
+     "annulable": false
+    },
+    {
+     "id": "performance",
+     "si": [
+      ["temperature", ">", 75],
+      ["profil", "=", "performance"]
+     ],
+     "action": "regler",
+     "cible": "energie=balanced",
+     "annulable": true
+    },
+    {
+     "id": "air",
+     "si": [
+      ["temperature", ">", 85]
+     ],
+     "action": "aide",
+     "cible": "chaleur",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "disque-plein",
+   "mots": ["plein", "place", "espace", "stockage", "full", "space", "storage"],
+   "controles": ["place-libre", "place-octets", "corbeille", "telechargements", "caches", "points"],
+   "regles": [
+    {
+     "id": "corbeille",
+     "si": [
+      ["place-libre", "<", 10],
+      ["corbeille", ">", 1000000000.0]
+     ],
+     "action": "ouvrir",
+     "cible": "corbeille",
+     "annulable": true
+    },
+    {
+     "id": "telechargements",
+     "si": [
+      ["place-libre", "<", 10],
+      ["telechargements", ">", 5000000000.0]
+     ],
+     "action": "ouvrir",
+     "cible": "telechargements",
+     "annulable": true
+    },
+    {
+     "id": "place",
+     "si": [
+      ["place-libre", "<", 10]
+     ],
+     "action": "ouvrir",
+     "cible": "stockage",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "disque-use",
+   "mots": ["disque use", "ssd", "disque en panne", "secteur", "clic", "failing disk", "worn", "smart", "bad sector"],
+   "controles": ["disque-alerte", "disque-usure", "disque-erreurs"],
+   "regles": [
+    {
+     "id": "alerte",
+     "si": [
+      ["disque-alerte", "=", "oui"]
+     ],
+     "action": "ouvrir",
+     "cible": "sauvegarde",
+     "annulable": true
+    },
+    {
+     "id": "erreurs",
+     "si": [
+      ["disque-erreurs", ">", 0]
+     ],
+     "action": "ouvrir",
+     "cible": "sauvegarde",
+     "annulable": true
+    },
+    {
+     "id": "usure",
+     "si": [
+      ["disque-usure", ">", 90]
+     ],
+     "action": "ouvrir",
+     "cible": "sauvegarde",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "batterie-faible",
+   "mots": ["batterie", "autonomie", "decharge", "charge", "battery", "drain", "charger"],
+   "controles": ["batterie-sante", "batterie-niveau", "batterie-charge", "consommation", "processeur", "profil"],
+   "regles": [
+    {
+     "id": "chargeur",
+     "si": [
+      ["secteur", "=", "oui"],
+      ["batterie-charge", "=", "Discharging"]
+     ],
+     "action": "aide",
+     "cible": "batterie-faible",
+     "annulable": true
+    },
+    {
+     "id": "application",
+     "si": [
+      ["consommation", ">", 12],
+      ["processeur", ">", 50],
+      ["premier-processeur-nom", "present"]
+     ],
+     "action": "fermer",
+     "cible": "$premier-processeur-unite",
+     "annulable": false
+    },
+    {
+     "id": "usee",
+     "si": [
+      ["batterie-sante", "<", 65]
+     ],
+     "action": "aide",
+     "cible": "batterie-faible",
+     "annulable": true
+    },
+    {
+     "id": "performance",
+     "si": [
+      ["profil", "=", "performance"]
+     ],
+     "action": "regler",
+     "cible": "energie=balanced",
+     "annulable": true
+    },
+    {
+     "id": "lumiere",
+     "si": [
+      ["consommation", ">", 10],
+      ["lumiere", ">", 80]
+     ],
+     "action": "regler",
+     "cible": "lumiere=50",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "pas-de-wifi",
+   "mots": ["wifi", "wi-fi", "sans fil", "reseau introuvable", "wireless", "no network"],
+   "controles": ["wifi-carte", "wifi-bloque", "wifi-allume", "wifi-reseaux", "wifi-signal", "reseau-nom"],
+   "regles": [
+    {
+     "id": "carte",
+     "si": [
+      ["wifi-carte", "=", "non"]
+     ],
+     "action": "aide",
+     "cible": "pas-de-wifi",
+     "annulable": true
+    },
+    {
+     "id": "interrupteur",
+     "si": [
+      ["wifi-bloque", "=", "oui"]
+     ],
+     "action": "aide",
+     "cible": "pas-de-wifi",
+     "annulable": true
+    },
+    {
+     "id": "eteint",
+     "si": [
+      ["wifi-allume", "=", "non"]
+     ],
+     "action": "regler",
+     "cible": "wifi=true",
+     "annulable": true
+    },
+    {
+     "id": "aucun",
+     "si": [
+      ["wifi-reseaux", "=", 0]
+     ],
+     "action": "aide",
+     "cible": "pas-de-wifi",
+     "annulable": true
+    },
+    {
+     "id": "faible",
+     "si": [
+      ["wifi-signal", "<", 30]
+     ],
+     "action": "aide",
+     "cible": "pas-de-wifi",
+     "annulable": true
+    },
+    {
+     "id": "non-choisi",
+     "si": [
+      ["reseau-nom", "absent"],
+      ["wifi-reseaux", ">", 0]
+     ],
+     "action": "ouvrir",
+     "cible": "reseau",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "sans-internet",
+   "mots": ["internet", "pas de connexion", "page ne s ouvre pas", "site", "dns", "offline", "no internet", "website"],
+   "controles": ["reseau-etat", "adresse", "passerelle", "noms", "connectivite", "wifi-signal"],
+   "regles": [
+    {
+     "id": "portail",
+     "si": [
+      ["connectivite", "=", "portal"]
+     ],
+     "action": "ouvrir",
+     "cible": "portail",
+     "annulable": true
+    },
+    {
+     "id": "adresse",
+     "si": [
+      ["reseau-etat", "=", "connected"],
+      ["adresse", "absent"]
+     ],
+     "action": "relancer",
+     "cible": "reseau",
+     "annulable": false
+    },
+    {
+     "id": "passerelle",
+     "si": [
+      ["passerelle", "=", "muette"]
+     ],
+     "action": "relancer",
+     "cible": "reseau",
+     "annulable": false
+    },
+    {
+     "id": "noms",
+     "si": [
+      ["noms", "=", "muets"]
+     ],
+     "action": "ouvrir",
+     "cible": "reseau",
+     "annulable": true
+    },
+    {
+     "id": "debranche",
+     "si": [
+      ["reseau-etat", "=", "disconnected"]
+     ],
+     "action": "ouvrir",
+     "cible": "reseau",
+     "annulable": true
+    },
+    {
+     "id": "fournisseur",
+     "si": [
+      ["connectivite", "=", "limited"]
+     ],
+     "action": "aide",
+     "cible": "sans-internet",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "portail",
+   "mots": ["portail", "hotel", "aeroport", "campus", "page de connexion", "captive", "portal", "hotspot login"],
+   "controles": ["connectivite", "reseau-nom", "noms"],
+   "regles": [
+    {
+     "id": "portail",
+     "si": [
+      ["connectivite", "=", "portal"]
+     ],
+     "action": "ouvrir",
+     "cible": "portail",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "pas-de-son",
+   "mots": ["son", "muet", "haut-parleur", "entend", "audio", "sound", "mute", "speaker", "hear"],
+   "controles": ["son-sortie", "son-muet", "volume", "son-service"],
+   "regles": [
+    {
+     "id": "service",
+     "si": [
+      ["son-service", "!=", "active"]
+     ],
+     "action": "relancer",
+     "cible": "son",
+     "annulable": false
+    },
+    {
+     "id": "aucune",
+     "si": [
+      ["son-sortie", "absent"]
+     ],
+     "action": "aide",
+     "cible": "pas-de-son",
+     "annulable": true
+    },
+    {
+     "id": "muet",
+     "si": [
+      ["son-muet", "=", "oui"]
+     ],
+     "action": "regler",
+     "cible": "muet=false",
+     "annulable": true
+    },
+    {
+     "id": "volume",
+     "si": [
+      ["volume", "<", 10]
+     ],
+     "action": "regler",
+     "cible": "volume=40",
+     "annulable": true
+    },
+    {
+     "id": "ailleurs",
+     "si": [
+      ["son-sortie", "contient", "HDMI"]
+     ],
+     "action": "ouvrir",
+     "cible": "son",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "micro-muet",
+   "mots": ["micro", "microphone", "voix", "m entend", "mic", "voice"],
+   "controles": ["tout-coupe", "micro", "micro-muet", "micro-volume"],
+   "regles": [
+    {
+     "id": "coupe",
+     "si": [
+      ["tout-coupe", "=", "oui"]
+     ],
+     "action": "ouvrir",
+     "cible": "tout-coupe",
+     "annulable": true
+    },
+    {
+     "id": "aucun",
+     "si": [
+      ["micro", "absent"]
+     ],
+     "action": "aide",
+     "cible": "micro-muet",
+     "annulable": true
+    },
+    {
+     "id": "muet",
+     "si": [
+      ["micro-muet", "=", "oui"]
+     ],
+     "action": "relancer",
+     "cible": "micro",
+     "annulable": true
+    },
+    {
+     "id": "volume",
+     "si": [
+      ["micro-volume", "<", 15]
+     ],
+     "action": "ouvrir",
+     "cible": "son",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "casque-instable",
+   "mots": ["casque", "ecouteur", "bluetooth", "coupe", "headset", "headphone", "earbuds", "crackle"],
+   "controles": ["casque", "casque-batterie", "bluetooth-allume", "wifi-bande"],
+   "regles": [
+    {
+     "id": "eteint",
+     "si": [
+      ["bluetooth-allume", "=", "non"]
+     ],
+     "action": "regler",
+     "cible": "bluetooth=true",
+     "annulable": true
+    },
+    {
+     "id": "batterie",
+     "si": [
+      ["casque-batterie", "<", 15]
+     ],
+     "action": "aide",
+     "cible": "casque-instable",
+     "annulable": true
+    },
+    {
+     "id": "bande",
+     "si": [
+      ["casque", "present"],
+      ["wifi-bande", "<", 3000]
+     ],
+     "action": "ouvrir",
+     "cible": "reseau",
+     "annulable": true
+    },
+    {
+     "id": "absent",
+     "si": [
+      ["casque", "absent"]
+     ],
+     "action": "ouvrir",
+     "cible": "peripheriques",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "imprimante",
+   "mots": ["imprimante", "imprimer", "impression", "papier", "encre", "printer", "print", "paper", "ink", "toner"],
+   "controles": ["imprimante", "imprimante-etat", "imprimante-alerte", "travaux"],
+   "regles": [
+    {
+     "id": "aucune",
+     "si": [
+      ["imprimante", "absent"]
+     ],
+     "action": "ouvrir",
+     "cible": "imprimantes",
+     "annulable": true
+    },
+    {
+     "id": "papier",
+     "si": [
+      ["imprimante-alerte", "contient", "media-empty"]
+     ],
+     "action": "aide",
+     "cible": "imprimante",
+     "annulable": true
+    },
+    {
+     "id": "bourrage",
+     "si": [
+      ["imprimante-alerte", "contient", "media-jam"]
+     ],
+     "action": "aide",
+     "cible": "imprimante",
+     "annulable": true
+    },
+    {
+     "id": "encre",
+     "si": [
+      ["imprimante-alerte", "contient", "empty"]
+     ],
+     "action": "aide",
+     "cible": "imprimante",
+     "annulable": true
+    },
+    {
+     "id": "injoignable",
+     "si": [
+      ["imprimante-alerte", "contient", "offline"]
+     ],
+     "action": "aide",
+     "cible": "imprimante",
+     "annulable": true
+    },
+    {
+     "id": "arretee",
+     "si": [
+      ["imprimante-etat", "=", "disabled"]
+     ],
+     "action": "relancer",
+     "cible": "imprimante",
+     "annulable": false
+    }
+   ]
+  },
+  {
+   "id": "ecran-externe",
+   "mots": ["ecran externe", "hdmi", "projecteur", "moniteur", "second ecran", "videoprojecteur", "external display", "monitor", "projector"],
+   "controles": ["ecrans-branches", "ecrans-allumes"],
+   "regles": [
+    {
+     "id": "eteint",
+     "si": [
+      ["ecrans-branches", ">", 0],
+      ["ecrans-allumes", "=", 0]
+     ],
+     "action": "ouvrir",
+     "cible": "ecran",
+     "annulable": true
+    },
+    {
+     "id": "cable",
+     "si": [
+      ["ecrans-branches", "=", 0]
+     ],
+     "action": "aide",
+     "cible": "ecran-externe",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "camera",
+   "mots": ["camera", "webcam", "visio", "video call", "zoom"],
+   "controles": ["tout-coupe", "camera", "camera-coupee", "camera-occupee"],
+   "regles": [
+    {
+     "id": "coupee",
+     "si": [
+      ["tout-coupe", "=", "oui"]
+     ],
+     "action": "ouvrir",
+     "cible": "tout-coupe",
+     "annulable": true
+    },
+    {
+     "id": "debranchee",
+     "si": [
+      ["camera-coupee", ">", 0]
+     ],
+     "action": "ouvrir",
+     "cible": "tout-coupe",
+     "annulable": true
+    },
+    {
+     "id": "aucune",
+     "si": [
+      ["camera", "=", 0]
+     ],
+     "action": "aide",
+     "cible": "camera",
+     "annulable": true
+    },
+    {
+     "id": "occupee",
+     "si": [
+      ["camera-occupee", "present"]
+     ],
+     "action": "aide",
+     "cible": "camera",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "application-ferme",
+   "mots": ["se ferme", "plante", "ferme toute seule", "disparait", "crash", "closes", "quits"],
+   "controles": ["arrets", "arret-nom", "memoire-tuees", "memoire-libre", "place-libre"],
+   "regles": [
+    {
+     "id": "memoire",
+     "si": [
+      ["memoire-tuees", ">", 0]
+     ],
+     "action": "aide",
+     "cible": "application-ferme",
+     "annulable": true
+    },
+    {
+     "id": "place",
+     "si": [
+      ["place-libre", "<", 1]
+     ],
+     "action": "ouvrir",
+     "cible": "stockage",
+     "annulable": true
+    },
+    {
+     "id": "defaut",
+     "si": [
+      ["arrets", ">", 0]
+     ],
+     "action": "ouvrir",
+     "cible": "applications",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "application-lente",
+   "mots": ["application lente", "ne repond pas", "navigateur lent", "app slow", "not responding", "unresponsive"],
+   "controles": ["premier-memoire", "premier-memoire-nom", "premier-processeur", "premier-processeur-nom", "memoire-libre", "coupures"],
+   "regles": [
+    {
+     "id": "coupee",
+     "si": [
+      ["coupures", ">", 0]
+     ],
+     "action": "ouvrir",
+     "cible": "temoin",
+     "annulable": true
+    },
+    {
+     "id": "processeur",
+     "si": [
+      ["premier-processeur", ">", 80]
+     ],
+     "action": "fermer",
+     "cible": "$premier-processeur-unite",
+     "annulable": false
+    },
+    {
+     "id": "memoire",
+     "si": [
+      ["memoire-libre", "<", 20],
+      ["premier-memoire", ">", 1500000000.0]
+     ],
+     "action": "fermer",
+     "cible": "$premier-memoire-unite",
+     "annulable": false
+    }
+   ]
+  },
+  {
+   "id": "maj-bloquee",
+   "mots": ["mise a jour", "version", "maj", "update", "upgrade"],
+   "controles": ["maj-etape", "maj-erreur", "maj-manuelle", "place-libre", "connectivite"],
+   "regles": [
+    {
+     "id": "place",
+     "si": [
+      ["place-octets", "<", 8000000000.0]
+     ],
+     "action": "ouvrir",
+     "cible": "stockage",
+     "annulable": true
+    },
+    {
+     "id": "manuelle",
+     "si": [
+      ["maj-manuelle", "=", "oui"]
+     ],
+     "action": "ouvrir",
+     "cible": "mises-a-jour",
+     "annulable": true
+    },
+    {
+     "id": "prete",
+     "si": [
+      ["maj-etape", "=", "prete"]
+     ],
+     "action": "ouvrir",
+     "cible": "redemarrer",
+     "annulable": true
+    },
+    {
+     "id": "erreur",
+     "si": [
+      ["maj-erreur", "present"]
+     ],
+     "action": "ouvrir",
+     "cible": "mises-a-jour",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "veille-impossible",
+   "mots": ["veille", "capot", "sommeil", "dormir", "sleep", "suspend", "lid", "wake"],
+   "controles": ["veille-empechee", "veille-echecs", "veille-appareil"],
+   "regles": [
+    {
+     "id": "empechee",
+     "si": [
+      ["veille-empechee", "present"]
+     ],
+     "action": "aide",
+     "cible": "veille-impossible",
+     "annulable": true
+    },
+    {
+     "id": "appareil",
+     "si": [
+      ["veille-echecs", ">", 0],
+      ["veille-appareil", "present"]
+     ],
+     "action": "aide",
+     "cible": "veille-impossible",
+     "annulable": true
+    },
+    {
+     "id": "echec",
+     "si": [
+      ["veille-echecs", ">", 0]
+     ],
+     "action": "aide",
+     "cible": "veille-impossible",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "heure-fausse",
+   "mots": ["heure", "horloge", "date", "fuseau", "clock", "time", "timezone"],
+   "controles": ["heure-auto", "heure-accordee", "horloge-annee", "fuseau"],
+   "regles": [
+    {
+     "id": "pile",
+     "si": [
+      ["horloge-annee", "<", 2026]
+     ],
+     "action": "aide",
+     "cible": "heure-fausse",
+     "annulable": true
+    },
+    {
+     "id": "manuelle",
+     "si": [
+      ["heure-auto", "=", "non"]
+     ],
+     "action": "ouvrir",
+     "cible": "heure",
+     "annulable": true
+    },
+    {
+     "id": "pas-accordee",
+     "si": [
+      ["heure-accordee", "=", "non"]
+     ],
+     "action": "ouvrir",
+     "cible": "reseau",
+     "annulable": true
+    },
+    {
+     "id": "fuseau",
+     "si": [
+      ["fuseau", "=", "UTC"]
+     ],
+     "action": "ouvrir",
+     "cible": "heure",
+     "annulable": true
+    }
+   ]
+  },
+  {
+   "id": "clavier-inattendu",
+   "mots": ["clavier", "lettres", "azerty", "qwerty", "touche", "accent", "keyboard", "keys", "typing"],
+   "controles": ["clavier-disposition", "majuscules", "touches-collantes"],
+   "regles": [
+    {
+     "id": "majuscules",
+     "si": [
+      ["majuscules", "=", "oui"]
+     ],
+     "action": "aide",
+     "cible": "clavier-inattendu",
+     "annulable": true
+    },
+    {
+     "id": "disposition",
+     "si": [
+      ["clavier-attendu", "present"]
+     ],
+     "action": "ouvrir",
+     "cible": "clavier",
+     "annulable": true
+    },
+    {
+     "id": "collantes",
+     "si": [
+      ["touches-collantes", "=", "oui"]
+     ],
+     "action": "ouvrir",
+     "cible": "accessibilite",
+     "annulable": true
+    }
+   ]
+  }
+ ]
+}
