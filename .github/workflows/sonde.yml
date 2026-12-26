@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mesure ce que le constructeur offre avant d'y bâtir l'image. Retiré ensuite.
+name: sonde
+on:
+  push:
+    paths: [.github/workflows/sonde.yml]
+permissions:
+  contents: read
+jobs:
+  sonde:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: |
+          ls -l /dev/kvm; nproc; free -g; df -h / /mnt; podman --version; uname -r
+          podman pull -q quay.io/fedora/fedora-bootc:45
+          podman image inspect quay.io/fedora/fedora-bootc:45 --format '{{.Digest}} {{.Size}} {{.Labels}}'
+          podman run --rm quay.io/fedora/fedora-bootc:45 sh -c 'cat /etc/os-release; rpm -q bootc ostree kernel systemd greenboot shim-x64; dnf -q repoquery --qf "%{name} %{version}-%{release} %{repoid}\n" "cosmic-*" libcosmic greenboot greenboot-default-health-checks orca bpf-linker podman osbuild bootc-image-builder | sort -u'
