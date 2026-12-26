@@ -33,7 +33,7 @@ impl Bureau {
         if let Some(quoi) = zone.and_then(crate::pages::provisoire) {
             return self.menu_moment(quoi);
         }
-        let t = *TEXTES;
+        let t = &*TEXTES;
         let application = match zone {
             Some(Zone::Place(i)) => Some(self.barre.places[i].application),
             Some(Zone::Ligne(i)) => match self.barre.lignes[i].quoi {

@@ -103,7 +103,7 @@ impl Tiroir {
 
     /// Nom, puis état en toutes lettres.
     pub fn mots(&self, quoi: Bascule) -> (String, &'static str) {
-        let t = *TEXTES;
+        let t = &*TEXTES;
         let etat = if self.allumee(quoi) { t.active } else { t.coupe };
         match quoi {
             Bascule::Wifi => {

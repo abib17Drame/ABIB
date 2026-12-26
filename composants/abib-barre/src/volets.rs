@@ -158,7 +158,7 @@ impl Bureau {
 
 /// Ce que porte un élément : son dessin, puis ses mots.
 pub fn nom(zone: Zone) -> &'static str {
-    let t = *TEXTES;
+    let t = &*TEXTES;
     match zone {
         Zone::Curseur(Curseur::Lumiere) => t.lumiere,
         Zone::Curseur(Curseur::Son) => t.son,
@@ -320,7 +320,7 @@ impl Peinture<'_> {
     }
 
     pub fn energie_en_mots(&self) -> String {
-        let t = *TEXTES;
+        let t = &*TEXTES;
         match self.etats.batterie {
             None => t.secteur.to_owned(),
             Some((n, charge)) => {

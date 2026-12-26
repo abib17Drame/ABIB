@@ -395,3 +395,189 @@ clavier-qwerty = Anglais QWERTY
 
 # Nom d'un agencement. 30.
 clavier-accents = QWERTY avec accents
+
+### Les mots de la Barre elle-même, lus une fois dans textes.rs
+
+# Un curseur des réglages rapides. 20.
+mot-lumiere = Lumière
+
+# Un curseur des réglages rapides. 20.
+mot-son = Son
+
+# À la place du volume, quand il vaut zéro. 12.
+mot-muet = coupé
+
+# Une bascule. 16.
+mot-wifi = Wi-Fi
+
+# Une bascule : aucun avis ne se montre. 16.
+mot-silence = Silence
+
+# Une bascule : le thème sombre. 16.
+mot-nuit = Nuit
+
+# Trois états de la bascule Énergie, séparés par une espace : économie, équilibre, puissance. 14 chacun.
+mot-energie = Économie Équilibre Puissance
+
+# Nature d'un résultat. 16.
+mot-application = Application
+
+# Nature d'un résultat. 16.
+mot-reglage = Réglage
+
+# Nature d'un résultat. 16.
+mot-action = Action
+
+# Nature d'un résultat. 16.
+mot-calcul = Calcul
+
+# Menu. 30.
+mot-ouvrir = Ouvrir
+
+# Menu. 30.
+mot-nouvelle = Nouvelle fenêtre
+
+# Menu. 30.
+mot-epingler = Garder dans la Barre
+
+# Menu. 30.
+mot-detacher = Retirer de la Barre
+
+# Menu. 30.
+mot-reduire = Réduire
+
+# Menu : ferme la seule fenêtre de l'application. 30.
+mot-fermer = Fermer
+
+# Menu : ferme toutes les fenêtres de l'application. 30.
+mot-fermer-tout = Tout fermer
+
+# Titre du menu de la Barre. 20.
+mot-barre = Barre
+
+# Menu. 32.
+mot-placer-en-haut = Placer la Barre en haut
+
+# Menu. 32.
+mot-placer-en-bas = Placer la Barre en bas
+
+# Dernier résultat. 30.
+mot-web = Chercher sur le web
+
+# Nature du résultat du web. 28.
+mot-sort = Sort de l'ordinateur
+
+# Nature d'un résultat. 16.
+mot-fenetre = Fenêtre
+
+# Avant la demande, entre guillemets, quand rien ne correspond. 16.
+mot-rien = Rien pour
+
+# Dans le champ vide de la Recherche. 34.
+mot-question = Que cherches-tu ?
+
+# Une bascule. 16.
+mot-energie-nom = Énergie
+
+# Une bascule : la quantité de mouvement. 16.
+mot-calme = Mouvement
+
+# Deux états de la bascule Mouvement, séparés par une espace. 14 chacun.
+mot-calme-etats = complet réduit
+
+# État d'une bascule. 14.
+mot-active = marche
+
+# État d'une bascule. 14.
+mot-coupe = arrêt
+
+# Bouton rond et menu. 32.
+mot-reglages = Tous les réglages
+
+# Bouton et résultat. 16.
+mot-verrouiller = Verrouiller
+
+# Bouton. 16.
+mot-eteindre = Éteindre
+
+# Bouton. 16.
+mot-veille = Veille
+
+# Bouton. 16.
+mot-redemarrer = Redémarrer
+
+# Sous les boutons d'arrêt. 60.
+mot-enregistre = Enregistre tes documents avant d'éteindre.
+
+# Titre dit à voix. 32.
+mot-rapides = Réglages rapides
+
+# Titre et résultat. 20.
+mot-agenda = Agenda
+
+# Titre et résultat. 32.
+mot-arret = Éteindre ou redémarrer
+
+# Bouton dit à voix. 24.
+mot-mois-avant = Mois d'avant
+
+# Bouton dit à voix. 24.
+mot-mois-apres = Mois d'après
+
+# En bas des réglages rapides, sans batterie. 30.
+mot-secteur = Sur secteur
+
+# Après le niveau de la batterie. 16.
+mot-charge = en charge
+
+# Avant le niveau de la batterie. 16.
+mot-batterie = Batterie
+
+# Sept initiales, du lundi au dimanche, séparées par une espace.
+mot-jours = L M M J V S D
+
+# Douze mois, séparés par une espace.
+mot-mois = Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre
+
+# Dit à voix : la liste. 20.
+voix-resultats = Résultats
+
+# Dit à voix. 24.
+voix-aucun = Aucun résultat
+
+# Dit à voix. $n résultats, $premier : le meilleur. 60.
+voix-compte = { $n ->
+    [one] Un résultat, { $premier }
+   *[other] { $n } résultats, { $premier } en premier
+}
+
+# Dit à voix : le nom du champ. 20.
+voix-recherche = Recherche
+
+# Dit à voix : le Cran. 30.
+voix-ouvrir-recherche = Ouvrir la Recherche
+
+# Dit à voix, après le nom d'une application. $n fenêtres. 24.
+voix-fenetres = { $n ->
+    [0] fermée
+    [1] ouverte
+   *[other] { $n } fenêtres
+}
+
+# Dit à voix. $etat : le nombre de fenêtres. 40.
+voix-devant = { $etat }, au premier plan
+
+# Dit à voix : les applications qui ne tiennent pas. $n. 40.
+voix-suite = { $n ->
+    [one] Une application de plus
+   *[other] { $n } applications de plus
+}
+
+# Dit à voix. 24.
+voix-reseau-fil = réseau par câble
+
+# Dit à voix. 24.
+voix-reseau-sans = réseau sans fil
+
+# Dit à voix. 24.
+voix-reseau-coupe = réseau coupé

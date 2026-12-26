@@ -395,3 +395,189 @@ clavier-qwerty = English QWERTY
 
 # Nom d'un agencement. 30.
 clavier-accents = QWERTY with accents
+
+### Les mots de la Barre elle-même, lus une fois dans textes.rs
+
+# Un curseur des réglages rapides. 20.
+mot-lumiere = Brightness
+
+# Un curseur des réglages rapides. 20.
+mot-son = Sound
+
+# À la place du volume, quand il vaut zéro. 12.
+mot-muet = muted
+
+# Une bascule. 16.
+mot-wifi = Wi-Fi
+
+# Une bascule : aucun avis ne se montre. 16.
+mot-silence = Quiet
+
+# Une bascule : le thème sombre. 16.
+mot-nuit = Night
+
+# Trois états de la bascule Énergie, séparés par une espace : économie, équilibre, puissance. 14 chacun.
+mot-energie = Saver Balanced Performance
+
+# Nature d'un résultat. 16.
+mot-application = Application
+
+# Nature d'un résultat. 16.
+mot-reglage = Setting
+
+# Nature d'un résultat. 16.
+mot-action = Action
+
+# Nature d'un résultat. 16.
+mot-calcul = Calculation
+
+# Menu. 30.
+mot-ouvrir = Open
+
+# Menu. 30.
+mot-nouvelle = New window
+
+# Menu. 30.
+mot-epingler = Keep in the Bar
+
+# Menu. 30.
+mot-detacher = Remove from the Bar
+
+# Menu. 30.
+mot-reduire = Minimize
+
+# Menu : ferme la seule fenêtre de l'application. 30.
+mot-fermer = Close
+
+# Menu : ferme toutes les fenêtres de l'application. 30.
+mot-fermer-tout = Close all
+
+# Titre du menu de la Barre. 20.
+mot-barre = Bar
+
+# Menu. 32.
+mot-placer-en-haut = Move the Bar to the top
+
+# Menu. 32.
+mot-placer-en-bas = Move the Bar to the bottom
+
+# Dernier résultat. 30.
+mot-web = Search the web
+
+# Nature du résultat du web. 28.
+mot-sort = Leaves this computer
+
+# Nature d'un résultat. 16.
+mot-fenetre = Window
+
+# Avant la demande, entre guillemets, quand rien ne correspond. 16.
+mot-rien = Nothing for
+
+# Dans le champ vide de la Recherche. 34.
+mot-question = What are you looking for?
+
+# Une bascule. 16.
+mot-energie-nom = Power
+
+# Une bascule : la quantité de mouvement. 16.
+mot-calme = Motion
+
+# Deux états de la bascule Mouvement, séparés par une espace. 14 chacun.
+mot-calme-etats = full reduced
+
+# État d'une bascule. 14.
+mot-active = on
+
+# État d'une bascule. 14.
+mot-coupe = off
+
+# Bouton rond et menu. 32.
+mot-reglages = All settings
+
+# Bouton et résultat. 16.
+mot-verrouiller = Lock
+
+# Bouton. 16.
+mot-eteindre = Shut down
+
+# Bouton. 16.
+mot-veille = Sleep
+
+# Bouton. 16.
+mot-redemarrer = Restart
+
+# Sous les boutons d'arrêt. 60.
+mot-enregistre = Save your documents before shutting down.
+
+# Titre dit à voix. 32.
+mot-rapides = Quick settings
+
+# Titre et résultat. 20.
+mot-agenda = Calendar
+
+# Titre et résultat. 32.
+mot-arret = Shut down or restart
+
+# Bouton dit à voix. 24.
+mot-mois-avant = Previous month
+
+# Bouton dit à voix. 24.
+mot-mois-apres = Next month
+
+# En bas des réglages rapides, sans batterie. 30.
+mot-secteur = Plugged in
+
+# Après le niveau de la batterie. 16.
+mot-charge = charging
+
+# Avant le niveau de la batterie. 16.
+mot-batterie = Battery
+
+# Sept initiales, du lundi au dimanche, séparées par une espace.
+mot-jours = M T W T F S S
+
+# Douze mois, séparés par une espace.
+mot-mois = January February March April May June July August September October November December
+
+# Dit à voix : la liste. 20.
+voix-resultats = Results
+
+# Dit à voix. 24.
+voix-aucun = No results
+
+# Dit à voix. $n résultats, $premier : le meilleur. 60.
+voix-compte = { $n ->
+    [one] One result, { $premier }
+   *[other] { $n } results, { $premier } first
+}
+
+# Dit à voix : le nom du champ. 20.
+voix-recherche = Search
+
+# Dit à voix : le Cran. 30.
+voix-ouvrir-recherche = Open Search
+
+# Dit à voix, après le nom d'une application. $n fenêtres. 24.
+voix-fenetres = { $n ->
+    [0] closed
+    [1] open
+   *[other] { $n } windows
+}
+
+# Dit à voix. $etat : le nombre de fenêtres. 40.
+voix-devant = { $etat }, in front
+
+# Dit à voix : les applications qui ne tiennent pas. $n. 40.
+voix-suite = { $n ->
+    [one] One more application
+   *[other] { $n } more applications
+}
+
+# Dit à voix. 24.
+voix-reseau-fil = wired network
+
+# Dit à voix. 24.
+voix-reseau-sans = wireless network
+
+# Dit à voix. 24.
+voix-reseau-coupe = network off

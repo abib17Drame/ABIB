@@ -226,7 +226,7 @@ const VIDES: &[&str] =
 
 /// Vide pour une application ou un calcul : la Barre connaît leur nom.
 pub fn nom(quoi: Trouve, tiroir: &Tiroir) -> String {
-    let t = *TEXTES;
+    let t = &*TEXTES;
     match quoi {
         Trouve::Curseur(Curseur::Lumiere, _) => t.lumiere.to_owned(),
         Trouve::Curseur(Curseur::Son, _) => t.son.to_owned(),
@@ -250,7 +250,7 @@ pub fn nom(quoi: Trouve, tiroir: &Tiroir) -> String {
 
 /// La nature en toutes lettres, et la valeur quand il y en a une.
 pub fn nature(quoi: Trouve, tiroir: &Tiroir) -> String {
-    let t = *TEXTES;
+    let t = &*TEXTES;
     match quoi {
         Trouve::Application(_) => t.application.to_owned(),
         Trouve::Fenetre(_) => t.fenetre.to_owned(),
