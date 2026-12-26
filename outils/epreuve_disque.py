@@ -103,8 +103,10 @@ def travailler(point, hasard):
             if e.errno != errno.ENOSPC:
                 raise
             refus += 1
-            for p in sorted(fil.iterdir())[:5]:
+            # La purge d'abord (STO-002). Sans point à purger, la personne supprime un fichier : cela doit marcher disque plein.
+            for p in sorted(fil.iterdir())[:5] or sorted(lest.iterdir())[:1]:
                 p.unlink()
+            os.sync()
             continue
         attendus[faits] = (nom, hashlib.sha256(contenu).hexdigest())
         faire("dmsetup", "message", "f4", "0", "mark", f"fait-{faits}")
@@ -228,7 +230,9 @@ def main(coupures, graine):
         for x in (a, n):
             faire("losetup", "--detach", x, echec=False)
     entrees = list(journal(notes))
-    premiere = next(i for i, e in enumerate(entrees) if e[4].startswith("fait-"))
+    premiere = next((i for i, e in enumerate(entrees) if e[4].startswith("fait-")), None)
+    if premiere is None:
+        raise Echec(f"aucun document n'a pu être écrit, {refus} refus : rien à vérifier")
     instants = sorted(hasard.sample(range(premiere, len(entrees)), min(coupures, len(entrees) - premiere)))
     r = {"noyau": os.uname().release, "graine": graine, "disque Mo": TAILLE_MO, "occupé": round(plein, 4), "refus avant 97 %, à": avant_terme, "écritures": len(entrees),
          "documents confirmés": len(attendus), "refus propres, disque plein": refus, "coupures": len(instants)}
