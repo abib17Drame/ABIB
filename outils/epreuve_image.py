@@ -4,6 +4,7 @@
 
     epreuve_image.py VERSION                     sur une machine jetable, après image.py construire VERSION
     epreuve_image.py VERSION coupures N GRAINE   N coupures de courant pendant une mise à jour (MAJ-S1)
+    epreuve_image.py VERSION allers N GRAINE     N retours d'une version à l'autre, données et comptes suivis (STO-S4, STO-S5)
 """
 import json
 import os
@@ -76,10 +77,22 @@ def marque(m):
     return m.executer("cat /usr/share/abib-essai/marque")[1]
 
 
+def demarrage(m):
+    return m.executer("cat /proc/sys/kernel/random/boot_id")[1]
+
+
 def redemarrer(m, delai=420):
+    avant, fin = demarrage(m), time.monotonic() + delai
     m.executer("systemd-run --on-active=1 systemctl reboot")
-    time.sleep(12)
-    m.attendre(delai)
+    while time.monotonic() < fin:
+        time.sleep(2)
+        try:
+            # L'ancien démarrage répond encore pendant qu'il s'éteint.
+            if demarrage(m) not in ("", avant):
+                return
+        except (Echec, OSError):
+            continue
+    raise Echec(f"pas de nouveau démarrage en {delai} s")
 
 
 def bilan(m):
@@ -171,6 +184,45 @@ def coupures(m, version, nombre, graine):
         raise Echec(f"{len(fautes)} coupures avec faute")
 
 
+def allers(m, version, nombre, graine):
+    """Passe d'une version à l'autre N fois. Chacune écrit, l'autre doit tout relire ; un compte change à chaque fois."""
+    hasard = random.Random(graine)
+    preparer(version, "B")
+    base = sain(m)
+    publier("B")
+    mettre_a_jour(m, "B")
+    m.executer("mkdir -p /home/temoins /var/lib/abib/banc")
+    courante, fautes, durees = "B", [], []
+    for i in range(nombre):
+        taille = hasard.choice((300, 60_000, 5_000_000))
+        script = (f"head -c {taille} /dev/urandom > /home/temoins/{i}; echo '{courante} {i}' >> /var/lib/abib/banc/registre; "
+                  f"cd /home/temoins; sha256sum {i} >> liste; useradd -M essai{i}; echo 'essai{i}:passe{i}' | chpasswd; ")
+        if i:
+            script += f"userdel essai{i - 1}; "
+        code, sortie = m.executer(script + "sync; sleep 3; bootc rollback 2>&1", 180)
+        attendu = m.executer(f"grep '^essai{i}:' /etc/shadow")[1]
+        if code:
+            raise Echec(f"retour refusé : {sortie}")
+        debut = time.monotonic()
+        redemarrer(m)
+        durees.append(time.monotonic() - debut)
+        autre = "A" if courante == "B" else "B"
+        courante = marque(m)
+        perdus = m.executer("cd /home/temoins && sha256sum --quiet -c liste 2>&1 | tail -5")[1]
+        lignes = m.executer("wc -l < /var/lib/abib/banc/registre")[1]
+        comptes = m.executer("grep -c '^essai' /etc/passwd")[1]
+        garde = bool(attendu) and m.executer(f"grep '^essai{i}:' /etc/shadow")[1] == attendu
+        nouvelles = sorted(sain(m) - base)
+        if courante != autre or perdus or lignes != str(i + 1) or comptes != "1" or not garde or nouvelles:
+            fautes.append({"aller": i, "version": courante, "documents": perdus, "registre": lignes, "comptes": comptes,
+                           "mot de passe gardé": garde, "unités": nouvelles})
+            print("FAUTE", fautes[-1], flush=True)
+        print(f"aller {i} : version {courante}", flush=True)
+    etape("allers-retours", {"nombre": nombre, "redémarrage s, médiane": round(sorted(durees)[len(durees) // 2]), "fautes": fautes})
+    if fautes:
+        raise Echec(f"{len(fautes)} allers-retours avec faute")
+
+
 def main(version, mode="", nombre="20", graine="1"):
     exiger_jetable()
     ESSAI.mkdir(parents=True, exist_ok=True)
@@ -184,8 +236,8 @@ def main(version, mode="", nombre="20", graine="1"):
     try:
         m.demarrer()
         m.attendre(480)
-        if mode == "coupures":
-            coupures(m, version, int(nombre), int(graine))
+        if mode:
+            {"coupures": coupures, "allers": allers}[mode](m, version, int(nombre), int(graine))
             return
         bilan(m)
         time.sleep(15)
