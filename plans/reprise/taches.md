@@ -10,9 +10,9 @@ Coche une tâche dans le commit qui la termine. Une tâche finie a son code, ses
   - Pistes, non vérifiées : SELinux refuse à l'écran de connexion d'écrire sur la prise, dont l'étiquette est générale (`ls -lZ` et les refus `avc` sont maintenant dans le journal). Ou la prise n'est pas ouverte. Ou `useradd` manque d'un droit dans l'unité. Si c'est SELinux, ajoute une étiquette ou une règle nommée, jamais un mode permissif (MEN-004).
   - Les prises du Secours et de l'installateur suivent le même modèle : corrige les trois.
 
-- [ ] **A1. Installation complète.** L'épreuve [51950340815](https://github.com/abib17Drame/ABIB/actions/runs/51950340815) tournait au moment de la passation. Lis-la avec `outils/atelier/suivre.sh`.
+- [ ] **A1. Installation complète.** Lis la dernière épreuve `installation` avec `outils/atelier/suivre.sh`.
   - Réussie : l'ISO se télécharge en bas de la page, sous le nom `abib-iso-essai`. Donne le lien au fondateur et rappelle que l'image n'est pas signée.
-  - Ratée : l'épreuve précédente avait démarré l'ISO (4,69 Go) et montré « Bonjour. Hello. ». Le robot ne lisait pas l'écran, d'où `ecouter()`. Trouve la cause suivante, corrige, change la dernière ligne de `essais/lancements/installation.txt`.
+  - Ratée : deux essais ont échoué avant la première question, car le robot ne lisait pas l'écran. L'ISO (4,70 Go) démarre et montre « Bonjour. Hello. ». Le robot demande maintenant `IsEnabled` seul, l'unique propriété publiée depuis at-spi 2.61. Trouve la cause suivante, corrige, change la dernière ligne de `essais/lancements/installation.txt`.
 - [ ] **A2. Le Secours.** `outils/epreuve_secours.py` n'a jamais tourné. Le lancer par `essais/lancements/disque.txt`.
 - [ ] **A3. Installateur, restes.** Santé du disque par SMART avant d'écrire, taille exacte des fichiers NTFS, écrans qui suivent l'affichage de la clé de récupération (INS).
 - [ ] **A4. Refaire `image` et `bureau`** avec tout ce qui a été ajouté : batterie, USB, impression, son, écrans, famille.
