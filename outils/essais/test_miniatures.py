@@ -6,6 +6,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -13,6 +14,7 @@ IMAGE = pathlib.Path(__file__).parents[2] / "image"
 FICHES = IMAGE / "racine/usr/share/thumbnailers"
 RUST = IMAGE.parent / "composants/abib-reglages/src/miniatures.rs"
 
+sys.path.insert(0, str(IMAGE / "etapes"))
 _spec = importlib.util.spec_from_file_location("session", IMAGE / "etapes/session.py")
 session = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(session)

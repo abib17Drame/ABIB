@@ -60,13 +60,13 @@ jobs:
           key: cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - run: sudo apt-get install -y -qq --no-install-recommends clang libbpf-dev iperf3 bubblewrap
       - run: pip install --quiet rust-just==1.60.0 pykickstart==3.78
+      # Ubuntu interdit les espaces de noms aux programmes ordinaires. Fedora, non. Les essais des bacs en ont besoin.
+      - run: sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
       - run: just controler
       - name: Le Témoin sur le vrai noyau, réseau fermé
         run: cargo build --release --locked -p abib-temoind && sudo python3 outils/epreuve_temoin.py
       - name: Le moteur de l'Assistant, enfermé
-        # Ubuntu interdit les espaces de noms aux programmes ordinaires. Fedora, non.
         run: |
-          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
           sudo loginctl enable-linger "$USER"
           bash outils/epreuve_moteur.sh
       - name: Ce que le noyau a noté
