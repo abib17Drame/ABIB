@@ -6,6 +6,7 @@
 mod acces;
 mod affichage;
 mod barre;
+mod clavier;
 mod dessin;
 mod etats;
 mod fenetres;

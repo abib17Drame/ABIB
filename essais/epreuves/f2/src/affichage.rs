@@ -6,24 +6,21 @@ use std::time::{Duration, Instant};
 use abib_jetons::MARGE_BARRE;
 use cosmic::Element;
 use cosmic::app::{Core, Settings, Task};
+use cosmic::cctk::sctk::reexports::calloop::channel::{Sender, channel};
 use cosmic::desktop::{DesktopEntryData, fde, load_applications};
-use cosmic::iced::event::{
-    PlatformSpecific,
-    wayland::{self, LayerEvent},
-};
 use cosmic::iced::futures::{SinkExt, Stream, channel::mpsc};
-use cosmic::iced::keyboard::{self, Key, key::Named};
 use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedOutput, SctkLayerSurfaceSettings,
 };
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
-    Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface, set_input_zone,
+    Anchor, KeyboardInteractivity, Layer, get_layer_surface, set_input_zone,
 };
 use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
 
 use crate::acces::{self, Demande};
 use crate::barre::{Application, Barre, HAUTEUR_SURFACE, Mode, Zone, plier};
+use crate::clavier::{self, Commande, Frappe, Nouvelle};
 use crate::dessin::{Icone, Peinture, charger_polices, largeur_nom};
 use crate::etats::Etats;
 use crate::fenetres::{Fenetre, Gestes, suivre};
@@ -48,22 +45,22 @@ pub enum Message {
     Survol(Option<Zone>),
     Appui(Zone),
     Clic(Option<Zone>),
-    Touche(Key, Option<String>),
-    Ordre(String),
+    Clavier(Nouvelle),
+    Voie(Sender<Commande>),
     Fenetres(Vec<Fenetre>, Gestes),
     Seconde,
     Largeur(window::Id, f32),
     Acces(Demande),
     AccesPret(mpsc::Sender<Message>),
-    Focus(window::Id, bool),
     FocusPerdu(u32),
 }
 
 struct Bureau {
     core: Core,
     id: window::Id,
-    /// Surface d'un pixel qui tient le clavier tant que la Recherche est ouverte.
-    clavier: Option<window::Id>,
+    /// Pour demander et rendre le clavier.
+    voie: Option<Sender<Commande>>,
+    cherchait: bool,
     barre: Barre,
     entrees: Vec<DesktopEntryData>,
     icones: Vec<Option<Icone>>,
@@ -117,24 +114,6 @@ async fn ouvrir(entree: &DesktopEntryData, chemins: &[&str]) -> Result<(), Strin
     issue.map_err(|erreur| format!("{erreur:?}"))
 }
 
-/// cosmic-comp 1.12 n'accorde pas le clavier à une surface qui le demande après coup si aucune fenêtre n'est ouverte
-/// (`refresh_focus` s'arrête quand la pile de focus est vide). Il l'accorde à une surface qui naît en le demandant.
-fn prendre_le_clavier(id: window::Id) -> Task<Message> {
-    get_layer_surface(SctkLayerSurfaceSettings {
-        id,
-        layer: Layer::Top,
-        keyboard_interactivity: KeyboardInteractivity::Exclusive,
-        input_zone: Some(Vec::new()),
-        anchor: Anchor::BOTTOM,
-        output: IcedOutput::Active,
-        namespace: "abib-clavier".into(),
-        size: Some((Some(1), Some(1))),
-        exclusive_zone: -1,
-        size_limits: Limits::NONE,
-        ..Default::default()
-    })
-}
-
 impl Bureau {
     fn trouver(&self, application: &str) -> Option<usize> {
         let voulue = application.to_lowercase();
@@ -179,19 +158,14 @@ impl Bureau {
         let (x, y, l, h) = self.barre.cadre_vise();
         #[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran")]
         let zone = Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 };
-        let clavier = match (self.barre.mode, self.clavier) {
-            (Mode::Recherche, None) => {
-                let id = window::Id::unique();
-                self.clavier = Some(id);
-                prendre_le_clavier(id)
-            }
-            (Mode::Applications, Some(id)) => {
-                self.clavier = None;
-                destroy_layer_surface(id)
-            }
-            _ => Task::none(),
-        };
-        Task::batch([set_input_zone(self.id, Some(vec![zone])), clavier])
+        let cherche = self.barre.mode == Mode::Recherche;
+        // Seulement au changement : rendre deux fois lâcherait un clavier que le fil vient de prendre.
+        if std::mem::replace(&mut self.cherchait, cherche) != cherche
+            && let Some(voie) = &self.voie
+        {
+            let _ = voie.send(if cherche { Commande::Prendre } else { Commande::Rendre });
+        }
+        set_input_zone(self.id, Some(vec![zone]))
     }
 
     fn agir(&mut self) -> Task<Message> {
@@ -252,28 +226,29 @@ impl Bureau {
                     Some(Zone::Champ) | None => {}
                 }
             }
-            Message::Touche(touche, texte) if self.barre.mode == Mode::Recherche => {
-                self.parcouru = matches!(touche, Key::Named(Named::ArrowUp | Named::ArrowDown));
-                match touche {
-                    Key::Named(Named::Escape) => self.barre.refermer(),
-                    Key::Named(Named::Enter) => return self.agir(),
-                    Key::Named(Named::ArrowUp) => self.barre.deplacer(false),
-                    Key::Named(Named::ArrowDown) => self.barre.deplacer(true),
-                    Key::Named(Named::Backspace) => self.barre.effacer(),
-                    _ => self.barre.taper(texte.as_deref().unwrap_or_default()),
+            Message::Voie(voie) => self.voie = Some(voie),
+            Message::Clavier(Nouvelle::Frappe(frappe)) if self.barre.mode == Mode::Recherche => {
+                self.parcouru = matches!(frappe, Frappe::Haut | Frappe::Bas);
+                match frappe {
+                    Frappe::Echap => self.barre.refermer(),
+                    Frappe::Valider => return self.agir(),
+                    Frappe::Haut => self.barre.deplacer(false),
+                    Frappe::Bas => self.barre.deplacer(true),
+                    Frappe::Effacer => self.barre.effacer(),
+                    Frappe::Texte(texte) => self.barre.taper(&texte),
                 }
                 return self.accorder();
             }
-            Message::Ordre(ordre) if ordre == "basculer" => {
+            Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "basculer" => {
                 self.demande = Some(Instant::now());
                 self.barre.basculer();
                 return self.accorder();
             }
-            Message::Ordre(ordre) if ordre == "etat" => {
+            Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "etat" => {
                 println!("etat {:?} {:?} {}", self.barre.mode, self.barre.requete, self.fenetres.len());
             }
-            Message::Ordre(ordre) => eprintln!("ordre inconnu : {ordre}"),
-            Message::Focus(id, pris) if self.clavier == Some(id) => {
+            Message::Clavier(Nouvelle::Ordre(ordre)) => eprintln!("ordre inconnu : {ordre}"),
+            Message::Clavier(Nouvelle::Tenu(pris)) => {
                 self.focus = self.focus.wrapping_add(1);
                 let instant = self.focus;
                 if !pris && self.barre.mode == Mode::Recherche {
@@ -325,7 +300,7 @@ impl Bureau {
                 let zone = acces::zone(&self.barre, cible);
                 return self.traiter(Message::Clic(zone));
             }
-            Message::Touche(..) | Message::Focus(..) | Message::FocusPerdu(_) => {}
+            Message::Clavier(Nouvelle::Frappe(_)) | Message::FocusPerdu(_) => {}
         }
         Task::none()
     }
@@ -354,10 +329,20 @@ fn dire(sortie: &mut mpsc::Sender<Message>, message: Message) {
     let _ = cosmic::iced::futures::executor::block_on(sortie.send(message));
 }
 
-fn flux_ordres() -> impl Stream<Item = Message> {
+/// Ordres et frappes passent par la même file : une lettre n'arrive jamais avant l'ordre qui ouvre la Recherche.
+fn flux_clavier() -> impl Stream<Item = Message> {
     depuis_un_fil(|mut sortie| {
-        if let Err(erreur) = signal::ecouter(|ordre| dire(&mut sortie, Message::Ordre(ordre))) {
-            eprintln!("ordres : {erreur}");
+        let (voie, commandes) = channel();
+        dire(&mut sortie, Message::Voie(voie.clone()));
+        std::thread::spawn(move || {
+            if let Err(erreur) = signal::ecouter(|ordre| drop(voie.send(Commande::Ordre(ordre)))) {
+                eprintln!("ordres : {erreur}");
+                std::process::exit(1);
+            }
+        });
+        if let Err(erreur) = clavier::tenir(commandes, move |n| dire(&mut sortie, Message::Clavier(n))) {
+            // Sans clavier, la Barre ne sert à rien : systemd la relance.
+            eprintln!("clavier : {erreur}");
             std::process::exit(1);
         }
     })
@@ -424,7 +409,8 @@ impl cosmic::Application for Bureau {
         let bureau = Self {
             core,
             id,
-            clavier: None,
+            voie: None,
+            cherchait: false,
             barre: Barre::nouvelle(applications, &epinglees, largeur_nom),
             entrees,
             icones,
@@ -470,24 +456,15 @@ impl cosmic::Application for Bureau {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let clavier = event::listen_with(|evenement, _, id| match evenement {
-            Event::Keyboard(keyboard::Event::KeyPressed { key, text, .. }) => {
-                Some(Message::Touche(key, text.map(|t| t.to_string())))
-            }
+        let tailles = event::listen_with(|evenement, _, id| match evenement {
             Event::Window(window::Event::Opened { size, .. } | window::Event::Resized(size)) => {
                 Some(Message::Largeur(id, size.width))
             }
-            Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Layer(quoi, ..))) => match quoi
-            {
-                LayerEvent::Focused => Some(Message::Focus(id, true)),
-                LayerEvent::Unfocused => Some(Message::Focus(id, false)),
-                _ => None,
-            },
             _ => None,
         });
         let mut tout = vec![
-            clavier,
-            Subscription::run(flux_ordres),
+            tailles,
+            Subscription::run(flux_clavier),
             Subscription::run(flux_fenetres),
             Subscription::run(flux_heure),
             Subscription::run(flux_acces),
