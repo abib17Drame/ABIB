@@ -35,6 +35,8 @@ class CleSignee(unittest.TestCase):
         lien = (RACINE / "image/cle/racine/usr/lib/tmpfiles.d/abib-cle.conf").read_text().split("L ")[1].split()
         source = (RACINE / "composants/abib-accueil/src/kickstart.rs").read_text().split('SOURCE: &str = "')[1].split('"')[0]
         self.assertEqual(source.replace(lien[0], lien[-1]), registre.CLE)
+        gardien = (RACINE / "composants/abib-majd/src/gardien.rs").read_text()
+        self.assertEqual(gardien.split('SUR_LA_CLE: &str = "')[1].split('"')[0], registre.CLE)
         self.assertEqual(registre.politique("x")["default"], [{"type": "reject"}])
 
     @unittest.skipUnless(shutil.which("skopeo"), "sans skopeo")

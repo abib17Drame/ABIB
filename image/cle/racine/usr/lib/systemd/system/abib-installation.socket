@@ -7,8 +7,8 @@ ListenStream=/run/abib-installation.sock
 SocketUser=abib
 SocketMode=0600
 Accept=yes
-# L'examen des disques, puis l'installation : le premier peut encore attendre la relecture de la clé.
-MaxConnections=2
+# Chaque passage par la liste des disques lance un examen, qui attend la relecture de la clé.
+MaxConnections=8
 
 [Install]
 WantedBy=sockets.target

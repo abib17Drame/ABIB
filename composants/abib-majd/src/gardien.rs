@@ -18,6 +18,8 @@ const GARDE: &str = "/var/lib/abib/confiance.json";
 const CLES: &str = "/var/lib/abib/cles";
 const TEXTES: [&str; 2] = ["liste.json", "versions.json"];
 const POLITIQUE: &str = "/etc/containers/policy.json";
+/// Le système porté par la clé d'installation. Le chemin réel : la politique ne suit pas les liens (ADR-063).
+const SUR_LA_CLE: &str = "/run/initramfs/live/abib";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Garde {
@@ -113,7 +115,59 @@ pub(crate) fn reseau_marche() -> bool {
     nmcli.is_ok_and(|s| s.stdout.trim_ascii() == b"full")
 }
 
+/// Tout est refusé, sauf notre dépôt signé par une clé en cours. `cle` : aussi le système porté par la clé.
+fn politique(depot: &str, chemins: &[PathBuf], cle: bool) -> Value {
+    let regle = |identite: Value| {
+        if chemins.is_empty() {
+            json!([{"type": "reject"}])
+        } else {
+            json!([{"type": "sigstoreSigned", "keyPaths": chemins, "signedIdentity": identite}])
+        }
+    };
+    let mut transports = Map::new();
+    let docker = Map::from_iter([(depot.to_owned(), regle(json!({"type": "matchRepository"})))]);
+    transports.insert("docker".into(), docker.into());
+    if cle {
+        // Dans un dossier, la signature porte toujours le nom du dépôt.
+        let identite = json!({"type": "exactRepository", "dockerRepository": depot});
+        transports.insert("dir".into(), json!({SUR_LA_CLE: regle(identite)}));
+    }
+    json!({"default": [{"type": "reject"}], "transports": transports})
+}
+
 impl Gardien {
+    /// Sur la clé, avant d'installer : accepter le système qu'elle porte, s'il est signé (PUB-001). Rend faux si
+    /// l'image n'a aucune clé racine. La liste y vaut sans limite de date : une vieille clé doit pouvoir installer
+    /// sans réseau (C2). Le système posé relira la liste avant sa première mise à jour (ADR-063).
+    pub(crate) fn regler_la_cle() -> std::io::Result<bool> {
+        let lieu = Lieu { garde: GARDE.into(), cles: CLES.into(), politique: POLITIQUE.into() };
+        Self::regler_la_cle_dans(Path::new(FICHES), lieu)
+    }
+
+    fn regler_la_cle_dans(fiches: &Path, lieu: Lieu) -> std::io::Result<bool> {
+        // L'heure est au plus tôt celle de la liste : partir de zéro, c'est la prendre le jour de sa signature.
+        let Some(gardien) = Self::ouvrir_dans(fiches, lieu, 0) else { return Ok(false) };
+        let chemins = gardien.poser_cles(0)?;
+        let texte = politique(&gardien.source.depot, &chemins, true);
+        abib_etat::garder(&gardien.lieu.politique, &texte)?;
+        // Mieux vaut échouer ici, avant la marque de la clé saine, qu'après avoir partitionné un disque.
+        if chemins.is_empty() {
+            return Err(std::io::Error::other("aucune clé d'image dans la liste signée"));
+        }
+        Ok(true)
+    }
+
+    fn poser_cles(&self, horloge: i64) -> std::io::Result<Vec<PathBuf>> {
+        let cles = self.liste.as_ref().map(|l| l.images(self.heure(horloge))).unwrap_or_default();
+        let mut chemins = Vec::new();
+        for (i, cle) in cles.iter().enumerate() {
+            let chemin = self.lieu.cles.join(format!("{i}.pub"));
+            abib_etat::ecrire(&chemin, cle.pem.as_bytes())?;
+            chemins.push(chemin);
+        }
+        Ok(chemins)
+    }
+
     /// `None` tant que l'image ne porte aucune clé racine : la politique livrée refuse alors toute version (PUB-001).
     pub(crate) fn ouvrir(maintenant: i64) -> Option<Self> {
         let lieu = Lieu { garde: GARDE.into(), cles: CLES.into(), politique: POLITIQUE.into() };
@@ -268,21 +322,9 @@ impl Gardien {
         if !self.relue {
             return;
         }
-        let cles = self.liste.as_ref().map(|l| l.images(self.heure(horloge))).unwrap_or_default();
         let poser = || -> std::io::Result<()> {
-            let mut chemins = Vec::new();
-            for (i, cle) in cles.iter().enumerate() {
-                let chemin = self.lieu.cles.join(format!("{i}.pub"));
-                abib_etat::ecrire(&chemin, cle.pem.as_bytes())?;
-                chemins.push(chemin);
-            }
-            let regle = if chemins.is_empty() {
-                json!([{"type": "reject"}])
-            } else {
-                json!([{"type": "sigstoreSigned", "keyPaths": chemins, "signedIdentity": {"type": "matchRepository"}}])
-            };
-            let depot = Map::from_iter([(self.source.depot.clone(), regle)]);
-            let politique = json!({"default": [{"type": "reject"}], "transports": {"docker": depot}});
+            let chemins = self.poser_cles(horloge)?;
+            let politique = politique(&self.source.depot, &chemins, false);
             // La politique vient avant la mémoire : une coupure entre les deux laisse la plus récente en place.
             abib_etat::garder(&self.lieu.politique, &politique)?;
             abib_etat::garder(&self.lieu.garde, &self.garde)
@@ -511,6 +553,43 @@ pub(crate) mod essais {
         std::fs::remove_dir_all(&politique).unwrap();
         g.rafraichir_par(JANVIER, sert(&neuve, &etat));
         assert_eq!(g.valable(JANVIER), Ok(()));
+    }
+
+    #[test]
+    fn pub_001_la_cle_accepte_le_systeme_signe_qu_elle_porte() {
+        let banc = Banc::neuf("cle");
+        let regler = || {
+            let lieu = Lieu {
+                garde: banc.0.join("var/confiance.json"),
+                cles: banc.0.join("var/cles"),
+                politique: banc.0.join("etc/policy.json"),
+            };
+            Gardien::regler_la_cle_dans(&banc.0.join("fiches"), lieu).ok()
+        };
+        let regle = || -> Value {
+            let p: Value =
+                serde_json::from_slice(&std::fs::read(banc.0.join("etc/policy.json")).unwrap()).unwrap();
+            assert_eq!(p["default"][0]["type"], "reject");
+            p["transports"]["dir"][SUR_LA_CLE][0].clone()
+        };
+        assert_eq!(regler(), None);
+        assert_eq!(regle()["type"], "reject", "sans liste signée, la clé n'installe rien");
+        // Une liste signée par une seule racine ne donne rien non plus.
+        let fausse = banc.liste("1", "2027-01-01", "vieille", &["racine-1", "etrangere"]);
+        abib_etat::garder(&banc.0.join("fiches/liste.json"), &fausse).unwrap();
+        assert_eq!(regler(), None);
+        assert_eq!(regle()["type"], "reject");
+        let liste = banc.liste("1", "2027-01-01", "vieille", RACINES);
+        abib_etat::garder(&banc.0.join("fiches/liste.json"), &liste).unwrap();
+        assert_eq!(regler(), Some(true));
+        let vue = regle();
+        assert_eq!(vue["type"], "sigstoreSigned");
+        assert_eq!(vue["signedIdentity"]["dockerRepository"], "exemple.invalid/abib");
+        let cle = std::fs::read_to_string(vue["keyPaths"][0].as_str().unwrap()).unwrap();
+        assert_eq!(cle.trim(), banc.publique("vieille"));
+        // Une machine installée n'a pas cette règle.
+        banc.gardien(JANVIER);
+        assert!(regle().is_null());
     }
 
     #[test]

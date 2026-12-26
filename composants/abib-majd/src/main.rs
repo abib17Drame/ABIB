@@ -347,6 +347,13 @@ fn planifier(partage: &Partage, bus: &zbus::Connection) {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Lancé par la clé d'installation, avant sa relecture : règle ce qu'elle a le droit d'installer, et s'arrête.
+    if std::env::args().nth(1).as_deref() == Some("cle") {
+        if !Gardien::regler_la_cle()? {
+            journal("aucune clé racine dans cette image : la politique livrée décide seule");
+        }
+        return Ok(());
+    }
     let mut memoire: Memoire = abib_etat::lire(&PathBuf::from(MEMOIRE))?.unwrap_or_default();
     match bootc::statut() {
         Ok(machine) => {

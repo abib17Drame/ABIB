@@ -631,7 +631,9 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 
 **Écarté.** Accepter tout ce qui est sur la clé : la politique du système installé serait la même, donc affaiblie pour toujours.
 
-**Coût accepté.** La règle vise le chemin réel `/run/initramfs/live/abib`, car la politique ne suit pas les liens. Une vraie clé ne peut être fabriquée qu'après la signature humaine de la version. Aujourd'hui, seule la politique d'essai (`outils/registre.py`) porte cette règle : l'image refuse tout tant que la clé publique d'ABIB n'y est pas.
+**Coût accepté.** La règle vise le chemin réel `/run/initramfs/live/abib`, car la politique ne suit pas les liens. Une vraie clé ne peut être fabriquée qu'après la signature humaine de la version. L'image refuse tout tant que les clés racines d'ABIB n'y sont pas.
+
+**Précision, acceptée par le fondateur le 26 décembre 2026.** La clé lance `abib-majd cle` avant de se relire. Ce programme vérifie la liste signée de l'image et accepte ce seul dossier. Le système installé ne porte jamais cette règle. Sur la clé, la liste vaut sans limite de date : une vieille clé doit installer sans réseau (C2). Elle peut donc poser un système signé par une clé retirée depuis. La machine relit la liste avant sa première mise à jour.
 
 ## ADR-054 : la Barre n'ouvre que les polices de secours
 
@@ -642,3 +644,13 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 **Limite.** Une police ajoutée par la personne ne sert pas dans la Barre. Une écriture que Noto Sans ne couvre pas, comme le thaï, y montre des cases vides.
 
 **Mesure.** Atelier, 1366 × 768, rendu au processeur, `pw-dump` compris, après cent ouvertures de la Recherche : **71 Mio avant, 45 après**. L'atelier n'a pas les polices de Fedora : la liste réduite y tenait deux grandes polices à la place. La machine virtuelle du banc en comptait 129, dont 49 en propre contre 10 ici : cet écart n'est pas expliqué. L'épreuve `bureau` nomme désormais ce qui pèse. BUR-009 reste ouvert tant qu'elle n'a pas rendu 60 ou moins.
+
+## ADR-064 : une installation à côté coupée se reprend sans toucher au reste
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+**Constat.** Une installation « à côté » coupée a déjà pris toute la place libre. L'écran ne proposait plus alors que d'effacer le disque entier, Windows compris (INS-006, C1).
+
+**Choix.** L'installateur reconnaît ses deux partitions et ne refait qu'elles. Il exige ceci : `/boot` porte le nom d'un ABIB inachevé et sa taille exacte. Le coffre le suit sans espace. C'est la seule grande partition chiffrée ou non formatée du disque. Il ne reste nulle part la place d'un ABIB.
+
+**Limite dite.** Au moindre doute, la reprise n'est pas proposée. C'est le cas à côté d'un autre système chiffré. La personne supprime alors elle-même les partitions laissées, ou choisit le disque entier en recopiant son nom.
