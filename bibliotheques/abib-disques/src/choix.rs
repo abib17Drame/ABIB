@@ -26,6 +26,9 @@ pub struct Choix {
     pub cle_retapee: String,
     pub langue: String,
     pub clavier: String,
+    /// La personne a lu que le disque annonce sa panne, et insiste.
+    #[serde(default)]
+    pub malgre_panne: bool,
 }
 
 impl std::fmt::Debug for Choix {
@@ -44,6 +47,8 @@ pub enum Refus {
     Support,
     Petit,
     Raid,
+    /// Le disque annonce sa panne.
+    Mourant,
     /// Rien n'est libre, ou il n'y a pas de partition de démarrage.
     PasACote,
     Recopie,
@@ -60,6 +65,7 @@ impl Refus {
             Self::Support => "refus-support",
             Self::Petit => "refus-petit",
             Self::Raid => "refus-raid",
+            Self::Mourant => "refus-mourant",
             Self::PasACote => "refus-a-cote",
             Self::Recopie => "refus-recopie",
             Self::Phrase => "refus-phrase",
@@ -149,6 +155,7 @@ mod essais {
             cle,
             langue: "fr_FR.UTF-8".into(),
             clavier: "fr".into(),
+            malgre_panne: false,
         }
     }
 

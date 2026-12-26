@@ -2,9 +2,12 @@
 //! Ce que l'installateur et le Secours savent des disques. Cette bibliothèque lit et décide, elle n'écrit rien.
 mod choix;
 mod disque;
+mod examen;
+mod ntfs;
 mod phrase;
 pub mod secours;
 
 pub use choix::{Choix, Mode, Refus};
 pub use disque::{Contenu, Disque, PLACE_MIN, lire};
+pub use examen::{Examen, examiner, mourant};
 pub use phrase::{PHRASE_MIN, cle_de_secours, phrase, signe_perdu};

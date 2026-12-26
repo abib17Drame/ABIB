@@ -112,5 +112,8 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | [tests](../../specs/05-qualite/tests.md) | 3 | TST-006 | TST-004, 005, 007, 008 |
 | [versions](../../specs/05-qualite/versions.md) | 0 |  | VER-001, 002, 003, 004 |
 | [licences-droit](../../specs/06-projet/licences-droit.md) | 1 |  | LIC-002, 003, 004 |
+| Installateur, disque mourant | Un disque dont SMART annonce la panne est nommé, refusé d'office, permis à qui insiste | Vrai disque usé |
+| Installateur, taille des fichiers Windows | La taille montrée est celle que Windows affiche, à quelques Mo près. Le format n'a été lu que sur une image fabriquée par le test | Vrai disque Windows |
+| Micrologiciels et chargeur | La page liste les mises à jour et le chargeur attend le certificat de 2023 | Vrai ordinateur |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

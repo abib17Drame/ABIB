@@ -169,6 +169,7 @@ mod essais {
             cle_retapee: String::new(),
             langue: "fr_FR.UTF-8".into(),
             clavier: "us-intl".into(),
+            malgre_panne: false,
         }
     }
 

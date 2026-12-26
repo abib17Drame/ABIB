@@ -12,7 +12,7 @@ Coche une tâche dans le commit qui la termine. Une tâche finie a son code, ses
   - Réussie : l'ISO se télécharge en bas de la page, sous le nom `abib-iso-essai`. Donne le lien au fondateur et rappelle que l'image n'est pas signée.
   - Ratée : le robot lit l'écran et arrive jusqu'à Anaconda. L'essai 7 s'est arrêté là, car `--liveinst` faisait ignorer nos ordres (ADR-047). L'essai 8 est lancé avec la correction. Trouve la cause suivante, corrige, change la dernière ligne de `essais/lancements/installation.txt`.
 - [ ] **A2. Le Secours.** `outils/epreuve_secours.py` n'a jamais tourné. Le lancer par `essais/lancements/disque.txt`.
-- [ ] **A3. Installateur, restes.** Santé du disque par SMART avant d'écrire, taille exacte des fichiers NTFS, écrans qui suivent l'affichage de la clé de récupération (INS).
+- [x] **A3. Installateur, restes.** Santé du disque par SMART avant d'écrire, taille exacte des fichiers NTFS, écrans qui suivent l'affichage de la clé de récupération (INS).
 - [ ] **A4. Refaire `image` et `bureau`** avec tout ce qui a été ajouté : batterie, USB, impression, son, écrans, famille.
 
 ## B. L'Assistant (ASS, lot 5)

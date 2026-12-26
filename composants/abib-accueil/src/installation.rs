@@ -129,6 +129,15 @@ pub(crate) fn poser_systeme(
     issue
 }
 
+/// La santé des disques et la place de leurs fichiers. Lire les disques demande root, l'écran ne l'a pas.
+fn examiner() {
+    let examens = abib_disques::examiner().unwrap_or_else(|e| {
+        journal(&format!("examen : {e}"));
+        Vec::new()
+    });
+    dire(&json!({ "examens": examens }));
+}
+
 fn installer(ligne: &str) -> Result<(), &'static str> {
     // Le contenu n'est pas répété : il porte la phrase du disque.
     let choix: Choix = serde_json::from_str(ligne).map_err(|_| "rate")?;
@@ -140,6 +149,10 @@ fn installer(ligne: &str) -> Result<(), &'static str> {
         "refus-change"
     })?;
     choix.verifier(&presents).map_err(abib_disques::Refus::cle)?;
+    // Relu ici : l'écran a pu ne pas attendre la réponse du disque.
+    if !choix.malgre_panne && abib_disques::mourant(&choix.disque.noyau) {
+        return Err(abib_disques::Refus::Mourant.cle());
+    }
     journal(&format!("installation : {choix:?}"));
     let texte = kickstart(&choix).ok_or("rate")?;
     poser_systeme(&texte, Some((&choix.phrase, &choix.cle)), &mut |cle, part| {
@@ -150,6 +163,9 @@ fn installer(ligne: &str) -> Result<(), &'static str> {
 pub(crate) fn repondre() {
     let mut ligne = String::new();
     let lue = BufReader::new(std::io::stdin().take(65_536)).read_line(&mut ligne);
+    if lue.is_ok() && ligne.trim() == "\"examiner\"" {
+        return examiner();
+    }
     let issue = if lue.is_ok() { installer(&ligne) } else { Err("rate") };
     dire(&match issue {
         Ok(()) => json!("fini"),
