@@ -339,12 +339,40 @@ pub(crate) fn mettre_a_jour() -> Result<Vec<String>, String> {
 pub(crate) type Ouverte = (String, Vec<String>, u64);
 
 /// L'arbre des processus de la session, rangé par application.
+fn app_slice() -> Option<PathBuf> {
+    let sien = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    let (avant, _) = sien.trim().trim_start_matches("0::").split_once("/app.slice")?;
+    Some(PathBuf::from(format!("/sys/fs/cgroup{avant}/app.slice")))
+}
+
 pub(crate) fn ouvertes() -> Vec<Ouverte> {
-    let sien = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
-    let Some((avant, _)) = sien.trim().trim_start_matches("0::").split_once("/app.slice") else {
-        return Vec::new();
+    app_slice().map(|racine| ouvertes_dans(&racine)).unwrap_or_default()
+}
+
+/// Microsecondes de calcul : la machine entière, puis chaque unité avec son application (ENE-008).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Calcul {
+    pub(crate) machine: u64,
+    pub(crate) unites: BTreeMap<String, (String, u64)>,
+}
+
+pub(crate) fn calcul() -> Calcul {
+    let racine = Path::new("/sys/fs/cgroup");
+    app_slice().map(|apps| calcul_dans(racine, &apps)).unwrap_or_default()
+}
+
+fn calcul_dans(machine: &Path, apps: &Path) -> Calcul {
+    let temps = |dossier: &Path| {
+        let texte = std::fs::read_to_string(dossier.join("cpu.stat")).ok()?;
+        texte.lines().find_map(|l| l.strip_prefix("usage_usec "))?.trim().parse::<u64>().ok()
     };
-    ouvertes_dans(&PathBuf::from(format!("/sys/fs/cgroup{avant}/app.slice")))
+    let une = |entree: std::fs::DirEntry| {
+        let unite = entree.file_name().to_string_lossy().into_owned();
+        let id = abib_machine::application_de(&unite)?;
+        Some((unite, (id, temps(&entree.path())?)))
+    };
+    let unites = std::fs::read_dir(apps).into_iter().flatten().flatten().filter_map(une).collect();
+    Calcul { machine: temps(machine).unwrap_or(0), unites }
 }
 
 fn ouvertes_dans(racine: &Path) -> Vec<Ouverte> {
@@ -424,6 +452,24 @@ mod essais {
         let l = liste(texte);
         assert_eq!((l[0].nom.as_str(), l[0].taille, l[0].a_soi), ("Carnet", 1_500_000, true));
         assert_eq!((l[1].nom.as_str(), l[1].finie.as_deref()), ("org.c.D", Some("finie, vraiment")));
+    }
+
+    #[test]
+    fn ene_008_le_temps_de_calcul_se_lit_par_unite() {
+        let racine = std::env::temp_dir().join(format!("abib-calcul-{}", std::process::id()));
+        for (unite, temps) in
+            [("app-org.a.B-12.scope", "40"), ("dbus.service", "9"), ("app-org.a.B-13.scope", "2")]
+        {
+            std::fs::create_dir_all(racine.join(unite)).unwrap();
+            std::fs::write(racine.join(unite).join("cpu.stat"), format!("usage_usec {temps}\nuser_usec 1\n"))
+                .unwrap();
+        }
+        std::fs::write(racine.join("cpu.stat"), "usage_usec 100\n").unwrap();
+        let lu = calcul_dans(&racine, &racine);
+        std::fs::remove_dir_all(&racine).unwrap();
+        assert_eq!(lu.machine, 100);
+        assert_eq!(lu.unites.get("app-org.a.B-12.scope"), Some(&("org.a.B".to_owned(), 40)));
+        assert_eq!(lu.unites.len(), 2, "un service n'est pas une application : {:?}", lu.unites);
     }
 
     #[test]
