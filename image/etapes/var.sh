@@ -18,4 +18,4 @@ while read -r genre chemin _; do
   install -D "$chemin" "/usr/share/factory$chemin"
 done < /usr/lib/tmpfiles.d/abib-var.conf
 cat /usr/lib/tmpfiles.d/abib-var.conf
-find /run -mindepth 1 -maxdepth 1 ! -name .containerenv ! -name secrets -exec rm -rf {} + 2> /dev/null || true
+find /run -mindepth 1 -maxdepth 1 ! -name .containerenv ! -name secrets ! -name rpms ! -name identite -exec rm -rf {} + 2> /dev/null || true

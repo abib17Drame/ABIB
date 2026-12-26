@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Construit sans réseau par outils/image.py. /rpms et /identite sont montés en lecture seule.
+# Construit sans réseau par outils/image.py. /run/rpms et /run/identite sont montés en lecture
+# seule : sous /run, leur point de montage ne reste pas dans le système livré.
 ARG BASE
 FROM ${BASE}
 ARG ABIB_VERSION
 ARG SOURCE_DATE_EPOCH
 COPY image/racine/ /
 COPY image/etapes/finir.sh image/etapes/var.sh /etapes/
-RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /rpms/*.rpm /identite/*.rpm \
+RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /run/rpms/*.rpm /run/identite/*.rpm \
  && bash /etapes/finir.sh && bash /etapes/var.sh && rm -r /etapes
 RUN bootc container lint

@@ -102,3 +102,7 @@ google-noto-sans-vf-fonts
 # --- Applications et développement
 flatpak
 toolbox
+
+# Langues : sans elles, le français et l'anglais n'ont ni dates, ni tri, ni synthèse vocale (C7)
+glibc-langpack-en
+glibc-langpack-fr

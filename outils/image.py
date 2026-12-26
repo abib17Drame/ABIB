@@ -143,7 +143,7 @@ def construire(version):
         "podman", "build", "--network=none", "--pull=missing", "--timestamp", date_source(),
         "--build-arg", f"BASE={base()}", "--build-arg", f"ABIB_VERSION={version}", "--build-arg", f"SOURCE_DATE_EPOCH={date_source()}",
         "--label", f"org.opencontainers.image.version={version}", "--label", f"org.opencontainers.image.revision={revision}",
-        "-v", f"{RPMS / 'systeme'}:/rpms:ro", "-v", f"{IDENTITE}:/identite:ro",
+        "-v", f"{RPMS / 'systeme'}:/run/rpms:ro", "-v", f"{IDENTITE}:/run/identite:ro",
         "-t", f"localhost/abib:{version}", "-f", str(IMAGE / "Containerfile"), str(RACINE))
 
 
