@@ -133,7 +133,7 @@ def poser(entrees, notes, cible):
             os.pwrite(cible, os.pread(notes, longueur * SECTEUR, donnees), debut * SECTEUR)
 
 
-def verifier(base, epoque, notes, promis, hasard, numero, compteur):
+def verifier(base, epoque, notes, promis, hasard, numero, compteur, menteur=False):
     """Monte la machine telle que la coupure l'a laissée et contrôle tout. Rend un texte par faute."""
     ecart = f"/dev/shm/f4-{numero}"
     with open(ecart, "wb") as f:
@@ -144,7 +144,7 @@ def verifier(base, epoque, notes, promis, hasard, numero, compteur):
     try:
         faire("dmsetup", "create", "f4c", "--table", f"0 {TAILLE_MO * 2048} snapshot {b} {c} N 8")
         disque = os.open("/dev/mapper/f4c", os.O_RDWR)
-        poser([e for e in epoque if e[2] & FUA or hasard.random() < 0.6], notes, disque)
+        poser([e for e in epoque if (e[2] & FUA and not menteur) or hasard.random() < 0.6], notes, disque)
         os.fsync(disque)
         os.close(disque)
         r = faire("btrfs", "check", "--readonly", "/dev/mapper/f4c", echec=False)
@@ -235,23 +235,30 @@ def main(coupures, graine):
     print(json.dumps(r, ensure_ascii=False), flush=True)
     lecture, cible = os.open(notes, os.O_RDONLY), os.open(base, os.O_RDWR)
     pose, confirme, fautes, compteur = 0, 0, {}, {"réserve rendue": 0}
+    # Contrôle du banc : un disque qui ment sur ses vidages doit être pris sur le fait.
+    menteurs, pris = set(range(5, len(instants), 10)), 0
     for numero, instant in enumerate(instants):
         # Un vidage confirme tout ce qui le précède. Une écriture FUA ne confirme qu'elle-même.
         sur = max((i for i in range(pose, instant) if entrees[i][2] & VIDAGE), default=pose)
-        poser(entrees[pose:sur], lecture, cible)
-        os.fsync(cible)
+        depuis = pose
         for e in entrees[pose:instant]:
             if m := re.fullmatch(r"fait-(\d+)", e[4]):
                 confirme = max(confirme, int(m[1]))
+        if numero in menteurs:
+            pris += bool(verifier(base, entrees[depuis:instant], lecture, promesses(attendus, confirme), hasard, numero, {"réserve rendue": 0}, True))
+        poser(entrees[pose:sur], lecture, cible)
+        os.fsync(cible)
         pose = sur
         # Une marque posée après le dernier vidage atteste que fsync avait rendu la main : elle engage quand même.
         f = verifier(base, entrees[sur:instant], lecture, promesses(attendus, confirme), hasard, numero, compteur)
         if f:
             fautes[instant] = f
             print("FAUTE", instant, f[:4], flush=True)
-    r |= compteur | {"coupures avec faute": len(fautes)}
+    r |= compteur | {"disques menteurs pris": f"{pris} sur {len(menteurs)}", "coupures avec faute": len(fautes)}
     (ICI / "mesures.json").write_text(json.dumps(r | {"fautes": fautes}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(r, ensure_ascii=False, indent=1))
+    if menteurs and not pris:
+        raise Echec("le banc ne voit pas un disque qui ment : ses résultats ne prouvent rien")
     if fautes:
         raise Echec(f"{len(fautes)} coupures sur {len(instants)} laissent une faute")
 
