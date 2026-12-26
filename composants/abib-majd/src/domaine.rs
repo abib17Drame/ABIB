@@ -28,6 +28,25 @@ pub(crate) struct Machine {
     pub(crate) retour_choisi: bool,
 }
 
+/// Ce que `bootc upgrade` a laissé en attente du prochain démarrage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pose {
+    Voulue,
+    /// Rien de neuf : ce qui était prêt avant l'est encore, et reste sain.
+    Inchangee,
+    /// Le registre a changé d'avis entre la question et le téléchargement. Elle se retire.
+    Echangee,
+}
+
+pub(crate) fn pose(avant: Option<&Version>, apres: Option<&Version>, voulue: &Version) -> Pose {
+    let meme = |a: &Version, b: Option<&Version>| b.is_some_and(|b| a.empreinte == b.empreinte);
+    match apres {
+        Some(p) if meme(p, Some(voulue)) => Pose::Voulue,
+        Some(p) if !meme(p, avant) => Pose::Echangee,
+        _ => Pose::Inchangee,
+    }
+}
+
 /// Ce que l'on garde d'un démarrage à l'autre, dans `/var` : le retour arrière ne le ramène pas.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Memoire {
@@ -175,6 +194,16 @@ mod essais {
 
     fn v(nom: &str) -> Version {
         Version { nom: nom.into(), empreinte: format!("sha256:{nom}") }
+    }
+
+    #[test]
+    fn maj_s3_un_telechargement_rate_ne_retire_pas_la_version_prete() {
+        let (deux, trois, autre) = (v("2027.01.2"), v("2027.01.3"), v("2027.01.9"));
+        assert_eq!(pose(Some(&deux), Some(&deux), &trois), Pose::Inchangee);
+        assert_eq!(pose(None, None, &trois), Pose::Inchangee);
+        assert_eq!(pose(Some(&deux), Some(&trois), &trois), Pose::Voulue);
+        assert_eq!(pose(Some(&deux), Some(&autre), &trois), Pose::Echangee);
+        assert_eq!(pose(None, Some(&autre), &trois), Pose::Echangee);
     }
 
     fn machine(courante: &str, prete: Option<&str>, precedente: Option<&str>) -> Machine {

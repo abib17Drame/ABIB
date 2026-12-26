@@ -17,8 +17,11 @@ const RACINES: usize = 2;
 const VIE: i64 = 184 * JOUR;
 const SILENCE: i64 = 21 * JOUR;
 
-/// Vrai si cette clé a signé ce texte : clé publique PEM, texte, signature.
-pub(crate) type Verifier<'a> = &'a dyn Fn(&str, &[u8], &[u8]) -> bool;
+/// Deux racines et de la marge. Chaque signature lance OpenSSL : un serveur hostile en enverrait des milliers.
+const SIGNATURES: usize = 16;
+
+/// Cette clé a-t-elle signé ce texte ? Clé publique PEM, texte, signature. `Refus::Panne` si l'on n'a pas pu le savoir.
+pub(crate) type Verifier<'a> = &'a dyn Fn(&str, &[u8], &[u8]) -> Result<bool, Refus>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refus {
@@ -30,6 +33,8 @@ pub(crate) enum Refus {
     /// Le registre ne donne pas la version annoncée.
     Ecart,
     Retenue,
+    /// Cette machine n'a pas pu vérifier ou écrire : disque plein, mémoire. Rien ne s'oublie, rien ne s'installe.
+    Panne,
 }
 
 impl Refus {
@@ -40,6 +45,7 @@ impl Refus {
             Self::Recul(_) | Self::Ecart => "erreur-maj-ecart",
             Self::Perimee => "erreur-maj-perimee",
             Self::Retenue => "erreur-maj-retenue",
+            Self::Panne => "erreur-maj-inconnue",
         }
     }
 }
@@ -95,10 +101,26 @@ fn hexa(texte: &str) -> Option<Vec<u8>> {
 
 impl Enveloppe {
     /// Combien de ces clés ont signé. Une clé rangée sous deux noms ne compte qu'une fois.
-    fn signataires<'a>(&self, cles: impl Iterator<Item = &'a str>, verifier: Verifier<'_>) -> usize {
+    fn signataires<'a>(
+        &self,
+        cles: impl Iterator<Item = &'a str>,
+        verifier: Verifier<'_>,
+    ) -> Result<usize, Refus> {
+        if self.signatures.len() > SIGNATURES {
+            return Err(Refus::Forme);
+        }
         let signatures: Vec<Vec<u8>> = self.signatures.values().filter_map(|s| hexa(s)).collect();
         let cles: BTreeSet<&str> = cles.map(str::trim).collect();
-        cles.into_iter().filter(|c| signatures.iter().any(|s| verifier(c, self.texte.as_bytes(), s))).count()
+        let mut compte = 0;
+        for cle in cles {
+            for signature in &signatures {
+                if verifier(cle, self.texte.as_bytes(), signature)? {
+                    compte += 1;
+                    break;
+                }
+            }
+        }
+        Ok(compte)
     }
 
     fn lire<T: DeserializeOwned>(&self) -> Result<T, Refus> {
@@ -121,7 +143,7 @@ pub(crate) fn liste(
     gardee: Option<(u64, &Enveloppe)>,
     verifier: Verifier<'_>,
 ) -> Result<Liste, Refus> {
-    if neuve.signataires(racines.iter().map(String::as_str), verifier) < RACINES {
+    if neuve.signataires(racines.iter().map(String::as_str), verifier)? < RACINES {
         return Err(Refus::Signature);
     }
     let liste: Liste = neuve.lire()?;
@@ -158,7 +180,7 @@ impl Liste {
         garde: Option<(u64, &Enveloppe)>,
         verifier: Verifier<'_>,
     ) -> Result<Etat, Refus> {
-        if neuf.signataires(self.de(Role::Etat).map(|c| c.pem.as_str()), verifier) == 0 {
+        if neuf.signataires(self.de(Role::Etat).map(|c| c.pem.as_str()), verifier)? == 0 {
             return Err(Refus::Signature);
         }
         let etat: Etat = neuf.lire()?;
@@ -210,8 +232,8 @@ mod essais {
     use super::*;
 
     /// Une fausse signature : le nom de la clé et la longueur du texte. La vraie est essayée dans `gardien`.
-    fn faux(cle: &str, texte: &[u8], signature: &[u8]) -> bool {
-        signature == [cle.as_bytes(), &[u8::try_from(texte.len() % 251).unwrap()]].concat()
+    fn faux(cle: &str, texte: &[u8], signature: &[u8]) -> Result<bool, Refus> {
+        Ok(signature == [cle.as_bytes(), &[u8::try_from(texte.len() % 251).unwrap()]].concat())
     }
 
     fn signer(texte: String, cles: &[&str]) -> Enveloppe {

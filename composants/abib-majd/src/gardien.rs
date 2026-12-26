@@ -16,6 +16,7 @@ const FICHES: &str = "/usr/share/abib/confiance";
 /// Hors de l'image : un retour arrière ne le ramène pas.
 const GARDE: &str = "/var/lib/abib/confiance.json";
 const CLES: &str = "/var/lib/abib/cles";
+const TEXTES: [&str; 2] = ["liste.json", "versions.json"];
 const POLITIQUE: &str = "/etc/containers/policy.json";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -43,6 +44,11 @@ pub(crate) struct Gardien {
     liste: Option<Liste>,
     versions: Option<Etat>,
     lieu: Lieu,
+    fiches: PathBuf,
+    /// Ce que l'on gardait a été relu. Sinon rien ne s'écrit : on effacerait la mémoire des vieux numéros.
+    relue: bool,
+    /// La politique sur le disque est bien celle de la liste.
+    appliquee: bool,
 }
 
 #[derive(Debug)]
@@ -53,14 +59,14 @@ struct Lieu {
 }
 
 /// OpenSSL lit des fichiers. Leur dossier est à nous seuls et disparaît aussitôt.
-fn verifier(cle: &str, texte: &[u8], signature: &[u8]) -> bool {
+fn verifier(cle: &str, texte: &[u8], signature: &[u8]) -> Result<bool, Refus> {
     let mut hasard = [0_u8; 8];
     if rustix::rand::getrandom(&mut hasard, rustix::rand::GetRandomFlags::empty()).is_err() {
-        return false;
+        return Err(Refus::Panne);
     }
     let ici = std::env::temp_dir().join(format!("abib-confiance-{:x}", u64::from_le_bytes(hasard)));
     if std::fs::DirBuilder::new().mode(0o700).create(&ici).is_err() {
-        return false;
+        return Err(Refus::Panne);
     }
     let poser = |nom: &str, octets: &[u8]| {
         let chemin = ici.join(nom);
@@ -73,14 +79,15 @@ fn verifier(cle: &str, texte: &[u8], signature: &[u8]) -> bool {
         openssl.args(["pkeyutl", "-verify", "-pubin", "-rawin", "-inkey"]).arg(cle);
         openssl.arg("-in").arg(texte).arg("-sigfile").arg(signature);
         openssl.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        openssl.status().ok().map(|s| s.success())
+        // Tué, ou jamais lancé : il n'a rien dit de la signature.
+        openssl.status().ok()?.code().map(|c| c == 0)
     })();
     let _ = std::fs::remove_dir_all(ici);
-    bon == Some(true)
+    bon.ok_or(Refus::Panne)
 }
 
 /// Rien n'est envoyé, sinon l'adresse IP et la date, comme pour toute page.
-fn telecharger(adresse: &str) -> Option<Enveloppe> {
+pub(crate) fn telecharger(adresse: &str) -> Option<Enveloppe> {
     let sortie = Command::new("/usr/bin/curl")
         .env_clear()
         .args([
@@ -123,48 +130,75 @@ impl Gardien {
             return None;
         }
         let source = abib_etat::lire(&fiches.join("source.json")).ok()??;
-        let garde: Garde = abib_etat::lire(&lieu.garde)
-            .unwrap_or_else(|e| {
-                journal(&format!("confiance gardée illisible : {e}"));
-                None
-            })
-            .unwrap_or_default();
         let mut gardien = Self {
             racines,
             source,
             liste: None,
             versions: None,
             lieu,
-            garde: Garde { liste: None, versions: None, ..garde },
+            fiches: fiches.to_path_buf(),
+            relue: false,
+            appliquee: false,
+            garde: Garde::default(),
         };
-        if gardien.garde.attente == 0 {
-            gardien.garde.attente = maintenant;
-        }
-        // Ce que l'on a gardé se revérifie : les racines de cette version peuvent ne plus être les mêmes.
-        for liste in
-            [garde.liste, abib_etat::lire(&fiches.join("liste.json")).ok().flatten()].into_iter().flatten()
-        {
-            let _ = gardien.adopter_liste(liste);
-        }
-        if let Some(versions) = garde.versions {
-            let _ = gardien.adopter_versions(versions);
-        }
+        gardien.relire(maintenant);
         gardien.appliquer(maintenant);
         Some(gardien)
+    }
+
+    /// Reprend ce que l'on gardait, puis la liste de l'image. Une panne n'est pas un refus : on réessaie plus tard.
+    fn relire(&mut self, maintenant: i64) {
+        let issue = self.reprendre(maintenant);
+        self.relue = issue.is_ok();
+        if let Err(e) = issue {
+            (self.liste, self.versions, self.garde) = (None, None, Garde::default());
+            journal(&format!("confiance gardée non relue : {e}"));
+        }
+    }
+
+    fn reprendre(&mut self, maintenant: i64) -> Result<(), String> {
+        let garde: Garde = match abib_etat::lire(&self.lieu.garde) {
+            Ok(garde) => garde.unwrap_or_default(),
+            // Le texte est abîmé, et le restera : on le met de côté sans le perdre, et l'image dit la suite.
+            Err(e) if e.kind() == std::io::ErrorKind::Other => {
+                journal(&format!("confiance gardée abîmée, mise de côté : {e}"));
+                std::fs::rename(&self.lieu.garde, self.lieu.garde.with_extension("abime"))
+                    .map_err(|e| e.to_string())?;
+                Garde::default()
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        let attente = if garde.attente == 0 { maintenant } else { garde.attente };
+        self.garde = Garde { liste: None, versions: None, attente, ..garde };
+        // Ce que l'on a gardé se revérifie : les racines de cette version peuvent ne plus être les mêmes.
+        let de_l_image = abib_etat::lire(&self.fiches.join("liste.json")).ok().flatten();
+        for liste in [garde.liste, de_l_image].into_iter().flatten() {
+            if self.adopter_liste(liste) == Err(Refus::Panne) {
+                return Err("vérification impossible".into());
+            }
+        }
+        match garde.versions.map(|v| self.adopter_versions(v)) {
+            Some(Err(Refus::Panne)) => Err("vérification impossible".into()),
+            _ => Ok(()),
+        }
     }
 
     fn adopter_liste(&mut self, neuve: Enveloppe) -> Result<(), Refus> {
         let gardee = self.liste.as_ref().map(|l| l.numero).zip(self.garde.liste.as_ref());
         let liste = confiance::liste(&neuve, &self.racines, gardee, &verifier)?;
-        self.liste = Some(liste);
-        self.garde.liste = Some(neuve);
-        // Une clé d'état retirée emporte ce qu'elle a signé, son numéro compris.
-        if let Some(versions) = self.garde.versions.take() {
-            self.versions = None;
-            if self.adopter_versions(versions).is_err() {
-                self.garde.attente = self.liste.as_ref().map(Liste::date).unwrap_or_default();
+        // Une clé d'état retirée emporte ce qu'elle a signé, son numéro compris. Une panne ne retire rien.
+        if let Some(versions) = &self.garde.versions {
+            match liste.etat(versions, None, &verifier) {
+                Ok(_) => {}
+                Err(Refus::Panne) => return Err(Refus::Panne),
+                Err(_) => {
+                    (self.versions, self.garde.versions) = (None, None);
+                    self.garde.attente = liste.date();
+                }
             }
         }
+        self.liste = Some(liste);
+        self.garde.liste = Some(neuve);
         Ok(())
     }
 
@@ -182,16 +216,23 @@ impl Gardien {
         signees.into_iter().flatten().fold(horloge, i64::max)
     }
 
-    /// Lit les deux textes avant toute image. Rend vrai si le serveur a répondu.
-    pub(crate) fn rafraichir(&mut self, horloge: i64) -> bool {
-        self.rafraichir_par(horloge, telecharger)
+    /// Où lire la liste, puis l'état. Le service les demande sans tenir personne.
+    pub(crate) fn adresses(&self) -> [String; 2] {
+        TEXTES.map(|nom| format!("{}{nom}", self.source.adresse))
     }
 
-    fn rafraichir_par(&mut self, horloge: i64, lire: impl Fn(&str) -> Option<Enveloppe>) -> bool {
+    /// Reçoit les deux textes, avant toute image. Rend vrai si le serveur a répondu.
+    pub(crate) fn recevoir(&mut self, horloge: i64, recus: [Option<Enveloppe>; 2]) -> bool {
+        if !self.relue {
+            self.relire(horloge);
+        }
         let mut repondu = false;
-        for nom in ["liste.json", "versions.json"] {
-            let Some(neuf) = lire(&format!("{}{nom}", self.source.adresse)) else { continue };
+        for (nom, recu) in TEXTES.into_iter().zip(recus) {
+            let Some(neuf) = recu else { continue };
             repondu = true;
+            if !self.relue {
+                continue;
+            }
             let issue =
                 if nom == "liste.json" { self.adopter_liste(neuf) } else { self.adopter_versions(neuf) };
             // Un refus ne change rien à ce que l'on garde. PUB-S2 demande le numéro reçu dans le journal.
@@ -210,6 +251,9 @@ impl Gardien {
 
     /// Sans liste valable, on ne demande même pas au registre.
     pub(crate) fn valable(&self, horloge: i64) -> Result<(), Refus> {
+        if !self.relue || !self.appliquee {
+            return Err(Refus::Panne);
+        }
         let liste = self.liste.as_ref().ok_or(Refus::Signature)?;
         if liste.perimee(self.heure(horloge)) { Err(Refus::Perimee) } else { Ok(()) }
     }
@@ -220,7 +264,10 @@ impl Gardien {
     }
 
     /// Garde, puis écrit la politique. Une clé sortie de la liste ne signe plus rien, même appelée à la main.
-    fn appliquer(&mut self, horloge: i64) {
+    pub(crate) fn appliquer(&mut self, horloge: i64) {
+        if !self.relue {
+            return;
+        }
         let cles = self.liste.as_ref().map(|l| l.images(self.heure(horloge))).unwrap_or_default();
         let poser = || -> std::io::Result<()> {
             let mut chemins = Vec::new();
@@ -240,7 +287,10 @@ impl Gardien {
             abib_etat::garder(&self.lieu.politique, &politique)?;
             abib_etat::garder(&self.lieu.garde, &self.garde)
         };
-        if let Err(e) = poser() {
+        let issue = poser();
+        // L'ancienne politique accepte peut-être une clé révoquée : tant qu'elle reste, rien ne se prépare.
+        self.appliquee = issue.is_ok();
+        if let Err(e) = issue {
             journal(&format!("politique non écrite : {e}"));
         }
     }
@@ -248,15 +298,15 @@ impl Gardien {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::print_stderr, reason = "essai")]
-mod essais {
+pub(crate) mod essais {
     use super::*;
     use crate::domaine::{JOUR, Machine, Version};
 
     /// Des clés créées ici, pour cet essai, et effacées avec lui. Le signataire est l'outil du fondateur.
-    struct Banc(PathBuf);
+    pub(crate) struct Banc(PathBuf);
 
     impl Banc {
-        fn neuf(nom: &str) -> Self {
+        pub(crate) fn neuf(nom: &str) -> Self {
             let ici = std::env::temp_dir().join(format!("abib-banc-{nom}-{}", std::process::id()));
             std::fs::create_dir_all(ici.join("fiches/racines")).unwrap();
             let banc = Self(ici);
@@ -308,7 +358,7 @@ mod essais {
             serde_json::from_slice(&std::fs::read(&fichier).unwrap()).unwrap()
         }
 
-        fn liste(&self, numero: &str, date: &str, image: &str, signe: &[&str]) -> Enveloppe {
+        pub(crate) fn liste(&self, numero: &str, date: &str, image: &str, signe: &[&str]) -> Enveloppe {
             let (image, etat) = (self.chemin(&format!("{image}.pub")), self.chemin("etat.pub"));
             let mots = [
                 "liste",
@@ -321,13 +371,13 @@ mod essais {
             self.signer(&self.outil(&mots), "liste.json", signe)
         }
 
-        fn versions(&self, numero: &str, date: &str, version: &str) -> Enveloppe {
+        pub(crate) fn versions(&self, numero: &str, date: &str, version: &str) -> Enveloppe {
             let texte =
                 self.outil(&["versions", numero, date, &format!("stable={version}@sha256:{version}")]);
             self.signer(&texte, "versions.json", &["etat"])
         }
 
-        fn gardien(&self, maintenant: i64) -> Gardien {
+        pub(crate) fn gardien(&self, maintenant: i64) -> Gardien {
             let lieu = Lieu {
                 garde: self.0.join("var/confiance.json"),
                 cles: self.0.join("var/cles"),
@@ -361,12 +411,19 @@ mod essais {
         }
     }
 
+    impl Gardien {
+        fn rafraichir_par(&mut self, horloge: i64, lire: impl Fn(&str) -> Option<Enveloppe>) -> bool {
+            let recus = self.adresses().map(|a| lire(&a));
+            self.recevoir(horloge, recus)
+        }
+    }
+
     fn sert(liste: &Enveloppe, versions: &Enveloppe) -> impl Fn(&str) -> Option<Enveloppe> {
         let (l, v) = (liste.clone(), versions.clone());
         move |adresse| Some(if adresse == "liste.json" { l.clone() } else { v.clone() })
     }
 
-    fn machine(courante: &str, proposee: &str) -> Machine {
+    pub(crate) fn machine(courante: &str, proposee: &str) -> Machine {
         let v = |n: &str| Version { nom: n.into(), empreinte: format!("sha256:{n}") };
         Machine {
             canal: "stable".into(),
@@ -376,8 +433,8 @@ mod essais {
         }
     }
 
-    const JANVIER: i64 = 1_798_761_600;
-    const RACINES: &[&str] = &["racine-1", "racine-2"];
+    pub(crate) const JANVIER: i64 = 1_798_761_600;
+    pub(crate) const RACINES: &[&str] = &["racine-1", "racine-2"];
 
     #[test]
     fn pub_s3_rotation_apres_un_vol() {
@@ -404,6 +461,56 @@ mod essais {
             g.rafraichir_par(JANVIER + 32 * JOUR, sert(&fausse, &etat));
             assert_eq!(banc.acceptees(), [banc.publique("neuve")]);
         }
+    }
+
+    #[test]
+    fn pub_011_une_panne_n_oublie_rien_et_ferme() {
+        let banc = Banc::neuf("panne");
+        let (une, deux) = (
+            banc.liste("1", "2027-01-01", "vieille", RACINES),
+            banc.liste("2", "2027-01-02", "neuve", RACINES),
+        );
+        let etat = banc.versions("1", "2027-01-01", "2027.01.1");
+        banc.gardien(JANVIER).rafraichir_par(JANVIER, sert(&deux, &etat));
+        let memoire = banc.0.join("var/confiance.json");
+        let ecrite = std::fs::read(&memoire).unwrap();
+        // Un dossier à la place du fichier : la lecture échoue sans que le texte soit abîmé.
+        std::fs::rename(&memoire, banc.0.join("ailleurs")).unwrap();
+        std::fs::create_dir(&memoire).unwrap();
+        let mut g = banc.gardien(JANVIER);
+        assert_eq!(g.valable(JANVIER), Err(Refus::Panne));
+        g.rafraichir_par(JANVIER, sert(&une, &etat));
+        assert_eq!(
+            banc.acceptees(),
+            [banc.publique("neuve")],
+            "l'ancienne liste ne passe pas pendant la panne"
+        );
+        std::fs::remove_dir(&memoire).unwrap();
+        std::fs::rename(banc.0.join("ailleurs"), &memoire).unwrap();
+        g.rafraichir_par(JANVIER, sert(&une, &etat));
+        assert_eq!((g.valable(JANVIER), std::fs::read(&memoire).unwrap()), (Ok(()), ecrite));
+        assert_eq!(banc.acceptees(), [banc.publique("neuve")]);
+        // Un texte abîmé se met de côté : la machine ne reste pas fermée pour toujours.
+        std::fs::write(&memoire, "{").unwrap();
+        assert_eq!(banc.gardien(JANVIER).valable(JANVIER), Err(Refus::Signature));
+        assert!(banc.0.join("var/confiance.abime").exists());
+    }
+
+    #[test]
+    fn pub_011_une_politique_non_ecrite_ferme_tout() {
+        let banc = Banc::neuf("politique");
+        let etat = banc.versions("1", "2027-01-01", "2027.01.1");
+        let mut g = banc.gardien(JANVIER);
+        g.rafraichir_par(JANVIER, sert(&banc.liste("1", "2027-01-01", "vieille", RACINES), &etat));
+        let politique = banc.0.join("etc/policy.json");
+        std::fs::remove_file(&politique).unwrap();
+        std::fs::create_dir_all(politique.join("pleine")).unwrap();
+        let neuve = banc.liste("2", "2027-01-02", "neuve", RACINES);
+        g.rafraichir_par(JANVIER, sert(&neuve, &etat));
+        assert_eq!(g.valable(JANVIER), Err(Refus::Panne));
+        std::fs::remove_dir_all(&politique).unwrap();
+        g.rafraichir_par(JANVIER, sert(&neuve, &etat));
+        assert_eq!(g.valable(JANVIER), Ok(()));
     }
 
     #[test]

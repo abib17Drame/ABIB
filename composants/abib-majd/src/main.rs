@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use domaine::{Machine, Memoire, PLACE, Version};
+use domaine::{Machine, Memoire, PLACE, Pose, Version};
 use gardien::Gardien;
 use zbus::object_server::SignalEmitter;
 
@@ -40,6 +40,54 @@ struct Etat {
     erreur: String,
     /// Absent tant qu'aucune clé racine n'est dans l'image.
     gardien: Option<Gardien>,
+}
+
+impl Etat {
+    /// Une bonne signature ne suffit pas : la version doit être celle que l'état annonce, et la liste doit valoir.
+    fn juger(&self, machine: &Machine, horloge: i64) -> Result<(), (&'static str, String)> {
+        let Some(gardien) = &self.gardien else { return Ok(()) };
+        let recue =
+            machine.proposee.as_ref().map(|v| format!("{} {}", v.nom, v.empreinte)).unwrap_or_default();
+        gardien
+            .valable(horloge)
+            .and_then(|()| gardien.juger(machine))
+            .map_err(|r| (r.cle(), format!("version reçue : {recue}, {r:?}")))
+    }
+
+    /// Ce que la personne lit. Se recalcule à chaque question : un redémarrage ne fait pas taire le silence du
+    /// serveur, et une vérification réussie non plus, car un vieil état bien signé réussit toujours (PUB-S4).
+    fn a_montrer(&self, horloge: i64, reseau: impl Fn() -> bool) -> String {
+        let gardien = self.gardien.as_ref();
+        if gardien.is_some_and(|g| g.retenue(horloge, true)) && reseau() {
+            return confiance::Refus::Retenue.cle().into();
+        }
+        if self.erreur.is_empty()
+            && let Some(Err(r)) = gardien.map(|g| g.valable(horloge))
+        {
+            return r.cle().into();
+        }
+        self.erreur.clone()
+    }
+
+    /// Range la réponse du registre, et rend la version à proposer.
+    fn conclure(
+        &mut self,
+        lu: Result<Machine, (&'static str, String)>,
+        horloge: i64,
+        reseau: bool,
+    ) -> Result<Option<Version>, Erreur> {
+        match lu.and_then(|m| self.juger(&m, horloge).map(|()| m)) {
+            Ok(machine) => {
+                self.erreur.clear();
+                Ok(self.memoire.proposition(&machine).cloned())
+            }
+            Err((cle, technique)) => {
+                journal(&technique);
+                self.erreur = cle.into();
+                Err(Erreur::Refusee(self.a_montrer(horloge, || reseau)))
+            }
+        }
+    }
 }
 
 type Partage = Arc<Mutex<Etat>>;
@@ -150,10 +198,7 @@ impl Service {
         let etat = prendre(&self.0);
         let nom = |v: Option<&Version>| v.map(|v| v.nom.clone()).unwrap_or_default();
         // Refusée par le gardien, elle ne se montre pas « disponible » : le bouton mentirait.
-        let bonne = etat
-            .gardien
-            .as_ref()
-            .is_none_or(|g| g.valable(maintenant()).is_ok() && g.juger(&machine).is_ok());
+        let bonne = etat.juger(&machine, maintenant()).is_ok();
         let proposee = etat.memoire.proposition(&machine).filter(|_| bonne);
         let (etape, visee) = if etat.operation.is_some() {
             ("telechargement", nom(proposee))
@@ -173,7 +218,7 @@ impl Service {
             nom(machine.precedente.as_ref()),
             nom(etat.memoire.a_dire.as_ref()),
             etat.memoire.semaines(maintenant()),
-            etat.erreur.clone(),
+            etat.a_montrer(maintenant(), gardien::reseau_marche),
         ))
     }
 
@@ -182,51 +227,34 @@ impl Service {
 }
 
 fn chercher(partage: &Partage) -> Result<Option<Version>, Erreur> {
-    // La liste et l'état se lisent avant toute image (PUB-011).
+    // La liste et l'état se lisent avant toute image (PUB-011). Un serveur muet ne fait attendre personne d'autre.
+    let adresses = prendre(partage).gardien.as_ref().map(Gardien::adresses);
+    let recus = adresses.map(|a| a.map(|a| gardien::telecharger(&a)));
     let (servi, valable) = {
         let mut etat = prendre(partage);
-        match &mut etat.gardien {
-            Some(g) => (g.rafraichir(maintenant()), g.valable(maintenant())),
-            None => (false, Ok(())),
+        match (&mut etat.gardien, recus) {
+            (Some(g), Some(recus)) => (g.recevoir(maintenant(), recus), g.valable(maintenant())),
+            _ => (false, Ok(())),
         }
     };
-    let lu = valable.map_err(|r| (r.cle(), format!("{r:?}"))).and_then(|()| {
-        let machine = bootc::verifier().map_err(|e| (domaine::traduire(&e), e))?;
-        juger(partage, &machine).map(|()| machine)
-    });
+    let lu = valable
+        .map_err(|r| (r.cle(), format!("{r:?}")))
+        .and_then(|()| bootc::verifier().map_err(|e| (domaine::traduire(&e), e)));
     let reseau = servi || lu.is_ok() || gardien::reseau_marche();
-    let mut etat = prendre(partage);
-    // Dit même si la vérification a réussi : un vieil état bien signé réussit toujours (PUB-S4).
-    let retenue = etat.gardien.as_ref().is_some_and(|g| g.retenue(maintenant(), reseau));
-    let dit = if retenue { confiance::Refus::Retenue.cle() } else { "" };
-    match lu {
-        Ok(machine) => {
-            etat.erreur = dit.into();
-            Ok(etat.memoire.proposition(&machine).cloned())
-        }
-        Err((cle, technique)) => {
-            journal(&technique);
-            etat.erreur = if retenue { dit } else { cle }.into();
-            Err(Erreur::Refusee(etat.erreur.clone()))
-        }
-    }
-}
-
-/// Une bonne signature ne suffit pas : la version doit être celle que l'état annonce.
-fn juger(partage: &Partage, machine: &Machine) -> Result<(), (&'static str, String)> {
-    let etat = prendre(partage);
-    let Some(gardien) = &etat.gardien else { return Ok(()) };
-    let recue = machine.proposee.as_ref().map(|v| format!("{} {}", v.nom, v.empreinte)).unwrap_or_default();
-    gardien.juger(machine).map_err(|r| (r.cle(), format!("version reçue : {recue}, {r:?}")))
+    prendre(partage).conclure(lu, maintenant(), reseau)
 }
 
 fn preparer(partage: &Partage, bus: &zbus::Connection) -> Result<u32, Erreur> {
     let machine = bootc::statut().map_err(|e| refus(&e))?;
-    juger(partage, &machine).map_err(|(cle, technique)| {
+    let mut etat = prendre(partage);
+    if let Some(gardien) = &mut etat.gardien {
+        // Une liste a pu expirer depuis la dernière vérification : la politique le sait avant bootc.
+        gardien.appliquer(maintenant());
+    }
+    etat.juger(&machine, maintenant()).map_err(|(cle, technique)| {
         journal(&technique);
         Erreur::Refusee(cle.into())
     })?;
-    let mut etat = prendre(partage);
     if let Some((op, _)) = etat.operation {
         return Err(Erreur::DejaEnCours(op.to_string()));
     }
@@ -240,11 +268,13 @@ fn preparer(partage: &Partage, bus: &zbus::Connection) -> Result<u32, Erreur> {
     etat.derniere += 1;
     let op = etat.derniere;
     etat.operation = Some((op, enfant.id()));
+    let depuis = etat.memoire.prete_depuis;
     // Noté avant la fin : bootc peut poser la version puis perdre le courant avant que l'on écrive.
     etat.memoire.noter_prete(voulue.clone(), maintenant());
     garder(&etat.memoire);
     let stricte = etat.gardien.is_some();
     drop(etat);
+    let avant = machine.prete;
     let (partage, bus) = (Arc::clone(partage), bus.clone());
     std::thread::spawn(move || {
         let dire = |etape: &str, valeur: u8| {
@@ -255,8 +285,8 @@ fn preparer(partage: &Partage, bus: &zbus::Connection) -> Result<u32, Erreur> {
         let erreurs = bootc::suivre(&mut enfant, dire);
         let bon = enfant.wait().is_ok_and(|s| s.success());
         let mut prete = bootc::statut().ok().and_then(|m| m.prete);
-        // Le registre a pu changer d'avis entre la question et le téléchargement.
-        let echangee = stricte && prete.as_ref().is_some_and(|p| p.empreinte != voulue.empreinte);
+        let pose = domaine::pose(avant.as_ref(), prete.as_ref(), &voulue);
+        let echangee = stricte && pose == Pose::Echangee;
         if echangee {
             journal(&format!("version posée différente de l'annoncée : {prete:?}"));
             prete = None;
@@ -264,18 +294,22 @@ fn preparer(partage: &Partage, bus: &zbus::Connection) -> Result<u32, Erreur> {
                 journal(&e);
             }
         }
-        let bon = bon && !echangee;
+        let bon = bon && !echangee && prete.is_some() && pose != Pose::Inchangee;
         {
             let mut etat = prendre(&partage);
             etat.operation = None;
-            match prete.filter(|_| bon) {
+            match prete.clone().filter(|_| bon) {
                 // L'empreinte posée fait foi, si le registre a changé pendant le téléchargement.
                 Some(version) => {
                     etat.memoire.noter_prete(version, maintenant());
                     etat.erreur.clear();
                 }
                 None => {
-                    etat.memoire.attendue = None;
+                    // Celle qui était déjà prête l'est encore, et depuis la même date.
+                    if pose == Pose::Inchangee {
+                        etat.memoire.prete_depuis = depuis;
+                    }
+                    etat.memoire.attendue = prete;
                     // Annulée à la demande : bootc meurt sans rien dire, et ce n'est pas une erreur.
                     etat.erreur = if echangee {
                         confiance::Refus::Ecart.cle().into()
@@ -337,4 +371,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     planifier(&partage, &bus);
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "essai")]
+mod essais {
+    use super::*;
+    use domaine::JOUR;
+    use gardien::essais::{Banc, JANVIER, RACINES, machine};
+
+    /// Le service tel qu'il est après avoir lu ces deux textes.
+    fn servi(banc: &Banc) -> Etat {
+        let mut g = banc.gardien(JANVIER);
+        let liste = banc.liste("1", "2027-01-01", "vieille", RACINES);
+        let versions = banc.versions("1", "2027-01-01", "2027.01.2");
+        g.recevoir(JANVIER, [Some(liste), Some(versions)]);
+        Etat { gardien: Some(g), ..Etat::default() }
+    }
+
+    #[test]
+    fn pub_s2_le_service_refuse_l_ancienne_version_et_garde_son_numero() {
+        let banc = Banc::neuf("service-s2");
+        let mut etat = servi(&banc);
+        let (cle, technique) = etat.juger(&machine("2027.01.2", "2027.01.1"), JANVIER).unwrap_err();
+        assert_eq!(cle, "erreur-maj-ecart");
+        assert!(technique.contains("2027.01.1"), "le journal porte le numéro reçu : {technique}");
+        assert!(etat.conclure(Ok(machine("2027.01.2", "2027.01.1")), JANVIER, true).is_err());
+        assert_eq!(etat.a_montrer(JANVIER, || true), "erreur-maj-ecart");
+        let bonne = etat.conclure(Ok(machine("2027.01.1", "2027.01.2")), JANVIER, true).unwrap();
+        assert_eq!(bonne.unwrap().nom, "2027.01.2");
+        assert_eq!(etat.a_montrer(JANVIER, || true), "");
+        // Une liste expirée depuis la dernière vérification ne prépare plus rien (PUB-011).
+        let tard = JANVIER + 200 * JOUR;
+        assert_eq!(etat.juger(&machine("2027.01.1", "2027.01.2"), tard).unwrap_err().0, "erreur-maj-perimee");
+    }
+
+    #[test]
+    fn pub_s4_l_avis_survit_a_une_verification_reussie_et_au_redemarrage() {
+        let banc = Banc::neuf("service-s4");
+        let mut etat = servi(&banc);
+        let tard = JANVIER + 21 * JOUR;
+        assert!(etat.conclure(Ok(machine("2027.01.2", "2027.01.2")), tard, true).is_ok());
+        assert_eq!(etat.a_montrer(tard, || true), "erreur-maj-retenue");
+        assert_eq!(etat.a_montrer(tard, || false), "", "sans réseau, le silence est normal");
+        let relance = Etat { gardien: Some(banc.gardien(tard)), ..Etat::default() };
+        assert_eq!(relance.a_montrer(tard, || true), "erreur-maj-retenue");
+    }
 }
