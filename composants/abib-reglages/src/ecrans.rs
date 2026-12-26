@@ -43,7 +43,7 @@ pub(crate) struct Sortie {
 
 impl Sortie {
     fn interne(&self) -> bool {
-        ["eDP", "LVDS", "DSI"].iter().any(|d| self.nom.starts_with(d))
+        crate::ecran::interne(&self.nom)
     }
 
     /// Un nom d'écran sert d'argument : jamais une option.

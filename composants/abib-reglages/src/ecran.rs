@@ -24,8 +24,28 @@ pub(crate) fn randr() -> Command {
     c
 }
 
-/// Les modes de la première sortie allumée, celui en cours d'abord.
+/// L'écran du portable, pas le projecteur branché à côté.
+pub(crate) fn interne(nom: &str) -> bool {
+    ["eDP", "LVDS", "DSI"].iter().any(|d| nom.starts_with(d))
+}
+
+/// Les modes d'un écran allumé, celui en cours d'abord. L'écran interne passe avant les autres.
 fn modes(kdl: &str) -> Vec<Affichage> {
+    let mut blocs: Vec<String> = Vec::new();
+    for ligne in kdl.lines() {
+        if ligne.starts_with("output ") || blocs.is_empty() {
+            blocs.push(String::new());
+        }
+        if let Some(bloc) = blocs.last_mut() {
+            bloc.push_str(ligne);
+            bloc.push('\n');
+        }
+    }
+    blocs.sort_by_key(|b| !interne(b.split('"').nth(1).unwrap_or_default()));
+    lire_modes(&blocs.concat())
+}
+
+fn lire_modes(kdl: &str) -> Vec<Affichage> {
     let (mut sortie, mut echelle, mut allumee) = (String::new(), 100, false);
     let (mut tous, mut ici) = (Vec::new(), None);
     for ligne in kdl.lines().map(str::trim) {
@@ -150,5 +170,17 @@ mod essais {
         assert_eq!(lus.first().and_then(|a| Affichage::depuis(&a.valeur())), lus.first().cloned());
         assert_eq!(Affichage::depuis("--help|1x1|1|100"), None);
         assert!(modes("n'importe quoi").is_empty());
+    }
+
+    #[test]
+    fn l_ecran_du_portable_passe_avant_celui_qu_on_branche() {
+        let un = |nom: &str| {
+            format!(
+                "output \"{nom}\" enabled=#true {{\n  modes {{\n    mode 1920 1080 60000 current=#true\n  }}\n}}\n"
+            )
+        };
+        let deux = un("DP-3") + &un("eDP-1");
+        assert_eq!(modes(&deux).first().map(|a| a.sortie.clone()), Some("eDP-1".into()));
+        assert_eq!(modes(&un("DP-3")).first().map(|a| a.sortie.clone()), Some("DP-3".into()));
     }
 }

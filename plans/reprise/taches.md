@@ -89,7 +89,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 - [ ] **H2.** Hachures de la session Invité. Entrées « prêter », « éjecter » et « VPN » dans la Recherche.
 - [ ] **H3.** Passer les textes de `textes.rs` en Fluent.
 - [ ] **H4.** Nos icônes dans les fenêtres COSMIC réutilisées. C'est promis au fondateur.
-- [ ] **H5.** `ecran.rs` montre le premier écran : préférer l'écran interne.
+- [x] **H5.** `ecran.rs` montre le premier écran : préférer l'écran interne.
 
 ## I. Sécurité et publication
 
