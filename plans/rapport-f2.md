@@ -13,6 +13,7 @@
 | Mesure | Seuil | Résultat |
 |---|---|---|
 | Ouvertures où la lettre n'arrive pas | 0 sur 200 | **0 sur 200**, deux fois |
+| La même mesure, lecteur d'écran actif (51909341716) | 0 sur 200 | **5 sur 200, raté** |
 | Pertes de focus | 0 | **0** |
 | De l'ordre reçu à la première image | moins de 150 ms | médiane 14 puis 11 ms, 95 % sous 47 puis 27 ms, pire 84 puis 48 ms |
 | Branchements du second écran | 50, session gardée | **50, session gardée**, deux fois |
@@ -21,17 +22,18 @@
 
 ## Verdict
 
-**Réussi en machine virtuelle pour ces mesures. Épreuve non tranchée** : la montée de version de COSMIC n'est pas essayée, et rien n'a tourné sur une vraie carte graphique.
+**Non tranchée.** Deux exécutions tiennent les seuils. La troisième, la première où un lecteur d'écran lit vraiment la Barre, perd cinq frappes. La montée de version de COSMIC n'est pas essayée, et rien n'a tourné sur une vraie carte graphique.
 
 ## Ce que cela change
 
+- Les cinq frappes perdues ont toutes été tapées 120 ms après `Super`, le délai le plus court du banc. Le clavier n'était pas encore à la Recherche, et la lettre est partie à la fenêtre d'avant. REC-001 l'interdit. L'envoi de l'ordre prend 2 ms : le reste est dans COSMIC et dans la création de la surface. La Barre du produit doit recevoir ces frappes, pas seulement s'ouvrir vite.
 - Une surface qui demande le clavier après coup ne le reçoit pas quand aucune fenêtre n'est ouverte (`refresh_focus`, cosmic-comp 1.12.0). La première exécution l'a montré : la Recherche s'ouvrait sourde sur un bureau vide. La Barre ouvre donc une surface d'un pixel, née avec le clavier, et la ferme avec la Recherche. À signaler en amont.
 - L'assistant de premier démarrage de COSMIC s'ouvre par-dessus le bureau. `abib-accueil` devra le remplacer, pas s'y ajouter.
 - La Barre du produit ne pourra pas reprendre ce dessin tel quel : 121 Mio contre 60 permis. Les images partagées de la surface sont la première piste.
 
 ## Résultat défavorable
 
-Dans ces deux exécutions, le lecteur d'écran n'a rien lu de la Barre ni des applications de COSMIC. L'épreuve restait verte quand même. Elle échoue maintenant dans ce cas, et F3 le traite.
+Dans les deux premières exécutions, le lecteur d'écran n'a rien lu de la Barre ni des applications de COSMIC. L'épreuve restait verte quand même. Elle échoue maintenant dans ce cas, et F3 le traite.
 
 ## Pas mesuré
 
