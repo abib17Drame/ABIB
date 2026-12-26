@@ -100,6 +100,7 @@ def bilan(m):
     for nom, script in {
         "secure boot": "mokutil --sb-state 2>&1 || bootctl status 2>/dev/null | grep -i 'secure boot'",
         "selinux": "getenforce", "unités en échec": "systemctl --failed --no-legend --plain",
+        "raison des échecs": "for u in $(systemctl --failed --no-legend --plain | cut -d' ' -f1); do journalctl -b --no-pager -o cat -u $u | tail -8; done",
         "ports à l'écoute": "ss -Hltnup | grep -vE '127\\.0\\.0|\\[::1\\]'", "mémoire (Mio)": "free -m | awk '/Mem/{print $3}'",
         "place occupée": "df -h --output=used /sysroot | tail -1", "démarrage": "systemd-analyze | head -1", "zram": "zramctl --noheadings",
         "écran de connexion": "systemctl is-active cosmic-greeter", "bootc": "bootc status --format=json | head -c 1500",
