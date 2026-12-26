@@ -92,7 +92,9 @@ speech-dispatcher
 speech-dispatcher-espeak-ng
 
 # --- Sauvegarde et disques externes
-gvfs-udisks2
+gvfs
+gvfs-fuse
+gvfs-smb
 restic
 udisks2
 
