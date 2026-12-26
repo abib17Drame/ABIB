@@ -12,6 +12,7 @@ use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite
 use crate::aide::{self, Aide};
 use crate::applis::{self, Applis};
 use crate::catalogue::{CATALOGUE, Definition, Genre, RUBRIQUES, Rubrique, Valeur, definition};
+use crate::chiffre::{self, Chiffre};
 use crate::cles::{self, Cles};
 use crate::comptes::{self, Comptes};
 use crate::connexions::{self, Connexions};
@@ -72,6 +73,7 @@ pub(crate) enum Quoi {
     Applis(applis::Quoi),
     Connexions(connexions::Quoi),
     Comptes(comptes::Quoi),
+    Chiffre(chiffre::Quoi),
     Cles(cles::Quoi),
     Energie(energie::Quoi),
     Famille(famille::Quoi),
@@ -107,6 +109,7 @@ pub(crate) struct Reglages {
     applis: Applis,
     connexions: Connexions,
     comptes: Comptes,
+    chiffre: Chiffre,
     cles: Cles,
     energie: Energie,
     famille: Famille,
@@ -145,6 +148,7 @@ pub(crate) enum Message {
     Windows(crate::windows::Reponse),
     Connexions(connexions::Reponse),
     Comptes(comptes::Reponse),
+    Chiffre(chiffre::Reponse),
     Cles(cles::Reponse),
     Energie(energie::Reponse),
     Famille(famille::Reponse),
@@ -523,6 +527,7 @@ impl Reglages {
         page.dans(Quoi::Cles, |p| self.cles.page(p));
         page.dans(Quoi::Copies, |p| self.copies.page(p, self.etat.copies.as_deref()));
         page.dans(Quoi::Reprise, |p| self.reprise.page(p));
+        page.dans(Quoi::Chiffre, |p| self.chiffre.liste(p));
         page.section(&t.dire("mes-reglages", &[]));
         page.note(&t.dire("export-dit", &[]));
         page.boutons([
@@ -588,9 +593,11 @@ impl Reglages {
         if ici == Rubrique::Comptes {
             Comptes::lire(&self.voix);
         }
+        self.chiffre = Chiffre::default();
         self.cles = Cles::default();
         if ici == Rubrique::Stockage {
             Cles::lire(&self.voix);
+            Chiffre::lire(&self.voix);
         }
         self.energie = Energie::default();
         self.famille = Famille::default();
@@ -783,6 +790,7 @@ impl Reglages {
             | Quoi::Applis(_)
             | Quoi::Connexions(_)
             | Quoi::Comptes(_)
+            | Quoi::Chiffre(_)
             | Quoi::Cles(_)
             | Quoi::Energie(_)
             | Quoi::Famille(_)
@@ -859,6 +867,7 @@ impl Fenetre for Reglages {
         }
         if ici == Rubrique::Stockage {
             Cles::lire(&dire);
+            Chiffre::lire(&dire);
         }
         if ici == Rubrique::Energie {
             Energie::suivre(&dire);
@@ -906,6 +915,7 @@ impl Fenetre for Reglages {
             applis,
             connexions: Connexions::default(),
             comptes: Comptes::default(),
+            chiffre: Chiffre::default(),
             cles: Cles::default(),
             energie: Energie::default(),
             famille: Famille::default(),
@@ -938,6 +948,7 @@ impl Fenetre for Reglages {
     fn lieu(&self) -> usize {
         let cherche = usize::from(!self.cherche.is_empty()) * 100;
         let etape = match self.ici {
+            Rubrique::Stockage if self.chiffre.occupe() => self.chiffre.lieu(),
             Rubrique::Stockage if self.reprise.occupe() => self.reprise.lieu(),
             Rubrique::Stockage => self.copies.lieu(),
             Rubrique::Aide => self.aide.lieu(),
@@ -1021,6 +1032,9 @@ impl Fenetre for Reglages {
                 page.note(&t.dire("rien-trouve", &[]));
             }
             return;
+        }
+        if self.ici == Rubrique::Stockage && self.chiffre.occupe() {
+            return page.dans(Quoi::Chiffre, |p| self.chiffre.page(p));
         }
         if self.ici == Rubrique::Comptes && self.famille.occupe() {
             return page.dans(Quoi::Famille, |p| self.famille.page(p));
@@ -1109,6 +1123,7 @@ impl Fenetre for Reglages {
             Rubrique::Comptes if self.mot.is_empty() => self.comptes.annonce().to_owned(),
             Rubrique::Reseau if self.mot.is_empty() => self.connexions.annonce().to_owned(),
             Rubrique::Applications if self.mot.is_empty() => self.applis.annonce().to_owned(),
+            Rubrique::Stockage if !self.chiffre.annonce().is_empty() => self.chiffre.annonce().to_owned(),
             Rubrique::Stockage if self.reprise.occupe() => self.reprise.annonce().to_owned(),
             Rubrique::Stockage if self.mot.is_empty() && !self.cles.annonce().is_empty() => {
                 self.cles.annonce().to_owned()
@@ -1140,6 +1155,9 @@ impl Fenetre for Reglages {
             }
             (Quoi::Energie(quoi), geste) => {
                 return self.energie.geste(quoi, &geste, &self.voix).vers(Quoi::Energie);
+            }
+            (Quoi::Chiffre(quoi), geste) => {
+                return self.chiffre.geste(quoi, geste, &self.voix).vers(Quoi::Chiffre);
             }
             (Quoi::Cles(quoi), geste) => {
                 return self.cles.geste(quoi, &geste, &self.voix).vers(Quoi::Cles);
@@ -1216,6 +1234,7 @@ impl Fenetre for Reglages {
             Message::Famille(reponse) => return self.famille.recevoir(reponse).vers(Quoi::Famille),
             Message::EnLigne(reponse) => return self.en_ligne.recevoir(reponse).vers(Quoi::EnLigne),
             Message::Energie(reponse) => return self.energie.recevoir(reponse).vers(Quoi::Energie),
+            Message::Chiffre(reponse) => return self.chiffre.recevoir(reponse).vers(Quoi::Chiffre),
             Message::Cles(reponse) => return self.cles.recevoir(reponse).vers(Quoi::Cles),
             Message::Comptes(reponse) => return self.comptes.recevoir(reponse).vers(Quoi::Comptes),
             Message::Connexions(reponse) => {

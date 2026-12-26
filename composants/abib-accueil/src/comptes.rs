@@ -21,7 +21,7 @@ use crate::{Issue, PASSWD, defaire, effacer_marque, inscrire, journal, rate};
 const EN_COURS: &str = "/var/lib/abib/compte-en-cours";
 /// En mémoire : une phrase de disque ne touche jamais le disque.
 const SECRETS: &str = "/run/abib-comptes";
-const JETON: &str = "abib-compte";
+pub(crate) const JETON: &str = "abib-compte";
 
 #[derive(Deserialize)]
 #[serde(tag = "acte", rename_all = "lowercase")]
@@ -58,7 +58,7 @@ fn connus() -> Issue<Vec<(String, u32)>> {
 }
 
 /// La partition chiffrée sous le système. `None` : le disque n'est pas chiffré.
-fn partition() -> Option<String> {
+pub(crate) fn partition() -> Option<String> {
     let source = faire(Command::new("/usr/bin/findmnt"), &["-no", "SOURCE", "/sysroot"]).ok()?;
     let source = source.trim().split('[').next()?.to_owned();
     let mots = ["--inverse", "--noheadings", "--raw", "--output", "PATH,FSTYPE", &source];
@@ -66,13 +66,13 @@ fn partition() -> Option<String> {
     arbre.lines().find_map(|l| l.strip_suffix(" crypto_LUKS")).map(str::to_owned)
 }
 
-fn entete(partition: &str) -> Issue<Value> {
+pub(crate) fn entete(partition: &str) -> Issue<Value> {
     let lu = faire(Command::new("/usr/sbin/cryptsetup"), &["luksDump", "--dump-json-metadata", partition]);
     serde_json::from_str(&lu.map_err(|_| "rate-entete")?).map_err(rate("en-tête"))
 }
 
 /// La première place libre. LUKS2 en a trente-deux.
-fn place_libre(entete: &Value) -> Option<u32> {
+pub(crate) fn place_libre(entete: &Value) -> Option<u32> {
     let prises = entete.get("keyslots")?.as_object()?;
     (0..32).find(|n| !prises.contains_key(&n.to_string()))
 }
@@ -96,7 +96,7 @@ fn places_de(entete: &Value, compte: &str) -> Issue<Vec<String>> {
     if !places.is_empty() && toutes <= places.len() { Err("rate-derniere-cle") } else { Ok(places) }
 }
 
-struct Secrets(PathBuf);
+pub(crate) struct Secrets(PathBuf);
 
 impl Secrets {
     fn poser(phrase: &str) -> Issue<Self> {
@@ -115,8 +115,8 @@ impl Drop for Secrets {
     }
 }
 
-/// Une phrase de disque à cette personne. Un jeton dans l'en-tête dit à qui elle est : il suit le disque, pas `/var`.
-fn donner_une_phrase(partition: &str, compte: &str, phrase: &str, neuve: &str) -> Issue<()> {
+/// Une phrase de plus dans l'en-tête, à côté des autres. Rend sa place.
+pub(crate) fn ajouter_une_phrase(partition: &str, phrase: &str, neuve: &str) -> Issue<String> {
     let place = place_libre(&entete(partition)?).ok_or("rate-places")?.to_string();
     let secrets = Secrets::poser(neuve)?;
     let fichier = secrets.0.to_string_lossy();
@@ -124,13 +124,20 @@ fn donner_une_phrase(partition: &str, compte: &str, phrase: &str, neuve: &str) -
     let mut ajout = force.to_vec();
     ajout.extend(["--key-slot", &place, "--key-file", "-", partition, &fichier]);
     lancer(Command::new("/usr/sbin/cryptsetup"), &ajout, phrase).map_err(|_| "rate-phrase")?;
+    Ok(place)
+}
+
+/// Le jeton de l'en-tête qui dit à qui est cette place.
+pub(crate) fn nommer_la_place(partition: &str, place: &str, compte: &str) -> Issue<()> {
     let jeton = json!({ "type": JETON, "keyslots": [place], "compte": compte }).to_string();
-    let pose = lancer(
-        Command::new("/usr/sbin/cryptsetup"),
-        &["token", "import", "--json-file", "-", partition],
-        &jeton,
-    );
-    if pose.is_err() {
+    let mots = ["token", "import", "--json-file", "-", partition];
+    lancer(Command::new("/usr/sbin/cryptsetup"), &mots, &jeton).map(drop).map_err(|_| "rate-phrase-neuve")
+}
+
+/// Une phrase de disque à cette personne. Un jeton dans l'en-tête dit à qui elle est : il suit le disque, pas `/var`.
+fn donner_une_phrase(partition: &str, compte: &str, phrase: &str, neuve: &str) -> Issue<()> {
+    let place = ajouter_une_phrase(partition, phrase, neuve)?;
+    if nommer_la_place(partition, &place, compte).is_err() {
         // Sans son nom, cette phrase ne pourrait plus être retirée avec le compte.
         let _ =
             faire(Command::new("/usr/sbin/cryptsetup"), &["luksKillSlot", "--batch-mode", partition, &place]);

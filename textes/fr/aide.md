@@ -207,6 +207,16 @@ C'est voulu. Aucun programme ne part tout seul d'une clé ou d'une carte, et un 
 
 Cette protection réduit le risque sans l'annuler. Un programme déjà présent, comme Python, peut encore lire un script de la clé.
 
+## vendre : Je vends ou je donne ma machine
+Effacer des fichiers ne suffit pas. ABIB détruit les clés du disque, et tout devient illisible d'un coup.
+
+1. Copie tes documents sur un disque externe, et ouvre-en quelques-uns pour vérifier.
+2. Ouvre Réglages, Stockage et Fil, puis « Effacer avant de vendre ».
+3. Tape ta phrase, puis confirme deux fois.
+4. Éteins la machine. Elle ne démarrera plus sans une nouvelle installation.
+
+La limite : l'en-tête du disque contient les clés, et peut être copié. Si quelqu'un en a gardé une copie ancienne, elle reste utilisable avec la phrase de l'époque. En cas de doute, garde le disque ou détruis-le.
+
 ## venir : Je viens de Windows ou de macOS
 Avant d'installer, note cinq choses et sauvegarde tes documents. Après, l'ancien disque se lit sans être modifié.
 

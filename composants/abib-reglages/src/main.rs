@@ -14,6 +14,7 @@ mod accueil;
 mod aide;
 mod applis;
 mod catalogue;
+mod chiffre;
 mod cles;
 mod communs;
 mod comptes;

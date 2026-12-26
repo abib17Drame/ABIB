@@ -66,8 +66,8 @@ mod essais {
                     page.corps.len()
                 );
             }
-            // Vingt pannes, puis venir d'un autre système et y retourner (MIG-007), et la limite des clés (PER-005).
-            assert_eq!(pages.len(), 23);
+            // Vingt pannes, puis venir d'un autre système et y retourner (MIG-007), et la limite des clés (PER-005), et la revente (CHI-010).
+            assert_eq!(pages.len(), 24);
         }
     }
 
@@ -81,7 +81,7 @@ mod essais {
         assert_eq!(premier(Langue::Francais, "wifi campus"), Some("sans-internet"));
         assert_eq!(premier(Langue::Francais, "page hôtel"), Some("portail"));
         assert!(chercher(Langue::Francais, "zzzz").is_empty());
-        assert_eq!(chercher(Langue::Francais, "").len(), 23);
+        assert_eq!(chercher(Langue::Francais, "").len(), 24);
         assert_eq!(premier(Langue::Francais, "programme clé"), Some("cle-execution"));
         assert_eq!(premier(Langue::Francais, "retourner windows"), Some("revenir"));
     }

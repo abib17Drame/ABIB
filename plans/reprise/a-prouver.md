@@ -32,6 +32,11 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Secours | Les six actions | `epreuve_secours.py` |
 | Sauvegarde | Un stockage S3 | `sauvegarde` |
 | Affichage | Fenêtre étroite, texte à 200 %, contraste élevé, lecteur d'écran sur chaque page | `abib-widgets` |
+| Chiffrement | Changer la phrase, relier la puce avec `swtpm`, code demandé au démarrage, effacement puis disque qui ne s'ouvre plus | `chiffre.rs`, CHI-S4 et CHI-S6 |
+| Thunderbolt | Une station d'accueil attend l'ouverture de la session | `usb.rs` |
+| Appareil muet | L'avis paraît quand on branche un appareil USB sans pilote, et le compte peut lire le journal du noyau | `materiel.rs`, `82-abib-materiel.rules` |
+| Wi-Fi refusé | Le diagnostic distingue la clé fausse du signal trop faible | `services.rs`, `pannes.json` |
+| Téléphones | Un Android et un appareil photo paraissent dans Fichiers | `gvfs-mtp`, `gvfs-gphoto2` |
 | Versions | La page des mises à jour avec une vraie version prête | `abib-majd` |
 
 ## Déjà prouvé

@@ -207,6 +207,16 @@ This is on purpose. No program starts by itself from a stick or a card, and a do
 
 This protection lowers the risk without removing it. A program already here, such as Python, can still read a script on the stick.
 
+## vendre : I am selling or giving away my computer
+Deleting files is not enough. ABIB destroys the disk's keys, and everything becomes unreadable at once.
+
+1. Copy your documents to an external disk, and open a few of them to check.
+2. Open Settings, Storage and Thread, then “Erase before selling”.
+3. Type your passphrase, then confirm twice.
+4. Shut the computer down. It will not start again without a new installation.
+
+The limit: the disk header holds the keys, and can be copied. If someone kept an old copy, it still works with the passphrase of that time. If in doubt, keep the disk or destroy it.
+
 ## venir : I come from Windows or macOS
 Before you install, note five things and back up your documents. Afterwards, the old disk is read without being changed.
 
