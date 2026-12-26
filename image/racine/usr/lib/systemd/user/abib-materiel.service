@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Nomme un appareil qui ne marche pas (PER-001, PER-002)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages examiner-materiel
+MemoryHigh=80M
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+Nice=10

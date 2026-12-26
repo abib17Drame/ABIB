@@ -22,6 +22,7 @@ use crate::energie::{self, Energie};
 use crate::enligne::{self, EnLigne};
 use crate::famille::{self, Famille};
 use crate::impression::{self, Impression};
+use crate::materiel::{self, Muet};
 use crate::ouvrier::{self, Etat, Ordre};
 use crate::reprise::{self, Reprise};
 use crate::services::{Cle, Reseau, Secret};
@@ -113,6 +114,8 @@ pub(crate) struct Reglages {
     ecrans: Ecrans,
     son: Son,
     impression: Impression,
+    /// `None` : pas encore regardé.
+    muets: Option<Vec<Muet>>,
     /// Pour les fils qui travaillent longtemps sans la voie commune.
     voix: Dire<Message>,
     aide: Aide,
@@ -149,6 +152,7 @@ pub(crate) enum Message {
     Ecrans(ecrans::Reponse),
     Son(son::Reponse),
     Impression(impression::Reponse),
+    Materiel(Vec<Muet>),
     Aide(aide::Reponse),
 }
 
@@ -533,6 +537,8 @@ impl Reglages {
             page.ligne(Ligne::nouvelle(nom.clone(), Controle::Valeur(valeur.clone()), Quoi::Copier));
         }
         page.boutons([(t.dire("copier-resume", &[]), Bouton::Principal, Quoi::Copier)]);
+        materiel::page(page, self.muets.as_deref());
+        page.espace(12.0);
         page.note(&t.dire("licences", &[]));
     }
 
@@ -600,6 +606,9 @@ impl Reglages {
         }
         if ici == Rubrique::Ecran {
             Ecrans::lancer(&self.voix);
+        }
+        if ici == Rubrique::Machine {
+            materiel::lancer(&self.voix);
         }
         if ici == Rubrique::Imprimantes {
             Impression::suivre(&self.voix);
@@ -866,6 +875,9 @@ impl Fenetre for Reglages {
         if ici == Rubrique::Ecran {
             Ecrans::lancer(&dire);
         }
+        if ici == Rubrique::Machine {
+            materiel::lancer(&dire);
+        }
         if ici == Rubrique::Imprimantes {
             Impression::suivre(&dire);
         }
@@ -901,6 +913,7 @@ impl Fenetre for Reglages {
             ecrans: Ecrans::default(),
             son: Son::default(),
             impression: Impression::default(),
+            muets: None,
             voix: dire,
             aide,
             ici,
@@ -1197,6 +1210,7 @@ impl Fenetre for Reglages {
             Message::Impression(reponse) => {
                 return self.impression.recevoir(reponse).vers(Quoi::Impression);
             }
+            Message::Materiel(muets) => self.muets = Some(muets),
             Message::Son(reponse) => return self.son.recevoir(reponse).vers(Quoi::Son),
             Message::Ecrans(reponse) => return self.ecrans.recevoir(reponse).vers(Quoi::Ecrans),
             Message::Famille(reponse) => return self.famille.recevoir(reponse).vers(Quoi::Famille),

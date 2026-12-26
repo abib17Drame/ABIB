@@ -30,6 +30,7 @@ mod impression;
 mod installateur;
 mod ipp;
 mod machine;
+mod materiel;
 mod numeriser;
 mod ouvrier;
 mod reglages;
@@ -62,6 +63,10 @@ fn main() -> abib_widgets::Resultat {
         }
         Some("examiner-cles") => {
             cles::examiner();
+            Ok(())
+        }
+        Some("examiner-materiel") => {
+            materiel::examiner();
             Ok(())
         }
         Some("corbeille") => {
