@@ -32,6 +32,7 @@ class Machine:
         if not self.variables.exists():
             shutil.copy(OVMF / "OVMF_VARS_4M.ms.fd", self.variables)
         self.processus = None
+        self.liaison, self.recu = None, b""
 
     def demarrer(self):
         for nom in ("commande", "qmp"):
@@ -51,26 +52,51 @@ class Machine:
     def executer(self, script, delai=120):
         """Rend (code, sortie). Lève Echec si la machine ne répond pas à temps."""
         fin, numero = time.monotonic() + delai, os.urandom(6).hex()
-        with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(delai)
-            s.connect(str(self.dossier / "commande"))
-            s.sendall(f"{numero} ".encode() + base64.b64encode(script.encode()) + b"\n")
-            recu = b""
+        demande = f"{numero} ".encode() + base64.b64encode(script.encode()) + b"\n"
+        while True:
+            try:
+                return self._demander(numero, demande, fin)
+            except ConnectionError as e:
+                # QEMU a fermé la liaison. La machine reconnaît un numéro déjà traité : renvoyer n'exécute pas deux fois.
+                self._debrancher()
+                if time.monotonic() >= fin:
+                    raise Echec("liaison fermée") from e
+                time.sleep(0.5)
+
+    def _debrancher(self):
+        if self.liaison:
+            self.liaison.close()
+        self.liaison, self.recu = None, b""
+
+    def _demander(self, numero, demande, fin):
+        # Une seule liaison pour toute la vie de la machine : se rebrancher à chaque ordre finit par la perdre.
+        if not self.liaison:
+            prise = socket.socket(socket.AF_UNIX)
+            try:
+                prise.connect(str(self.dossier / "commande"))
+            except OSError:
+                prise.close()
+                raise
+            self.liaison = prise
+        self.liaison.settimeout(max(fin - time.monotonic(), 0.01))
+        try:
+            self.liaison.sendall(demande)
             while True:
                 # Une réponse à une demande abandonnée peut encore arriver : son numéro la trahit.
-                *lignes, recu = recu.split(b"\n")
+                *lignes, self.recu = self.recu.split(b"\n")
                 for ligne in lignes:
                     mots = ligne.decode(errors="replace").split(" ")
                     if mots[0] == numero and len(mots) == 3:
                         return int(mots[1]), base64.b64decode(mots[2]).decode(errors="replace").strip()
-                s.settimeout(max(fin - time.monotonic(), 0.01))
-                try:
-                    morceau = s.recv(65536)
-                except TimeoutError as e:
-                    raise Echec("pas de réponse") from e
+                self.liaison.settimeout(max(fin - time.monotonic(), 0.01))
+                morceau = self.liaison.recv(65536)
                 if not morceau:
-                    raise Echec("liaison fermée")
-                recu += morceau
+                    raise ConnectionResetError
+                self.recu += morceau
+        except TimeoutError as e:
+            # Une demande peut être partie à moitié : la suivante repart d'une ligne neuve.
+            self._debrancher()
+            raise Echec("pas de réponse") from e
 
     def attendre(self, delai=300):
         fin = time.monotonic() + delai
@@ -111,6 +137,7 @@ class Machine:
 
     def couper(self):
         """Coupure de courant : rien n'est vidé, rien n'est prévenu."""
+        self._debrancher()
         if self.processus and self.processus.poll() is None:
             self.processus.kill()
             self.processus.wait()
