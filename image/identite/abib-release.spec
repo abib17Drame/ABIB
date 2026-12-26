@@ -48,16 +48,19 @@ cat > %{buildroot}%{_rpmmacrodir}/macros.dist <<'FIN'
 %%dist .fc%{base}
 %%fc%{base} 1
 FIN
-# Les préréglages de l'amont sont repris tels quels, ceux d'ABIB passent avant (10-abib.preset).
+# Les préréglages portés par les paquets que l'on remplace sont repris tels quels.
+# Ceux d'un autre paquet restent chez lui. ABIB passe avant avec 10-abib.preset.
+: > prereglages
 for d in system-preset user-preset; do
   install -d %{buildroot}%{_prefix}/lib/systemd/$d
-  for f in $(rpm -ql fedora-release-common | grep "/systemd/$d/.*\.preset$"); do
-    install -m 0644 "$f" %{buildroot}%{_prefix}/lib/systemd/$d/
+  for f in %{_prefix}/lib/systemd/$d/*.preset; do
+    proprietaire=$(rpm -qf --qf '%%{NAME}' "$f") || proprietaire=aucun
+    echo "préréglage $f : $proprietaire"
+    case $proprietaire in fedora-release*) install -m 0644 "$f" "%{buildroot}$f"; echo "$f" >> prereglages ;; esac
   done
 done
-test -n "$(ls %{buildroot}%{_prefix}/lib/systemd/system-preset)"
 
-%files
+%files -f prereglages
 %{_prefix}/lib/os-release
 %{_prefix}/lib/system-release
 %{_prefix}/lib/issue
@@ -66,5 +69,5 @@ test -n "$(ls %{buildroot}%{_prefix}/lib/systemd/system-preset)"
 %{_sysconfdir}/redhat-release
 %{_sysconfdir}/issue
 %{_rpmmacrodir}/macros.dist
-%{_prefix}/lib/systemd/system-preset/*.preset
-%{_prefix}/lib/systemd/user-preset/*.preset
+%dir %{_prefix}/lib/systemd/system-preset
+%dir %{_prefix}/lib/systemd/user-preset
