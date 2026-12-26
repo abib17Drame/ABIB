@@ -10,7 +10,7 @@ Une ligne par étape, mise à jour dans le commit qui la termine. Une étape n'e
 | 0.2 | Commandes `just`, contrôles et leurs tests | à faire | |
 | 0.3 | Harness : permissions, hooks, déclenchés un par un | à faire | |
 | 0.4 | Intégration continue | à faire | |
-| 0.5 | `abib-jetons`, comparé à la spec | à faire | |
+| 0.5 | `abib-jetons`, comparé à la spec | fait | `cargo test -p abib-jetons` : 9 tests lisent `jetons.md` |
 | F1 | Image : construire, signer, installer, mettre à jour, revenir | à faire | |
 | F2 | Bureau : barre et recherche jetables sur `cosmic-comp` | à faire | |
 | F3 | Accès : Orca et libcosmic | à faire | |

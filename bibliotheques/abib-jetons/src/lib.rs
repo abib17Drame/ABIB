@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MPL-2.0
+//! Les valeurs visuelles d'ABIB, et rien d'autre.
+//!
+//! `specs/03-design/jetons.md` est la source : `tests/spec.rs` échoue au moindre écart.
+//! Une [`Couleur`] n'a pas de constructeur public (JET-001) :
+//!
+//! ```compile_fail
+//! let violet = abib_jetons::Couleur { r: 120, v: 60, b: 220 };
+//! ```
+//!
+//! ```compile_fail
+//! let violet = abib_jetons::Couleur::hexa(0x78_3C_DC);
+//! ```
+
+mod couleurs;
+mod mesures;
+mod typographie;
+
+pub use couleurs::{Ambiance, Contraste, Couleur, Palette, palette};
+pub use mesures::{Duree, Espace, Filet, Hachures, Pointage, Rayon, hauteur_barre, hauteur_controle};
+pub use typographie::{EchelleTexte, Famille, Style, StyleTexte};

@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/// Une couleur opaque de la table. L'opacité partielle n'existe pas (JET-003).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Couleur {
+    r: u8,
+    v: u8,
+    b: u8,
+}
+
+impl Couleur {
+    const fn hexa(valeur: u32) -> Self {
+        let [_, r, v, b] = valeur.to_be_bytes();
+        Self { r, v, b }
+    }
+
+    /// Composantes sRVB, pour les remettre à la bibliothèque graphique.
+    #[must_use]
+    pub const fn rvb(self) -> [u8; 3] {
+        [self.r, self.v, self.b]
+    }
+
+    /// Rapport de contraste WCAG 2.2, de 1 à 21.
+    #[must_use]
+    pub fn contraste(self, autre: Self) -> f64 {
+        let (a, b) = (self.luminance(), autre.luminance());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    fn luminance(self) -> f64 {
+        0.2126 * lineaire(self.r) + 0.7152 * lineaire(self.v) + 0.0722 * lineaire(self.b)
+    }
+}
+
+fn lineaire(composante: u8) -> f64 {
+    let c = f64::from(composante) / 255.0;
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Ambiance {
+    #[default]
+    Jour,
+    Nuit,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Contraste {
+    #[default]
+    Normal,
+    Eleve,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Palette {
+    pub fond: Couleur,
+    pub fond_forme: Couleur,
+    pub plan: Couleur,
+    pub champ: Couleur,
+    pub encre: Couleur,
+    pub encre_2: Couleur,
+    pub trait_: Couleur,
+    /// Où suis-je ? Jamais seul : aplat avec texte `sur_ici`, ou anneau doublé d'un filet `encre`.
+    pub ici: Couleur,
+    /// Ce qui quitte la machine ou capte (JET-002). Jamais un bouton principal.
+    pub sort: Couleur,
+    pub irreversible: Couleur,
+    pub barre: Couleur,
+    pub barre_texte: Couleur,
+    pub barre_sort: Couleur,
+    pub barre_forme: Couleur,
+    pub sur_ici: Couleur,
+}
+
+const ENCRE_JOUR: Couleur = Couleur::hexa(0x0D_1B_24);
+const ENCRE_NUIT: Couleur = Couleur::hexa(0xE9_EF_F2);
+
+const JOUR: Palette = Palette {
+    fond: Couleur::hexa(0xCB_D5_DA),
+    fond_forme: Couleur::hexa(0xBE_CA_CF),
+    plan: Couleur::hexa(0xEE_F2_F4),
+    champ: Couleur::hexa(0xFF_FF_FF),
+    encre: ENCRE_JOUR,
+    encre_2: Couleur::hexa(0x41_52_5D),
+    trait_: Couleur::hexa(0x5C_6D_77),
+    ici: Couleur::hexa(0xF5_C4_00),
+    sort: Couleur::hexa(0x0B_4F_C4),
+    irreversible: Couleur::hexa(0xB3_12_1D),
+    barre: ENCRE_JOUR,
+    barre_texte: ENCRE_NUIT,
+    barre_sort: Couleur::hexa(0x7D_B0_FF),
+    barre_forme: Couleur::hexa(0x1B_2D_39),
+    sur_ici: ENCRE_JOUR,
+};
+
+const NUIT: Palette = Palette {
+    fond: Couleur::hexa(0x0A_12_17),
+    fond_forme: Couleur::hexa(0x10_1B_22),
+    plan: Couleur::hexa(0x15_21_2A),
+    champ: Couleur::hexa(0x0E_18_1F),
+    encre: ENCRE_NUIT,
+    encre_2: Couleur::hexa(0xA3_B3_BD),
+    trait_: Couleur::hexa(0x66_7A_87),
+    sort: Couleur::hexa(0x7D_B0_FF),
+    irreversible: Couleur::hexa(0xFF_8A_84),
+    ..JOUR
+};
+
+const JOUR_ELEVE: Palette = Palette {
+    encre_2: Couleur::hexa(0x2F_3E_48),
+    sort: Couleur::hexa(0x07_32_7F),
+    irreversible: Couleur::hexa(0x7D_0B_13),
+    trait_: ENCRE_JOUR,
+    ..JOUR
+};
+
+const NUIT_ELEVE: Palette = Palette {
+    encre_2: Couleur::hexa(0xC3_D0_D8),
+    sort: Couleur::hexa(0xA9_CB_FF),
+    irreversible: Couleur::hexa(0xFF_B3_AF),
+    trait_: ENCRE_NUIT,
+    ..NUIT
+};
+
+#[must_use]
+pub const fn palette(ambiance: Ambiance, contraste: Contraste) -> &'static Palette {
+    match (ambiance, contraste) {
+        (Ambiance::Jour, Contraste::Normal) => &JOUR,
+        (Ambiance::Nuit, Contraste::Normal) => &NUIT,
+        (Ambiance::Jour, Contraste::Eleve) => &JOUR_ELEVE,
+        (Ambiance::Nuit, Contraste::Eleve) => &NUIT_ELEVE,
+    }
+}
