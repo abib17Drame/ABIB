@@ -25,6 +25,7 @@ from machine import Echec, exiger_jetable
 
 ICI = RACINE / "sortie" / "f4"
 SECTEUR, TAILLE_MO, PLEIN = 512, 3072, 0.97
+RESERVE_MO = 128  # Posée à l'installation, rendue quand la place manque (STO-001).
 VIDAGE, FUA, ABANDON, MARQUE = 1, 2, 4, 8
 MAGIE = 0x6A736677736872
 FICLONE = 0x40049409
@@ -70,6 +71,9 @@ def travailler(point, hasard):
     docs, fil, lest = point / "Documents", point / ".fil", point / "lest"
     for d in (docs, fil, lest):
         d.mkdir()
+    with open(point / "reserve", "wb") as f:
+        os.posix_fallocate(f.fileno(), 0, RESERVE_MO << 20)
+        os.fsync(f.fileno())
     n = 0
     while occupation(point) < PLEIN:
         (lest / f"{n}").write_bytes(hasard.randbytes(8 << 20 if occupation(point) < PLEIN - 0.02 else 1 << 20))
@@ -122,7 +126,7 @@ def poser(entrees, notes, cible):
             os.pwrite(cible, os.pread(notes, longueur * SECTEUR, donnees), debut * SECTEUR)
 
 
-def verifier(base, epoque, notes, promis, hasard, numero):
+def verifier(base, epoque, notes, promis, hasard, numero, compteur):
     """Monte la machine telle que la coupure l'a laissée et contrôle tout. Rend un texte par faute."""
     ecart = f"/dev/shm/f4-{numero}"
     with open(ecart, "wb") as f:
@@ -156,7 +160,15 @@ def verifier(base, epoque, notes, promis, hasard, numero):
                 fautes.append(f"point {p.name} illisible : {e}")
         try:
             # Ouvrir une session écrit peu, mais doit écrire. Puis libérer de la place doit marcher.
-            ecrire(point / "session", b"x" * 1_000_000)
+            try:
+                ecrire(point / "session", b"x" * 1_000_000)
+            except OSError as e:
+                if e.errno != errno.ENOSPC:
+                    raise
+                compteur["réserve rendue"] += 1
+                (point / "reserve").unlink()
+                os.sync()
+                ecrire(point / "session", b"x" * 1_000_000)
             next((point / "lest").iterdir()).unlink()
             os.sync()
         except OSError as e:
@@ -215,7 +227,7 @@ def main(coupures, graine):
          "documents confirmés": len(attendus), "refus propres, disque plein": refus, "coupures": len(instants)}
     print(json.dumps(r, ensure_ascii=False), flush=True)
     lecture, cible = os.open(notes, os.O_RDONLY), os.open(base, os.O_RDWR)
-    pose, confirme, fautes = 0, 0, {}
+    pose, confirme, fautes, compteur = 0, 0, {}, {"réserve rendue": 0}
     for numero, instant in enumerate(instants):
         # Un vidage confirme tout ce qui le précède. Une écriture FUA ne confirme qu'elle-même.
         sur = max((i for i in range(pose, instant) if entrees[i][2] & VIDAGE), default=pose)
@@ -226,11 +238,11 @@ def main(coupures, graine):
                 confirme = max(confirme, int(m[1]))
         pose = sur
         # Une marque posée après le dernier vidage atteste que fsync avait rendu la main : elle engage quand même.
-        f = verifier(base, entrees[sur:instant], lecture, promesses(attendus, confirme), hasard, numero)
+        f = verifier(base, entrees[sur:instant], lecture, promesses(attendus, confirme), hasard, numero, compteur)
         if f:
             fautes[instant] = f
             print("FAUTE", instant, f[:4], flush=True)
-    r["coupures avec faute"] = len(fautes)
+    r |= compteur | {"coupures avec faute": len(fautes)}
     (ICI / "mesures.json").write_text(json.dumps(r | {"fautes": fautes}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(r, ensure_ascii=False, indent=1))
     if fautes:
