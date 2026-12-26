@@ -12,10 +12,11 @@ use crate::systeme::{Outil, preference};
 
 const REGLAGE: &str = "abib/historique-presse-papiers";
 const GARDEES: usize = 20;
-/// Lancé à chaque copie. Ce qu'un gestionnaire de mots de passe marque n'est même pas lu.
+/// Lancé à chaque copie. Ce qu'un gestionnaire de mots de passe marque n'est même pas lu, ni ce dont on ignore le genre.
 /// Une copie par ligne : les retours deviennent des tabulations verticales. Au-delà de 64 Kio, c'est coupé.
 const LIRE: &str = r#"case "${CLIPBOARD_STATE:-data}" in data) ;; *) exit 0 ;; esac
-if /usr/bin/wl-paste --list-types | grep -qiE 'passwordManagerHint|x-secret|concealed'; then exit 0; fi
+types="$(/usr/bin/wl-paste --list-types)" && [ -n "$types" ] || exit 0
+if printf '%s' "$types" | grep -qiE 'passwordManagerHint|x-secret|concealed'; then exit 0; fi
 head -c 65536 | tr '\n\000' '\013 '; echo"#;
 
 #[derive(Default)]
@@ -24,6 +25,8 @@ pub struct Copies {
     liste: VecDeque<(u32, String)>,
     prochain: u32,
     guet: Option<Child>,
+    /// Le verrouillage nous prévient.
+    permises: bool,
 }
 
 impl Copies {
@@ -31,9 +34,21 @@ impl Copies {
         preference(REGLAGE).is_some_and(|t| t.trim() == "true")
     }
 
+    pub fn permettre(&mut self, oui: bool) {
+        self.permises = oui;
+    }
+
+    pub fn guette(&self) -> bool {
+        self.guet.is_some()
+    }
+
     /// Suit le réglage. Éteint, l'historique s'efface aussi.
     pub fn suivre_le_reglage(&mut self, dire: &UnboundedSender<String>) {
-        if Self::active() {
+        if self.permises && Self::active() {
+            // Le guet tombé se relance.
+            if self.guet.as_mut().is_some_and(|g| !matches!(g.try_wait(), Ok(None))) {
+                self.arreter();
+            }
             if self.guet.is_none() {
                 self.guet = guetter(dire.clone()).inspect_err(|e| eprintln!("copies : {e}")).ok();
             }
@@ -118,12 +133,8 @@ mod essais {
 
     #[test]
     fn sai_s4_vingt_copies_sans_doublon_et_rien_apres_le_verrou() {
-        let rien = Outil::Systemctl.commande().arg("--version").stdout(Stdio::null()).spawn();
         let mut c = Copies::default();
-        c.guet = rien.ok();
-        if c.guet.is_none() {
-            return;
-        }
+        c.guet = Some(std::process::Command::new("true").spawn().unwrap());
         for i in 0..30 {
             c.recevoir(&format!("copie {i}"));
         }
@@ -135,6 +146,32 @@ mod essais {
         assert_eq!(lignes[..3], ["deux lignes", "copie 25", "copie 29"]);
         c.vider();
         assert_eq!(c.lignes().count(), 0);
+    }
+
+    /// Le vrai tri, avec un faux `wl-paste` qui annonce ces genres et rend ce code.
+    fn trier(cas: &str, etat: &str, genres: &str, code: u8) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let faux = std::env::temp_dir().join(format!("abib-copies-{cas}-{}", std::process::id()));
+        std::fs::write(&faux, format!("#!/bin/sh\nprintf '{genres}'\nexit {code}\n")).unwrap();
+        std::fs::set_permissions(&faux, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let tri = LIRE.replace("/usr/bin/wl-paste", &faux.to_string_lossy());
+        assert_ne!(tri, LIRE);
+        let mut sh = std::process::Command::new("sh");
+        sh.args(["-c", &tri]).env("CLIPBOARD_STATE", etat).stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut enfant = sh.spawn().unwrap();
+        // Une copie écartée ferme sa porte sans lire.
+        let _ = enfant.stdin.take().unwrap().write_all(b"s3cret");
+        let sortie = enfant.wait_with_output().unwrap().stdout;
+        std::fs::remove_file(faux).unwrap();
+        String::from_utf8(sortie).unwrap()
+    }
+
+    #[test]
+    fn sai_s4_un_mot_de_passe_copie_n_entre_pas() {
+        assert_eq!(trier("clair", "data", "text/plain\\n", 0), "s3cret\n");
+        assert_eq!(trier("kde", "data", "text/plain\\nx-kde-passwordManagerHint\\n", 0), "");
+        assert_eq!(trier("sensible", "sensitive", "text/plain\\n", 0), "");
+        assert_eq!(trier("panne", "data", "", 1), "", "dans le doute, rien");
     }
 
     #[test]

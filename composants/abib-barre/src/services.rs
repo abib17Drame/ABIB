@@ -687,6 +687,8 @@ pub async fn servir(
         copies: Copies::default(),
         voie_copies,
     };
+    // Sans prévenir du verrouillage, l'historique resterait lisible derrière lui : il ne s'allume pas.
+    s.copies.permettre(verrous.is_some());
     s.copies.suivre_le_reglage(&s.voie_copies);
     s.compter().await;
     dire(Recu::Signes(s.signes.clone()));
@@ -784,7 +786,9 @@ pub async fn servir(
                 dire(Recu::Signes(s.signes.clone()));
                 if !matches!(s.ouverte, Some(Demande::Montrer(Onglet::Sort))) { continue; }
             }
-            _ = battement.tick(), if s.temoin_vu => {
+            _ = battement.tick(), if s.temoin_vu || s.copies.guette() => {
+                if s.copies.guette() { s.copies.suivre_le_reglage(&s.voie_copies); }
+                if !s.temoin_vu { continue; }
                 let avant = s.signes.clone();
                 s.mesurer().await;
                 if avant != s.signes { dire(Recu::Signes(s.signes.clone())); }

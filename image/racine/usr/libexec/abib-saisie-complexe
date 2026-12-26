@@ -11,7 +11,9 @@ profil="${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/profile"
 # Un profil qui connaît déjà la méthode est celui de la personne : il reste tel quel.
 if ! grep -qsx "Name=$methode" "$profil"; then
   agencement="$(sed -n 's/^XKBLAYOUT=//p' /etc/vconsole.conf 2> /dev/null | tr -d '"' | cut -d, -f1)"
-  agencement="${agencement:-fr}"
+  variante="$(sed -n 's/^XKBVARIANT=//p' /etc/vconsole.conf 2> /dev/null | tr -d '"' | cut -d, -f1)"
+  # Fcitx écrit « fr-oss » : sans la variante, les accents directs se perdraient (SAI-001).
+  agencement="${agencement:-fr}${variante:+-$variante}"
   mkdir -p "${profil%/*}"
   [ ! -e "$profil" ] || cp --backup=numbered "$profil" "$profil.avant"
   printf '%s\n' '[Groups/0]' 'Name=ABIB' "Default Layout=$agencement" "DefaultIM=$methode" \
