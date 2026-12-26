@@ -45,6 +45,7 @@ def confiance():
     attaches = f"docker:\n  {DEPOT}:\n    use-sigstore-attachments: true\n"
     (racine / "etc/containers/registries.d/essai.yaml").write_text(attaches)
     (racine / "etc/containers/registries.conf.d/essai.conf").write_text(f'[[registry]]\nlocation = "{DEPOT.split("/", maxsplit=1)[0]}"\ninsecure = true\n')
+    os.makedirs("/etc/containers/registries.d", exist_ok=True)
     lancer("cp", racine / "etc/containers/registries.d/essai.yaml", "/etc/containers/registries.d/")
 
 

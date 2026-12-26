@@ -19,10 +19,13 @@ mkdir -p /usr/share/abib
   printf '{"spdxVersion":"SPDX-2.3","dataLicense":"CC0-1.0","SPDXID":"SPDXRef-DOCUMENT","name":"abib-%s",' "$ABIB_VERSION"
   printf '"documentNamespace":"https://github.com/abib17Drame/ABIB/inventaire/%s",' "$ABIB_VERSION"
   printf '"creationInfo":{"created":"%s","creators":["Tool: abib-finir"]},"packages":[' "$(date -u -d "@$SOURCE_DATE_EPOCH" +%FT%TZ)"
-  rpm -qa --qf '{"name":"%{NAME}","SPDXID":"SPDXRef-%{NAME}-%{ARCH}-%{VERSION}-%{RELEASE}","versionInfo":"%{VERSION}-%{RELEASE}","licenseDeclared":"NOASSERTION","licenseComments":"%{LICENSE}","downloadLocation":"NOASSERTION","filesAnalyzed":false}\n' \
+  rpm -qa --qf '{"name":"%{NAME}","SPDXID":"SPDXRef-%{NAME}-%{ARCH}-%{VERSION}-%{RELEASE}","versionInfo":"%{VERSION}-%{RELEASE}","licenseDeclared":"NOASSERTION","licenseComments":"%{LICENSE}","downloadLocation":"NOASSERTION","filesAnalyzed":false\}\n' \
     | sed 's/\(SPDXRef-[^"]*\)[+~^_]/\1./g' | LC_ALL=C sort | paste -sd,
   printf ']}\n'
 } > /usr/share/abib/inventaire.spdx.json
+# rpm signale une erreur de format sans rendre de code d'erreur : on compte.
+decrits=$(grep -o '"versionInfo"' /usr/share/abib/inventaire.spdx.json | wc -l)
+[ "$decrits" -eq "$(rpm -qa | wc -l)" ] || { echo "inventaire incomplet : $decrits paquets décrits" >&2; exit 1; }
 
 # IMG-005 : rien qui identifie une machine.
 : > /etc/machine-id
