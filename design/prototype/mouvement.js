@@ -16,7 +16,7 @@ const Boucle = {
   },
   tour(t) {
     const dt = Math.max(0, t - this.avant) / 1000 / this.ralenti;
-    this.avant = t; this.image = 0;
+    this.mesure?.(t - this.avant); this.avant = t; this.image = 0;
     for (const m of this.mobiles) { m.avancer(dt); if (m.auRepos()) this.mobiles.delete(m); }
     for (const r of this.rendus) r();
     if (this.mobiles.size && !this.image) this.image = requestAnimationFrame(u => this.tour(u));

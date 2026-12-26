@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>ABIB, le bureau vivant</title>
-<meta name="claude:search" content="Prototype interactif du bureau ABIB, un système d'exploitation libre. Un fond en relief éclairé par un soleil qui se déplace, et une seule Barre qui se transforme en verrou, applications, recherche, historique et réglages. Aussi appelé maquette d'OS, démo d'interface, desktop prototype.">
+<meta name="claude:search" content="Prototype interactif du bureau ABIB, un système d'exploitation libre. On déverrouille, puis on ouvre, réduit, agrandit et range des fenêtres, on cherche, on règle, on gère des fichiers et on remonte dans l'histoire d'un document, à la souris ou au clavier. Un relief éclairé par un soleil mobile et une seule Barre sombre qui change de forme. Aussi appelé maquette d'OS, démo d'interface, desktop prototype.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preload" href="mona-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -15,6 +15,8 @@
     <div id="horloge"><div class="d"></div><div class="h"></div></div>
     <div id="place" hidden></div>
     <div id="fenetres"></div>
+    <div id="espaces" hidden></div>
+    <div id="voisin" hidden></div>
     <button id="goutte" hidden></button>
     <nav id="barre">
       <div class="volet" id="v-verrou"><div class="invite"></div><div class="perles"></div><input id="phrase" type="text" autocomplete="off" autocapitalize="off"></div>
@@ -25,9 +27,11 @@
         <button id="etats"></button>
       </div>
       <div class="volet" id="v-recherche"><div class="liste"></div><div class="champ"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M17.500 17.500L23 23"/></svg><input id="requete" autocomplete="off" autocapitalize="off" spellcheck="false"></div></div>
-      <div class="volet" id="v-fil"><div class="haut"><b class="mesure"></b><span></span><button></button></div><div class="piste"><div class="tete"></div></div></div>
+      <div class="volet" id="v-fil"><div class="haut"><b class="mesure"></b><span></span><button class="revenir"></button><button class="acote"></button></div><div class="piste"><div class="tete"></div></div></div>
       <div class="volet" id="v-reglages"></div>
     </nav>
+    <div id="avis" aria-live="polite"></div>
+    <div id="menu" role="menu" hidden></div>
     <div id="ombre"></div>
     <svg id="pointeur" viewBox="0 0 26 26" hidden><path d="M4 3v18l5-4.500 3.200 7 3.200-1.500-3.200-6.700h7z"/></svg>
   </div>
@@ -38,10 +42,15 @@
   <button id="r-lent" aria-pressed="false"></button>
   <button id="r-reduits" aria-pressed="false"></button>
   <button id="r-langue"></button>
+  <button id="r-accueil"></button>
+  <button id="r-secours"></button>
   <p id="r-note"></p>
 </footer>
 <script src="mouvement.js"></script>
 <script src="fond.js"></script>
 <script src="prototype.js"></script>
+<script src="systeme.js"></script>
+<script src="applis.js"></script>
+<script src="demo.js"></script>
 </body>
 </html>

@@ -6,7 +6,13 @@ Maquette interactive des décisions ADR-015 et ADR-016. Ce n'est pas le système
 |---|---|
 | `mouvement.js` | les ressorts, même formule que `bibliotheques/abib-mouvement`, et la boucle qui s'éteint au repos |
 | `fond.js` | le Cran en relief et son soleil |
-| `prototype.js` | la Barre, les fenêtres, le Fil, la Recherche, le verrou, la démo |
+| `prototype.js` | la Barre, les fenêtres, le Fil, la Recherche, le verrou |
+| `systeme.js` | menus, Espaces, réglages, échéances, avis, réseau, capture, extinction, raccourcis |
+| `applis.js` | Fichiers, Réglages, Boutique, Calcul, Terminal, Santé, accueil et secours |
+| `demo.js` | la démo et la mise en route |
+| `epreuve.js` | 15 parcours joués et les mesures |
+
+La liste de ce qui est montré et de ce qui manque est dans [COUVERTURE.md](COUVERTURE.md).
 
 ## Justification
 
@@ -25,4 +31,4 @@ Maquette interactive des décisions ADR-015 et ADR-016. Ce n'est pas le système
 
 ## Limites connues
 
-Les pièces du décor n'ont pas été mesurées sur la machine Plancher. Le menu « détails » d'une fenêtre, l'état « 30 fenêtres » (BUR-006) et le lecteur d'écran ne sont pas dessinés ici. Le contenu du mémoire reste en français dans la version anglaise : c'est un document, pas l'interface.
+Les pièces du décor n'ont pas été mesurées sur la machine Plancher. Le lecteur d'écran ne se juge pas dans une page. Le contenu du mémoire reste en français dans la version anglaise : c'est un document, pas l'interface.

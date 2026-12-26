@@ -1,3 +1,6 @@
 /target/
 /sortie/
 __pycache__/
+
+# Épreuves : dépendances recompilables
+essais/epreuves/*/target/
