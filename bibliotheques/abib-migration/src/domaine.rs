@@ -73,6 +73,45 @@ pub(crate) fn numeroter(nom: &str, numero: u32) -> String {
     }
 }
 
+/// Les formats venus de Windows, tels que le noyau les nomme. `fuseblk` : NTFS par ntfs-3g.
+fn de_windows(format: &str) -> bool {
+    ["exfat", "vfat", "msdos", "ntfs", "ntfs3", "fuseblk"].contains(&format)
+}
+
+/// Le nom que ce format accepte. Le même s'il convient déjà (FIC-010).
+pub(crate) fn nom_accepte(format: &str, nom: &str) -> String {
+    if !de_windows(format) {
+        return nom.to_owned();
+    }
+    let signe = |c: char| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '-' } else { c };
+    let propre: String = nom.chars().map(signe).collect();
+    // Un point ou une espace à la fin disparaît sans un mot.
+    let bout = propre.trim_end_matches(['.', ' ']);
+    if bout.is_empty() { "-".to_owned() } else { bout.to_owned() }
+}
+
+/// FAT32 s'arrête un octet avant 4 Gio.
+pub(crate) fn trop_gros(format: &str, taille: u64) -> bool {
+    ["vfat", "msdos"].contains(&format) && taille > u64::from(u32::MAX)
+}
+
+/// Le format du montage le plus proche.
+pub(crate) fn format_de(mountinfo: &str, chemin: &str) -> Option<String> {
+    let mut meilleur: Option<(usize, &str)> = None;
+    for ligne in mountinfo.lines() {
+        let Some((gauche, droite)) = ligne.split_once(" - ") else { continue };
+        let Some(point) = gauche.split(' ').nth(4) else { continue };
+        let point = point.replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\");
+        let point = point.trim_end_matches('/');
+        let porte =
+            chemin == point || chemin.strip_prefix(point).is_some_and(|r| r.is_empty() || r.starts_with('/'));
+        if porte && meilleur.is_none_or(|(n, _)| point.len() >= n) {
+            meilleur = Some((point.len(), droite.split(' ').next().unwrap_or_default()));
+        }
+    }
+    meilleur.map(|(_, f)| f.to_owned())
+}
+
 /// Le point de montage qui porte `chemin` refuse-t-il l'écriture ? `None` : point introuvable.
 pub(crate) fn lecture_seule(mountinfo: &str, chemin: &str) -> Option<bool> {
     let porte = |point: &str| {
@@ -113,6 +152,18 @@ mod essais {
         assert_eq!(numeroter("mémoire.docx", 2), "mémoire (2).docx");
         assert_eq!(numeroter("LISEZMOI", 3), "LISEZMOI (3)");
         assert_eq!(numeroter(".profil", 2), ".profil (2)");
+    }
+
+    #[test]
+    fn fic_010_un_nom_refuse_par_la_cle_se_voit_avant() {
+        assert_eq!(nom_accepte("exfat", "Réunion 12:30 ?.odt"), "Réunion 12-30 -.odt");
+        assert_eq!(nom_accepte("vfat", "Etc..."), "Etc");
+        assert_eq!(nom_accepte("ntfs3", "..."), "-");
+        assert_eq!(nom_accepte("btrfs", "Réunion 12:30 ?.odt"), "Réunion 12:30 ?.odt");
+        assert!(trop_gros("vfat", 5_000_000_000) && !trop_gros("exfat", 5_000_000_000));
+        let t = "1 0 8:1 / / rw - btrfs /dev/a rw\n2 1 8:2 / /run/media/awa/MA\\040CLE rw - exfat /dev/b rw";
+        assert_eq!(format_de(t, "/run/media/awa/MA CLE/Photos").as_deref(), Some("exfat"));
+        assert_eq!(format_de(t, "/home/awa").as_deref(), Some("btrfs"));
     }
 
     #[test]

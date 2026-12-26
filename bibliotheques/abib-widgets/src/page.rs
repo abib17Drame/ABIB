@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! La description d'une fenêtre : des pièces posées de haut en bas. Sans affichage.
 use abib_jetons::Style;
+use cosmic::iced::advanced::image::Handle;
 
 use crate::dessin::plier;
 
@@ -65,6 +66,8 @@ pub enum Forme {
     /// De 0 à 1. Sans valeur : ça avance, sans qu'on sache de combien.
     Progres(Option<f32>),
     Icone(&'static [u8]),
+    /// Une photo ou un aperçu, déjà décodé.
+    Image(Handle),
     /// Un carré à lire avec un téléphone : le côté, puis chaque case.
     Damier(usize, Vec<bool>),
 }
@@ -389,6 +392,16 @@ impl<Q> Page<Q> {
         let cadre = (MARGE, self.haut, TAILLE, TAILLE);
         self.piece(Forme::Damier(cote, cases), nom.to_owned(), cadre, None);
         self.haut += TAILLE + 14.0;
+    }
+
+    /// Des points rouge, vert, bleu, opacité, tels qu'un bac isolé les a rendus. `nom` dit ce que l'on voit.
+    pub fn image(&mut self, (large, haut): (u32, u32), points: Vec<u8>, nom: &str) {
+        const HAUT: f64 = 150.0;
+        let part = f64::from(large) / f64::from(haut.max(1));
+        let l = (HAUT * part).min(self.large - 2.0 * MARGE).max(1.0);
+        let cadre = (MARGE, self.haut, l, l / part.max(0.001));
+        self.piece(Forme::Image(Handle::from_rgba(large, haut, points)), nom.to_owned(), cadre, None);
+        self.haut += cadre.3 + 14.0;
     }
 
     pub fn icone(&mut self, octets: &'static [u8], taille: f64) {

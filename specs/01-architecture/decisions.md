@@ -473,3 +473,17 @@ Quand personne n'a choisi, le système donne un fichier à la première applicat
 **Écarté.** Écrire dans `~/.config/mimeapps.list` : on ne saurait plus ce que la personne a choisi. `~/.local/share/applications/mimeapps.list` : Fichiers de COSMIC 1.12 ne le lit pas.
 
 **Coût accepté.** Un type ajouté par une application mais absent de notre liste retombe sur le comportement du système.
+
+## ADR-057 : une copie sûre dans le menu de Fichiers, et des aperçus dans un bac
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+Fichiers de COSMIC 1.12 écrit une copie directement sous son nom final, sans la relire et sans reprise. FIC-001 et FIC-002 demandent plus. Son menu contextuel accepte une action de plus, réglée par un fichier : aucun fork n'est nécessaire.
+
+**Choix.** « Copier et vérifier… » ouvre une fenêtre des Réglages. Elle regarde tout avant d'écrire : la place, les noms refusés, les conflits avec leurs deux aperçus. Un fichier en cours s'appelle `.nom.abib-partiel`. Il est relu depuis le disque, comparé, puis nommé. Une clé retirée laisse ce fichier : la reprise repart du dernier morceau identique.
+
+**Aperçus.** Le décodage se fait dans `bwrap`, sans réseau, sans dossier personnel, sans fichier : l'image entre par un tuyau, des points en sortent, et leurs nombres sont vérifiés (MEN-002). La bibliothèque `image`, déjà compilée par libcosmic, devient une dépendance directe des Réglages, en PNG et JPEG seulement.
+
+**Limite dite.** Copier et coller dans Fichiers garde le comportement de COSMIC. Proposer nos garanties à l'amont reste à faire.
+
+**Partage local (FIC-011).** ABIB 1 n'a pas de partage entre appareils : aucun service n'écoute, et le pare-feu refuse les entrées. Un test tient cette porte fermée. Écrire notre protocole serait un composant de plus, exposé au réseau : C11 dit non. On change d'avis avec un outil libre, audité, qui sait s'ouvrir pour un temps et demander l'accord du destinataire.

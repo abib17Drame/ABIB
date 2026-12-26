@@ -123,7 +123,7 @@ fn refus(e: &Refus) -> String {
             t.dire("migration-refus-difference", &[("nom", nom.into())])
         }
         Refus::Annule => dire("arretee"),
-        Refus::Ecriture(_) => dire("migration-refus-disque"),
+        Refus::Ecriture(_) | Refus::DansLuiMeme => dire("migration-refus-disque"),
     }
 }
 

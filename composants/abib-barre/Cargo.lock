@@ -92,6 +92,7 @@ dependencies = [
  "abib-widgets",
  "chrono",
  "futures-util",
+ "image",
  "qrcodegen",
  "serde",
  "serde_json",

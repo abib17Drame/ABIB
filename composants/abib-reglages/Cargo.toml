@@ -21,6 +21,8 @@ abib-textes = { path = "../../bibliotheques/abib-textes" }
 chrono.workspace = true
 serde.workspace = true
 qrcodegen = "=1.8.0"
+# La même que celle de libcosmic : les aperçus, décodés dans un bac (ADR-057).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde_json.workspace = true
 zbus = { workspace = true, features = ["service"] }
 tokio = { workspace = true, features = ["sync"] }

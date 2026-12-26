@@ -5,6 +5,7 @@
 //! comparée octet par octet avant de prendre son nom. Rien n'est écrasé, rien n'est déplacé.
 mod disque;
 mod domaine;
+pub mod surs;
 
 use std::fs::{File, Metadata, OpenOptions, read_dir, symlink_metadata};
 use std::io::{self, Read, Write};
@@ -64,6 +65,8 @@ pub enum Refus {
     Annule,
     /// La copie relue diffère de la source. Le fichier abîmé a été retiré.
     CopieDifferente(PathBuf),
+    /// Un dossier vers un de ses propres dossiers.
+    DansLuiMeme,
     /// La destination n'accepte plus d'écriture.
     Ecriture(io::Error),
 }
@@ -75,6 +78,7 @@ impl std::fmt::Display for Refus {
             Self::Place(manque) => write!(f, "il manque {manque} octets"),
             Self::Annule => f.write_str("arrêté à la demande"),
             Self::CopieDifferente(chemin) => write!(f, "copie différente : {}", chemin.display()),
+            Self::DansLuiMeme => f.write_str("un dossier ne se copie pas dans lui-même"),
             Self::Ecriture(e) => write!(f, "écriture refusée : {e}"),
         }
     }

@@ -8,12 +8,15 @@
 //!     abib-reglages ouvrir FICHIER  propose de quoi l'ouvrir, quand rien ne l'ouvre
 //!     abib-reglages garder-par-defaut  note qui ouvre quoi, sans fenêtre
 //!     abib-reglages mettre-a-jour-applications  le passage quotidien, sans fenêtre
+//!     abib-reglages copier FICHIERS  copie, relit, et reprend après un arrêt
+//!     abib-reglages decoder     un aperçu, dans son bac : une image entre, des points sortent
 //!     abib-reglages accueil     le premier démarrage
 //!     abib-reglages installer   l'installateur, sur la clé
 //!     abib-reglages secours     quand plus rien ne démarre, sur la clé ou au menu de démarrage
 //!     abib-reglages poser       pose les choix de l'accueil dans la session neuve
 mod accueil;
 mod aide;
+mod apercu;
 mod applis;
 mod bluetooth;
 mod catalogue;
@@ -22,6 +25,7 @@ mod cles;
 mod communs;
 mod comptes;
 mod connexions;
+mod copier;
 mod copies;
 mod ecran;
 mod ecrans;
@@ -62,7 +66,14 @@ fn main() -> abib_widgets::Resultat {
         }
         Some("garder-par-defaut") => {
             ouvrir::garder();
+            copier::proposer();
             Ok(())
+        }
+        Some("copier") => abib_widgets::lancer::<copier::Copier>(),
+        Some("decoder") => {
+            // Sans un mot : l'appelant dit qu'il n'y a pas d'aperçu.
+            let bien = apercu::decoder().is_ok();
+            std::process::exit(i32::from(!bien));
         }
         Some("ouvrir") if std::env::args_os().nth(2).is_some_and(|f| ouvrir::donner(f.as_ref())) => Ok(()),
         Some("verifier-imprimante") => {

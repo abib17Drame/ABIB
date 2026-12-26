@@ -309,6 +309,10 @@ impl<F: Fenetre> Peinture<'_, F> {
                     c.fill_rectangle(coin, Size::new(case + 0.3, case + 0.3), encre);
                 }
             }
+            Forme::Image(image) => {
+                let ou = Rectangle::new(Point::new(x, y), Size::new(l, h));
+                c.draw_image(ou, Image::new(image.clone()).opacity(vue));
+            }
             Forme::Icone(octets) => {
                 poser(c, octets, Rectangle::new(Point::new(x, y), Size::new(l, h)), encre);
             }
