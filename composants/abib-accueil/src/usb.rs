@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Session verrouillée, un appareil USB neuf attend (PER-003). Le noyau le tient ; ce programme décide.
+//! Session verrouillée, un appareil USB ou Thunderbolt neuf attend (PER-003). Le noyau le tient ; ce programme décide.
+//!
+//! Un appareil Thunderbolt peut lire la mémoire : il attend aussi tant que personne n'a ouvert de session.
 //!
 //! Deux exceptions : l'appareil qui vient d'être débranché, et un clavier quand il n'en reste aucun. Ce qui était
 //! branché avant le verrou continue.
@@ -14,6 +16,7 @@ use crate::journal;
 use crate::secours::outils::faire;
 
 const APPAREILS: &str = "/sys/bus/usb/devices";
+const FOUDRE: &str = "/sys/bus/thunderbolt/devices";
 
 /// Marque, modèle, numéro de série, prise.
 type Identite = (String, String, String, String);
@@ -138,12 +141,35 @@ impl Porte {
     }
 }
 
-/// La session devant l'écran est fermée à clé.
-fn verrouillee() -> bool {
+/// Relie les appareils Thunderbolt que le noyau tient. « 1 » suffit : ABIB ne garde pas de clé par appareil.
+/// Un routeur porte « authorized » et « `unique_id` ». Le contrôleur de la machine est déjà relié.
+fn relier(racine: &Path) -> usize {
+    let attend = |p: &PathBuf| lire(&p.join("authorized")) == "0" && !lire(&p.join("unique_id")).is_empty();
+    let mut tous: Vec<PathBuf> = entrees(racine).into_iter().filter(attend).collect();
+    // `0-1` avant `0-301` : un appareil au bout d'un autre attend que le premier soit relié.
+    tous.sort_by_key(|p| p.as_os_str().len());
+    for appareil in &tous {
+        journal(&format!("Thunderbolt relié : {}", lire(&appareil.join("device_name"))));
+        autoriser(appareil, true);
+    }
+    tous.len()
+}
+
+/// Ce qui est devant l'écran : la session est-elle fermée à clé, une personne y est-elle ?
+fn session() -> (bool, bool) {
     let dire =
         |mots: &[&str]| faire(Command::new("/usr/bin/loginctl"), mots).unwrap_or_default().trim().to_owned();
-    let session = dire(&["show-seat", "seat0", "--property=ActiveSession", "--value"]);
-    !session.is_empty() && dire(&["show-session", &session, "--property=LockedHint", "--value"]) == "yes"
+    let ici = dire(&["show-seat", "seat0", "--property=ActiveSession", "--value"]);
+    if ici.is_empty() {
+        return (false, false);
+    }
+    etat(&dire(&["show-session", &ici, "--property=LockedHint", "--property=Class"]))
+}
+
+fn etat(proprietes: &str) -> (bool, bool) {
+    let a = |ligne: &str| proprietes.lines().any(|l| l == ligne);
+    let verrouillee = a("LockedHint=yes");
+    (verrouillee, !verrouillee && a("LockedHint=no") && a("Class=user"))
 }
 
 /// Chaque ligne d'un programme qui guette réveille la boucle. Il s'arrête : ce programme aussi, et systemd relance.
@@ -172,7 +198,7 @@ pub(crate) fn garder() -> std::process::ExitCode {
     let (voix, oreille) = channel();
     let verrou = "type='signal',sender='org.freedesktop.login1',member='PropertiesChanged'";
     let bus = ["--system", "monitor", &*format!("--match={verrou}")];
-    let prises = ["monitor", "--udev", "--subsystem-match=usb/usb_device"];
+    let prises = ["monitor", "--udev", "--subsystem-match=usb/usb_device", "--subsystem-match=thunderbolt"];
     let guets = guetter(Command::new("/usr/bin/busctl"), &bus, voix.clone())
         .and_then(|()| guetter(Command::new("/usr/bin/udevadm"), &prises, voix));
     if let Err(e) = guets {
@@ -181,8 +207,12 @@ pub(crate) fn garder() -> std::process::ExitCode {
     }
     let mut porte = Porte::default();
     loop {
-        porte.fermer(verrouillee());
+        let (verrouillee, personne) = session();
+        porte.fermer(verrouillee);
         porte.branche();
+        if personne {
+            relier(Path::new(FOUDRE));
+        }
         if oreille.recv() != Ok(true) {
             return std::process::ExitCode::FAILURE;
         }
@@ -207,5 +237,26 @@ mod essais {
             N: Name=\"AT keyboard\"\nS: Sysfs=/devices/usb1/1-2/1-2:1.0/input/input3\n\
             B: KEY=402000000 3803078f800d001 feffffdfffefffff fffffffffffffffe\n";
         assert_eq!(claviers(lus), ["/devices/usb1/1-2/1-2:1.0/input/input3"]);
+    }
+
+    #[test]
+    fn per_003_thunderbolt_attend_une_session_ouverte() {
+        assert_eq!(etat("LockedHint=yes\nClass=user"), (true, false));
+        assert_eq!(etat("LockedHint=no\nClass=user"), (false, true));
+        assert_eq!(etat("LockedHint=no\nClass=greeter"), (false, false));
+        assert_eq!(etat(""), (false, false));
+
+        let lieu = std::env::temp_dir().join(format!("abib-foudre-{}", std::process::id()));
+        for (nom, autorise, numero) in [("0-0", "1", "a"), ("0-1", "0", "b"), ("domain0", "", "")] {
+            std::fs::create_dir_all(lieu.join(nom)).unwrap();
+            if !numero.is_empty() {
+                std::fs::write(lieu.join(nom).join("authorized"), autorise).unwrap();
+                std::fs::write(lieu.join(nom).join("unique_id"), numero).unwrap();
+            }
+        }
+        assert_eq!(relier(&lieu), 1);
+        assert_eq!(lire(&lieu.join("0-1/authorized")), "1");
+        assert_eq!(relier(&lieu), 0);
+        std::fs::remove_dir_all(lieu).unwrap();
     }
 }
