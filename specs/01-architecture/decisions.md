@@ -201,6 +201,15 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Écarté.** Lancer le diagnostic à chaque session : de la mémoire pour rien. Scripts par panne : non testables ensemble.
 **On change d'avis si** le banc cite la mauvaise cause dans plus de deux pannes sur vingt (DIA-S1).
 
+## ADR-027 : l'import est une bibliothèque, et le noyau garde la source
+
+**Choix.** `bibliotheques/abib-migration` lit l'ancien disque. L'Accueil et les Réglages l'appellent. Pas de service, pas de composant de plus (C11). Elle refuse de commencer si `/proc/self/mountinfo` ne dit pas la source en lecture seule.
+**Raison.** MIG-002 : une promesse dans notre code peut avoir un défaut, un montage `ro` non. udisks2 monte et ouvre BitLocker avec les droits de la personne, sans programme privilégié à nous.
+**Preuve.** Chaque copie est synchronisée, retirée de la mémoire, relue et comparée octet par octet avant de prendre son nom. Rien n'est écrasé : un nom pris donne « nom (2) ».
+**Nuage.** Un fichier OneDrive resté en ligne a une taille et aucun bloc. Il est nommé dans le bilan, jamais copié en zéros.
+**Écarté.** `rsync` : ne voit pas ces fichiers vides, et son bilan ne nomme pas les raisons. Lire les mots de passe des navigateurs : interdit par MIG-003.
+**On change d'avis si** ntfs3 abîme ou lit mal un disque du banc.
+
 ## Gabarit
 
 ```text

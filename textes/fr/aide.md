@@ -197,3 +197,25 @@ Regarde d'abord le voyant de Verr. maj., puis la disposition du clavier.
 4. Éteins les touches rémanentes si Maj reste enfoncée.
 
 Avant de taper un mot de passe, écris-le une fois dans un champ visible.
+
+## venir : Je viens de Windows ou de macOS
+Avant d'installer, note cinq choses et sauvegarde tes documents. Après, l'ancien disque se lit sans être modifié.
+
+1. Copie tes documents sur un disque externe.
+2. Exporte tes favoris et tes mots de passe depuis ton navigateur.
+3. Note ta clé BitLocker : account.microsoft.com/devices/recoverykey.
+4. Note les licences de tes logiciels payants.
+5. Télécharge les fichiers restés dans OneDrive ou iCloud.
+
+LibreOffice ouvre Word et Excel. Les macros et certaines mises en page complexes peuvent changer.
+
+## revenir : Je veux retourner à Windows
+Copie d'abord tes documents sur un disque externe en exFAT. Windows ne lit pas le disque d'ABIB.
+
+1. Branche le disque externe et copie ton dossier personnel.
+2. Sur un ordinateur Windows, ouvre microsoft.com/software-download.
+3. Crée une clé Windows de 8 Go avec l'outil de Microsoft.
+4. Démarre ta machine sur cette clé et installe Windows.
+5. Recopie tes documents depuis le disque externe.
+
+L'installation de Windows efface tout le disque. La licence est souvent gardée dans la machine.

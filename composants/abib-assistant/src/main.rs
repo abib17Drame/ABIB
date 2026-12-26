@@ -208,7 +208,11 @@ impl Service {
     /// Les pannes connues : identifiant et titre.
     fn pannes(&self) -> Vec<(String, String)> {
         let pages = aide::pages(textes().langue);
-        pages.into_iter().map(|p| (p.id.to_owned(), p.titre.to_owned())).collect()
+        pages
+            .into_iter()
+            .filter(|p| self.savoir.panne(p.id).is_some())
+            .map(|p| (p.id.to_owned(), p.titre.to_owned()))
+            .collect()
     }
 
     /// `sujet` : un identifiant de panne, ou une phrase. Rend l'opération, puis `Progression` annonce la fin.

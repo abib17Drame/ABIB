@@ -197,3 +197,25 @@ Check the Caps Lock light first, then the keyboard layout.
 4. Turn sticky keys off if Shift stays down.
 
 Before typing a password, write it once in a visible field.
+
+## venir : I come from Windows or macOS
+Before you install, note five things and back up your documents. Afterwards, the old disk is read without being changed.
+
+1. Copy your documents to an external disk.
+2. Export your bookmarks and passwords from your browser.
+3. Note your BitLocker key: account.microsoft.com/devices/recoverykey.
+4. Note the licences of your paid software.
+5. Download the files that stayed in OneDrive or iCloud.
+
+LibreOffice opens Word and Excel. Macros and some complex layouts may change.
+
+## revenir : I want to go back to Windows
+First copy your documents to an external exFAT disk. Windows does not read the ABIB disk.
+
+1. Plug in the external disk and copy your home folder.
+2. On a Windows computer, open microsoft.com/software-download.
+3. Make an 8 GB Windows stick with Microsoft's tool.
+4. Start your computer from that stick and install Windows.
+5. Copy your documents back from the external disk.
+
+Installing Windows erases the whole disk. The licence is often stored in the computer.

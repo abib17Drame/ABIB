@@ -91,6 +91,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "abib-migration"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+ "zbus",
+]
+
+[[package]]
 name = "abib-mouvement"
 version = "0.0.0"
 dependencies = [

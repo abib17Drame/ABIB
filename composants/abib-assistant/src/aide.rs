@@ -66,7 +66,8 @@ mod essais {
                     page.corps.len()
                 );
             }
-            assert_eq!(pages.len(), 20);
+            // Vingt pannes, puis venir d'un autre système et y retourner (MIG-007).
+            assert_eq!(pages.len(), 22);
         }
     }
 
@@ -80,6 +81,7 @@ mod essais {
         assert_eq!(premier(Langue::Francais, "wifi campus"), Some("sans-internet"));
         assert_eq!(premier(Langue::Francais, "page hôtel"), Some("portail"));
         assert!(chercher(Langue::Francais, "zzzz").is_empty());
-        assert_eq!(chercher(Langue::Francais, "").len(), 20);
+        assert_eq!(chercher(Langue::Francais, "").len(), 22);
+        assert_eq!(premier(Langue::Francais, "retourner windows"), Some("revenir"));
     }
 }
