@@ -6,6 +6,7 @@ timezone Etc/UTC --utc
 network --hostname=abib
 rootpw --lock
 firstboot --disable
+reboot
 bootloader --append="rd.vconsole.keymap=us-intl quiet splash"
 ostreecontainer --stateroot=default --transport=oci --url=/run/install/repo/abib --no-signature-verification
 ignoredisk --only-use=nvme0n1

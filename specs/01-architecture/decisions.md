@@ -423,3 +423,9 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 SAI-005 limite la phrase aux signes que l'écran de démarrage sait saisir. Une phrase neuve n'accepte que l'ASCII visible et l'espace, sans `'`, `"`, `^`, `~` ni accent grave. Ces cinq-là sont des touches mortes sur le QWERTY avec accents. La règle est la même pour tous les agencements : on peut changer de clavier après l'installation, pas de phrase sans la connaître. Le refus nomme le signe. Une phrase déjà posée continue de servir.
 
 Le nom de l'agencement n'a pas demandé de code : l'écran de connexion de COSMIC 1.12 l'affiche en permanence. Celui de Plymouth reste à voir en machine virtuelle.
+
+## ADR-047 : Anaconda lit nos ordres, et ne redémarre jamais la machine
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+Avec `--liveinst`, Anaconda 45.30 ignore `--kickstart` : `find_kickstart`, dans `pyanaconda/startup_utils.py`. L'épreuve d'installation s'est arrêtée là, avant toute écriture. ABIB le lance donc sans cette option. Anaconda se croit alors seul maître de la machine, et la redémarre en sortant, même après une erreur. Un `systemctl` placé devant lui, sur la clé seulement, refuse ces ordres-là et passe les autres. La personne lit la fin, puis redémarre elle-même.

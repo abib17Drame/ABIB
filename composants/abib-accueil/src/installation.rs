@@ -61,22 +61,20 @@ fn part(poses: u64, attendus: u64) -> f64 {
     if attendus == 0 { 0.0 } else { (poses as f64 / attendus as f64).min(0.95) }
 }
 
+/// Sans `--liveinst` : avec lui, Anaconda 45 ignore `--kickstart` (`find_kickstart`) et n'installe rien.
+const ORDRE: [&str; 6] =
+    ["--", "/usr/bin/anaconda", "--cmdline", "--nosave=all", "--kickstart", "/run/abib-installation/ks"];
+/// Le premier dossier porte le `systemctl` qui refuse à Anaconda de redémarrer la machine.
+const CHEMINS: &str = "/usr/libexec/abib-anaconda:/usr/sbin:/usr/bin";
+
 fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str> {
     let attendus: u64 =
         read_to_string(format!("{SOURCE}.octets")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
     // Anaconda cherche un bus de session pour empêcher la veille. Sans bus, il s'arrête net : on lui en donne un, vide.
     let lance = Command::new("/usr/bin/dbus-run-session")
-        .args([
-            "--",
-            "/usr/bin/anaconda",
-            "--liveinst",
-            "--cmdline",
-            "--nosave=all",
-            "--kickstart",
-            "/run/abib-installation/ks",
-        ])
+        .args(ORDRE)
         .env_clear()
-        .envs([("PATH", "/usr/sbin:/usr/bin"), ("HOME", "/root"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")])
+        .envs([("PATH", CHEMINS), ("HOME", "/root"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -168,6 +166,16 @@ mod essais {
         assert!((part(50, 100) - 0.5).abs() < 1e-9);
         assert!((part(300, 100) - 0.95).abs() < 1e-9);
         assert!(part(5, 0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn anaconda_lit_nos_ordres_et_ne_redemarre_pas_la_machine() {
+        assert!(!ORDRE.contains(&"--liveinst"), "avec lui, --kickstart est ignoré");
+        assert_eq!(ORDRE.last(), Some(&format!("{DOSSIER}/ks").as_str()));
+        let premier = CHEMINS.split(':').next().unwrap();
+        let faux = format!("{}/../../image/cle/racine{premier}/systemctl", env!("CARGO_MANIFEST_DIR"));
+        let rendu = Command::new(&faux).args(["--no-wall", "reboot"]).output().unwrap();
+        assert!(rendu.status.success() && !rendu.stderr.is_empty());
     }
 
     #[test]

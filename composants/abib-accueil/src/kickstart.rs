@@ -67,6 +67,8 @@ fn commun(langue: &str, clavier: &str) -> Vec<String> {
         // Le premier compte se crée au premier démarrage. Personne n'entre en root.
         "rootpw --lock".into(),
         "firstboot --disable".into(),
+        // Sans cet ordre, Anaconda attend une touche à la fin. Le redémarrage lui-même reste à la personne.
+        "reboot".into(),
         // CHI-005 : la phrase se tape avec le clavier choisi.
         format!("bootloader --append=\"rd.vconsole.keymap={clavier} quiet splash\""),
         format!(
@@ -184,7 +186,9 @@ mod essais {
         for mode in [Mode::Entier, Mode::ACote] {
             let texte = kickstart(&choix(mode)).unwrap();
             assert!(texte.contains("ignoredisk --only-use=nvme0n1\n"));
-            assert!(!texte.contains("reboot"), "le nom du disque ne passe jamais dans un ordre");
+            // Un seul « reboot », le nôtre, sur sa ligne : celui caché dans le nom du disque ne passe pas.
+            assert_eq!(texte.matches("reboot").count(), 1, "le nom du disque ne passe jamais dans un ordre");
+            assert!(texte.contains("\nreboot\n"));
         }
     }
 

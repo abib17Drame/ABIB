@@ -1,0 +1,8 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Vu par Anaconda seulement. À sa sortie, même ratée, il redémarre la machine sans prévenir. Ici, c'est la personne qui
+# redémarre, quand elle a lu l'écran de fin.
+for mot in "$@"; do
+  case $mot in reboot | poweroff | halt | kexec) echo "abib : $mot laissé à la personne" >&2; exit 0 ;; esac
+done
+exec /usr/bin/systemctl "$@"
