@@ -141,8 +141,8 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Japonais et chinois (SAI-007) | La saisie marche dans un Flatpak et en dehors | Machine virtuelle |
 | Historique des copies (SAI-010) | KeePassXC et Bitwarden n'y entrent pas, il est vide après la veille et le verrou | Machine virtuelle |
 | Session Invité | Les hachures dans la vraie session prêtée, jour et nuit | Machine virtuelle |
-
-Total : 207 tracées, 72 en tâche, 164 à confirmer.
 | Reprise après le retrait de la clé qui porte l'original | L'écran demande de la rebrancher, puis la copie repart où elle en était | Vraie clé |
 | Accents de `fr(oss)` et `us(altgr-intl)` avec le japonais allumé | Les accents directs restent les mêmes | Machine installée |
 | Arrêt d'un partage dans Firefox | L'image distante se fige en moins de 500 ms, même quand une autre demande de partage attend | Machine installée avec réseau |
+
+Total : 207 tracées, 72 en tâche, 164 à confirmer.

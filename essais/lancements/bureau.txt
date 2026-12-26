@@ -9,3 +9,4 @@ bureau : relance 16:30, le robot attend l'écran peint avant de taper
 bureau : relance 17:10, le compte se crée, le robot tape en AZERTY
 bureau : relance 17:55, la session ne s'attend plus elle-même, thème uni et souris ABIB
 bureau : captures, saisie, historique des copies et mémoire de la Barre avec ses seules polices
+bureau : captures au clavier mesurées, sans l'avis et à la zone exacte
