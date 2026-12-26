@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Témoin d'ABIB : ce qui sort de la machine
+RequiresMountsFor=/var /sys/fs/bpf
+After=dbus.socket systemd-resolved.service
+Wants=dbus.socket
+# Une coupure se remet avant la première application (TEM-011).
+Before=systemd-user-sessions.service
+
+[Service]
+Type=dbus
+BusName=sn.abib.Temoin1
+ExecStart=/usr/libexec/abib-temoind
+# Une prise : systemd s'y connecte et donne la connexion. Le service n'a pas le droit de l'ouvrir lui-même.
+StandardInput=file:/run/systemd/resolve/io.systemd.Resolve.Monitor
+StandardOutput=journal
+Restart=always
+RestartSec=200ms
+StateDirectory=abib/temoin
+StateDirectoryMode=0700
+# Compter et couper, rien d'autre (TEM-009).
+CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/sys/fs/bpf
+ProtectHome=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

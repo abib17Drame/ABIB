@@ -404,7 +404,7 @@ impl Peinture<'_> {
         let droite = tenir(&r.droite, 200.0, Style::Note);
         let bord = ou.x + ou.width - 16.0 - px(mesurer(&droite, Style::Note));
         ecrit(cadre, &droite, Point::new(bord, y), Style::Note, teinte(encre, 0.75 * opacite));
-        let gauche = tenir(&r.gauche, 150.0, Style::TexteFort);
+        let gauche = tenir(self.application(&r.gauche), 150.0, Style::TexteFort);
         ecrit(
             cadre,
             &gauche,

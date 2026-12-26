@@ -226,6 +226,15 @@ impl Barre {
         let textes = crate::services::textes();
         let mut tout: Vec<_> = s.captures.iter().map(|c| (c.clone(), Onglet::Sort, true)).collect();
         for (nom, octets) in &s.envois {
+            let nom = match nom.as_str() {
+                "systeme" => textes.dire("sort-systeme", &[]),
+                id => self
+                    .applications
+                    .iter()
+                    .find(|a| a.id.eq_ignore_ascii_case(id))
+                    .map_or(id, |a| &a.nom)
+                    .to_owned(),
+            };
             tout.push((format!("↗ {nom} {}", textes.taille(*octets)), Onglet::Sort, true));
         }
         if s.temoin_arrete {

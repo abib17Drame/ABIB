@@ -13,7 +13,7 @@ RACINE = Path(__file__).resolve().parent.parent
 
 SPDX = "SPDX-License-Identifier:"
 AVEC_SPDX = {".rs", ".py", ".sh", ".toml", ".yml", ".yaml", ".ftl", ".spec", ".service", ".target", ".timer", ".preset", ".c", ".xml"}
-IO_INTERDITES = r"\b(std::(?:fs|net|process|env|time::(?:Instant|SystemTime))|tokio|zbus|libcosmic|cosmic|iced|rusqlite|rustix|nix)\b"
+IO_INTERDITES = r"\b(std::(?:fs|net|process|env|time::(?:Instant|SystemTime))|tokio|zbus|libcosmic|cosmic|iced|rusqlite|rustix|nix)\b(?=\s*(?:::|;|,|\}| as ))"
 NOMS_VAGUES = {"utils", "helpers", "manager", "handler", "util", "helper"}
 
 EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF]")

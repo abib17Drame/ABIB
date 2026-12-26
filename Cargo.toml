@@ -37,6 +37,7 @@ strip = "debuginfo"
 
 [workspace.dependencies]
 abib-jetons = { path = "bibliotheques/abib-jetons" }
+abib-droits = { path = "bibliotheques/abib-droits" }
 abib-etat = { path = "bibliotheques/abib-etat" }
 abib-machine = { path = "bibliotheques/abib-machine" }
 # ADR-020
@@ -45,7 +46,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 zbus = { version = "6.8", default-features = false, features = ["default-rt", "proxy", "service"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
-rustix = { version = "1", features = ["fs", "process", "rand"] }
+rustix = { version = "1", features = ["event", "fs", "process", "rand", "time"] }
 miniz_oxide = "0.8"
+# ADR-023
+aya = "0.16"
 fluent-bundle = "0.16"
 unic-langid = "0.9"

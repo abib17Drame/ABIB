@@ -24,5 +24,8 @@ jobs:
             ~/.cargo/registry
             target
           key: cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: sudo apt-get install -y -qq --no-install-recommends clang libbpf-dev iperf3
       - run: pip install --quiet rust-just==1.60.0
       - run: just controler
+      - name: Le Témoin sur le vrai noyau, réseau fermé
+        run: cargo build --release --locked -p abib-temoind && sudo python3 outils/epreuve_temoin.py

@@ -142,7 +142,9 @@ impl Services {
             return feuille;
         };
         for (cle, nom, recent, jour, coupee) in envois {
-            let actes = if coupee {
+            let actes = if cle == "systeme" {
+                Vec::new()
+            } else if coupee {
                 vec![Acte::nouveau(t.dire("sort-rendre", &[]), Demande::Rendre(cle))]
             } else {
                 vec![
@@ -151,7 +153,7 @@ impl Services {
                 ]
             };
             feuille.rangees.push(Rangee {
-                gauche: nom,
+                gauche: if nom == "systeme" { t.dire("sort-systeme", &[]) } else { nom },
                 milieu: if coupee { t.dire("sort-coupe", &[]) } else { String::new() },
                 droite: t.taille(jour),
                 actes,

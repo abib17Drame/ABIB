@@ -1,0 +1,28 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<node>
+  <interface name="sn.abib.Temoin1">
+    <method name="Etat">
+      <arg type="a(ssttb)" direction="out"/>
+    </method>
+    <method name="Historique">
+      <arg name="cle" type="s" direction="in"/>
+      <arg name="depuis" type="x" direction="in"/>
+      <arg type="a(stx)" direction="out"/>
+    </method>
+    <method name="Couper">
+      <arg name="cle" type="s" direction="in"/>
+      <arg name="duree" type="u" direction="in"/>
+    </method>
+    <method name="Retablir">
+      <arg name="cle" type="s" direction="in"/>
+    </method>
+    <method name="ToutCouper">
+      <arg name="couper" type="b" direction="in"/>
+    </method>
+    <method name="Oublier">
+    </method>
+    <signal name="EtatChange">
+    </signal>
+    <property name="ToutEstCoupe" type="b" access="read"/>
+  </interface>
+</node>

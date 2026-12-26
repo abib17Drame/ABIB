@@ -58,16 +58,23 @@ def reduire(texte, nom):
     return re.sub(r"<!--.*?-->\s*", "", interface, flags=re.S)
 
 
+def comparer(nom, brut, ecrire=False):
+    """Vrai si l'interface du service en marche est celle du contrat."""
+    texte = f"<!-- SPDX-License-Identifier: GPL-3.0-or-later -->\n<node>\n  {reduire(brut, nom)}\n</node>\n"
+    chemin = RACINE / "contrats" / f"sn.abib.{nom}.xml"
+    if ecrire:
+        chemin.write_text(texte, encoding="utf-8")
+    elif not chemin.exists() or chemin.read_text(encoding="utf-8") != texte:
+        print(f"{chemin.relative_to(RACINE)} CTR-003 le code et le contrat diffèrent", file=sys.stderr)
+        return False
+    return True
+
+
 def main():
+    # Le Témoin demande le noyau et l'administrateur : epreuve_temoin.py compare le sien.
     ecarts = 0
     for nom, composant in SERVICES.items():
-        texte = f"<!-- SPDX-License-Identifier: GPL-3.0-or-later -->\n<node>\n  {reduire(lire(nom, composant), nom)}\n</node>\n"
-        chemin = RACINE / "contrats" / f"sn.abib.{nom}.xml"
-        if sys.argv[1:] == ["ecrire"]:
-            chemin.write_text(texte, encoding="utf-8")
-        elif not chemin.exists() or chemin.read_text(encoding="utf-8") != texte:
-            print(f"{chemin.relative_to(RACINE)} CTR-003 le code et le contrat diffèrent", file=sys.stderr)
-            ecarts += 1
+        ecarts += not comparer(nom, lire(nom, composant), sys.argv[1:] == ["ecrire"])
     print(f"{len(SERVICES)} contrat(s), {ecarts} écart(s)")
     return ecarts > 0
 

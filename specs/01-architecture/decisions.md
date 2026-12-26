@@ -175,6 +175,14 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Écarté.** Trois programmes avec des surfaces superposées. Non essayé. L'épreuve F2 a montré que cosmic-comp ne donne le clavier qu'à une surface née exclusive : chaque volet devrait donc naître à l'ouverture, pendant l'animation.
 **On change d'avis si** la Barre dépasse son budget de mémoire à cause de ces volets.
 
+## ADR-023 : le programme noyau du Témoin est en C, chargé par `aya`
+
+**Choix.** Un seul fichier C de moins de 150 lignes, compilé par `clang -target bpf` pendant la construction. Le service, en Rust, le charge avec `aya` (MIT ou Apache-2.0). `aya` parle au noyau sans `libbpf` ni compilateur sur la machine de la personne.
+**Raison.** L'éditeur de liens `bpf-linker` 0.13 demande LLVM 23, absent des machines de construction (rapport F5). Le programme n'alloue rien et ne suit aucun pointeur du paquet : le vérificateur du noyau prouve ses accès, dans les deux langages.
+**Écarté.** Rust pour le noyau : une chaîne LLVM à part pour 100 lignes. `nftables` : il coupe par cgroup, mais ne sait pas qu'une application relancée est la même.
+**Coût accepté.** Un langage de plus, tenu dans un fichier. La construction demande `clang` et les en-têtes de `libbpf`.
+**On change d'avis si** `bpf-linker` accepte le LLVM de Fedora.
+
 ## Gabarit
 
 ```text

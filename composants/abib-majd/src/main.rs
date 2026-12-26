@@ -3,13 +3,11 @@
 mod bootc;
 mod domaine;
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use domaine::{Memoire, PLACE, Version};
-use zbus::Variant;
 use zbus::object_server::SignalEmitter;
 
 const MEMOIRE: &str = "/var/lib/abib/maj.json";
@@ -69,33 +67,13 @@ fn place_libre() -> u64 {
     rustix::fs::statvfs("/sysroot").map_or(u64::MAX, |v| v.f_bavail.saturating_mul(v.f_frsize))
 }
 
-#[zbus::proxy(
-    interface = "org.freedesktop.PolicyKit1.Authority",
-    default_service = "org.freedesktop.PolicyKit1",
-    default_path = "/org/freedesktop/PolicyKit1/Authority"
-)]
-trait Polkit {
-    fn check_authorization(
-        &self,
-        sujet: &(&str, HashMap<&str, Variant<'_>>),
-        action: &str,
-        details: HashMap<&str, &str>,
-        drapeaux: u32,
-        annulation: &str,
-    ) -> zbus::Result<(bool, bool, HashMap<String, String>)>;
-}
-
 /// Une action polkit par opération (ARC-006).
 async fn autoriser(
     bus: &zbus::Connection,
     entete: &zbus::message::Header<'_>,
     action: &str,
 ) -> Result<(), Erreur> {
-    let appelant = entete.sender().ok_or_else(|| Erreur::NonAutorisee(action.into()))?;
-    let sujet = ("system-bus-name", HashMap::from([("name", Variant::from(appelant.as_str()))]));
-    let polkit = PolkitProxy::new(bus).await?;
-    // 1 : polkit peut demander le mot de passe.
-    let (oui, ..) = polkit.check_authorization(&sujet, action, HashMap::new(), 1, "").await?;
+    let oui = abib_droits::permis(bus, entete, action).await?;
     if oui { Ok(()) } else { Err(Erreur::NonAutorisee(action.into())) }
 }
 
