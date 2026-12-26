@@ -11,11 +11,11 @@ Une ligne par étape, mise à jour dans le commit qui la termine. Une étape n'e
 | 0.3 | Harness : permissions, hooks, déclenchés un par un | fait | [sorties](harness.md) |
 | 0.4 | Intégration continue | fait | workflow `controler` |
 | 0.5 | `abib-jetons`, comparé à la spec | fait | `cargo test -p abib-jetons` : 9 tests lisent `jetons.md` |
-| F1 | Image : construire, signer, installer, mettre à jour, revenir | à faire | |
-| F2 | Bureau : barre et recherche jetables sur `cosmic-comp` | à faire | |
-| F3 | Accès : Orca et libcosmic | à faire | |
-| F4 | Disque : Btrfs et coupures | à faire | |
-| F5 | Témoin : compter et couper | à faire | |
+| F1 | Image : construire, signer, installer, mettre à jour, revenir | en cours | workflow `image` |
+| F2 | Bureau : barre et recherche jetables sur `cosmic-comp` | en cours | workflow `bureau` |
+| F3 | Accès : Orca et libcosmic | en cours, avec F2 | ADR-017 |
+| F4 | Disque : Btrfs et coupures | partie virtuelle faite, coupures réelles à faire par une personne | [rapport](rapport-f4.md) |
+| F5 | Témoin : compter et couper | fait en machine virtuelle | [rapport](rapport-f5.md) |
 
 ## Attend une personne
 

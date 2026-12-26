@@ -134,6 +134,14 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Limite.** Les applications COSMIC restent dépendantes de l'amont. L'épreuve F3 mesure lesquelles sont lisibles et décide si le socle tient (C8).
 **On change d'avis si** libcosmic envoie son arbre et passe les mêmes tests.
 
+## ADR-018 : une réserve de place, rendue quand le disque est plein
+
+**Choix.** L'installation pose un fichier de réserve sur le volume Btrfs, déjà alloué. Au démarrage, si une petite écriture est refusée faute de place, le système supprime la réserve avant d'ouvrir la session, puis purge les points (STO-002) et la repose. `ENOSPC` déclenche la purge au même titre que le seuil de STO-002.
+**Raison.** Mesuré le 26 décembre 2026 ([rapport F4](../../plans/rapport-f4.md)) : disque plein à 100 %, 100 connexions sur 100 échouent sans réserve. Avec 128 Mo sur 3 Gio, 100 sur 100 passent.
+**Écarté.** Les quotas Btrfs : coût en écriture, non mesuré ici. Se fier à `statvfs` : il a annoncé de la place alors que Btrfs refusait.
+**Coût accepté.** Une place invisible à expliquer dans les réglages du stockage. Sa taille sur un vrai disque reste à fixer au lot 1.
+**On change d'avis si** le banc physique montre une réserve rendue sans que la session s'ouvre.
+
 ## Gabarit
 
 ```text
