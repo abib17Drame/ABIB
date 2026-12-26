@@ -36,7 +36,7 @@ jobs:
         run: |
           while [ ! -e "$RUNNER_TEMP/barre.fin" ]; do sleep 2; done
           tail -30 "$RUNNER_TEMP/barre.txt"; [ "$(cat "$RUNNER_TEMP/barre.fin")" = 0 ]
-          install -D essais/epreuves/f2/target/release/epreuve-f2 sortie/f2/epreuve-f2
+          sudo install -D essais/epreuves/f2/target/release/epreuve-f2 sortie/f2/epreuve-f2
       - run: sudo python3 outils/epreuve_bureau.py "$VERSION"
       - name: Montrer
         if: always()
