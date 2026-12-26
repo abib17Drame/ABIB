@@ -4,7 +4,7 @@ name: verrouiller
 on:
   workflow_dispatch:
   push:
-    paths: [image/paquets.txt, outils/image.py, "image/identite/**", "image/etapes/identite.sh", image/paquets-constructeur.txt, image/verrous/base.txt]
+    paths: [.github/workflows/verrouiller.yml, image/paquets.txt, outils/image.py, "image/identite/**", "image/etapes/identite.sh", image/paquets-constructeur.txt, image/verrous/base.txt]
 permissions:
   contents: read
 jobs:
