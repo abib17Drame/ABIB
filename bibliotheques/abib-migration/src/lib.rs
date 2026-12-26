@@ -5,6 +5,7 @@
 //! comparée octet par octet avant de prendre son nom. Rien n'est écrasé, rien n'est déplacé.
 mod disque;
 mod domaine;
+mod navigateurs;
 pub mod surs;
 
 use std::fs::{File, Metadata, OpenOptions, read_dir, symlink_metadata};
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 pub use disque::{Disques, Volume};
 pub use domaine::Genre;
+pub use navigateurs::{Navigateur, navigateurs};
 use rustix::fs::{Advice, CWD, RenameFlags};
 
 /// Un compte trouvé sur l'ancien disque.

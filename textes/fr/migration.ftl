@@ -15,9 +15,6 @@ migration-avant-bitlocker = Ma clé BitLocker est notée
 # Même liste. 60.
 migration-avant-licences = Mes licences de logiciels sont notées
 
-# Sous la fin de l'import. 120.
-migration-navigateur = Pour les favoris et mots de passe, utilise l'import de ton navigateur.
-
 # Fin de l'import. $fichiers : nombre. $taille : poids. 90.
 migration-fin = { $fichiers } fichiers copiés et relus, { $taille }. L'ancien disque est intact.
 
@@ -185,3 +182,54 @@ voir = Ouvrir mes documents
 
 # Bouton. 24.
 fini = Terminer
+
+# Titre, et ligne. 50.
+nav-titre = Favoris et mots de passe
+
+# Sous le titre. 70.
+nav-sous = Le navigateur les donne, le nouveau les reçoit
+
+# Partie. 40.
+nav-ancien = Sur l'ancien ordinateur
+
+# Explication. 160.
+nav-ancien-dit = Fais sortir deux fichiers : les favoris et les mots de passe. Pose-les sur une clé.
+
+# Un navigateur et ses gestes. 200.
+nav-un = { $nom } : { $gestes }
+
+# Gestes. 160.
+nav-chrome = ouvre chrome://bookmarks, puis chrome://password-manager/settings. Choisis Exporter à chaque fois.
+
+# Gestes. 160.
+nav-edge = ouvre edge://favorites, puis les mots de passe dans les paramètres. Choisis Exporter à chaque fois.
+
+# Gestes. 160.
+nav-firefox = ouvre about:logins, puis le menu Exporter. Pour les favoris, ouvre Gérer les marque-pages.
+
+# Gestes. 160.
+nav-brave = ouvre brave://bookmarks, puis brave://password-manager/settings. Choisis Exporter à chaque fois.
+
+# Gestes. 160.
+nav-opera = ouvre opera://bookmarks, puis les mots de passe dans les réglages. Choisis Exporter à chaque fois.
+
+# Gestes. 160.
+nav-safari = ouvre le menu Fichier, puis Exporter. Coche les signets et les mots de passe.
+
+# Limite. 200.
+nav-ferme = Si l'ancien système ne démarre plus, ses mots de passe restent fermés. ABIB ne les ouvre pas, même pour toi.
+
+# Partie. 40.
+nav-ici = Ici
+
+# Explication. 160.
+nav-ici-dit = Branche la clé. Firefox demande un fichier de favoris, puis un fichier de mots de passe.
+
+# Bouton. 40.
+nav-importer = Ouvrir l'import de Firefox
+
+# Refus. 120.
+nav-absent = Firefox n'est pas installé. Ajoute-le depuis la boutique, ou utilise l'import de ton navigateur.
+
+# Danger. 160.
+nav-clair = Le fichier des mots de passe se lit sans clé. Efface-le partout dès que l'import est fini.
