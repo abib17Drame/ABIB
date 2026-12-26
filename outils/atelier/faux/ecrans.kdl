@@ -1,0 +1,15 @@
+output "HDMI-A-1" enabled=#true {
+  description make="Epson" model="EB-X"
+  position 1536 0
+  scale 1.00
+  modes {
+    mode 1280 800 60000 current=#true preferred=#true
+  }
+}
+output "eDP-1" enabled=#true {
+  position 0 0
+  scale 1.25
+  modes {
+    mode 1920 1080 60008 current=#true preferred=#true
+  }
+}

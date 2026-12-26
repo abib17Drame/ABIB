@@ -1,0 +1,7 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Une seule session, celle de « awa ». `lock-session` la verrouille.
+E=/run/essai; echo "$*" >> $E/log
+case "$1" in list-sessions) echo "7 1501 awa seat0 tty2" ;;
+show-session) printf 'Name=awa\nUser=1501\nState=active\nLockedHint=%s\nType=wayland\nClass=user\n' "$(cat $E/verrou)" ;;
+lock-session) echo yes > $E/verrou ;; esac

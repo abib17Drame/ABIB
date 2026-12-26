@@ -1,0 +1,6 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Un cosmic-randr qui répond toujours la même chose et note les ordres reçus.
+echo "$*" >> "$A/ordres.log"
+[ "$1" = list ] && cat "$R/outils/atelier/faux/ecrans.kdl"
+exit 0

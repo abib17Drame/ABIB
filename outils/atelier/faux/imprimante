@@ -1,0 +1,7 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Une imprimante qui se bloque à la page 3, puis reprend. À poser dans le dossier `backend` de CUPS.
+[ $# = 0 ] && { echo 'direct faux "Faux" "Faux"'; exit 0; }
+if [ -e /run/debloque ]; then echo "STATE: -media-jam-error" >&2; echo "PAGES $5 / $*" >> /run/recu; exit 0; fi
+echo "PAGE: total 3" >&2; echo "ATTR: job-impressions-completed=3" >&2; echo "STATE: +media-jam-error" >&2
+touch /run/debloque; sleep 14; exit 4

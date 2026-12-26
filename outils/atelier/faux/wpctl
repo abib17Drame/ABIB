@@ -1,0 +1,11 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Un wpctl qui répond toujours la même chose et note les ordres reçus.
+echo "$*" >> "$A/ordres.log"
+case "$1 $2" in
+status*) printf 'PipeWire\n\nAudio\n ├─ Devices:\n │  \n ├─ Sinks:\n │  *   46. Haut-parleurs [vol: 1.25]\n │  \n ├─ Sources:\n │  *   47. Micro interne [vol: 0.60]\n │      48. Casque Bluetooth [vol: 0.50]\n │  \n └─ Streams:\n        64. Lecteur de musique\n             69. output_FL       > Haut-parleurs:playback_FL\t[active]\n        72. Firefox\n             73. output_FL       > Haut-parleurs:playback_FL\t[active]\n\nVideo\n' ;;
+inspect*) printf '  * node.name = "alsa.hp"\n  * node.description = "Haut-parleurs"\n' ;;
+"get-volume @DEFAULT_AUDIO_SINK@") echo "Volume: 1.25" ;;
+"get-volume @DEFAULT_AUDIO_SOURCE@") echo "Volume: 0.60" ;;
+"get-volume 64") echo "Volume: 0.80" ;; "get-volume 72") echo "Volume: 0.35" ;;
+esac
