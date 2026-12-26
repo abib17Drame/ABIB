@@ -298,6 +298,7 @@ def repos(m):
     code, sortie = m.executer(
         f"p=$(pgrep -x abib-barre); a=$({calcul}); sleep 20; b=$({calcul}); echo processeur $((b-a)); "
         "g=/sys/fs/cgroup$(cut -d: -f3 /proc/$p/cgroup); echo unité $g; echo MemoryCurrent $(($(cat $g/memory.current) / 1048576)) Mio; "
+        "echo cartes $(readlink /sys/class/drm/renderD*/device/driver); tr '\\0' '\\n' < /proc/$p/environ | grep ICED_BACKEND; "
         "grep -E '^(anon|file|shmem|kernel) ' $g/memory.stat; grep -E 'VmRSS|RssAnon|Threads' /proc/$p/status; "
         "for q in $(cat $g/cgroup.procs); do echo \"$(cat /proc/$q/comm) $(grep RssAnon /proc/$q/status)\"; done; "
         # Ce qui pèse, par origine : sans ce détail, un écart entre deux bancs ne s'explique pas.
