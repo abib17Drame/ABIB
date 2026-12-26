@@ -236,7 +236,14 @@ impl Installateur {
                 self.rate = true;
                 Suite::Tenir(Quoi::Phrase)
             }
-            Etape::Phrase => self.aller(Etape::Cle),
+            Etape::Phrase => {
+                let Some(signe) = abib_disques::signe_perdu(&self.phrase) else {
+                    return self.aller(Etape::Cle);
+                };
+                self.mot = self.t.dire("phrase-signe", &[("signe", signe.to_string().into())]);
+                self.rate = true;
+                Suite::Tenir(Quoi::Phrase)
+            }
             Etape::Cle => self.aller(Etape::Retape),
             Etape::Retape => {
                 if Choix::cle_pareille(&self.retapee, &self.cle) {

@@ -162,6 +162,9 @@ phrase = Phrase
 # Trop court. 60.
 phrase-courte = Il faut au moins { $n } signes.
 
+# Signe absent du clavier de démarrage. $signe : une lettre. 110.
+phrase-signe = « { $signe } » ne se tape pas à coup sûr au démarrage. Garde des lettres sans accent et des chiffres.
+
 # Tire d'autres mots. 24.
 phrase-autre = D'autres mots
 

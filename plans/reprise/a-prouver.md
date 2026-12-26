@@ -23,6 +23,7 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Clavier | `Super+Espace` montre le nom du clavier, la carte change avec lui | `clavier.rs`, `carte.rs` |
 | Assistant | « Coupe Firefox » coupe vraiment le réseau, un rappel paraît après un redémarrage | `proposition.rs`, `rappels.rs` |
 | Journal du bac | Une tentative de réseau du moteur paraît au journal. Une lecture de fichier refusée, elle, n'est pas notée une par une | `epreuve_moteur.sh` |
+| Clavier des premiers écrans | Le nom de l'agencement se lit au déverrouillage (Plymouth) et à la connexion (COSMIC l'affiche en haut), même quand la session en emploie un autre | SAI-S2, machine virtuelle |
 | Moteur local | `bwrap` présent dans l'image, `Approfondir` avec un vrai moteur, seuil de pression mesuré | `moteur.rs` |
 | Service en ligne | Un vrai service en `https`, le choix d'un fichier par le portail, un PDF, la clé après un redémarrage | `enligne.rs`, `trousseau.rs` |
 | Épreuve de l'Assistant | 300 cas écrits par des personnes | `essais/assistant` |

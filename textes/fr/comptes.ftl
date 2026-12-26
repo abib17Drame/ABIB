@@ -138,6 +138,9 @@ rate-phrase = Ta phrase de disque n'est pas la bonne. Rien n'a changé.
 # Refus. 90.
 rate-phrase-neuve = La nouvelle phrase doit faire douze signes au moins, et différer de la tienne.
 
+# Refus. 110.
+rate-phrase-signe = Cette phrase a un accent, une apostrophe ou un signe rare. Le démarrage pourrait ne pas savoir le taper.
+
 # Refus. 90.
 rate-phrase-reste = Sa phrase de disque n'a pas pu être retirée. Le compte est resté.
 

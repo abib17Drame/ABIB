@@ -335,6 +335,10 @@ impl Comptes {
                     self.dit("rate-phrase", true);
                     return Suite::Tenir(Quoi::Phrase);
                 }
+                if a_part && abib_disques::signe_perdu(&self.neuve).is_some() {
+                    self.dit("rate-phrase-signe", true);
+                    return Suite::Tenir(Quoi::Neuve);
+                }
                 let (phrase, neuve) = if a_part { (&*self.phrase, &*self.neuve) } else { ("", "") };
                 let demande = json!({
                     "acte": "creer", "nom": self.nom, "passe": self.passe, "phrase": phrase, "neuve": neuve,

@@ -415,3 +415,11 @@ Date : 26 décembre 2026. Statut : décidé par le fondateur pour le principe, p
 ## ADR-0NN : titre
 Choix. Raison. Écarté. Coût accepté. On change d'avis si.
 ```
+
+## ADR-046 : les signes permis dans la phrase du disque
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+SAI-005 limite la phrase aux signes que l'écran de démarrage sait saisir. Une phrase neuve n'accepte que l'ASCII visible et l'espace, sans `'`, `"`, `^`, `~` ni accent grave. Ces cinq-là sont des touches mortes sur le QWERTY avec accents. La règle est la même pour tous les agencements : on peut changer de clavier après l'installation, pas de phrase sans la connaître. Le refus nomme le signe. Une phrase déjà posée continue de servir.
+
+Le nom de l'agencement n'a pas demandé de code : l'écran de connexion de COSMIC 1.12 l'affiche en permanence. Celui de Plymouth reste à voir en machine virtuelle.

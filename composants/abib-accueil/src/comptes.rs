@@ -9,6 +9,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use abib_disques::signe_perdu;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -143,8 +144,11 @@ fn creer(nom: &str, passe: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     defaire(EN_COURS)?;
     let partition = if neuve.is_empty() { None } else { Some(partition().ok_or("rate-sans-chiffre")?) };
     if let Some(p) = &partition {
-        if neuve.chars().count() < 12 || neuve.chars().any(char::is_control) || neuve == phrase {
+        if neuve.chars().count() < 12 || neuve == phrase {
             return Err("rate-phrase-neuve");
+        }
+        if signe_perdu(neuve).is_some() {
+            return Err("rate-phrase-signe");
         }
         ouvrir_luks(p, phrase, None)?;
     }

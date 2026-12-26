@@ -2,7 +2,7 @@
 //! Le choix de la personne, vérifié deux fois : à l'écran, puis par le programme qui écrit.
 use serde::{Deserialize, Serialize};
 
-use crate::{Contenu, Disque, PHRASE_MIN, PLACE_MIN};
+use crate::{Contenu, Disque, PHRASE_MIN, PLACE_MIN, signe_perdu};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Mode {
@@ -112,7 +112,7 @@ impl Choix {
         {
             return Err(Refus::Recopie);
         }
-        let tapable = |t: &str| !t.chars().any(char::is_control) && t.len() <= 512;
+        let tapable = |t: &str| signe_perdu(t).is_none() && t.len() <= 512;
         if self.phrase.chars().count() < PHRASE_MIN || !tapable(&self.phrase) {
             return Err(Refus::Phrase);
         }

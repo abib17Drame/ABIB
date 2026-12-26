@@ -7,4 +7,4 @@ pub mod secours;
 
 pub use choix::{Choix, Mode, Refus};
 pub use disque::{Contenu, Disque, PLACE_MIN, lire};
-pub use phrase::{PHRASE_MIN, cle_de_secours, phrase};
+pub use phrase::{PHRASE_MIN, cle_de_secours, phrase, signe_perdu};

@@ -39,6 +39,13 @@ pub fn phrase(francais: bool) -> std::io::Result<String> {
     Ok(tires?.join(" "))
 }
 
+/// Le premier signe que l'écran de démarrage pourrait ne pas savoir taper (SAI-005). Les accents passent souvent par une
+/// touche morte, et `' " ^ ~` et l'accent grave aussi sur un QWERTY avec accents : le démarrage n'en compose aucune.
+/// Une phrase refusée ici se change. Une phrase impossible à retaper ferme le disque pour toujours.
+pub fn signe_perdu(phrase: &str) -> Option<char> {
+    phrase.chars().find(|c| !(c.is_ascii_graphic() || *c == ' ') || matches!(c, '\'' | '"' | '^' | '~' | '`'))
+}
+
 /// 128 bits, par groupes de quatre lettres. Les traits font partie de la clé.
 pub fn cle_de_secours() -> std::io::Result<String> {
     let octets = hasard::<16>()?;
@@ -59,6 +66,21 @@ mod essais {
             assert!(a.len() >= PHRASE_MIN && a.is_ascii());
             assert_ne!(a, b);
         }
+    }
+
+    #[test]
+    fn sai_005_la_phrase_se_retape_au_demarrage() {
+        for (texte, perdu) in [
+            ("canard violon pluie 12, rue !", None),
+            ("un été à Dakar", Some('é')),
+            ("j'aime la pluie", Some('\'')),
+            ("espace\u{a0}insécable", Some('\u{a0}')),
+            ("tabulation\tici", Some('\t')),
+        ] {
+            assert_eq!(signe_perdu(texte), perdu, "{texte}");
+        }
+        assert_eq!(signe_perdu(&phrase(true).unwrap()), None);
+        assert_eq!(signe_perdu(&cle_de_secours().unwrap()), None);
     }
 
     #[test]
