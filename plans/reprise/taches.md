@@ -88,7 +88,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 - [ ] **H1. Mémoire : 122 Mio mesurés, 60 visés** (BUR-009). C'est le plus grand écart de performance connu.
 - [ ] **H2.** Hachures de la session Invité. Entrées « prêter », « éjecter » et « VPN » dans la Recherche.
 - [ ] **H3.** Passer les textes de `textes.rs` en Fluent.
-- [ ] **H4.** Nos icônes dans les fenêtres COSMIC réutilisées. C'est promis au fondateur.
+- [x] **H4.** Nos icônes dans les fenêtres COSMIC réutilisées. C'est promis au fondateur.
 - [x] **H5.** `ecran.rs` montre le premier écran : préférer l'écran interne.
 
 ## I. Sécurité et publication
