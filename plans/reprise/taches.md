@@ -5,7 +5,7 @@ Coche une tâche dans le commit qui la termine. Une tâche finie a son code, ses
 ## A. Finir l'ISO
 
 - [ ] **A0. BLOQUANT : confirmer que le premier compte se crée sur l'image réelle.** Cause trouvée dans l'épreuve [51952138135](https://github.com/abib17Drame/ABIB/actions/runs/51952138135) : SELinux refusait à l'écran d'accueil (`xdm_t`) d'écrire sur `/run/abib-accueil.sock`.
-  - Corrigé par `image/racine/usr/share/selinux/abib/abib.cil`, chargé dans `image/etapes/finir.sh`. La règle compile avec la politique d'Ubuntu. Reste à la voir marcher sur Fedora.
+  - Corrigé par `image/racine/usr/share/selinux/abib/abib.cil`, chargé par `image/etapes/selinux.sh`. La règle compile avec la politique d'Ubuntu. Reste à la voir marcher sur Fedora.
   - Lis la dernière épreuve `bureau` avec `outils/atelier/suivre.sh`. Si un autre refus paraît, ajoute une permission nommée au même fichier, jamais un mode permissif (MEN-004).
 - [ ] **A1. Installation complète.** Lis la dernière épreuve `installation` avec `outils/atelier/suivre.sh`.
   - Réussie : l'ISO se télécharge en bas de la page, sous le nom `abib-iso-essai`. Donne le lien au fondateur et rappelle que l'image n'est pas signée.

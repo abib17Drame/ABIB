@@ -21,10 +21,6 @@ grep -qx 'DefaultZone=abib' /etc/firewalld/firewalld.conf
 firewall-offline-cmd --check-config
 chmod 0600 /usr/lib/NetworkManager/system-connections/*.nmconnection
 
-# MEN-004 : l'accueil peut demander le premier compte. Une règle mal écrite arrête la construction.
-semodule --noreload --priority 300 --install /usr/share/selinux/abib/abib.cil
-matchpathcon -m socket /run/abib-accueil.sock | grep -q ':xdm_var_run_t:'
-
 # IMG-009 : tous les claviers dans l'initramfs, qui est générique.
 noyau=$(ls /usr/lib/modules)
 DRACUT_NO_XATTR=1 dracut --force --no-hostonly --reproducible --kver "$noyau" "/usr/lib/modules/$noyau/initramfs.img"
