@@ -57,6 +57,8 @@ class Regles(unittest.TestCase):
         self.assertEqual(self.ftl("Version\u00a0: { $version }"), [])
         self.assertEqual(self.ftl("Version: { $version }", langue="en"), [])
         self.assertEqual(self.ftl("Installer la version", commentaire=""), ["ECR"])
+        # Deux textes sous la même clé : l'un des deux disparaît.
+        self.assertEqual(self.ftl("Un\n\n# Bouton. 20.\ncle = Deux"), ["ECR"])
 
     def test_script_long(self):
         self.assertEqual(constats("a.sh", "# SPDX-License-Identifier: X\n" * 51), ["COD"])

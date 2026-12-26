@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Les miniatures de %f, dessinées dans un bac (MEN-002)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages miniatures %f
+Slice=background.slice
+Nice=19
+MemoryHigh=700M
+MemoryMax=1G
+SystemCallArchitectures=native

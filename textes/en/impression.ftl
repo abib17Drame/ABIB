@@ -13,7 +13,19 @@ vide = No printers. Those on a trusted network appear by themselves, USB ones as
 muette = { $modele } cannot print here
 
 # Détail. 200.
-muette-dit = This model needs a driver that ABIB does not have. Save the document as a PDF, then print it elsewhere.
+muette-dit = Its language belongs to the maker, and no free driver shipped here speaks it. Save the document as a PDF, then print it elsewhere.
+
+# Imprimante ancienne, un pilote libre existe. 80.
+ancienne = { $modele } can print
+
+# Détail. 200.
+ancienne-dit = A general free driver speaks its language. It prints plain black and white, without stapling or the maker's settings.
+
+# Bouton. 30.
+preparer = Set up this printer
+
+# Refus. 120.
+rate-preparer = The printer is not ready. Plug it in again, and retry with an administrator account.
 
 # Titre d'une partie. 30.
 attente = Waiting

@@ -280,6 +280,12 @@ r-avis-verrou = Hide content when locked
 m-avis-verrou = private lock notification
 
 # Setting name. 40.
+r-explications = Explain new things once
+
+# Search words, never shown.
+m-explications = help tip hint explanation start
+
+# Setting name. 40.
 r-nuit = Dark windows
 
 # Search words, never shown.

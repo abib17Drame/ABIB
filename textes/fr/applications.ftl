@@ -281,3 +281,54 @@ reponses-rate = Les réponses n'ont pas pu être oubliées.
 
 # Fiche d'une application X11 (AFF-006). 160.
 floue = Cette application utilise un affichage ancien. Quand l'écran est à 125, 150 ou 175 %, elle peut paraître floue.
+
+# Titre. 50.
+sans-app-titre = Rien ne l'ouvre encore
+
+# Explication. $genre : une des lignes « genre- ». 160.
+sans-app-dit = C'est { $genre }. Ces applications libres savent l'ouvrir. Choisis celle qui te plaît.
+
+# Sous le nom d'une application. 30.
+libre = Libre et gratuite
+
+# Après les choix. 120.
+sans-app-apres = Une fois installée, ouvre de nouveau le fichier.
+
+# Un fichier dont on ne sait rien. 160.
+sans-app-inconnu = Son contenu n'est pas reconnu. Demande à la personne qui l'a envoyé quel programme l'a créé.
+
+# Après « C'est ». 40.
+genre-image = une image
+
+# Après « C'est ». 40.
+genre-dessin = un dessin
+
+# Après « C'est ». 40.
+genre-video = une vidéo
+
+# Après « C'est ». 40.
+genre-son = un son
+
+# Après « C'est ». 40.
+genre-pdf = un document à lire
+
+# Après « C'est ». 40.
+genre-bureautique = un document de bureau
+
+# Après « C'est ». 40.
+genre-livre = un livre numérique
+
+# Après « C'est ». 40.
+genre-texte = du texte
+
+# Après « C'est ». 40.
+genre-archive = une archive compressée
+
+# Après « C'est ». 40.
+genre-volume = un objet en trois dimensions
+
+# Après « C'est ». 40.
+genre-torrent = un téléchargement partagé
+
+# Après « C'est ». 40.
+genre-courrier = un message ou un agenda

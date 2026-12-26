@@ -199,6 +199,8 @@ pub(crate) const CATALOGUE: &[Definition] = &[
         "true",
         Source::Fichier("abib/avis-caches-au-verrou"),
     ),
+    // La Barre lit ce fichier avant chaque explication (ACC-006).
+    reglage("explications", Rubrique::Avis, Genre::Bascule, "true", Source::Fichier("abib/explications")),
     reglage("nuit", Rubrique::Apparence, Genre::Bascule, "false", Source::Machine(Reglage::Nuit)),
     reglage(
         "nuit-auto",

@@ -420,7 +420,7 @@ copie-abimes-dit = These files cannot be read back from the copy. Those in your 
 copie-abimes-inconnus = The quick check found damage. Read everything back to know which files are affected.
 
 # Bouton : une sauvegarde neuve près d'une ancienne. 40.
-copie-a-cote = Start beside it
+copie-neuve-a-cote = Start beside it
 
 # Sous les deux boutons. 120.
-copie-a-cote-dit = The old backup stays intact in its folder. The new one will have its own key.
+copie-neuve-a-cote-dit = The old backup stays intact in its folder. The new one will have its own key.

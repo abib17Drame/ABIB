@@ -773,3 +773,21 @@ copies-oubliees = Everything is forgotten
 
 # Une ligne de la liste des raccourcis. 40.
 rac-copies = Open the copy history
+
+# Dite une seule fois, au premier état gardé. 50.
+idee-fil = The earlier version is kept.
+
+# Sous la phrase d'avant. 60.
+idee-fil-dit = Super+Z to go back to it.
+
+# Dite une seule fois, après le nom d'une application. 50.
+idee-sort = Data is going out to the internet.
+
+# Sous la phrase d'avant. 60.
+idee-sort-dit = The ↗ sign shows it. Touch it to look and cut.
+
+# Dite une seule fois, au premier réglage provisoire. 50.
+idee-provisoire = This setting is temporary.
+
+# Sous la phrase d'avant. 60.
+idee-provisoire-dit = It goes back by itself. Super+T to keep it.

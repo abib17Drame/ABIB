@@ -63,8 +63,16 @@ type Ligne = (u32, String, i64, Vec<(String, String, String)>);
 
 #[zbus::interface(name = "sn.abib.Echeance1")]
 impl Service {
-    fn appliquer(&self, reglages: Vec<(String, String)>, condition: &str) -> Result<u32, Erreur> {
-        Ok(prendre(&self.0).appliquer(reglages, condition)?)
+    async fn appliquer(
+        &self,
+        #[zbus(signal_emitter)] sortie: SignalEmitter<'_>,
+        reglages: Vec<(String, String)>,
+        condition: &str,
+    ) -> Result<u32, Erreur> {
+        let id = prendre(&self.0).appliquer(reglages, condition)?;
+        // Le signe de la Barre se montre, d'où que vienne le réglage. Un signal perdu ne défait rien.
+        let _ = Self::change(&sortie, id, "posee").await;
+        Ok(id)
     }
 
     fn lister(&self) -> Vec<Ligne> {
@@ -82,12 +90,19 @@ impl Service {
         Ok(prendre(&self.0).prolonger(id, condition)?)
     }
 
-    fn garder(&self, id: u32) -> Result<(), Erreur> {
-        Ok(prendre(&self.0).conserver(id)?)
+    async fn garder(&self, #[zbus(signal_emitter)] sortie: SignalEmitter<'_>, id: u32) -> Result<(), Erreur> {
+        prendre(&self.0).conserver(id)?;
+        let _ = Self::change(&sortie, id, "gardee").await;
+        Ok(())
     }
 
-    fn retablir(&self, id: u32) -> Result<(), Erreur> {
+    async fn retablir(
+        &self,
+        #[zbus(signal_emitter)] sortie: SignalEmitter<'_>,
+        id: u32,
+    ) -> Result<(), Erreur> {
         prendre(&self.0).retablir(id)?;
+        let _ = Self::change(&sortie, id, "retabli").await;
         Ok(())
     }
 
@@ -105,7 +120,7 @@ impl Service {
         Ok(prendre(&self.1).oublier(id)?)
     }
 
-    /// États : `bientot`, `retabli`, `son-coupe`, `echec:<reglage>`.
+    /// États : `posee`, `gardee`, `bientot`, `retabli`, `son-coupe`, `echec:<reglage>`.
     #[zbus(signal)]
     async fn change(sortie: &SignalEmitter<'_>, id: u32, etat: &str) -> zbus::Result<()>;
 }

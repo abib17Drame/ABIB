@@ -281,3 +281,54 @@ reponses-rate = The answers could not be forgotten.
 
 # Fiche d'une application X11 (AFF-006). 160.
 floue = This app uses an older display method. When the screen is at 125, 150 or 175%, it may look blurry.
+
+# Titre. 50.
+sans-app-titre = Nothing opens it yet
+
+# Explication. $genre : une des lignes « genre- ». 160.
+sans-app-dit = This is { $genre }. These free apps can open it. Pick the one you like.
+
+# Sous le nom d'une application. 30.
+libre = Free and open source
+
+# Après les choix. 120.
+sans-app-apres = Once it is installed, open the file again.
+
+# Un fichier dont on ne sait rien. 160.
+sans-app-inconnu = Its content is not recognised. Ask the person who sent it which program made it.
+
+# Après « This is ». 40.
+genre-image = a picture
+
+# Après « This is ». 40.
+genre-dessin = a drawing
+
+# Après « This is ». 40.
+genre-video = a video
+
+# Après « This is ». 40.
+genre-son = a sound
+
+# Après « This is ». 40.
+genre-pdf = a document to read
+
+# Après « This is ». 40.
+genre-bureautique = an office document
+
+# Après « This is ». 40.
+genre-livre = an e-book
+
+# Après « This is ». 40.
+genre-texte = text
+
+# Après « This is ». 40.
+genre-archive = a compressed archive
+
+# Après « This is ». 40.
+genre-volume = a three-dimensional object
+
+# Après « This is ». 40.
+genre-torrent = a shared download
+
+# Après « This is ». 40.
+genre-courrier = a message or a calendar

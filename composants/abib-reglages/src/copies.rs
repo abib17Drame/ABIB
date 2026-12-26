@@ -554,9 +554,9 @@ impl Copies {
         if self.deja_la {
             page.boutons([
                 (dire("copie-rouvrir"), Bouton::Principal, Quoi::AvecCle),
-                (dire("copie-a-cote"), Bouton::Simple, Quoi::ACote),
+                (dire("copie-neuve-a-cote"), Bouton::Simple, Quoi::ACote),
             ]);
-            page.note(&dire("copie-a-cote-dit"));
+            page.note(&dire("copie-neuve-a-cote-dit"));
             return page.boutons([(dire("copie-retour"), Bouton::Lien, Quoi::Choisir)]);
         }
         page.texte(&dire(if self.rouvre { "copie-rouvrir-dit" } else { "copie-choisir-dit" }));

@@ -15,9 +15,6 @@ migration-avant-bitlocker = My BitLocker key is written down
 # Même liste. 60.
 migration-avant-licences = My software licences are written down
 
-# Sous la fin de l'import. 120.
-migration-navigateur = For bookmarks and passwords, use your browser's own import.
-
 # Fin de l'import. $fichiers : nombre. $taille : poids. 90.
 migration-fin = { $fichiers } files copied and read back, { $taille }. The old disk is intact.
 
@@ -197,3 +194,54 @@ fin-illisibles = { $n ->
     [one] One file or folder cannot be read.
    *[other] { $n } files or folders cannot be read.
  } Do not erase the old disk yet.
+
+# Titre, et ligne. 50.
+nav-titre = Bookmarks and passwords
+
+# Sous le titre. 70.
+nav-sous = The old browser gives them, the new one receives them
+
+# Partie. 40.
+nav-ancien = On the old computer
+
+# Explication. 160.
+nav-ancien-dit = Export two files: the bookmarks and the passwords. Put them on a USB drive.
+
+# Un navigateur et ses gestes. 200.
+nav-un = { $nom }: { $gestes }
+
+# Gestes. 160.
+nav-chrome = open chrome://bookmarks, then chrome://password-manager/settings. Choose Export each time.
+
+# Gestes. 160.
+nav-edge = open edge://favorites, then the passwords in the settings. Choose Export each time.
+
+# Gestes. 160.
+nav-firefox = open about:logins, then the Export menu. For bookmarks, open Manage bookmarks.
+
+# Gestes. 160.
+nav-brave = open brave://bookmarks, then brave://password-manager/settings. Choose Export each time.
+
+# Gestes. 160.
+nav-opera = open opera://bookmarks, then the passwords in the settings. Choose Export each time.
+
+# Gestes. 160.
+nav-safari = open the File menu, then Export. Tick bookmarks and passwords.
+
+# Limite. 200.
+nav-ferme = If the old system no longer starts, its passwords stay locked. ABIB does not open them, even for you.
+
+# Partie. 40.
+nav-ici = Here
+
+# Explication. 160.
+nav-ici-dit = Connect the drive. Firefox asks for a bookmarks file, then for a passwords file.
+
+# Bouton. 40.
+nav-importer = Open the Firefox import
+
+# Refus. 120.
+nav-absent = Firefox is not installed. Add it from the store, or use the import of your browser.
+
+# Danger. 160.
+nav-clair = The passwords file can be read without a key. Delete it everywhere as soon as the import is done.

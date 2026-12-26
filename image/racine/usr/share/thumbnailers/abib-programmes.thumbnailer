@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# L'icône d'un programme Windows, lue par l'outil de COSMIC. Il ne voit que ce fichier, et la miniature à écrire (MEN-002).
+[Thumbnailer Entry]
+TryExec=/usr/bin/cosmic-files-thumbnailer
+Exec=/usr/bin/bwrap --unshare-all --die-with-parent --new-session --clearenv --cap-drop ALL --ro-bind /usr /usr --symlink usr/lib64 /lib64 --ro-bind %i %i --bind %o %o --chdir / -- /usr/bin/cosmic-files-thumbnailer %o --size %s %i
+MimeType=application/vnd.microsoft.portable-executable;application/x-msdownload;

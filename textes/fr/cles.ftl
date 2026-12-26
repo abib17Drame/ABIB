@@ -59,3 +59,12 @@ oui = oui
 
 # État. 10.
 non = non
+
+# Titre d'un avis, et ligne de la page. 70.
+copie-arretee = Une copie vers { $nom } s'est arrêtée
+
+# Avis. 120.
+copie-arretee-dit = Tes originaux sont intacts. Reprends-la dans Réglages, Stockage et Fil.
+
+# Bouton. 40.
+copie-reprendre = Reprendre la copie

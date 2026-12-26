@@ -11,7 +11,7 @@ pub mod rendu;
 
 pub use cosmic::iced::Result as Resultat;
 pub use fenetre::{Apparence, Dire, Fenetre, Geste, Suite, lancer};
-pub use page::{Controle, Ligne, Page, Rubrique};
+pub use page::{Controle, Ligne, Page, Points, Rubrique};
 
 abib_textes::textes!("fenetres");
 

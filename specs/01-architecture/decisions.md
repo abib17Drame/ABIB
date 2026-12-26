@@ -509,6 +509,56 @@ AFF-007 demande une lumière chaude. `cosmic-comp` 1.12, lu dans son code, ne sa
 
 **Écran noir (AFF-009).** `Super+Ctrl+Maj+B` interroge de nouveau les prises. Une seconde pression en moins de 30 s pose une définition courante. Le même secours part seul quand le compositeur n'a plus aucun écran allumé. La détection demande les droits de l'administrateur : une unité système ne fait que cela, et polkit la permet à la personne assise devant.
 
+## ADR-056 : qui ouvre quoi ne change pas tout seul
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+Quand personne n'a choisi, le système donne un fichier à la première application dans l'alphabet. Une application installée ou mise à jour ce matin peut donc prendre la place de celle d'hier. APP-005 l'interdit.
+
+**Choix.** ABIB note qui ouvre chaque type de fichier dans `~/.local/state/abib/partage`, un dossier que la session met en tête de `XDG_DATA_DIRS`. Les choix de la personne vivent dans `~/.config` et passent devant. Une nouvelle application ne reçoit que les types que rien n'ouvrait. Les applications d'origine ont leur liste, `applications-par-defaut` : l'ordre d'installation ne donne pas les PDF à LibreOffice.
+
+**Un fichier que rien n'ouvre** arrive à une entrée d'ABIB, qui propose deux ou trois applications libres (APP-007). Rien ne s'installe d'ici : la boutique montre d'abord ce que l'application demande. Dès qu'une vraie application sait ouvrir le fichier, l'entrée s'efface.
+
+**Écarté.** Écrire dans `~/.config/mimeapps.list` : on ne saurait plus ce que la personne a choisi. `~/.local/share/applications/mimeapps.list` : Fichiers de COSMIC 1.12 ne le lit pas.
+
+**Coût accepté.** Un type ajouté par une application mais absent de notre liste retombe sur le comportement du système.
+
+## ADR-057 : une copie sûre dans le menu de Fichiers, et des aperçus dans un bac
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+Fichiers de COSMIC 1.12 écrit une copie directement sous son nom final, sans la relire et sans reprise. FIC-001 et FIC-002 demandent plus. Son menu contextuel accepte une action de plus, réglée par un fichier : aucun fork n'est nécessaire.
+
+**Choix.** « Copier et vérifier… » ouvre une fenêtre des Réglages. Elle regarde tout avant d'écrire : la place, les noms refusés, les conflits avec leurs deux aperçus. Un fichier en cours s'appelle `.nom.abib-partiel`. Il est relu depuis le disque, comparé, puis nommé. Une clé retirée laisse ce fichier : la reprise repart du dernier morceau identique.
+
+**Aperçus.** Le décodage se fait dans `bwrap`, sans réseau, sans dossier personnel, sans fichier : l'image entre par un tuyau, des points en sortent, et leurs nombres sont vérifiés (MEN-002). La bibliothèque `image`, déjà compilée par libcosmic, devient une dépendance directe des Réglages, en PNG et JPEG seulement.
+
+**Miniatures.** Fichiers demande les siennes à des fiches `.thumbnailer`. L'image n'en garde que deux, qui passent par le bac. `thumb_cfg` lui interdit de décoder lui-même au-delà de 1 Mo. En dessous, il décode toujours, et aucun réglage ne l'arrête. Les images des dossiers personnels reçoivent donc leur miniature dès leur arrivée, dans la réserve commune que Fichiers lit d'abord. Une image qui ne se décode pas reçoit une icône neutre. `png`, `url`, `gif` et `resvg` deviennent des dépendances directes, à la version que libcosmic compile déjà.
+
+**Limite dite (MEN-002).** Une image de moins de 1 Mo, sur une clé ou ouverte dans la seconde de son arrivée, est encore décodée dans Fichiers. Il lit aussi l'en-tête de chaque image. Ses décodeurs sont en Rust, ce qui écarte les fautes de mémoire courantes, pas toutes les fautes. Les polices sont lues par chaque application. Un fork réglerait la première, C5 l'interdit : la demande va à l'amont.
+
+**Limite dite.** Copier et coller dans Fichiers garde le comportement de COSMIC. Proposer nos garanties à l'amont reste à faire.
+
+**Partage local (FIC-011).** ABIB 1 n'a pas de partage entre appareils : aucun service n'écoute, et le pare-feu refuse les entrées. Un test tient cette porte fermée. Écrire notre protocole serait un composant de plus, exposé au réseau : C11 dit non. On change d'avis avec un outil libre, audité, qui sait s'ouvrir pour un temps et demander l'accord du destinataire.
+
+## ADR-058 : l'aperçu d'impression est à nous, les pilotes anciens sont ceux de CUPS
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+Chaque application montre son propre aperçu, ou aucun. Les zones que l'imprimante ne touche pas n'y sont presque jamais (IMP-006). Lever les limites écrites dans l'ADR-036 demandait une fenêtre commune.
+
+**Choix.** « Aperçu et impression… », dans le menu de Fichiers, ouvre un PDF, un PNG ou un JPEG. La feuille A4 montre le recto à gauche et le verso à droite, une, deux ou quatre pages par face. En taille réelle, les bords perdus sont rayés. Les marges viennent de l'imprimante par IPP. Si elle se tait, la fenêtre dit qu'elle les suppose. `pdftoppm` et `pdfinfo` dessinent dans le bac de l'ADR-057. `lp` imprime : ni protocole ni filtre de plus.
+
+**Reliure.** On choisit « comme un livre » ou « comme un bloc-notes ». Le bord long ou court s'en déduit, selon le sens de la feuille.
+
+**Modèles anciens (IMP-002).** L'imprimante annonce ses langages par USB. PostScript et PCL ont un pilote libre général, livré avec CUPS : un bouton l'installe. Pour un langage de fabricant, ABIB dit qu'aucun pilote livré ne le parle, et propose le PDF.
+
+**Limite dite.** IMP-002 demande une application d'impression isolée « quand elle existe ». Celles d'OpenPrinting sont publiées en Snap et en conteneurs, deux formats qu'ABIB n'installe pas. Non vérifié : une version en Flatpak ou dans Fedora. Le pilote général tourne sous le compte `lp`, dans le service CUPS.
+
+**Limite dite.** Une application qui imprime elle-même garde son aperçu. Le rendu final appartient à l'imprimante : la correspondance se vérifie sur du papier.
+
+**On change d'avis si** Fedora livre ces applications d'impression.
+
 ## ADR-060 : ABIB pose lui-même la question des portails
 
 **Date.** 26 décembre 2026.

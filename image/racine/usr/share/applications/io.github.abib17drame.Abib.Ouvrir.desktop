@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Find an application
+Name[fr]=Trouver une application
+Icon=io.github.abib17drame.Abib.Applications
+Exec=/usr/libexec/abib-reglages ouvrir %f
+NoDisplay=true
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/avif;image/heif;image/bmp;image/tiff;image/svg+xml;image/x-xcf;image/vnd.adobe.photoshop;application/postscript;video/mp4;video/webm;video/x-matroska;video/quicktime;video/vnd.avi;video/x-msvideo;video/mpeg;video/x-ms-wmv;video/x-flv;audio/mpeg;audio/flac;audio/ogg;audio/mp4;audio/vnd.wave;audio/x-wav;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/x-ms-wma;application/pdf;image/vnd.djvu;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/msword;application/vnd.ms-excel;application/vnd.ms-powerpoint;application/rtf;application/epub+zip;application/x-mobipocket-ebook;application/vnd.comicbook+zip;application/vnd.comicbook-rar;text/plain;application/vnd.rar;application/x-7z-compressed;application/x-cd-image;model/stl;model/obj;model/3mf;application/x-blender;image/vnd.dxf;application/x-bittorrent;message/rfc822;text/calendar;application/octet-stream;

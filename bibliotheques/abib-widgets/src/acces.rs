@@ -58,7 +58,7 @@ fn noeud<Q>(piece: &Piece<Q>, texte: NodeId, curseur: Option<usize>) -> Option<(
         Forme::Champ { .. } => Role::TextInput,
         Forme::Option { .. } => Role::RadioButton,
         Forme::Rangee { .. } => Role::ListItem,
-        Forme::Damier(..) => Role::Image,
+        Forme::Damier(..) | Forme::Image(_) => Role::Image,
         Forme::Progres(_) => Role::ProgressIndicator,
     };
     let mut n = Node::new(role);

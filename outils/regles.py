@@ -76,8 +76,11 @@ def messages_fluent(texte):
 
 
 def fluent(chemin, texte):
-    francais = "fr" in chemin.parts
+    francais, vues = "fr" in chemin.parts, set()
     for n, commentaire, cle, valeur in messages_fluent(texte):
+        if cle in vues:
+            yield n, "ECR", f"{cle} : déjà plus haut, un des deux textes ne se verra jamais"
+        vues.add(cle)
         nu = re.sub(r"\{[^{}]*\}", "x", valeur)
         if "SPDX" in commentaire:
             commentaire = commentaire.split("later")[-1].strip()

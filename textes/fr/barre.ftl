@@ -773,3 +773,21 @@ copies-oubliees = Tout est oublié
 
 # Une ligne de la liste des raccourcis. 40.
 rac-copies = Ouvrir l'historique des copies
+
+# Dite une seule fois, au premier état gardé. 50.
+idee-fil = L'état d'avant est gardé.
+
+# Sous la phrase d'avant. 60.
+idee-fil-dit = Super+Z pour y revenir.
+
+# Dite une seule fois, après le nom d'une application. 50.
+idee-sort = Des données partent sur internet.
+
+# Sous la phrase d'avant. 60.
+idee-sort-dit = Le signe ↗ le montre. Touche-le pour voir et couper.
+
+# Dite une seule fois, au premier réglage provisoire. 50.
+idee-provisoire = Ce réglage est provisoire.
+
+# Sous la phrase d'avant. 60.
+idee-provisoire-dit = Il revient tout seul. Super+T pour le garder.

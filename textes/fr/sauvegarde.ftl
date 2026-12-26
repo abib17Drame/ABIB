@@ -420,7 +420,7 @@ copie-abimes-dit = Ces fichiers ne se relisent pas dans la copie. Ceux de ton do
 copie-abimes-inconnus = Le contrôle rapide a trouvé un dommage. Relis tout pour savoir quels fichiers sont touchés.
 
 # Bouton : une sauvegarde neuve près d'une ancienne. 40.
-copie-a-cote = Commencer à côté
+copie-neuve-a-cote = Commencer à côté
 
 # Sous les deux boutons. 120.
-copie-a-cote-dit = L'ancienne sauvegarde reste intacte dans son dossier. La neuve aura sa propre clé.
+copie-neuve-a-cote-dit = L'ancienne sauvegarde reste intacte dans son dossier. La neuve aura sa propre clé.

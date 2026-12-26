@@ -21,6 +21,8 @@ pub(crate) enum Quoi {
     Ouvrir(String),
     Ejecter(String),
     Anciens,
+    /// La copie qui s'est arrêtée.
+    Reprendre,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,6 +54,7 @@ pub(crate) enum Reponse {
 pub(crate) struct Cles {
     cles: Vec<Cle>,
     anciens: bool,
+    arretee: Option<crate::copier::Attente>,
     en_cours: Option<String>,
     reste: Option<u64>,
     mot: String,
@@ -120,6 +123,12 @@ fn lire() -> Vec<Cle> {
     cles
 }
 
+/// Où l'on peut copier : les clés branchées, sans celles en lecture seule.
+pub(crate) fn lieux() -> Vec<PathBuf> {
+    let montages = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    branchees(&montages).into_iter().filter(|c| !c.lecture_seule).map(|c| c.lieu).collect()
+}
+
 /// Lancé quand une clé apparaît. Une clé saine ne dit rien.
 pub(crate) fn examiner() {
     let Some(memoire) = std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join("abib-cles"))
@@ -145,6 +154,15 @@ pub(crate) fn examiner() {
             if let Err(e) = aviser(&titre, &texte) {
                 eprintln!("avis : {e}");
             }
+        }
+    }
+    // La clé d'une copie arrêtée revient : la personne ne l'a peut-être pas vue s'arrêter (FIC-S1).
+    if let Some(copie) = crate::copier::arretee()
+        .filter(|c| cles.iter().any(|k| k.nom() == c.ou() && !deja.lines().any(|l| l == k.source)))
+    {
+        let mots = [("nom", copie.ou().into())];
+        if let Err(e) = aviser(&t.dire("copie-arretee", &mots), &dire("copie-arretee-dit")) {
+            eprintln!("avis : {e}");
         }
     }
     let vues: String = cles.iter().map(|c| format!("{}\n", c.source)).collect();
@@ -255,11 +273,15 @@ impl Cles {
 
     pub(crate) fn page(&self, page: &mut Page<Quoi>) {
         let t = textes();
-        if !self.cles.is_empty() || !self.mot.is_empty() {
+        if !self.cles.is_empty() || !self.mot.is_empty() || self.arretee.is_some() {
             page.section(&dire("branches"));
         }
         if !self.mot.is_empty() {
             if self.rate { page.erreur(&self.mot) } else { page.texte(&self.mot) }
+        }
+        if let Some(copie) = &self.arretee {
+            page.texte(&t.dire("copie-arretee", &[("nom", copie.ou().into())]));
+            page.boutons([(dire("copie-reprendre"), Bouton::Simple, Quoi::Reprendre)]);
         }
         for cle in &self.cles {
             page.rangee(&cle.nom(), &cle.source, "", false, Some(Quoi::Ouvrir(cle.source.clone())));
@@ -315,6 +337,7 @@ impl Cles {
                 }
             }
             Quoi::Ejecter(_) => {}
+            Quoi::Reprendre => crate::copier::reprendre(),
             Quoi::Anciens => {
                 let oui = !self.anciens;
                 match abib_machine::poser(CORBEILLE, if oui { "true" } else { "false" }) {
@@ -331,7 +354,9 @@ impl Cles {
 
     pub(crate) fn recevoir(&mut self, reponse: Reponse) -> Suite<Quoi> {
         match reponse {
-            Reponse::Lues(cles, anciens) => (self.cles, self.anciens) = (cles, anciens),
+            Reponse::Lues(cles, anciens) => {
+                (self.cles, self.anciens, self.arretee) = (cles, anciens, crate::copier::arretee());
+            }
             Reponse::Reste(n) => self.reste = Some(n),
             Reponse::Partie(nom) => {
                 self.en_cours = None;
