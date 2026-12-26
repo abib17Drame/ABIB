@@ -50,11 +50,14 @@ def ecouter(m):
         raise Echec(f"accessibilité : {dit[-400:]}")
 
 
-def attendre_ecran(m, texte, delai, chaque=2):
+def attendre_ecran(m, texte, delai, chaque=2, rate=None):
     fin = time.monotonic() + delai
     while time.monotonic() < fin:
         if texte in (lu := ecran(m)):
             return lu
+        # Une erreur affichée ne s'en ira pas seule : inutile d'attendre la fin du délai.
+        if rate and rate in lu:
+            break
         time.sleep(chaque)
     raise Echec(f"« {texte} » attendu, l'écran dit :\n{lu}")
 
@@ -96,7 +99,7 @@ def installer(m):
         attendre_ecran(m, "ABIB s'installe", 10)
         time.sleep(45)
         m.photo(ICI / "ecran-5-copie.png")
-        attendre_ecran(m, "C'est installé", 1500, 10)
+        attendre_ecran(m, "C'est installé", 1500, 10, "installation s'est arrêtée")
         etape("durée de la copie, en secondes", round(time.monotonic() - debut))
         m.photo(ICI / "ecran-6-fin.png")
         restes = m.executer("ls /run/abib-installation 2>&1; journalctl -b --no-pager | grep -cF -- '%s' || true" % phrase[1])[1]

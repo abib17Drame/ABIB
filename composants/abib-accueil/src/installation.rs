@@ -66,6 +66,9 @@ const ORDRE: [&str; 6] =
     ["--", "/usr/bin/anaconda", "--cmdline", "--nosave=all", "--kickstart", "/run/abib-installation/ks"];
 /// Le premier dossier porte le `systemctl` qui refuse à Anaconda de redémarrer la machine.
 const CHEMINS: &str = "/usr/libexec/abib-anaconda:/usr/sbin:/usr/bin";
+/// `LANG` est lue sans défaut par `write_vc_configuration` : absente, Anaconda tombe avant de toucher au disque.
+const MILIEU: [(&str, &str); 5] =
+    [("PATH", CHEMINS), ("HOME", "/root"), ("LANG", "en_US.UTF-8"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")];
 
 fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str> {
     let attendus: u64 =
@@ -74,7 +77,7 @@ fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str
     let lance = Command::new("/usr/bin/dbus-run-session")
         .args(ORDRE)
         .env_clear()
-        .envs([("PATH", CHEMINS), ("HOME", "/root"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")])
+        .envs(MILIEU)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -188,6 +191,7 @@ mod essais {
     fn anaconda_lit_nos_ordres_et_ne_redemarre_pas_la_machine() {
         assert!(!ORDRE.contains(&"--liveinst"), "avec lui, --kickstart est ignoré");
         assert_eq!(ORDRE.last(), Some(&format!("{DOSSIER}/ks").as_str()));
+        assert!(MILIEU.iter().any(|(nom, _)| *nom == "LANG"), "sans elle, Anaconda s'arrête");
         let premier = CHEMINS.split(':').next().unwrap();
         let faux = format!("{}/../../image/cle/racine{premier}/systemctl", env!("CARGO_MANIFEST_DIR"));
         let rendu = Command::new(&faux).args(["--no-wall", "reboot"]).output().unwrap();
