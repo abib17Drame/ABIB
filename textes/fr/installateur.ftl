@@ -205,7 +205,7 @@ resume-entier = { $nom }, { $detail }. Tout sera effacé. Cela ne s'annule pas.
 resume-vide = { $nom }, { $detail }. ABIB prendra tout le disque.
 
 # Résumé à côté. 200.
-resume-a-cote = { $nom }. ABIB ira dans { $libre } libres. Le reste ne change pas.
+resume-a-cote = { $nom }, { $detail }. ABIB ira dans { $libre } libres. Le reste ne change pas.
 
 # Nom du champ. 80.
 recopie = Pour effacer, recopie : { $nom }
@@ -296,3 +296,18 @@ mourant-insister = Installer malgré la panne
 
 # Refus au dernier moment. 140.
 refus-mourant = Ce disque annonce sa panne. Rien n'a été écrit. Choisis-le de nouveau pour lire pourquoi.
+
+# Contenu d'un disque : installation coupée. 40.
+contenu-inacheve = un ABIB inachevé
+
+# Au-dessus de la liste. $nom : nom du disque. 200.
+disque-inacheve = L'installation d'ABIB s'est arrêtée en route sur { $nom }. Rien n'y démarre encore. Choisis ce disque pour reprendre à zéro.
+
+# Titre. 40.
+support-titre = Cette clé USB est abîmée
+
+# Explication. 200.
+support-dit = Elle ne se relit pas en entier. Aucun disque n'a été touché. Recrée-la depuis un autre ordinateur, sur une autre clé si possible.
+
+# Bouton. 24.
+support-eteindre = Éteindre l'ordinateur

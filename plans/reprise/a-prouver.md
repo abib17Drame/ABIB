@@ -119,5 +119,9 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Question du portail | Firefox demande la caméra : la question d'ABIB s'affiche par-dessus tout, au lecteur d'écran aussi. « Oublier mes réponses » la fait revenir | Épreuve `bureau`, avec un Flatpak qui demande la caméra |
 | Mémoire de 60 pages (MIG-S3) | Le même `.docx` garde ses pages et ses coupures dans Word et dans LibreOffice | Un ordinateur avec le vrai Word |
 | Applications sans réseau (INS-S1) | La spec demande Firefox et LibreOffice dès l'installation, ADR-032 les fait venir avec internet. L'épreuve note ce qui manque : au fondateur de trancher | Décision |
+| Essai depuis la clé (INS-007) | Un disque interne ext4, Btrfs ou NTFS s'ouvre en lecture seule, son journal n'est pas rejoué, et son empreinte ne change pas | Machine virtuelle avec un second disque |
+| Installation coupée (INS-006) | Débranchée en pleine copie, la machine redémarre sur la clé et l'installateur nomme le disque inachevé | Machine virtuelle, puis vrai ordinateur |
+| Clé abîmée (INS-008) | Un octet changé sur la clé : l'écran s'arrête avant le choix du disque | Machine virtuelle |
+| Mémoire soudée (eMMC) | Elle est rangée avec les disques internes, une carte SD avec les externes | Petit portable |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

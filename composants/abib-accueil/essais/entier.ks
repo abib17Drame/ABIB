@@ -13,7 +13,7 @@ ignoredisk --only-use=nvme0n1
 zerombr
 clearpart --all --initlabel --disklabel=gpt --drives=nvme0n1
 part /boot/efi --fstype=efi --size=1024 --ondisk=nvme0n1
-part /boot --fstype=ext4 --size=2048 --label=boot --ondisk=nvme0n1
+part /boot --fstype=ext4 --size=2048 --label=abib-inacheve --ondisk=nvme0n1
 part btrfs.01 --size=30000 --grow --ondisk=nvme0n1 --encrypted --luks-version=luks2 --pbkdf=argon2id --pbkdf-memory=524288 --pbkdf-time=2000 --passphrase="été \"à\\ côté\" %end"
 btrfs none --label=abib btrfs.01
 btrfs / --subvol --name=racine LABEL=abib
@@ -33,4 +33,10 @@ exit 1
 %post --erroronfail
 set -eu
 bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy ghcr.io/abib17drame/abib:stable
+%end
+
+%post --nochroot --erroronfail
+set -eu
+e2label "$(findmnt -nro SOURCE -M /mnt/sysimage/boot | head -n1)" boot
+sync
 %end

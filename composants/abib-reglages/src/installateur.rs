@@ -2,6 +2,8 @@
 //! L'installateur (INS). Il demande et montre. Le programme qui écrit revérifie tout avant de commencer.
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::time::Duration;
 
 use abib_disques::{Choix, Contenu, Disque, Examen, Mode, PHRASE_MIN};
 use abib_textes::{Langue, Textes};
@@ -13,6 +15,9 @@ use crate::catalogue::definition;
 use crate::{communs, machine};
 
 const PRISE: &str = "/run/abib-installation.sock";
+/// Ce que la relecture de la clé a donné, posé par `abib-support`.
+const SAIN: &str = "/run/abib-support-sain";
+const ABIME: &str = "/run/abib-support-abime";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Etape {
@@ -31,6 +36,8 @@ enum Etape {
     Resume,
     Copie,
     Fin,
+    /// La clé elle-même est abîmée : rien ne s'installe (INS-008).
+    CleAbimee,
 }
 
 /// À mettre à l'abri avant de toucher un disque. Une aide, pas une barrière.
@@ -63,6 +70,7 @@ pub(crate) enum Quoi {
     Retour,
     Ecrire,
     Redemarrer,
+    Eteindre,
 }
 
 /// Ce que dit le programme qui installe, une ligne à la fois.
@@ -71,6 +79,8 @@ pub(crate) enum Quoi {
 pub(crate) enum Message {
     #[serde(skip)]
     Disques(Vec<Disque>),
+    #[serde(skip)]
+    SupportAbime,
     Examens(Vec<Examen>),
     /// La clé d'un texte `copie-…`, et la part faite quand elle est connue.
     Etape(String, Option<f32>),
@@ -141,7 +151,52 @@ fn examiner() -> Option<Vec<Examen>> {
     }
 }
 
+/// Attend la fin de la relecture. Hors de la clé, aucune des deux marques ne vient et rien ne change.
+fn surveiller_support(dire: &Dire<Message>) {
+    let dire = dire.clone();
+    std::thread::spawn(move || {
+        while !Path::new(SAIN).exists() {
+            if Path::new(ABIME).exists() {
+                return dire.dire(Message::SupportAbime);
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    });
+}
+
 impl Installateur {
+    fn neuf(dire: Dire<Message>) -> Self {
+        Self {
+            dire,
+            t: textes("fr"),
+            etape: Etape::Langue,
+            langue: "fr_FR.UTF-8",
+            clavier: "fr-oss".into(),
+            essai: String::new(),
+            disques: None,
+            examens: Vec::new(),
+            choisi: None,
+            malgre_panne: false,
+            mode: Mode::Entier,
+            phrase: String::new(),
+            cle: String::new(),
+            retapee: String::new(),
+            recopie: String::new(),
+            avance: (String::new(), None),
+            coches: [false; AVANT.len()],
+            lecteur: false,
+            mot: String::new(),
+            rate: false,
+        }
+    }
+
+    /// Changer le démarrage peut réveiller BitLocker même sur un autre disque interne (INS-011).
+    fn windows_chiffre(&self) -> bool {
+        let ici = |d: &Disque| d.contient(Contenu::BitLocker);
+        self.choisi.as_ref().is_some_and(ici)
+            || self.disques.iter().flatten().any(|d| !d.externe && !d.support && ici(d))
+    }
+
     fn examen(&self, disque: &Disque) -> Option<&Examen> {
         self.examens.iter().find(|e| e.noyau == disque.noyau)
     }
@@ -158,6 +213,7 @@ impl Installateur {
         }
         let nom = |c: &Contenu| {
             self.t(match c {
+                Contenu::Inacheve => "contenu-inacheve",
                 Contenu::Windows => "contenu-windows",
                 Contenu::BitLocker => "contenu-bitlocker",
                 Contenu::Linux => "contenu-linux",
@@ -308,9 +364,9 @@ impl Installateur {
     fn choisir(&mut self, disque: Disque) -> Suite<Quoi> {
         self.mode = Mode::Entier;
         let a_cote = disque.accueille_a_cote();
-        let chiffre = disque.contient(Contenu::BitLocker);
         let mourant = self.examen(&disque).is_some_and(|e| e.mourant);
         self.choisi = Some(disque);
+        let chiffre = self.windows_chiffre();
         if mourant && !self.malgre_panne {
             let _ = self.aller(Etape::Mourant);
             Suite::Tenir(Quoi::Retour)
@@ -329,6 +385,10 @@ impl Installateur {
             page.progres(None, &self.t("disque-cherche"));
             return page.note(&self.t("disque-cherche"));
         };
+        for disque in disques.iter().filter(|d| d.contient(Contenu::Inacheve)) {
+            let mots = [("nom", disque.nom_a_recopier().to_owned().into())];
+            page.texte(&self.t.dire("disque-inacheve", &mots));
+        }
         let mut externes = false;
         for (i, disque) in disques.iter().enumerate().filter(|(_, d)| !d.support) {
             if disque.externe && !externes {
@@ -379,28 +439,8 @@ impl Fenetre for Installateur {
     const PLEINE: bool = true;
 
     fn ouvrir(dire: Dire<Message>) -> Self {
-        Self {
-            dire,
-            t: textes("fr"),
-            etape: Etape::Langue,
-            langue: "fr_FR.UTF-8",
-            clavier: "fr-oss".into(),
-            essai: String::new(),
-            disques: None,
-            examens: Vec::new(),
-            choisi: None,
-            malgre_panne: false,
-            mode: Mode::Entier,
-            phrase: String::new(),
-            cle: String::new(),
-            retapee: String::new(),
-            recopie: String::new(),
-            avance: (String::new(), None),
-            coches: [false; AVANT.len()],
-            lecteur: false,
-            mot: String::new(),
-            rate: false,
-        }
+        surveiller_support(&dire);
+        Self::neuf(dire)
     }
 
     fn nom(&self) -> String {
@@ -417,6 +457,7 @@ impl Fenetre for Installateur {
             Etape::Phrase => 4,
             Etape::Cle | Etape::Retape => 5,
             Etape::Resume => 6,
+            Etape::CleAbimee => 8,
         }
     }
 
@@ -526,6 +567,11 @@ impl Fenetre for Installateur {
                 page.texte(&self.t(&self.avance.0));
                 page.note(&self.t("copie-note"));
             }
+            Etape::CleAbimee => {
+                page.titre(&self.t("support-titre"));
+                page.texte(&self.t("support-dit"));
+                page.boutons([(self.t("support-eteindre"), Bouton::Principal, Quoi::Eteindre)]);
+            }
             Etape::Fin => {
                 page.titre(&self.t("fin-titre"));
                 page.texte(&self.t("fin-note"));
@@ -567,6 +613,12 @@ impl Fenetre for Installateur {
         match message {
             Message::Disques(disques) => self.disques = Some(disques),
             Message::Examens(examens) => self.examens = examens,
+            // Une installation déjà lancée vérifie elle-même la marque : on ne lui coupe pas la parole.
+            Message::SupportAbime if self.etape == Etape::Copie => {}
+            Message::SupportAbime => {
+                let _ = self.aller(Etape::CleAbimee);
+                return Suite::Tenir(Quoi::Eteindre);
+            }
             Message::Etape(cle, part) => self.avance = (cle, part),
             Message::Fini => {
                 // Plus besoin des secrets : ils quittent la mémoire de l'écran.
@@ -644,7 +696,7 @@ impl Installateur {
             }
             Quoi::Mode(mode) => {
                 self.mode = mode;
-                let chiffre = self.choisi.as_ref().is_some_and(|d| d.contient(Contenu::BitLocker));
+                let chiffre = self.windows_chiffre();
                 return self.aller(if chiffre { Etape::BitLocker } else { Etape::Phrase });
             }
             Quoi::AutrePhrase => self.tirer(),
@@ -654,8 +706,129 @@ impl Installateur {
             Quoi::Redemarrer => {
                 let _ = abib_machine::Outil::Systemctl.faire(&["reboot"]);
             }
+            Quoi::Eteindre => {
+                let _ = abib_machine::Outil::Systemctl.faire(&["poweroff"]);
+            }
             _ => {}
         }
         Suite::Rien
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use abib_widgets::page::Forme;
+
+    use super::*;
+
+    fn interne() -> Disque {
+        Disque {
+            noyau: "nvme0n1".into(),
+            modele: "Samsung SSD 980".into(),
+            serie: "S1".into(),
+            taille: 256_000_000_000,
+            externe: false,
+            support: false,
+            contenus: vec![Contenu::Windows],
+            occupe: 190_000_000_000,
+            libre: 60_000_000_000,
+            esp: Some("nvme0n1p1".into()),
+            gpt: true,
+        }
+    }
+
+    fn devant(disques: Vec<Disque>) -> Installateur {
+        let mut i = Installateur::neuf(Dire::nouvelle(|_| {}));
+        i.etape = Etape::Disque;
+        i.recevoir(Message::Disques(disques));
+        i
+    }
+
+    fn lue(i: &Installateur) -> Page<Quoi> {
+        let mut page = Page::nouvelle(700.0, |texte, _| texte.chars().count() as f64 * 8.0);
+        i.page(&mut page);
+        page
+    }
+
+    fn dit(i: &Installateur) -> String {
+        lue(i).pieces.iter().map(|p| format!("{} {}\n", p.nom, p.detail)).collect()
+    }
+
+    #[test]
+    fn ins_s2_le_resume_nomme_le_contenu_et_exige_le_nom() {
+        let mut i = devant(vec![interne()]);
+        i.toucher(Quoi::Disque(0));
+        assert_eq!(i.etape, Etape::Place);
+        i.toucher(Quoi::Mode(Mode::Entier));
+        assert_eq!(i.aller(Etape::Resume), Suite::Tenir(Quoi::Recopie));
+        let texte = dit(&i);
+        for mot in ["Samsung SSD 980", "256", "Windows", "190", "effacé", "ne s'annule pas"] {
+            assert!(texte.contains(mot), "{mot} dans {texte}");
+        }
+        assert!(lue(&i).pieces.iter().any(|p| p.quoi == Some(Quoi::Recopie)));
+        // Sans le nom, l'ordre d'écrire ne part pas.
+        i.toucher(Quoi::Ecrire);
+        assert!(i.rate && i.etape == Etape::Resume);
+    }
+
+    #[test]
+    fn ins_003_a_cote_le_resume_dit_aussi_la_taille_et_le_contenu() {
+        let mut i = devant(vec![interne()]);
+        i.toucher(Quoi::Disque(0));
+        i.toucher(Quoi::Mode(Mode::ACote));
+        i.aller(Etape::Resume);
+        let texte = dit(&i);
+        for mot in ["Samsung SSD 980", "256", "Windows", "190", "60"] {
+            assert!(texte.contains(mot), "{mot} dans {texte}");
+        }
+        assert!(!texte.contains("effacé"));
+    }
+
+    #[test]
+    fn ins_s3_l_externe_est_a_part_et_rien_n_est_choisi() {
+        let externe =
+            Disque { noyau: "sdb".into(), modele: "My Passport".into(), externe: true, ..interne() };
+        let cle = Disque { noyau: "sda".into(), modele: "Cruzer".into(), support: true, ..externe.clone() };
+        let i = devant(vec![interne(), externe, cle]);
+        let page = lue(&i);
+        let ou = |mot: &str| page.pieces.iter().position(|p| p.nom.contains(mot));
+        assert!(ou("Samsung") < ou("Disques externes") && ou("Disques externes") < ou("My Passport"));
+        assert_eq!(ou("Cruzer"), None, "la clé qui démarre n'est jamais proposée");
+        let choisis = page.pieces.iter().filter(|p| matches!(p.forme, Forme::Option { ici: true, .. }));
+        assert_eq!(choisis.count(), 0);
+        assert_eq!(i.choisi, None);
+    }
+
+    #[test]
+    fn ins_s4_une_installation_coupee_s_explique() {
+        let i = devant(vec![Disque { contenus: vec![Contenu::Inacheve, Contenu::Linux], ..interne() }]);
+        let texte = dit(&i);
+        assert!(texte.contains("arrêtée en route") && texte.contains("Samsung SSD 980"), "{texte}");
+        assert!(!dit(&devant(vec![interne()])).contains("arrêtée en route"));
+    }
+
+    #[test]
+    fn ins_s6_une_cle_abimee_arrete_l_installateur() {
+        let mut i = Installateur::neuf(Dire::nouvelle(|_| {}));
+        assert_eq!(i.recevoir(Message::SupportAbime), Suite::Tenir(Quoi::Eteindre));
+        assert!(dit(&i).contains("Recrée-la"));
+        let gestes: Vec<_> = lue(&i).pieces.into_iter().filter_map(|p| p.quoi).collect();
+        assert_eq!(gestes, [Quoi::Eteindre], "aucun chemin vers l'installation");
+    }
+
+    #[test]
+    fn ins_s7_le_rappel_bitlocker_vaut_pour_un_autre_disque() {
+        let chiffre = Disque { contenus: vec![Contenu::BitLocker], libre: 0, ..interne() };
+        let vide =
+            Disque { noyau: "nvme1n1".into(), contenus: Vec::new(), occupe: 0, esp: None, ..interne() };
+        for choix in [0, 1] {
+            let mut i = devant(vec![chiffre.clone(), vide.clone()]);
+            i.toucher(Quoi::Disque(choix));
+            assert_eq!(i.etape, Etape::BitLocker);
+            assert!(dit(&i).contains("clé de récupération"));
+        }
+        let mut i = devant(vec![interne(), vide]);
+        i.toucher(Quoi::Disque(1));
+        assert_eq!(i.etape, Etape::Phrase);
     }
 }

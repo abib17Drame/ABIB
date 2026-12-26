@@ -8,6 +8,6 @@ mod phrase;
 pub mod secours;
 
 pub use choix::{Choix, Mode, Refus};
-pub use disque::{Contenu, Disque, PLACE_MIN, lire};
+pub use disque::{Contenu, Disque, INACHEVE, PLACE_MIN, lire};
 pub use examen::{Examen, examiner, mourant};
 pub use phrase::{PHRASE_MIN, cle_de_secours, phrase, signe_perdu};

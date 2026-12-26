@@ -205,7 +205,7 @@ resume-entier = { $nom }, { $detail }. Everything will be erased. This cannot be
 resume-vide = { $nom }, { $detail }. ABIB will take the whole disk.
 
 # Résumé à côté. 200.
-resume-a-cote = { $nom }. ABIB will go in { $libre } of free space. The rest does not change.
+resume-a-cote = { $nom }, { $detail }. ABIB will go in { $libre } of free space. The rest does not change.
 
 # Nom du champ. 80.
 recopie = To erase, copy: { $nom }
@@ -296,3 +296,18 @@ mourant-insister = Install on the failing disk
 
 # Refus au dernier moment. 140.
 refus-mourant = This disk reports a failure. Nothing was written. Choose it again to read why.
+
+# Contenu d'un disque : installation coupée. 40.
+contenu-inacheve = an unfinished ABIB
+
+# Au-dessus de la liste. $nom : nom du disque. 200.
+disque-inacheve = The installation of ABIB stopped partway on { $nom }. Nothing starts from it yet. Choose this disk to start over.
+
+# Titre. 40.
+support-titre = This USB key is damaged
+
+# Explication. 200.
+support-dit = It cannot be read back in full. No disk was touched. Create it again from another computer, on another key if possible.
+
+# Bouton. 24.
+support-eteindre = Turn off the computer

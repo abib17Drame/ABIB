@@ -9,6 +9,8 @@ const SECTEUR: u64 = 512;
 const MIO: u64 = 1 << 20;
 /// Partition réservée de Microsoft : présente dès que Windows a préparé le disque.
 const RESERVE_MICROSOFT: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
+/// Le nom de la partition de démarrage tant que l'installation n'est pas finie. Le dernier ordre l'efface (INS-006).
+pub const INACHEVE: &str = "abib-inacheve";
 pub(crate) const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 
 /// Les colonnes à demander à `lsblk -J -b -o`.
@@ -48,6 +50,8 @@ pub(crate) struct Brut {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 pub enum Contenu {
+    /// Une installation d'ABIB coupée en route (INS-006).
+    Inacheve,
     Windows,
     /// Windows chiffré : sa clé de récupération peut être demandée après un changement de démarrage (INS-011).
     BitLocker,
@@ -110,6 +114,9 @@ fn contenu(brut: &Brut) -> Option<Contenu> {
     if brut.parttype.as_deref() == Some(RESERVE_MICROSOFT) {
         return Some(Contenu::Windows);
     }
+    if brut.label.as_deref() == Some(INACHEVE) {
+        return Some(Contenu::Inacheve);
+    }
     match brut.fstype.as_deref()? {
         "BitLocker" => Some(Contenu::BitLocker),
         "ntfs" if brut.label.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("windows")) => {
@@ -127,7 +134,16 @@ pub(crate) fn espaces(texte: Option<&str>) -> String {
     texte.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Une mémoire soudée (eMMC) porte le même bus qu'une carte SD. Seul le noyau sait laquelle des deux il a.
+fn soudee(genre: &str) -> bool {
+    genre.trim() == "MMC"
+}
+
 pub(crate) fn est_externe(brut: &Brut) -> bool {
+    if brut.name.starts_with("mmcblk") {
+        let genre = std::fs::read_to_string(format!("/sys/block/{}/device/type", brut.name));
+        return !genre.is_ok_and(|g| soudee(&g));
+    }
     brut.rm || brut.hotplug || matches!(brut.tran.as_deref(), Some("usb" | "mmc" | "ieee1394"))
 }
 
@@ -259,6 +275,28 @@ pub(crate) mod essais {
         assert_eq!(disque.esp.as_deref(), Some("nvme0n1p1"));
         assert!(disque.accueille_a_cote());
         assert!((63 * GIO..65 * GIO).contains(&disque.libre), "{}", disque.libre);
+    }
+
+    #[test]
+    fn ins_s3_une_memoire_soudee_est_interne_une_carte_non() {
+        assert!(soudee("MMC\n") && !soudee("SD\n") && !soudee("SDIO\n"));
+        let json = r#"{"blockdevices":[{"name":"mmcblk987","type":"disk","size":64000000000,"tran":"mmc","mountpoints":[null]}]}"#;
+        assert!(analyser(json).unwrap()[0].externe, "dans le doute, c'est une carte");
+    }
+
+    #[test]
+    fn ins_s4_une_installation_coupee_se_reconnait() {
+        let json = format!(
+            r#"{{"blockdevices":[{{"name":"vda","type":"disk","size":{t},"start":null,"mountpoints":[null],"pttype":"gpt","children":[
+            {{"name":"vda1","type":"part","size":1,"start":2048,"fstype":"ext4","label":"{INACHEVE}","mountpoints":[null]}},
+            {{"name":"vda2","type":"part","size":1,"start":4096,"fstype":"crypto_LUKS","mountpoints":[null]}}]}}]}}"#,
+            t = 60 * GIO
+        );
+        let disque = &analyser(&json).unwrap()[0];
+        assert!(disque.contient(Contenu::Inacheve));
+        // Finie, la partition s'appelle « boot » : un système comme un autre.
+        let finie = &analyser(&json.replace(INACHEVE, "boot")).unwrap()[0];
+        assert_eq!(finie.contenus, [Contenu::Linux]);
     }
 
     #[test]

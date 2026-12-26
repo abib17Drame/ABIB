@@ -1,7 +1,11 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# INS-008 : la clé se relit en entier avant toute écriture. Sans cette marque, l'installation est refusée.
-set -eu
-cd /run/initramfs/live
-sha256sum --quiet --check --strict abib.sha256
-touch /run/abib-support-sain
+# INS-008 : la clé se relit en entier avant toute écriture. Sans la première marque, l'installation est refusée.
+# La seconde arrête l'installateur tout de suite, au lieu de laisser la personne remplir tous ses écrans.
+set -u
+if cd /run/initramfs/live && sha256sum --quiet --check --strict abib.sha256; then
+  touch /run/abib-support-sain
+else
+  touch /run/abib-support-abime
+  exit 1
+fi

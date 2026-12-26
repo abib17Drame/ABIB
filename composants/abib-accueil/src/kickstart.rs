@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Les choix de la personne, dans la langue d'Anaconda (ADR-010). Anaconda partitionne, chiffre et copie.
-use abib_disques::{Choix, Mode};
+use abib_disques::{Choix, INACHEVE, Mode};
 
 /// Le système à poser, sur la clé.
 pub(crate) const SOURCE: &str = "/run/install/repo/abib";
@@ -31,7 +31,7 @@ fn place(choix: &Choix) -> Option<Vec<String>> {
         }
     }
     lignes.extend([
-        format!("part /boot --fstype=ext4 --size=2048 --label=boot --ondisk={disque}"),
+        format!("part /boot --fstype=ext4 --size=2048 --label={INACHEVE} --ondisk={disque}"),
         // CHI-004 : 512 Mio au plus, pour que le déverrouillage reste possible sur 4 Go de mémoire.
         format!(
             "part btrfs.01 --size=30000 --grow --ondisk={disque} --encrypted --luks-version=luks2 \
@@ -139,6 +139,15 @@ pub(crate) fn kickstart(choix: &Choix) -> Option<String> {
         choix.disque.noyau
     ));
     lignes.push(suite());
+    // Le tout dernier ordre : avant lui, un disque coupé en route se dit inachevé (INS-006).
+    lignes.push(
+        "%post --nochroot --erroronfail\n\
+         set -eu\n\
+         e2label \"$(findmnt -nro SOURCE -M /mnt/sysimage/boot | head -n1)\" boot\n\
+         sync\n\
+         %end\n"
+            .into(),
+    );
     Some(lignes.join("\n"))
 }
 
@@ -196,6 +205,16 @@ mod essais {
     #[test]
     fn chi_003_la_cle_de_secours_n_est_pas_dans_le_fichier() {
         assert!(!kickstart(&choix(Mode::Entier)).unwrap().contains("cbde-fghi"));
+    }
+
+    #[test]
+    fn ins_s4_le_disque_se_dit_inacheve_jusqu_au_dernier_ordre() {
+        for mode in [Mode::Entier, Mode::ACote] {
+            let texte = kickstart(&choix(mode)).unwrap();
+            assert!(texte.contains(&format!("--label={INACHEVE}")));
+            let fin = texte.rfind("e2label").unwrap();
+            assert!(["luksAddKey", "bootc switch"].iter().all(|o| texte.rfind(o).unwrap() < fin));
+        }
     }
 
     #[test]
