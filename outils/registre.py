@@ -12,6 +12,15 @@ DEPOT = "10.0.2.2:5000/abib"
 REGISTRE = "docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
 
 
+# 1 à 3 suivent stockage.md. La 4 n'est là que pour « --generic-image », qui pose aussi un GRUB pour l'ancien BIOS.
+TABLE = b"""label: gpt
+4 : size=1MiB, type=21686148-6449-6E6F-744E-656564454649
+1 : size=1GiB, type=U
+2 : size=2GiB, type=BC13C2FF-59E6-4262-A352-B275FD6F7172
+3 : type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
+"""
+
+
 def lancer(*args, **options):
     print("+", *args, flush=True)
     subprocess.run([str(a) for a in args], check=True, **options)
@@ -58,7 +67,7 @@ def installer(image, disque):
     cible = disque.parent / "cible"
     lancer("truncate", "-s", "20G", disque)
     # Un fichier, jamais un disque : sfdisk ne reçoit que ce chemin.
-    lancer("sfdisk", "-q", disque, input=b"label: gpt\nsize=1GiB, type=U\nsize=2GiB, type=BC13C2FF-59E6-4262-A352-B275FD6F7172\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709\n")
+    lancer("sfdisk", "-q", disque, input=TABLE)
     boucle = subprocess.run(["losetup", "--find", "--show", "--partscan", str(disque)], check=True, capture_output=True, text=True).stdout.strip()
     try:
         lancer("udevadm", "settle")
