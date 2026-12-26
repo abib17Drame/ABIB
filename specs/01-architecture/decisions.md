@@ -606,3 +606,13 @@ Chaque application montre son propre aperçu, ou aucun. Les zones que l'impriman
 **Écarté.** Accepter tout ce qui est sur la clé : la politique du système installé serait la même, donc affaiblie pour toujours.
 
 **Coût accepté.** La règle vise le chemin réel `/run/initramfs/live/abib`, car la politique ne suit pas les liens. Une vraie clé ne peut être fabriquée qu'après la signature humaine de la version. Aujourd'hui, seule la politique d'essai (`outils/registre.py`) porte cette règle : l'image refuse tout tant que la clé publique d'ABIB n'y est pas.
+
+## ADR-054 : la Barre n'ouvre que les polices de secours
+
+**Constat.** La Barre écrit en Mona Sans, qu'elle porte en elle. Au démarrage, sa bibliothèque de texte ouvre pourtant chaque police de la machine. Le noyau en lit le début de chacune, et le compte à la Barre. Sur l'atelier, avec 119 polices, cela fait 20 Mio sur 62 au départ.
+
+**Choix.** Son unité pose `FONTCONFIG_FILE` sur une liste réduite, écrite à la construction de l'image : Noto Sans, arabe, chinois, japonais, coréen, à chasse fixe pour les flèches, et les images de texte. Les applications lancées depuis la Barre naissent chez systemd et ne reçoivent pas cette variable.
+
+**Limite.** Une police ajoutée par la personne ne sert pas dans la Barre. Une écriture que Noto Sans ne couvre pas, comme le thaï, y montre des cases vides.
+
+**Mesure.** Atelier, 1366 × 768, rendu au processeur, `pw-dump` compris, après cent ouvertures de la Recherche : **71 Mio avant, 45 après**. L'atelier n'a pas les polices de Fedora : la liste réduite y tenait deux grandes polices à la place. La machine virtuelle du banc en comptait 129, dont 49 en propre contre 10 ici : cet écart n'est pas expliqué. L'épreuve `bureau` nomme désormais ce qui pèse. BUR-009 reste ouvert tant qu'elle n'a pas rendu 60 ou moins.
