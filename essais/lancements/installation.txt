@@ -1,1 +1,2 @@
 Épreuve « installation ». Changer la ligne suivante la lance.
+1 : premier essai avec le verrou de la clé
