@@ -14,6 +14,7 @@ use chrono::Datelike;
 use crate::barre::{Barre, Mode, Zone};
 use crate::systeme::Bascule;
 use crate::textes::TEXTES;
+use crate::trouve;
 use crate::volets;
 
 const RACINE: NodeId = NodeId(1);
@@ -100,26 +101,28 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
             let mut liste = Node::new(Role::ListBox);
             liste.set_label("Résultats");
             liste.set_size_of_set(barre.lignes.len());
-            liste
-                .set_children(barre.lignes.iter().map(|l| numero(LIGNES, l.application)).collect::<Vec<_>>());
+            liste.set_children(
+                barre.lignes.iter().map(|l| numero(LIGNES, l.quoi.numero())).collect::<Vec<_>>(),
+            );
             noeuds.push((LISTE, liste));
             for (rang, ligne) in barre.lignes.iter().enumerate() {
                 let mut noeud = Node::new(Role::ListBoxOption);
-                noeud.set_label(nom(ligne.application));
+                noeud.set_label(barre.nom(ligne.quoi));
+                noeud.set_description(trouve::nature(ligne.quoi, &barre.tiroir));
                 noeud.set_selected(rang == barre.choix);
                 noeud.set_position_in_set(rang);
                 noeud.add_action(Action::Click);
-                noeuds.push((numero(LIGNES, ligne.application), noeud));
+                noeuds.push((numero(LIGNES, ligne.quoi.numero()), noeud));
             }
             let mut annonce = Node::new(Role::Status);
             annonce.set_live(Live::Polite);
             annonce.set_label(match (barre.choisie(), barre.lignes.len()) {
                 (None, _) => String::from("Aucun résultat"),
-                (Some(premier), 1) => format!("Un résultat, {}", nom(premier)),
-                (Some(_), n) => format!("{n} résultats, {} en premier", nom(barre.lignes[0].application)),
+                (Some(premier), 1) => format!("Un résultat, {}", barre.nom(premier)),
+                (Some(_), n) => format!("{n} résultats, {} en premier", barre.nom(barre.lignes[0].quoi)),
             });
             noeuds.push((ANNONCE, annonce));
-            barre.choisie().filter(|_| parcouru).map_or(CHAMP, |i| numero(LIGNES, i))
+            barre.choisie().filter(|_| parcouru).map_or(CHAMP, |q| numero(LIGNES, q.numero()))
         }
     };
     noeuds.push((RACINE, racine));
@@ -184,12 +187,9 @@ pub fn zone(barre: &Barre, cible: NodeId) -> Option<Zone> {
     if let Some(i) = (0..volet.len()).find(|i| numero(VOLET, *i) == cible) {
         return Some(volet[i].0);
     }
-    barre
-        .places
-        .iter()
-        .position(|p| numero(PLACES, p.application) == cible)
-        .map(Zone::Place)
-        .or_else(|| barre.lignes.iter().position(|l| numero(LIGNES, l.application) == cible).map(Zone::Ligne))
+    barre.places.iter().position(|p| numero(PLACES, p.application) == cible).map(Zone::Place).or_else(|| {
+        barre.lignes.iter().position(|l| numero(LIGNES, l.quoi.numero()) == cible).map(Zone::Ligne)
+    })
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -265,7 +265,10 @@ mod essais {
         assert_eq!(a.focus, CHAMP);
         assert_eq!(trouver(&a, FRAPPE).value(), Some("ré"));
         assert_eq!(trouver(&a, FRAPPE).character_lengths(), &[1, 2]);
-        assert_eq!(trouver(&a, ANNONCE).label(), Some("Un résultat, Réglages"));
+        assert!(trouver(&a, ANNONCE).label().is_some_and(|l| l.contains("Réglages")));
         assert_eq!(zone(&b, arbre(&b, "14:02", true).focus), Some(Zone::Ligne(0)));
+        b.requete.clear();
+        b.taper("2+3");
+        assert_eq!(trouver(&arbre(&b, "14:02", false), ANNONCE).label(), Some("Un résultat, = 5"));
     }
 }

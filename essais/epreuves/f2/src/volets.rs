@@ -13,6 +13,7 @@ use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
 use crate::textes::TEXTES;
 use crate::tiroir::{Cadre, MARGE};
+use crate::trouve::Trouve;
 
 /// Gauche, haut, largeur, hauteur, prêts à peindre.
 type Place = (f32, f32, f32, f32);
@@ -38,6 +39,36 @@ impl Bureau {
 
     fn cadre_de(&self, zone: Zone) -> Option<Cadre> {
         self.barre.tiroir.disposition(self.barre.mode).into_iter().find(|(z, _)| *z == zone).map(|(_, c)| c)
+    }
+
+    /// Entrée sur un résultat. Rien d'irréversible ne part d'ici : « éteindre » ouvre le choix (REC-008).
+    pub fn faire(&mut self, quoi: Trouve) -> Task<Message> {
+        match quoi {
+            Trouve::Application(i) => {
+                self.barre.refermer();
+                return Task::batch([self.accorder(), self.toucher_ou_ouvrir(i)]);
+            }
+            Trouve::Calcul => {
+                let resultat = self.barre.resultat.clone().unwrap_or_default();
+                self.barre.requete.clear();
+                self.barre.taper(&resultat);
+            }
+            Trouve::Curseur(quoi, Some(valeur)) => {
+                self.barre.refermer();
+                self.regler(quoi, valeur);
+            }
+            Trouve::Curseur(_, None) => self.barre.aller(Mode::Reglages),
+            Trouve::Bascule(quoi) => {
+                self.barre.aller(Mode::Reglages);
+                self.commander(Ordre::Basculer(quoi));
+            }
+            Trouve::Volet(mode) => self.barre.aller(mode),
+            Trouve::Verrou => {
+                self.barre.refermer();
+                self.commander(Ordre::Finir(Fin::Verrou));
+            }
+        }
+        self.accorder()
     }
 
     pub fn toucher_volet(&mut self, zone: Zone) -> Task<Message> {
@@ -125,6 +156,7 @@ fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
         Zone::Bascule(Bascule::Nuit) => icone!("nuit"),
         Zone::Bascule(Bascule::Energie) => icone!("batterie"),
         Zone::Bascule(Bascule::Calme) => icone!("pause"),
+        Zone::Heure => icone!("calendrier"),
         Zone::TousLesReglages => icone!("reglages"),
         Zone::Fin(Fin::Verrou) => icone!("verrou"),
         Zone::Fin(Fin::Veille) => icone!("veille"),
@@ -132,6 +164,21 @@ fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
         Zone::Arret | Zone::Fin(Fin::Eteindre) => icone!("eteindre"),
         _ => None,
     }
+}
+
+/// Le dessin d'un résultat qui n'est pas une application.
+pub fn glyphe(cadre: &mut Frame, quoi: Trouve, milieu: Point, couleur: cosmic::iced::Color) {
+    let zone = match quoi {
+        Trouve::Curseur(quoi, _) => Zone::Curseur(quoi),
+        Trouve::Bascule(quoi) => Zone::Bascule(quoi),
+        Trouve::Verrou => Zone::Fin(Fin::Verrou),
+        Trouve::Volet(Mode::Arret) => Zone::Arret,
+        Trouve::Volet(Mode::Agenda) => Zone::Heure,
+        Trouve::Volet(_) => Zone::TousLesReglages,
+        Trouve::Calcul | Trouve::Application(_) => return centre(cadre, "=", milieu, Style::Titre, couleur),
+    };
+    let ou = Rectangle::new(Point::new(milieu.x - 10.0, milieu.y - 10.0), Size::new(20.0, 20.0));
+    poser(cadre, dessin(zone, true), ou, couleur);
 }
 
 fn poser(cadre: &mut Frame, quoi: Option<&'static [u8]>, ou: Rectangle, couleur: cosmic::iced::Color) {

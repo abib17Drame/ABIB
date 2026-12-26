@@ -6,6 +6,7 @@
 mod acces;
 mod affichage;
 mod barre;
+mod calcul;
 mod clavier;
 mod dessin;
 mod etats;
@@ -14,6 +15,7 @@ mod signal;
 mod systeme;
 mod textes;
 mod tiroir;
+mod trouve;
 mod volets;
 
 use std::os::unix::process::CommandExt;

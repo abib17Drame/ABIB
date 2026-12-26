@@ -196,13 +196,14 @@ impl Bureau {
     }
 
     fn agir(&mut self) -> Task<Message> {
-        let choisie = self.barre.choisie();
+        if let Some(quoi) = self.barre.choisie() {
+            return self.faire(quoi);
+        }
         self.barre.refermer();
-        let suite = self.accorder();
-        Task::batch([suite, choisie.map_or_else(Task::none, |i| self.toucher_ou_ouvrir(i))])
+        self.accorder()
     }
 
-    fn toucher_ou_ouvrir(&self, i: usize) -> Task<Message> {
+    pub fn toucher_ou_ouvrir(&self, i: usize) -> Task<Message> {
         match self.fenetres.iter().find(|f| self.trouver(&f.application) == Some(i)).zip(self.gestes.as_ref())
         {
             Some((fenetre, gestes)) => {

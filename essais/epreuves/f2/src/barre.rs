@@ -6,7 +6,9 @@ use abib_jetons::{MARGE_BARRE, Ressort};
 use abib_mouvement::{Coulee, Mobile, Mouvements, cascade};
 
 use crate::systeme::{Bascule, Curseur, Fin};
+use crate::textes::TEXTES;
 use crate::tiroir::Tiroir;
+use crate::trouve::{self, Trouve};
 
 /// Avant que le compositeur ait dit la largeur de l'écran.
 pub const LARGEUR_PREVUE: f64 = 1366.0;
@@ -74,7 +76,7 @@ pub struct Place {
 
 #[derive(Debug)]
 pub struct Ligne {
-    pub application: usize,
+    pub quoi: Trouve,
     pub y: Mobile,
     retard: Duration,
 }
@@ -85,6 +87,8 @@ pub struct Barre {
     pub lignes: Vec<Ligne>,
     pub mode: Mode,
     pub requete: String,
+    /// Le résultat du calcul tapé, s'il y en a un.
+    pub resultat: Option<String>,
     pub choix: usize,
     pub active: Option<usize>,
     pub largeur: Mobile,
@@ -149,6 +153,7 @@ impl Barre {
             lignes: Vec::new(),
             mode: Mode::Applications,
             requete: String::new(),
+            resultat: None,
             choix: 0,
             active: None,
             largeur: Mobile::pose(0.0, Ressort::Vif),
@@ -272,8 +277,9 @@ impl Barre {
 
     pub fn chercher(&mut self) {
         let mots: Vec<String> = plier(&self.requete).split_whitespace().map(String::from).collect();
-        let mut trouves: Vec<(u8, usize)> = if mots.is_empty() {
-            self.places.iter().map(|p| (1, p.application)).take(LIGNES).collect()
+        self.resultat = crate::calcul::calculer(&self.requete, TEXTES.virgule);
+        let mut trouves: Vec<(u8, Trouve)> = if mots.is_empty() {
+            self.places.iter().map(|p| (1, Trouve::Application(p.application))).take(LIGNES).collect()
         } else {
             let note = |a: &Application| {
                 let nom = plier(&a.nom);
@@ -288,23 +294,33 @@ impl Barre {
                     u8::from(mots.iter().all(|m| debute(&nom, m) || debute(&a.cherche, m)))
                 }
             };
-            self.applications.iter().enumerate().map(|(i, a)| (note(a), i)).filter(|(n, _)| *n > 0).collect()
+            let applications = self
+                .applications
+                .iter()
+                .enumerate()
+                .map(|(i, a)| (note(a), Trouve::Application(i)))
+                .filter(|(n, _)| *n > 0);
+            let calcul = self.resultat.iter().map(|_| (4, Trouve::Calcul));
+            calcul.chain(applications).chain(trouve::reglages(&plier(&self.requete), &self.tiroir)).collect()
         };
         // Tri stable : à note égale, l'ordre de la Barre ou de l'alphabet reste.
         trouves.sort_by_key(|(note, _)| std::cmp::Reverse(*note));
         trouves.truncate(LIGNES);
         let nombre = trouves.len();
         let mut anciennes = std::mem::take(&mut self.lignes);
-        for (rang, (_, application)) in trouves.into_iter().enumerate() {
+        for (rang, (_, quoi)) in trouves.into_iter().enumerate() {
             // Le meilleur résultat est contre le champ, donc en bas.
             let y = f64::from(u8::try_from(nombre - 1 - rang).unwrap_or(0)) * LIGNE;
-            let connue =
-                anciennes.iter().position(|l| l.application == application).map(|i| anciennes.swap_remove(i));
+            let connue = anciennes
+                .iter()
+                .position(|l| l.quoi.numero() == quoi.numero())
+                .map(|i| anciennes.swap_remove(i));
             let mut ligne = connue.unwrap_or(Ligne {
-                application,
+                quoi,
                 y: Mobile::pose(y + 46.0, Ressort::Vif),
                 retard: cascade(rang),
             });
+            ligne.quoi = quoi;
             ligne.y.viser(y, self.mouvements);
             self.lignes.push(ligne);
         }
@@ -330,8 +346,16 @@ impl Barre {
         self.montrer_choix();
     }
 
-    pub fn choisie(&self) -> Option<usize> {
-        self.lignes.get(self.choix).map(|l| l.application)
+    pub fn choisie(&self) -> Option<Trouve> {
+        self.lignes.get(self.choix).map(|l| l.quoi)
+    }
+
+    pub fn nom(&self, quoi: Trouve) -> String {
+        match quoi {
+            Trouve::Application(i) => self.applications[i].nom.clone(),
+            Trouve::Calcul => format!("= {}", self.resultat.as_deref().unwrap_or_default()),
+            autre => trouve::nom(autre, &self.tiroir),
+        }
     }
 
     /// Les fenêtres ouvertes, dites par le compositeur.
@@ -486,10 +510,10 @@ mod essais {
         let mut b = barre();
         b.basculer();
         b.taper("edit");
-        assert_eq!(b.choisie(), Some(1));
+        assert_eq!(b.choisie(), Some(Trouve::Application(1)));
         b.requete.clear();
         b.taper("panneau");
-        assert_eq!(b.choisie(), Some(2));
+        assert_eq!(b.choisie(), Some(Trouve::Application(2)));
         b.requete.clear();
         b.taper("e");
         let bas = b.lignes.iter().map(|l| l.y.cible()).fold(0.0, f64::max);

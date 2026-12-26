@@ -13,6 +13,7 @@ use cosmic::iced::{Color, Font, Point, Rectangle, Size, Vector, mouse};
 use crate::affichage::Message;
 use crate::barre::{Barre, CHAMP, ETATS, LIGNE, Mode, TUILE, Zone};
 use crate::etats::{Etats, Reseau};
+use crate::trouve::Trouve;
 
 const POLICES: [&[u8]; 4] = [
     include_bytes!("../polices/MonaSans-Regular.ttf"),
@@ -288,15 +289,20 @@ impl Peinture<'_> {
             }
             let arrivee = 1.0 - px((ligne.y.valeur() - ligne.y.cible()).abs() / 46.0).min(1.0);
             let o = opacite * arrivee;
-            self.icone(cadre, ligne.application, Point::new(46.0, y), px(TUILE), o);
-            let encre = if i == self.barre.choix { p.sur_ici } else { p.barre_texte };
-            ecrit(
-                cadre,
-                &self.barre.applications[ligne.application].nom,
-                Point::new(82.0, y),
-                Style::Texte,
-                teinte(encre, o),
-            );
+            let choisie = i == self.barre.choix;
+            let encre = if choisie { p.sur_ici } else { p.barre_texte };
+            if let Trouve::Application(a) = ligne.quoi {
+                self.icone(cadre, a, Point::new(46.0, y), px(TUILE), o);
+            } else {
+                let cote = px(TUILE);
+                let fond = if choisie { teinte(p.barre, o) } else { teinte(p.barre_texte, 0.12 * o) };
+                cadre.fill(&arrondi(46.0 - cote / 2.0, y - cote / 2.0, cote, cote, 13.0), fond);
+                crate::volets::glyphe(cadre, ligne.quoi, Point::new(46.0, y), teinte(p.barre_texte, o));
+            }
+            let nature = crate::trouve::nature(ligne.quoi, &self.barre.tiroir);
+            let droite = l - 28.0 - px(mesurer(&nature, Style::Note));
+            ecrit(cadre, &nature, Point::new(droite, y), Style::Note, teinte(encre, 0.7 * o));
+            ecrit(cadre, &self.barre.nom(ligne.quoi), Point::new(82.0, y), Style::Texte, teinte(encre, o));
         }
         let y = champ + 36.0;
         let trait_ = canvas::Stroke::default()
