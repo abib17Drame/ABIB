@@ -185,7 +185,7 @@ hashbrown 0.12.3 Amanieu
 hashbrown 0.15.5 rust-lang-owner
 hashbrown 0.16.1 rust-lang-owner
 hashbrown 0.17.2 github:rust-lang/hashbrown
-hashlink 0.12.3 djc  # à relire, avant : kyren
+hashlink 0.12.3 djc
 heck 0.4.1 jplatte
 hermit-abi 0.5.3 mkroening
 hex 0.4.3 KokaKiwi
