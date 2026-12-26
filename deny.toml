@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Ce qui a le droit d'entrer dans ABIB (PUB-009, ADR-059). Lancé par outils/dependances.py sur les deux ateliers.
+[graph]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[advisories]
+yanked = "deny"
+unmaintained = "workspace"
+ignore = [
+    # chrono n'est plus suivi, sans faille ouverte. ADR-020 prévoit jiff : à faire avant la version stable.
+    { id = "RUSTSEC-2026-0543", reason = "aucune faille connue, remplacement prévu par ADR-020" },
+]
+
+[licenses]
+confidence-threshold = 0.9
+# Les services n'emploient pas tout ce que la Barre emploie.
+unused-allowed-license = "allow"
+# Toutes compatibles avec la GPL-3.0-or-later d'ABIB.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+# Ces crates n'écrivent pas leur licence dans Cargo.toml. Lue à la racine de leur dépôt le 26 décembre 2026.
+clarify = [
+    { crate = "apply", expression = "Unlicense", license-files = [] },
+    { crate = "cosmic-config", expression = "MPL-2.0", license-files = [] },
+    { crate = "cosmic-config-derive", expression = "MPL-2.0", license-files = [] },
+    { crate = "cosmic-launch", expression = "MPL-2.0", license-files = [] },
+    { crate = "cosmic-theme", expression = "MPL-2.0", license-files = [] },
+    { crate = "libcosmic", expression = "MPL-2.0", license-files = [] },
+    { crate = "cosmic-settings-config", expression = "GPL-3.0-only", license-files = [] },
+    { crate = "dnd", expression = "MIT", license-files = [] },
+    { crate = "mime@0.1.0", expression = "MIT", license-files = [] },
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# COSMIC compile ses propres versions de ces bibliothèques. Chaque révision est figée par Cargo.lock.
+unused-allowed-source = "allow"
+allow-git = [
+    "https://github.com/iced-rs/cryoglyph.git",
+    "https://github.com/jackpot51/rust-atomicwrites",
+    "https://github.com/wash2/accesskit",
+]
+
+[sources.allow-org]
+github = ["pop-os"]

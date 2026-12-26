@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# VUL-002 : chaque jour, l'inventaire de l'image contre les avis de Fedora, et nos crates contre RustSec.
+# Un échec arrive par courrier à la personne qui suit le dépôt : c'est le but. GitHub ne lance un horaire que depuis la branche par défaut.
+name: vulnerabilites
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * *"
+  push:
+    paths: [outils/vulnerabilites.py, .github/workflows/vulnerabilites.yml]
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: vulnerabilites
+  cancel-in-progress: false
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: echo "$JETON" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env: {JETON: "${{ github.token }}"}
+      # « shell: bash » ajoute pipefail : sans lui, tee cacherait l'échec.
+      - shell: bash
+        run: python3 outils/vulnerabilites.py | tee -a "$GITHUB_STEP_SUMMARY"
+  crates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: cargo-deny-0.22.3
+      - run: |
+          test -x ~/.cargo/bin/cargo-deny || cargo install --locked cargo-deny@0.22.3
+          python3 outils/dependances.py

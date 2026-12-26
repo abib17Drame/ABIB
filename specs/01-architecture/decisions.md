@@ -509,3 +509,17 @@ Chaque application montre son propre aperçu, ou aucun. Les zones que l'impriman
 **Limite dite.** Une application qui imprime elle-même garde son aperçu. Le rendu final appartient à l'imprimante : la correspondance se vérifie sur du papier.
 
 **On change d'avis si** Fedora livre ces applications d'impression.
+
+## ADR-059 : ce qui entre est contrôlé, ce qui sort est signé et daté
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+**Ce qui entre (PUB-009).** `cargo-deny` juge chaque construction : failles connues, licences permises, crates retirées, sources permises. C'est l'outil courant de l'écosystème, sous licence MIT ou Apache-2.0. Il ne part pas dans l'image. Il ne dit rien d'un changement de main : `image/verrous/editeurs.txt` note donc qui a publié chaque version. Un éditeur nouveau pour une crate connue arrête la construction tant qu'une personne n'a pas regardé.
+
+**L'image (VUL-002).** Chaque jour, l'inventaire de la dernière version est comparé aux avis de sécurité de Fedora. Une faille critique ou élevée fait échouer l'exécution, et GitHub écrit à la personne qui suit le dépôt.
+
+**Écarté.** `cargo-vet`, qui demande de relire six cents crates à la main : trop pour une petite équipe. OSV pour l'image : sa liste d'écosystèmes, lue ce jour, ne contient pas Fedora.
+
+**Limite dite.** Un avis de Fedora naît avec son correctif. Une faille connue mais pas encore corrigée par Fedora ne se voit pas ici. Les applications Flatpak et la clé d'installation ne sont pas dans cette comparaison. Le premier verrou des éditeurs accepte tout le monde : il sert de point de départ, pas de preuve.
+
+**Trouvé au premier passage.** SQLite 3.50 inclus dans le Fil et le Témoin avait une faille ouverte (CVE-2026-119375) : `rusqlite` passe en 0.41. Cette montée amène `hashlink` 0.12, publiée par un autre éditeur que la 0.10 : la marque est posée et attend le fondateur. `chrono` n'est plus suivi, sans faille connue : ADR-020 prévoyait `jiff`, le remplacement est à faire avant la version stable.
