@@ -675,6 +675,18 @@ valeur-erreur-maj-signature = signature refusée
 # Valeur lue, dans une phrase. 15.
 valeur-erreur-maj-place = place insuffisante
 
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-confiance = signature inconnue
+
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-perimee = liste expirée
+
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-ecart = version inattendue
+
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-retenue = sans nouvelles
+
 # Valeur lue, dans une phrase. 15.
 valeur-erreur-maj-reseau = réseau absent
 

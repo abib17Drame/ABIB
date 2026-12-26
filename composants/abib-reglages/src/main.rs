@@ -10,6 +10,7 @@
 //!     abib-reglages mettre-a-jour-applications  le passage quotidien, sans fenêtre
 //!     abib-reglages copier FICHIERS  copie, relit, et reprend après un arrêt
 //!     abib-reglages imprimer FICHIER  l'aperçu d'un PDF ou d'une image, puis l'impression
+//!     abib-reglages examiner-versions  dit une fois par semaine que des mises à jour sont retenues
 //!     abib-reglages miniature COTE FICHIER IMAGE  pour Fichiers, dans le même bac
 //!     abib-reglages miniatures [DOSSIER]  celles des images reçues, avant que le dossier s'ouvre
 //!     abib-reglages decoder     un aperçu, dans son bac : une image entre, des points sortent
@@ -114,6 +115,10 @@ fn main() -> abib_widgets::Resultat {
         }
         Some("examiner-materiel") => {
             materiel::examiner();
+            Ok(())
+        }
+        Some("examiner-versions") => {
+            services::dire_retenue();
             Ok(())
         }
         Some("examiner-disque") => {

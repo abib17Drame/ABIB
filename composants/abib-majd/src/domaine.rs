@@ -18,6 +18,8 @@ pub(crate) struct Version {
 /// Ce que bootc dit de la machine.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Machine {
+    /// Ce que la machine suit : `stable`, `pionnier` ou `essai`.
+    pub(crate) canal: String,
     pub(crate) courante: Version,
     pub(crate) prete: Option<Version>,
     pub(crate) precedente: Option<Version>,
@@ -100,6 +102,12 @@ impl Memoire {
     }
 }
 
+/// « 2027.02.9 » vient avant « 2027.02.10 ». Un nom qui n'a pas cette forme ne se compare pas.
+pub(crate) fn plus_ancienne(a: &str, b: &str) -> bool {
+    let nombres = |n: &str| n.split('.').map(|m| m.parse::<u32>().ok()).collect::<Option<Vec<_>>>();
+    nombres(a).zip(nombres(b)).is_some_and(|(a, b)| a < b)
+}
+
 fn version(entree: &Value) -> Option<Version> {
     let image = entree.get("image").filter(|i| !i.is_null())?;
     let texte = |cle: &str| image.get(cle).and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -114,7 +122,9 @@ pub(crate) fn lire_statut(texte: &str) -> Option<Machine> {
     let cours = place("booted")?;
     let cache = cours.get("cachedUpdate").filter(|c| !c.is_null());
     let texte = |c: &Value, cle: &str| c.get(cle).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let suivi = cours.pointer("/image/image/image").and_then(Value::as_str).unwrap_or_default();
     Some(Machine {
+        canal: suivi.rsplit_once(':').map(|(_, c)| c.to_owned()).unwrap_or_default(),
         courante: version(cours)?,
         prete: place("staged").and_then(version),
         precedente: place("rollback").and_then(version),
@@ -169,6 +179,7 @@ mod essais {
 
     fn machine(courante: &str, prete: Option<&str>, precedente: Option<&str>) -> Machine {
         Machine {
+            canal: "stable".into(),
             courante: v(courante),
             prete: prete.map(v),
             precedente: precedente.map(v),
@@ -212,11 +223,11 @@ mod essais {
     #[test]
     fn le_statut_de_bootc_se_lit() {
         let texte = r#"{"apiVersion":"org.containers.bootc/v1","status":{"staged":null,"rollbackQueued":false,
-          "booted":{"image":{"version":"2027.06.1","imageDigest":"sha256:a"},"cachedUpdate":{"version":"2027.06.2","imageDigest":"sha256:b"}},
+          "booted":{"image":{"image":{"image":"ghcr.io/x/abib:stable","transport":"registry"},"version":"2027.06.1","imageDigest":"sha256:a"},"cachedUpdate":{"version":"2027.06.2","imageDigest":"sha256:b"}},
           "rollback":{"image":{"version":"2027.05.9","imageDigest":"sha256:z"},"cachedUpdate":null}}}"#;
         let m = lire_statut(texte).unwrap();
         assert_eq!((m.courante.nom.as_str(), m.precedente.unwrap().nom.as_str()), ("2027.06.1", "2027.05.9"));
-        assert_eq!(m.proposee.unwrap().empreinte, "sha256:b");
+        assert_eq!((m.proposee.unwrap().empreinte.as_str(), m.canal.as_str()), ("sha256:b", "stable"));
         assert!(lire_statut("{}").is_none() && lire_statut("pas du json").is_none());
     }
 

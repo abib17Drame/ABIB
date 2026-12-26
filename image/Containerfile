@@ -14,5 +14,5 @@ COPY design/icones/ /etapes/icones/
 RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /run/rpms/*.rpm /run/identite/*.rpm \
  && install -m 0755 -t /usr/libexec /run/composants/* && python3 /etapes/applications.py && python3 /etapes/session.py && bash /etapes/selinux.sh && bash /etapes/finir.sh && bash /etapes/var.sh && rm -r /etapes
 # Les outils de l'amont appelés par leur chemin. Un absent se découvre ici, pas chez quelqu'un.
-RUN cd /usr/bin && test -x bwrap && test -x curl && test -x pdftotext && test -x pdftoppm && test -x pdfinfo && test -x lp && test -x gio && test -x systemd-run
+RUN cd /usr/bin && test -x bwrap && test -x curl && test -x pdftotext && test -x pdftoppm && test -x pdfinfo && test -x lp && test -x gio && test -x openssl && test -x ostree && test -x nmcli && test -x systemd-run
 RUN bootc container lint
