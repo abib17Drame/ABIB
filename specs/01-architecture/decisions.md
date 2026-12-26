@@ -459,3 +459,17 @@ AFF-007 demande une lumière chaude. `cosmic-comp` 1.12, lu dans son code, ne sa
 **On change d'avis si** l'amont ajoute un réglage de température. L'échéance est déjà là, il suffira d'un réglage de plus dans `abib-machine`.
 
 **Écran noir (AFF-009).** `Super+Ctrl+Maj+B` interroge de nouveau les prises. Une seconde pression en moins de 30 s pose une définition courante. Le même secours part seul quand le compositeur n'a plus aucun écran allumé. La détection demande les droits de l'administrateur : une unité système ne fait que cela, et polkit la permet à la personne assise devant.
+
+## ADR-056 : qui ouvre quoi ne change pas tout seul
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+Quand personne n'a choisi, le système donne un fichier à la première application dans l'alphabet. Une application installée ou mise à jour ce matin peut donc prendre la place de celle d'hier. APP-005 l'interdit.
+
+**Choix.** ABIB note qui ouvre chaque type de fichier dans `~/.local/state/abib/partage`, un dossier que la session met en tête de `XDG_DATA_DIRS`. Les choix de la personne vivent dans `~/.config` et passent devant. Une nouvelle application ne reçoit que les types que rien n'ouvrait. Les applications d'origine ont leur liste, `applications-par-defaut` : l'ordre d'installation ne donne pas les PDF à LibreOffice.
+
+**Un fichier que rien n'ouvre** arrive à une entrée d'ABIB, qui propose deux ou trois applications libres (APP-007). Rien ne s'installe d'ici : la boutique montre d'abord ce que l'application demande. Dès qu'une vraie application sait ouvrir le fichier, l'entrée s'efface.
+
+**Écarté.** Écrire dans `~/.config/mimeapps.list` : on ne saurait plus ce que la personne a choisi. `~/.local/share/applications/mimeapps.list` : Fichiers de COSMIC 1.12 ne le lit pas.
+
+**Coût accepté.** Un type ajouté par une application mais absent de notre liste retombe sur le comportement du système.

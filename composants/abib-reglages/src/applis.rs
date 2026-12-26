@@ -7,6 +7,7 @@ use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Dire, Geste, Page, Suite};
 
 use crate::flatpak::{self, Application, Ouverte};
+use crate::ouvrir;
 use crate::reglages::Message;
 use crate::windows::{self, Windows};
 
@@ -73,6 +74,8 @@ pub(crate) struct Applis {
     fiche: Option<String>,
     /// Un fichier fait pour un autre système.
     etranger: Option<PathBuf>,
+    /// Un fichier que rien n'ouvre : son nom, et ce qu'il est.
+    sans_app: Option<(String, Option<&'static ouvrir::Genre>)>,
     windows: Windows,
     demande: Demande,
     attend: bool,
@@ -110,11 +113,16 @@ fn travailler(voix: &Dire<Message>, faire: impl FnOnce() -> Reponse + Send + 'st
 }
 
 impl Applis {
-    pub(crate) fn nouvelles(etranger: Option<&str>) -> Self {
+    pub(crate) fn nouvelles(etranger: Option<&str>, sans_app: Option<&str>) -> Self {
         let anglais = abib_textes::Langue::du_systeme() == abib_textes::Langue::Anglais;
         Self {
             noms: crate::machine::applications(anglais),
             etranger: etranger.and_then(|c| std::path::absolute(c).ok()),
+            sans_app: sans_app.map(|c| {
+                let chemin = std::path::absolute(c).unwrap_or_else(|_| PathBuf::from(c));
+                let nom = chemin.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                (nom, ouvrir::type_de(&chemin).and_then(|t| ouvrir::genre(&t)))
+            }),
             ..Self::default()
         }
     }
@@ -126,12 +134,15 @@ impl Applis {
     }
 
     pub(crate) fn occupe(&self) -> bool {
-        self.fiche.is_some() || self.etranger.is_some() || self.windows.occupe()
+        self.fiche.is_some() || self.etranger.is_some() || self.sans_app.is_some() || self.windows.occupe()
     }
 
     pub(crate) fn lieu(&self) -> usize {
         if self.windows.occupe() {
             return 5;
+        }
+        if self.sans_app.is_some() {
+            return 6;
         }
         match (&self.etranger, &self.fiche, self.demande) {
             (Some(_), ..) => 1,
@@ -210,6 +221,9 @@ impl Applis {
                 return page.dans(Quoi::Windows, |p| self.windows.fichier(p, &nom, equivalent(&nom)));
             }
             return page_etrangere(page, &nom);
+        }
+        if let Some((nom, genre)) = &self.sans_app {
+            return page_sans_app(page, nom, *genre);
         }
         let Some(id) = &self.fiche else { return };
         let t = textes();
@@ -314,6 +328,7 @@ impl Applis {
             }
             (Quoi::Retour, _) => {
                 self.etranger = None;
+                self.sans_app = None;
                 self.demande = Demande::Rien;
                 if let Some(id) = self.fiche.take() {
                     return Suite::Tenir(Quoi::Fiche(id));
@@ -432,6 +447,28 @@ fn acces(page: &mut Page<Quoi>, a: &Application) {
 /// AFF-006 : une application qui ne connaît que X11 se fait agrandir par le bureau.
 fn floue(a: &Application) -> bool {
     a.acces.contains("sockets=x11") && !a.acces.contains("sockets=wayland")
+}
+
+/// APP-007 : des choix libres, jamais un seul imposé, et rien ne s'installe d'ici.
+fn page_sans_app(page: &mut Page<Quoi>, nom: &str, genre: Option<&ouvrir::Genre>) {
+    page.tete(&dire("sans-app-titre"), nom);
+    match genre {
+        Some(genre) => {
+            page.texte(&textes().dire("sans-app-dit", &[("genre", dire(genre.cle).into())]));
+            for (app, id) in genre.choix {
+                page.rangee(
+                    app,
+                    &dire("libre"),
+                    &dire("voir-boutique"),
+                    false,
+                    Some(Quoi::Boutique((*id).into())),
+                );
+            }
+            page.note(&dire("sans-app-apres"));
+        }
+        None => page.texte(&dire("sans-app-inconnu")),
+    }
+    page.boutons([(dire("vers-applications"), Bouton::Lien, Quoi::Retour)]);
 }
 
 fn page_etrangere(page: &mut Page<Quoi>, nom: &str) {

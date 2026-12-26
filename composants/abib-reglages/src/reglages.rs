@@ -643,7 +643,7 @@ impl Reglages {
             self.bluetooth = Bluetooth::suivre(&self.voix);
         }
         if ici == Rubrique::Applications {
-            self.applis = Applis::nouvelles(None);
+            self.applis = Applis::nouvelles(None, None);
             Applis::lire(&self.voix);
         }
         if ici == Rubrique::Aide {
@@ -875,7 +875,11 @@ impl Fenetre for Reglages {
         // `etranger FICHIER` : un paquet fait pour un autre système.
         let etranger =
             std::env::args().nth(2).filter(|_| std::env::args().nth(1).as_deref() == Some("etranger"));
-        let defaut = if etranger.is_some() { Rubrique::Applications } else { Rubrique::Reseau };
+        // `ouvrir FICHIER` : aucune application ne le connaît.
+        let sans_app =
+            std::env::args().nth(2).filter(|_| std::env::args().nth(1).as_deref() == Some("ouvrir"));
+        let defaut =
+            if etranger.is_some() || sans_app.is_some() { Rubrique::Applications } else { Rubrique::Reseau };
         let ici = demandee.unwrap_or(defaut);
         if ici == Rubrique::Reseau {
             Connexions::lire(&dire);
@@ -914,7 +918,7 @@ impl Fenetre for Reglages {
         let bluetooth = if ici == Rubrique::Reseau { Bluetooth::suivre(&dire) } else { Bluetooth::default() };
         let applis = if ici == Rubrique::Applications {
             Applis::lire(&dire);
-            Applis::nouvelles(etranger.as_deref())
+            Applis::nouvelles(etranger.as_deref(), sans_app.as_deref())
         } else {
             Applis::default()
         };

@@ -5,6 +5,8 @@
 //!     abib-reglages versions    ouvre celle-là
 //!     abib-reglages aide lenteur  cherche la cause d'une panne
 //!     abib-reglages etranger FICHIER  dit ce qu'est un paquet fait pour un autre système
+//!     abib-reglages ouvrir FICHIER  propose de quoi l'ouvrir, quand rien ne l'ouvre
+//!     abib-reglages garder-par-defaut  note qui ouvre quoi, sans fenêtre
 //!     abib-reglages mettre-a-jour-applications  le passage quotidien, sans fenêtre
 //!     abib-reglages accueil     le premier démarrage
 //!     abib-reglages installer   l'installateur, sur la clé
@@ -37,6 +39,7 @@ mod materiel;
 mod micrologiciels;
 mod numeriser;
 mod ouvrier;
+mod ouvrir;
 mod reglages;
 mod reprise;
 mod ron;
@@ -57,6 +60,11 @@ fn main() -> abib_widgets::Resultat {
             applis::passer();
             Ok(())
         }
+        Some("garder-par-defaut") => {
+            ouvrir::garder();
+            Ok(())
+        }
+        Some("ouvrir") if std::env::args_os().nth(2).is_some_and(|f| ouvrir::donner(f.as_ref())) => Ok(()),
         Some("verifier-imprimante") => {
             impression::verifier();
             Ok(())
