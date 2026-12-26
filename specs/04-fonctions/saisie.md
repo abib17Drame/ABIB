@@ -1,6 +1,6 @@
 # SAI : claviers et saisie
 
-Statut : Proposée · Lot 1 pour les agencements, lot 2 pour la carte · Dépend de : [Langues](../03-design/langues.md)
+Statut : Validée · Lot 1 pour les agencements, lot 2 pour la carte · Dépend de : [Langues](../03-design/langues.md)
 
 ## But
 Taper juste, du premier écran au dernier, avec les touches gravées sur le clavier.

@@ -1,6 +1,6 @@
 # Feuille de route
 
-Statut : Proposée. Pas de dates : elles dépendront du rythme constaté au lot 0. Un lot se termine quand sa preuve existe.
+Statut : Validée. Pas de dates : elles dépendront du rythme constaté au lot 0. Un lot se termine quand sa preuve existe.
 
 | Lot | Contenu | Preuve de fin |
 |---|---|---|

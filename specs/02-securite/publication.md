@@ -1,6 +1,6 @@
 # Chaîne de publication
 
-Statut : Proposée. Le modèle de clés suit les principes de The Update Framework. Référence de construction : SLSA, niveau 2 visé pour la bêta, niveau 3 pour la version stable.
+Statut : Validée. Le modèle de clés suit les principes de The Update Framework. Référence de construction : SLSA, niveau 2 visé pour la bêta, niveau 3 pour la version stable.
 
 ## Chaîne
 

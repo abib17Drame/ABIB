@@ -1,6 +1,6 @@
 # Contre l'interface générique
 
-Statut : Proposée. À relire avant chaque écran.
+Statut : Validée. À relire avant chaque écran.
 
 ## Le mécanisme à combattre
 

@@ -1,6 +1,6 @@
 # REC : recherche
 
-Statut : Proposée · Lot 2 · Dépend de : [Contrats](../01-architecture/contrats.md)
+Statut : Validée · Lot 2 · Dépend de : [Contrats](../01-architecture/contrats.md)
 
 ## But
 Une touche, quelques lettres, la bonne chose. Applications, fichiers, réglages, fenêtres, calculs, aide.

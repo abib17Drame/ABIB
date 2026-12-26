@@ -1,6 +1,6 @@
 # CPT : comptes, verrouillage, invité
 
-Statut : Proposée · Lot 1 · Dépend de : ADR-012, [Menaces](../02-securite/menaces.md)
+Statut : Validée · Lot 1 · Dépend de : ADR-012, [Menaces](../02-securite/menaces.md)
 
 ## But
 Partager une machine sans partager sa vie.

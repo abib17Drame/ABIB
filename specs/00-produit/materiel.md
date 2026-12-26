@@ -1,6 +1,6 @@
 # Matériel
 
-Statut : Proposée
+Statut : Validée
 
 ## Niveaux
 

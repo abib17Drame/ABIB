@@ -1,6 +1,6 @@
 # ACC : premier démarrage
 
-Statut : Proposée · Lot 1 pour langue, compte et bureau, lot 3 pour les explications en situation · Dépend de : [Comptes](comptes.md), [Langues](../03-design/langues.md)
+Statut : Validée · Lot 1 pour langue, compte et bureau, lot 3 pour les explications en situation · Dépend de : [Comptes](comptes.md), [Langues](../03-design/langues.md)
 
 ## But
 Rendre la machine personnelle en moins de trois minutes, puis se retirer. L'accueil n'est pas une visite commerciale.

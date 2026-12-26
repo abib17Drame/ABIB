@@ -1,6 +1,6 @@
 # IMP : impression et numérisation
 
-Statut : Proposée · Lot 2 · Dépend de : CUPS, `sane-airscan`
+Statut : Validée · Lot 2 · Dépend de : CUPS, `sane-airscan`
 
 ## But
 Imprimer un mémoire la veille du rendu, sans chercher un pilote.

@@ -1,6 +1,6 @@
 # Mouvement et son
 
-Statut : Proposée
+Statut : Validée
 
 ## Mouvement
 

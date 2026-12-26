@@ -1,6 +1,6 @@
 # Isolation et permissions
 
-Statut : Proposée
+Statut : Validée
 
 ## Principe
 

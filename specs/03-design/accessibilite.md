@@ -1,6 +1,6 @@
 # Accessibilité
 
-Statut : Proposée. Cible : WCAG 2.2 niveau AA, adaptée au bureau, plus les exigences ci-dessous.
+Statut : Validée. Cible : WCAG 2.2 niveau AA, adaptée au bureau, plus les exigences ci-dessous.
 
 ## Risque connu
 

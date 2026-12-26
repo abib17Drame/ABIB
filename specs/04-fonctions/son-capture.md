@@ -1,6 +1,6 @@
 # AUD : son, caméra, captures
 
-Statut : Proposée · Lot 2 · Dépend de : PipeWire, WirePlumber, [Témoin](temoin.md)
+Statut : Validée · Lot 2 · Dépend de : PipeWire, WirePlumber, [Témoin](temoin.md)
 
 ## But
 Le son sort au bon endroit. La captation est toujours visible.

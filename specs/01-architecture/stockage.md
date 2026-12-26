@@ -1,6 +1,6 @@
 # Stockage
 
-Statut : Proposée
+Statut : Validée
 
 ## Partitions
 

@@ -1,6 +1,6 @@
 # ASS : assistant
 
-Statut : Proposée · Lot 5 · Dépend de : ADR-009, [Diagnostic](diagnostic.md), [Menaces](../02-securite/menaces.md)
+Statut : Validée · Lot 5 · Dépend de : ADR-009, [Diagnostic](diagnostic.md), [Menaces](../02-securite/menaces.md)
 
 ## But
 Comprendre une demande en langage courant et proposer l'action juste. Tout fonctionne sans lui.

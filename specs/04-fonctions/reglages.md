@@ -1,6 +1,6 @@
 # REG : réglages
 
-Statut : Proposée · Lot 2 · Dépend de : [Composants](../03-design/composants.md), ADR-003
+Statut : Validée · Lot 2 · Dépend de : [Composants](../03-design/composants.md), ADR-003
 
 ## But
 Trouver et comprendre un réglage en moins de 20 secondes.

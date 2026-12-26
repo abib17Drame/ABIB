@@ -1,6 +1,6 @@
 # SEC : secours
 
-Statut : Proposée · Lot 1 · Dépend de : [Mises à jour](mises-a-jour.md), [Chiffrement](../02-securite/demarrage-chiffrement.md)
+Statut : Validée · Lot 1 · Dépend de : [Mises à jour](mises-a-jour.md), [Chiffrement](../02-securite/demarrage-chiffrement.md)
 
 ## But
 Quand rien ne démarre, offrir une issue à une personne seule et inquiète.

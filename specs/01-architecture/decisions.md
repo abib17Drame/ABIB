@@ -1,6 +1,6 @@
 # Registre des décisions
 
-Une décision se remplace, elle ne s'efface pas. ADR-001 à ADR-012 sont **décidées par délégation** : le 26 décembre 2026, le fondateur a demandé aux IA de prendre les meilleures décisions pour le long terme. Il peut revenir sur chacune. Cette délégation n'autorise pas encore à coder. Les faits sont sourcés dans [Sources](../08-references/sources.md).
+Une décision se remplace, elle ne s'efface pas. ADR-001 à ADR-012 sont **décidées par délégation** : le 26 décembre 2026, le fondateur a demandé aux IA de prendre les meilleures décisions pour le long terme. Il peut revenir sur chacune. Le même jour, il a validé toutes les specs et donné le feu vert pour coder. Les faits sont sourcés dans [Sources](../08-references/sources.md).
 
 ## ADR-001 : base Fedora bootc
 
@@ -76,6 +76,12 @@ Une décision se remplace, elle ne s'efface pas. ADR-001 à ADR-012 sont **déci
 **Choix.** L'interface existe en français et en anglais. Les textes restent dans des fichiers Fluent, donc une langue peut s'ajouter sans toucher au code.
 **Raison.** Décision explicite du fondateur, le 26 décembre 2026. Les premières specs ajoutaient d'autres langues sans qu'il l'ait demandé.
 **On change d'avis si** le fondateur le décide.
+
+## ADR-014 : commits sans mention d'outil
+
+**Choix.** Un commit porte le nom du fondateur et aucune ligne d'attribution à une IA. L'assistance de l'IA est écrite dans le README et la méthode.
+**Raison.** Décision explicite du fondateur, le 26 décembre 2026. Celui qui publie est responsable du code, quel que soit l'outil. **Coût accepté.** Un lecteur du seul historique ne voit pas quel commit a été assisté.
+**On change d'avis si** une licence, une loi ou un projet amont demande cette mention commit par commit.
 
 ## Gabarit
 

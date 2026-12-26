@@ -1,6 +1,6 @@
 # Publier une version
 
-Statut : Proposée
+Statut : Validée
 
 ## Numéros
 `2027.06.1` : année, mois, rang. Une version majeure change la base Fedora ou un contrat. Elle est annoncée 30 jours avant.

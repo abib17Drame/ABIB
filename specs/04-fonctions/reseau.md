@@ -1,6 +1,6 @@
 # RES : réseau
 
-Statut : Proposée · Lot 2 · Dépend de : NetworkManager, [Vie privée](../02-securite/vie-privee.md)
+Statut : Validée · Lot 2 · Dépend de : NetworkManager, [Vie privée](../02-securite/vie-privee.md)
 
 ## But
 Se connecter partout, comprendre ce qui bloque.

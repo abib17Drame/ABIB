@@ -1,6 +1,6 @@
 # FIC : fichiers
 
-Statut : Proposée · Lot 2 · Dépend de : [Fil](fil.md), [Stockage](../01-architecture/stockage.md)
+Statut : Validée · Lot 2 · Dépend de : [Fil](fil.md), [Stockage](../01-architecture/stockage.md)
 
 ## But
 Ranger, retrouver, déplacer, sans perdre. La v1 utilise COSMIC Files, complété par le Fil et les jetons ABIB. ABIB n'écrit pas de gestionnaire de fichiers en v1.

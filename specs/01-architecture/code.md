@@ -1,6 +1,6 @@
 # Code
 
-Statut : Proposée
+Statut : Validée
 
 ## Organisation
 
@@ -13,12 +13,13 @@ bibliotheques/
   abib-contrats/  types et clients D-Bus
   abib-textes/    chargement Fluent, formats de nombres et de dates
 contrats/         XML D-Bus, schémas
-textes/           fr/  wo/  en/
+textes/           fr/  en/
 essais/
   acceptation/    scénarios des specs, protégés
   images/         captures de référence, protégées
   materiel/       procédures du banc
 outils/           lint, traçabilité, machine virtuelle
+plans/            un plan par tranche, avancement, rapports d'épreuve
 specs/
 ```
 

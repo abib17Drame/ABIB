@@ -1,6 +1,6 @@
 # MIG : venir d'un autre système
 
-Statut : Proposée · Lot 4 · Dépend de : [Fichiers](fichiers.md), [Installation](installation.md)
+Statut : Validée · Lot 4 · Dépend de : [Fichiers](fichiers.md), [Installation](installation.md)
 
 ## But
 Arriver avec ses documents et retrouver ses repères.

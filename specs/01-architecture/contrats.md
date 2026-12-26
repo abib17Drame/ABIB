@@ -1,6 +1,6 @@
 # Contrats
 
-Statut : Proposée
+Statut : Validée
 
 ## Règles
 
@@ -34,7 +34,7 @@ action       reessayer | ouvrir-reglage:<id> | secours | aucune
 technique    texte réservé au rapport
 ```
 
-L'interface traduit la clé selon les règles d'[écriture](../03-design/ecriture.md). Une clé sans texte dans les trois langues fait échouer la construction.
+L'interface traduit la clé selon les règles d'[écriture](../03-design/ecriture.md). Une clé sans texte dans les deux langues fait échouer la construction.
 
 ## Types partagés
 

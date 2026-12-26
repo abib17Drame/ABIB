@@ -1,6 +1,6 @@
 # Harness
 
-Statut : Proposée. Les skills et relecteurs sont déjà dans `.claude/`. Les permissions, hooks et commandes ci-dessous sont à créer au lot 0, après validation, puis à déclencher un par un pour prouver qu'ils marchent.
+Statut : Validée. Les skills et relecteurs sont déjà dans `.claude/`. Les permissions, hooks et commandes ci-dessous sont à créer au lot 0, après validation, puis à déclencher un par un pour prouver qu'ils marchent.
 
 ## Les six briques
 

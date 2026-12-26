@@ -1,6 +1,6 @@
 # BUR : bureau et fenêtres
 
-Statut : Proposée · Lot 2 · Dépend de : [Session](../01-architecture/session.md), [Direction](../03-design/direction.md)
+Statut : Validée · Lot 2 · Dépend de : [Session](../01-architecture/session.md), [Direction](../03-design/direction.md)
 
 ## But
 Savoir où l'on est, passer d'une chose à l'autre, voir l'état de la machine sans la surveiller.

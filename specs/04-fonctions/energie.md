@@ -1,6 +1,6 @@
 # ENE : énergie
 
-Statut : Proposée · Lot 2 · Dépend de : UPower, logind, noyau
+Statut : Validée · Lot 2 · Dépend de : UPower, logind, noyau
 
 ## But
 Fermer le capot sans y penser. Savoir ce qui vide la batterie.

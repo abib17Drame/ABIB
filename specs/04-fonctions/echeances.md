@@ -1,6 +1,6 @@
 # ECH : échéances
 
-Statut : Proposée · Lot 3 · Dépend de : [Contrats](../01-architecture/contrats.md), [Composants](../03-design/composants.md)
+Statut : Validée · Lot 3 · Dépend de : [Contrats](../01-architecture/contrats.md), [Composants](../03-design/composants.md)
 
 ## But
 Changer quelque chose « pour un moment » et ne pas avoir à s'en souvenir. Idée apportée par Codex pendant le [débat](../08-references/debat.md).

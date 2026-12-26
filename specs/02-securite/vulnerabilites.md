@@ -1,6 +1,6 @@
 # Vulnérabilités
 
-Statut : Proposée
+Statut : Validée
 
 ## Délais
 

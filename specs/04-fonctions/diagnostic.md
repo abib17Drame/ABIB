@@ -1,6 +1,6 @@
 # DIA : diagnostic et aide
 
-Statut : Proposée · Lot 4 · Dépend de : [Écriture](../03-design/ecriture.md)
+Statut : Validée · Lot 4 · Dépend de : [Écriture](../03-design/ecriture.md)
 
 ## But
 Répondre à « pourquoi ? » par une mesure, puis proposer une action.

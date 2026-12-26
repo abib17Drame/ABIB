@@ -1,6 +1,6 @@
 # Jetons
 
-Statut : Proposée. Ce fichier est la source. `bibliotheques/abib-jetons` en est généré ou comparé à chaque construction.
+Statut : Validée. Ce fichier est la source. `bibliotheques/abib-jetons` en est généré ou comparé à chaque construction.
 
 ## Couleurs
 

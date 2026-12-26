@@ -1,6 +1,6 @@
 # Vie privée
 
-Statut : Proposée
+Statut : Validée
 
 ## Règle
 

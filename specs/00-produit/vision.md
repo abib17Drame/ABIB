@@ -1,6 +1,6 @@
 # Vision
 
-Statut : Proposée
+Statut : Validée
 
 ## Le constat
 

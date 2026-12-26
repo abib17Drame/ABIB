@@ -1,6 +1,6 @@
 # Interaction
 
-Statut : Proposée
+Statut : Validée
 
 ## Principes
 

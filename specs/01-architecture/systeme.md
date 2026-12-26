@@ -1,6 +1,6 @@
 # Vue système
 
-Statut : Proposée. Décisions associées : [ADR-001 à ADR-012](decisions.md).
+Statut : Validée. Décisions associées : [ADR-001 à ADR-012](decisions.md).
 
 ## Couches
 

@@ -1,6 +1,6 @@
 # FAM : famille
 
-Statut : Proposée · Lot 4 · Dépend de : [Comptes](comptes.md), `malcontent`
+Statut : Validée · Lot 4 · Dépend de : [Comptes](comptes.md), `malcontent`
 
 ## But
 Aider un parent à poser un cadre, avec l'enfant et non dans son dos.

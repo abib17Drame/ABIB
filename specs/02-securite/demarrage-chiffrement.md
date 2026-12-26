@@ -1,6 +1,6 @@
 # Démarrage et chiffrement
 
-Statut : Proposée
+Statut : Validée
 
 ## Ce qui est vérifié, ce qui ne l'est pas
 

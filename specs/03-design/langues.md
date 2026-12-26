@@ -1,6 +1,6 @@
 # Langues
 
-Statut : Proposée
+Statut : Validée
 
 ## Langues livrées
 

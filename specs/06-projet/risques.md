@@ -1,6 +1,6 @@
 # Risques
 
-Statut : Proposée. Relu à la fin de chaque lot.
+Statut : Validée. Relu à la fin de chaque lot.
 
 | Risque | Signe avant-coureur | Réponse |
 |---|---|---|

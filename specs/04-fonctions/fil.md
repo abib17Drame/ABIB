@@ -1,6 +1,6 @@
 # FIL : le Fil
 
-Statut : Proposée · Lot 3 · Dépend de : [Stockage](../01-architecture/stockage.md), [Contrats](../01-architecture/contrats.md)
+Statut : Validée · Lot 3 · Dépend de : [Stockage](../01-architecture/stockage.md), [Contrats](../01-architecture/contrats.md)
 
 ## But
 Revenir en arrière sans avoir rien préparé. `Super+Z` montre l'histoire de ce que l'on a sous les yeux.

@@ -1,6 +1,6 @@
 # APP : applications
 
-Statut : Proposée · Lot 2 · Dépend de : [Isolation](../02-securite/isolation.md), ADR-008
+Statut : Validée · Lot 2 · Dépend de : [Isolation](../02-securite/isolation.md), ADR-008
 
 ## But
 Trouver, comprendre, installer, retirer. La v1 utilise COSMIC Store avec Flathub, sans le modifier. Ce que la boutique ne sait pas faire (accès en plus à une mise à jour, données gardées au retrait, applications abandonnées) vit dans la page « Applications et accès » des Réglages. Les mises à jour d'applications passent par ABIB, qui compare les permissions avant d'appliquer. Ce que COSMIC Store affiche réellement est à relever au lot 0. Si APP-002 n'y est pas tenable, la fiche d'installation devient une page des Réglages.

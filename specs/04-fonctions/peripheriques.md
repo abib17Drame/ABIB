@@ -1,6 +1,6 @@
 # PER : périphériques
 
-Statut : Proposée · Lot 2 · Dépend de : BlueZ, udev, `fwupd`
+Statut : Validée · Lot 2 · Dépend de : BlueZ, udev, `fwupd`
 
 ## But
 Brancher, comprendre, utiliser, retirer sans dommage.

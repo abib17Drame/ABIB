@@ -1,6 +1,6 @@
 # MAJ : mises à jour et retour arrière
 
-Statut : Proposée · Lot 1 · Dépend de : [Image](../01-architecture/image.md), [Publication](../02-securite/publication.md)
+Statut : Validée · Lot 1 · Dépend de : [Image](../01-architecture/image.md), [Publication](../02-securite/publication.md)
 
 ## But
 Changer de version sans peur. C'est la première promesse d'ABIB et la première chose construite.

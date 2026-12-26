@@ -1,6 +1,6 @@
 # Gouvernance
 
-Statut : Proposée
+Statut : Validée
 
 ## Rôles
 

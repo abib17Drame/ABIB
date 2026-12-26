@@ -1,6 +1,6 @@
 # Écriture
 
-Statut : Proposée
+Statut : Validée
 
 ## La voix
 

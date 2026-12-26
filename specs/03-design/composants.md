@@ -1,6 +1,6 @@
 # Composants
 
-Statut : Proposée. Un composant absent d'ici s'ajoute par une proposition, pas dans un écran.
+Statut : Validée. Un composant absent d'ici s'ajoute par une proposition, pas dans un écran.
 
 ## Règles communes
 

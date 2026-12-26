@@ -1,6 +1,6 @@
 # AFF : écrans
 
-Statut : Proposée · Lot 2 · Dépend de : cosmic-comp, [Échéances](echeances.md)
+Statut : Validée · Lot 2 · Dépend de : cosmic-comp, [Échéances](echeances.md)
 
 ## But
 Brancher un écran et travailler.

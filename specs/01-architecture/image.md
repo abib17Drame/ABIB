@@ -1,6 +1,6 @@
 # Image et construction
 
-Statut : Proposée
+Statut : Validée
 
 ## Principe
 

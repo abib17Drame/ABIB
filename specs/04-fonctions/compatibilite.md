@@ -1,6 +1,6 @@
 # CMP : applications Windows et Android
 
-Statut : Proposée · Lot 5 · Dépend de : [Applications](applications.md)
+Statut : Validée · Lot 5 · Dépend de : [Applications](applications.md)
 
 ## But
 Dire la vérité sur ce qui marchera, avant que la personne perde une heure.

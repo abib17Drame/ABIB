@@ -1,6 +1,6 @@
 # Écrans de référence
 
-Statut : Proposée. Ces images sont des maquettes, pas des captures d'un logiciel. Elles fixent la composition, les proportions et le ton. Les valeurs viennent des [jetons](jetons.md) ; en cas d'écart, les jetons gagnent.
+Statut : Validée. Ces images sont des maquettes, pas des captures d'un logiciel. Elles fixent la composition, les proportions et le ton. Les valeurs viennent des [jetons](jetons.md) ; en cas d'écart, les jetons gagnent.
 
 Toutes sont dessinées en 1366 × 768, la taille du niveau Plancher. Si un écran tient là, il tient partout.
 

@@ -1,6 +1,6 @@
 # Tests
 
-Statut : Proposée
+Statut : Validée
 
 ## Niveaux
 

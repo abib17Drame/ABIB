@@ -1,6 +1,6 @@
 # Périmètre
 
-Statut : Proposée
+Statut : Validée
 
 ## Dans la v1
 

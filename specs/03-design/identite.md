@@ -1,6 +1,6 @@
 # Identité
 
-Statut : Proposée. Le fondateur a dit aimer le logo le 26 décembre 2026. La validation formelle, avec la recherche de marques, reste à faire.
+Statut : Validée. Le fondateur a validé le logo le 26 décembre 2026. La recherche de marques reste à faire et précède toute publication.
 
 ![Le logo, ses tailles et son animation](../../design/reference/0-identite.png)
 

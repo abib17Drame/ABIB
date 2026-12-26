@@ -1,6 +1,6 @@
 # TEM : le Témoin
 
-Statut : Proposée · Lot 3 · Dépend de : [Vue système](../01-architecture/systeme.md), [Vie privée](../02-securite/vie-privee.md)
+Statut : Validée · Lot 3 · Dépend de : [Vue système](../01-architecture/systeme.md), [Vie privée](../02-securite/vie-privee.md)
 
 ## But
 Savoir, sans le chercher, quelle application envoie des données ou capte le son et l'image. Pouvoir couper.

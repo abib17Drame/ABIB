@@ -1,6 +1,6 @@
 # Méthode
 
-Statut : Proposée. Elle reprend le guide « Claude Code, en vrai » (Maïmouna Diallo, ESP/UCAD, novembre 2026) et l'adapte à un système d'exploitation.
+Statut : Validée. Elle reprend le guide « Claude Code, en vrai » (Maïmouna Diallo, ESP/UCAD, novembre 2026) et l'adapte à un système d'exploitation.
 
 ## Le pipeline
 

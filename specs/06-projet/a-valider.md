@@ -2,7 +2,7 @@
 
 Le 26 décembre 2026, le fondateur a demandé aux IA de choisir au mieux pour le long terme. Les décisions ci-dessous sont prises **par délégation**. Il peut en changer une en citant son numéro.
 
-**Il reste un seul feu vert à donner : commencer à coder.** Sans la phrase « vous pouvez coder », aucune spec ne passe à `Validée` et le lot 0 ne démarre pas.
+**Feu vert donné le 26 décembre 2026.** Le fondateur a répondu « TOUT EST VALIDÉ, GO, FEU VERT » à la question posée. Toutes les specs passent à `Validée`. L'ordre des lots ne change pas : le lot 1 attend toujours les verdicts F1, F2 et F3.
 
 ## Décidé
 
@@ -18,6 +18,7 @@ Le 26 décembre 2026, le fondateur a demandé aux IA de choisir au mieux pour le
 | 7 | [Constitution](../constitution.md) | dit non à notre place quand on est fatigué | un ADR le décide |
 | 8 | Tutoiement en français | simple et direct, comme le reste | la bêta le rejette |
 | 9 bis | Interface en français et en anglais seulement (ta décision) | deux langues bien faites | tu le décides |
+| 9 ter | Aucune mention d'IA dans les commits (ta décision, ADR-014) | le responsable est celui qui publie | une licence ou une loi l'exige |
 | 10 | GPL-3.0-or-later et MPL-2.0 | le travail reste libre | avis d'un juriste |
 
 ## Ce que les IA ne peuvent pas faire à ta place

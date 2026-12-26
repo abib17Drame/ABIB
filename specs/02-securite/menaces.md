@@ -1,6 +1,6 @@
 # Modèle de menace
 
-Statut : Proposée
+Statut : Validée
 
 ## Ce qu'on protège
 

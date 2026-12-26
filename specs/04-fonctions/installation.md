@@ -1,6 +1,6 @@
 # INS : installation
 
-Statut : Proposée · Lot 1 · Dépend de : [Stockage](../01-architecture/stockage.md), [Chiffrement](../02-securite/demarrage-chiffrement.md), ADR-010
+Statut : Validée · Lot 1 · Dépend de : [Stockage](../01-architecture/stockage.md), [Chiffrement](../02-securite/demarrage-chiffrement.md), ADR-010
 
 ## But
 Passer d'une clé USB à un bureau utilisable, sans aide, sans réseau et sans détruire par surprise.

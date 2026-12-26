@@ -1,6 +1,6 @@
 # Icônes
 
-Statut : Proposée. Deuxième jeu, 71 icônes. Le premier (26) est remplacé.
+Statut : Validée. Deuxième jeu, 71 icônes. Le premier (26) est remplacé.
 
 ![Les 71 icônes, en 48 et 16 px](../../design/reference/5-icones.png)
 

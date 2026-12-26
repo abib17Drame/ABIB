@@ -1,6 +1,6 @@
 # Direction visuelle
 
-Statut : Proposée. Nom de travail : **la couleur informe**.
+Statut : Validée. Nom de travail : **la couleur informe**.
 
 ## L'idée
 

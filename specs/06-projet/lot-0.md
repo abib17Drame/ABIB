@@ -1,6 +1,6 @@
 # Lot 0 : faisabilité
 
-Statut : Proposée
+Statut : Validée
 
 Avant tout composant, cinq épreuves peuvent invalider une décision. Leur code est jetable. Chacune rend une page : ce qui a été fait, mesures brutes, verdict. Les seuils sont fixés avant l'épreuve et ne bougent pas après.
 
@@ -19,9 +19,9 @@ Avant tout composant, cinq épreuves peuvent invalider une décision. Leur code 
 3. `greenboot` fonctionne-t-il avec la version de bootc et de GRUB retenue ?
 4. Comment livrer les Flatpaks de base dans l'ISO sans réseau ?
 5. Les protocoles de `cosmic-comp` sont ouverts aux clients non isolés d'après son code : le confirmer par un essai et surveiller ce point à chaque version.
+6. Mémoire réelle au repos : les mesures publiées pour COSMIC vont de 500 à 880 Mo selon les sources.
 7. Les préférences de `systemd-oomd` protègent-elles la Barre et la fenêtre active ?
 8. Que montre COSMIC Store avant une installation ?
-6. Mémoire réelle au repos : les mesures publiées pour COSMIC vont de 500 à 880 Mo selon les sources.
 
 ## Moyens
 

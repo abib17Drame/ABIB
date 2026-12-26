@@ -2,7 +2,7 @@
 
 ABIB est un système d'exploitation de bureau libre, fondé sur Linux, né au Sénégal en 2026 et conçu pour le monde. Il porte le prénom de son créateur, Mouhamadou Abib Dramé.
 
-Ce dépôt contient les spécifications. Aucun code n'est encore écrit. Des agents IA coderont à partir de ces fichiers, sous validation humaine.
+Ce dépôt contient les spécifications et le code du lot 0. Des agents IA codent à partir de ces fichiers, sous validation humaine. L'état exact du travail est dans [l'avancement](plans/avancement.md).
 
 ## Les trois engagements
 

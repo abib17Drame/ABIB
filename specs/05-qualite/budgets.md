@@ -1,6 +1,6 @@
 # Budgets
 
-Statut : Proposée. Ce sont des objectifs. Aucun n'a encore été mesuré. Le lot 0 les confirme ou les corrige par écrit.
+Statut : Validée. Ce sont des objectifs. Aucun n'a encore été mesuré. Le lot 0 les confirme ou les corrige par écrit.
 
 ## Mesure
 

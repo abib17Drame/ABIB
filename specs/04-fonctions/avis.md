@@ -1,6 +1,6 @@
 # AVI : avis
 
-Statut : Proposée · Lot 2 · Dépend de : [Interaction](../03-design/interaction.md)
+Statut : Validée · Lot 2 · Dépend de : [Interaction](../03-design/interaction.md)
 
 ## But
 Prévenir au bon moment, se taire le reste du temps.

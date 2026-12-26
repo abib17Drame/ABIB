@@ -1,6 +1,6 @@
 # SAU : sauvegarde
 
-Statut : Proposée · Lot 4 · Dépend de : [Stockage](../01-architecture/stockage.md)
+Statut : Validée · Lot 4 · Dépend de : [Stockage](../01-architecture/stockage.md)
 
 ## But
 Retrouver ses documents après un vol, une panne ou une erreur. Une sauvegarde jamais restaurée n'est pas une sauvegarde : ABIB teste la restauration.

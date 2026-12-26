@@ -1,6 +1,6 @@
 # Session et services
 
-Statut : Proposée
+Statut : Validée
 
 ## Pourquoi une session ABIB
 

@@ -1,6 +1,6 @@
 # Licences et droit
 
-Statut : Proposée. À faire relire par un juriste avant toute diffusion large. Ce n'est pas un avis juridique.
+Statut : Validée. À faire relire par un juriste avant toute diffusion large. Ce n'est pas un avis juridique.
 
 ## Code et contenu
 
@@ -25,7 +25,7 @@ Une distribution dérivée de Fedora doit retirer les paquets de logos, de versi
 Certains formats restent sous brevets selon les pays. Fedora en exclut une partie. L'image ABIB suit Fedora. Les applications Flatpak apportent leurs propres moteurs. Aucun paquet tiers n'est ajouté sans décision écrite.
 
 ## Code produit par IA
-L'humain qui publie en est responsable. Une ressemblance forte avec un code existant est vérifiée avant fusion. Les commits signalent l'assistance d'une IA.
+L'humain qui publie en est responsable. Une ressemblance forte avec un code existant est vérifiée avant fusion. L'assistance de l'IA est dite une fois, dans le [README](../../README.md) et la [méthode](../07-agents/methode.md). Les commits ne la répètent pas (ADR-014).
 
 ## Données et vente
 Voir [Vie privée](../02-securite/vie-privee.md) et [Vulnérabilités](../02-securite/vulnerabilites.md). Vendre des machines ou du support change les obligations : garantie, signalement, facturation.

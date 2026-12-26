@@ -1,6 +1,6 @@
 # Personnes et parcours
 
-Statut : Proposée. Ces portraits sont des hypothèses de travail. Ils seront remplacés par des entretiens réels pendant le lot 1.
+Statut : Validée. Ces portraits sont des hypothèses de travail. Ils seront remplacés par des entretiens réels pendant le lot 1.
 
 ## Quatre personnes
 
