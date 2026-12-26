@@ -1,0 +1,15 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Le clavier à l'écran, si la machine se touche ou si la personne le demande (SAI-008, ADR-052).
+choix="$(head -c 16 "${XDG_CONFIG_HOME:-$HOME/.config}/abib/clavier-ecran" 2> /dev/null)"
+tactile() { grep -qsF 'ID_INPUT_TOUCHSCREEN=1' /run/udev/data/c13:*; }
+case "$choix" in
+  jamais) exit 0 ;;
+  toujours) ;;
+  *) tactile || exit 0 ;;
+esac
+# Le seul réglage d'origine qui change : apparaître quand un champ attend du texte.
+etat="${XDG_STATE_HOME:-$HOME/.local/state}/cosmic/com.system76.CosmicOSK/v1"
+mkdir -p "$etat"
+printf true > "$etat/ime_activation"
+exec /usr/bin/cosmic-osk

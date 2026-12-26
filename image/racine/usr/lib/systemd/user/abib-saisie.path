@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Un réglage de la saisie change
+PartOf=graphical-session.target
+
+[Path]
+PathChanged=%E/abib/clavier-ecran
+PathChanged=%E/abib/saisie-complexe
+PathChanged=%E/abib/historique-presse-papiers
