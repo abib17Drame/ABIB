@@ -8,6 +8,9 @@ systemctl preset-all
 systemctl --global preset-all
 # Une mise à jour se décide avec l'utilisateur, pas par un minuteur (MAJ-005).
 systemctl mask bootc-fetch-apply-updates.timer
+# systemd croit /boot libre et le démonte après 120 s sans usage : la mise à jour ne peut plus s'y poser à l'arrêt.
+# ostree monte déjà /boot par boot.mount. Le générateur de systemd écrit après /usr, ce lien l'emporte.
+ln -s /dev/null /usr/lib/systemd/system/boot.automount
 
 # IMG-009 : tous les claviers dans l'initramfs, qui est générique.
 noyau=$(ls /usr/lib/modules)

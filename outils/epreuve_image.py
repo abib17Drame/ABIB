@@ -79,11 +79,13 @@ def sans_boucle(m):
         raise Echec(f"boucle d'ordre au démarrage : {boucles[:600]}")
 
 
-def mettre_a_jour(m, attendue):
+def mettre_a_jour(m, attendue, oubli=0):
+    """« oubli » : secondes entre la mise à jour prête et l'arrêt. Personne n'éteint sa machine dans la seconde."""
     debut = time.monotonic()
     code, sortie = m.executer("bootc upgrade 2>&1 | tail -5; exit ${PIPESTATUS[0]}", 900)
     if code:
         raise Echec(f"mise à jour vers {attendue} : {sortie}")
+    time.sleep(oubli)
     redemarrer(m)
     if marque(m) != attendue:
         print(m.executer("journalctl --list-boots --no-pager; bootc status 2>&1; journalctl -b -1 --no-pager | tail -60; "
@@ -275,7 +277,7 @@ def main(version, mode="", nombre="20", graine="1"):
         for suivante in "BC":
             preparer(version, suivante)
         publier("B")
-        mettre_a_jour(m, "B")
+        mettre_a_jour(m, "B", oubli=150)
         comptes = identites(m)
         next(comptes)
         publier("C")
