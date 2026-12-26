@@ -15,7 +15,9 @@ reperer() {
 }
 
 noter() {
-  local f change=non n=$(((ici > la ? ici : la) + 1))
+  # /etc est en retard : la reprise a échoué au démarrage. Le noter ferait d'anciens comptes la référence.
+  if [ "$la" -gt "$ici" ]; then appliquer; return; fi
+  local f change=non avant=$la n=$(((ici > la ? ici : la) + 1))
   for f in "${fichiers[@]}"; do cmp -s "/etc/$f" "$garde/courant/$f" || change=oui; done
   [ $change = oui ] || return 0
   rm -rf "$garde/$n" && mkdir -p "$garde/$n"
@@ -24,8 +26,9 @@ noter() {
   sync "$garde/$n"/*
   ln -sfn "$n" $garde/suivant && mv -T $garde/suivant $garde/courant && sync $garde
   reperer "$n"
+  ici=$n la=$n
   # On garde aussi la précédente, au cas où.
-  find $garde -mindepth 1 -maxdepth 1 -type d ! -name "$n" ! -name "$la" -exec rm -rf {} +
+  find $garde -mindepth 1 -maxdepth 1 -type d ! -name "$n" ! -name "$avant" -exec rm -rf {} +
 }
 
 appliquer() {
@@ -40,6 +43,12 @@ appliquer() {
   for f in "${fichiers[@]}"; do mv "/etc/$f.abib" "/etc/$f"; done
   reperer "$la"
   echo "comptes repris de l'état $la, /etc portait l'état $ici"
+  ici=$la
 }
 
-case ${1:-} in noter | appliquer) "$1" ;; *) sed -n '3,5p' "$0"; exit 64 ;; esac
+case ${1:-} in
+  appliquer) appliquer ;;
+  # Un changement arrivé pendant la copie ne réveille plus le guetteur : on repasse.
+  noter) noter; sleep 0.5; noter ;;
+  *) sed -n '3,5p' "$0"; exit 64 ;;
+esac

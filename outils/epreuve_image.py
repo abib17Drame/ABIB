@@ -151,8 +151,9 @@ def casser(m):
     if code:
         raise Echec(f"version cassée non préparée : {sortie[-500:]}")
     avant, compte = demarrage(m), int(m.executer("journalctl --list-boots -q | wc -l")[1])
+    m.executer("useradd -M renvoye; echo 'root:troisieme' | chpasswd; sleep 3")
     m.executer("systemd-run --on-active=1 systemctl reboot")
-    fin, vues = time.monotonic() + 900, []
+    fin, vues, attendu = time.monotonic() + 900, [], ""
     while time.monotonic() < fin:
         time.sleep(5)
         try:
@@ -163,6 +164,13 @@ def casser(m):
             continue
         if vues[-1:] != [version]:
             vues.append(version)
+        if version == "E" and not attendu:
+            # STO-S5, retour automatique : la version cassée supprime un compte et change un mot de passe.
+            try:
+                m.executer("userdel renvoye; echo 'root:quatrieme' | chpasswd; sleep 3", 20)
+                attendu = m.executer("grep '^root:' /etc/shadow", 5)[1]
+            except (Echec, OSError):
+                continue
         if version == "C":
             break
     essais = int(m.executer("journalctl --list-boots -q | wc -l")[1]) - compte - 1
@@ -170,6 +178,11 @@ def casser(m):
     # Sans démarrage de E, revenir à C ne prouverait rien.
     if vues[-1:] != ["C"] or essais < 1:
         raise Echec("la version cassée n'a pas été essayée puis abandonnée")
+    absent = m.executer("getent passwd renvoye")[0] != 0
+    garde = bool(attendu) and m.executer("grep '^root:' /etc/shadow")[1] == attendu
+    etape("retour automatique, comptes", {"changés sous E": bool(attendu), "compte supprimé absent": absent, "nouveau mot de passe gardé": garde})
+    if not absent or not garde:
+        raise Echec("le retour automatique a ramené d'anciens comptes")
 
 
 def sain(m):
