@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `sn.abib.Fil1` : garde les états passés des documents, et les rend.
+mod apercu;
+mod base;
+mod depot;
+mod domaine;
+mod essais;
+mod guet;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use base::Trou;
+use depot::{Depot, Echec};
+use domaine::{Horodatage, SECONDE};
+use guet::{Guet, Nouvelle};
+use zbus::object_server::SignalEmitter;
+
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "sn.abib.Erreur.Fil")]
+enum Erreur {
+    #[zbus(error)]
+    Bus(zbus::Error),
+    PointInconnu(String),
+    FichierOuvert(String),
+    PlaceInsuffisante(String),
+    PorteeInconnue(String),
+    LectureImpossible(String),
+}
+
+impl From<Echec> for Erreur {
+    fn from(echec: Echec) -> Self {
+        match echec {
+            Echec::PointInconnu => Self::PointInconnu(String::new()),
+            Echec::Ouvert => Self::FichierOuvert(String::new()),
+            Echec::Place => Self::PlaceInsuffisante(String::new()),
+            // Sans le chemin : une erreur finit dans un journal (CTR-006).
+            Echec::Disque(e) => Self::LectureImpossible(e.kind().to_string()),
+            Echec::Base(e) => Self::LectureImpossible(e.to_string()),
+        }
+    }
+}
+
+struct Etat {
+    depot: Depot,
+    /// Le Fil ne prend rien avant cet instant.
+    suspendu: Horodatage,
+}
+
+type Partage = Arc<Mutex<Etat>>;
+
+fn prendre(partage: &Partage) -> MutexGuard<'_, Etat> {
+    partage.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn horloge() -> Horodatage {
+    chrono::Utc::now().timestamp_micros()
+}
+
+struct Service(Partage);
+
+/// Nature (`point`, `depart`, `avant` ou `trou:<raison>`), identifiant, début, fin, taille.
+type Ligne = (String, String, i64, i64, i64);
+
+/// Genre, chemin, écarts.
+type Vue = (String, String, Vec<(String, String)>);
+
+fn fichier(portee: &str) -> Result<PathBuf, Erreur> {
+    let chemin = portee.strip_prefix("fichier:").map(PathBuf::from).filter(|c| c.is_absolute());
+    chemin.ok_or_else(|| Erreur::PorteeInconnue(String::new()))
+}
+
+#[zbus::interface(name = "sn.abib.Fil1")]
+impl Service {
+    /// Du plus récent au plus ancien. Les trous sont à leur place dans la liste.
+    fn lister(&self, portee: &str, depuis: i64, limite: u32) -> Result<Vec<Ligne>, Erreur> {
+        let chemin = fichier(portee)?;
+        let etat = prendre(&self.0);
+        let base = &etat.depot.base;
+        let Some(fichier) = base.connu(&chemin).map_err(Echec::from)? else { return Ok(Vec::new()) };
+        let points = base.points(fichier, depuis, limite.min(5000)).map_err(Echec::from)?;
+        let debut = points.last().map_or(depuis, |p| p.instant).max(depuis);
+        let nature = |p: &domaine::Point| match (p.depart, p.protege > 0) {
+            (true, _) => "depart",
+            (_, true) => "avant",
+            _ => "point",
+        };
+        let mut lignes: Vec<Ligne> =
+            points.into_iter().map(|p| (nature(&p).into(), p.id, p.instant, p.instant, p.taille)).collect();
+        let trous = base.trous(debut).map_err(Echec::from)?;
+        lignes.extend(
+            trous.into_iter().map(|t| (format!("trou:{}", t.raison), String::new(), t.debut, t.fin, 0)),
+        );
+        lignes.sort_by_key(|l| std::cmp::Reverse(l.3));
+        Ok(lignes)
+    }
+
+    /// Genre (`texte`, `image`, `autre`), chemin lisible par le compte, puis ce que le fichier actuel a en plus
+    /// (`+`) ou en moins (`-`) par rapport à ce point.
+    fn apercu(&self, point: &str) -> Result<Vue, Erreur> {
+        let (contenu, nom) = {
+            let etat = prendre(&self.0);
+            let p = etat.depot.base.point(point).map_err(Echec::from)?.ok_or(Echec::PointInconnu)?;
+            let nom = etat.depot.base.chemin(p.fichier).map_err(Echec::from)?.ok_or(Echec::PointInconnu)?;
+            (etat.depot.du_point(&p.id), nom)
+        };
+        let (genre, ancien) = apercu::lire(&contenu, &nom);
+        let (_, actuel) = apercu::lire(&nom, &nom);
+        let genre = match genre {
+            apercu::Genre::Texte => "texte",
+            apercu::Genre::Image => "image",
+            apercu::Genre::Autre => "autre",
+        };
+        let ecarts =
+            domaine::comparer(&ancien, &actuel).into_iter().take(500).map(|(s, t)| (s.to_string(), t));
+        Ok((genre.into(), contenu.to_string_lossy().into_owned(), ecarts.collect()))
+    }
+
+    /// Mode `place` : remplace, et rend le point de l'état d'avant. Mode `copie` : rend le chemin de la copie.
+    fn restaurer(&self, point: &str, mode: &str) -> Result<String, Erreur> {
+        let mut etat = prendre(&self.0);
+        match mode {
+            "place" => Ok(etat.depot.restaurer(point)?.map(|p| p.id).unwrap_or_default()),
+            "copie" => {
+                let p = etat.depot.base.point(point).map_err(Echec::from)?.ok_or(Echec::PointInconnu)?;
+                let date = chrono::DateTime::from_timestamp_micros(p.instant).unwrap_or_default();
+                let date = date.with_timezone(&chrono::Local).format("%Y-%m-%d %Hh%M").to_string();
+                Ok(etat.depot.copier(point, &date)?.to_string_lossy().into_owned())
+            }
+            _ => Err(Erreur::PorteeInconnue(String::new())),
+        }
+    }
+
+    /// Zéro reprend tout de suite. L'arrêt apparaît comme un trou.
+    fn suspendre(&self, duree: u32) -> Result<(), Erreur> {
+        let mut etat = prendre(&self.0);
+        let maintenant = horloge();
+        // Reprendre plus tôt raccourcit le trou annoncé.
+        etat.depot.base.abreger(maintenant).map_err(Echec::from)?;
+        etat.suspendu = maintenant + i64::from(duree) * SECONDE;
+        etat.depot.base.noter("suspendu", &etat.suspendu.to_string()).map_err(Echec::from)?;
+        if duree > 0 {
+            let trou = Trou { debut: maintenant, fin: etat.suspendu, raison: "suspendu".into() };
+            etat.depot.base.trouer(&trou).map_err(Echec::from)?;
+        }
+        Ok(())
+    }
+
+    /// `fichier:<chemin>` oublie ses points. `prive:<chemin>` les oublie et ne le suit plus jamais.
+    fn oublier(&self, portee: &str) -> Result<(), Erreur> {
+        let prive = portee.strip_prefix("prive:").map(|c| format!("fichier:{c}"));
+        let chemin = fichier(prive.as_deref().unwrap_or(portee))?;
+        Ok(prendre(&self.0).depot.oublier(&chemin, prive.is_some())?)
+    }
+
+    /// Octets occupés, au plus : les blocs partagés sont comptés plusieurs fois.
+    #[zbus(property)]
+    fn poids(&self) -> i64 {
+        prendre(&self.0).depot.poids().unwrap_or(-1)
+    }
+
+    /// Un nombre, jamais un nom (CTR-006).
+    #[zbus(signal)]
+    async fn point_ajoute(sortie: &SignalEmitter<'_>, compte: u32) -> zbus::Result<()>;
+}
+
+/// Les dossiers suivis : la liste de la personne, sinon Documents, Bureau, Images et Téléchargements.
+fn dossiers() -> Vec<PathBuf> {
+    let maison = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let configuration =
+        std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| maison.join(".config"), PathBuf::from);
+    if let Ok(liste) = std::fs::read_to_string(configuration.join("abib/fil-dossiers")) {
+        return liste.lines().filter(|l| l.starts_with('/')).map(PathBuf::from).collect();
+    }
+    let noms = std::fs::read_to_string(configuration.join("user-dirs.dirs")).unwrap_or_default();
+    ["DOCUMENTS", "DESKTOP", "PICTURES", "DOWNLOAD"]
+        .iter()
+        .filter_map(|cle| {
+            let ligne = noms.lines().find_map(|l| l.strip_prefix(&format!("XDG_{cle}_DIR=")))?;
+            let chemin = ligne.trim_matches('"');
+            Some(chemin.strip_prefix("$HOME/").map_or_else(|| PathBuf::from(chemin), |c| maison.join(c)))
+        })
+        // Un dossier non défini vaut le dossier personnel entier : le Fil ne le suit pas en silence.
+        .filter(|d| *d != maison && d.is_absolute())
+        .collect()
+}
+
+/// Le temps passé sans nous depuis le dernier battement, dans le même démarrage (FIL-007).
+fn absence(depot: &Depot) -> Result<(), Echec> {
+    let demarrage = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
+    let meme = depot.base.note("demarrage")?.is_some_and(|d| d == demarrage);
+    let vu = depot.base.note("battement")?.and_then(|v| v.parse::<i64>().ok());
+    if let Some(debut) = vu.filter(|v| meme && depot.maintenant() - v > 90 * SECONDE) {
+        depot.base.trouer(&Trou { debut, fin: depot.maintenant(), raison: "arret".into() })?;
+    }
+    depot.base.noter("demarrage", &demarrage)?;
+    depot.base.noter("battement", &depot.maintenant().to_string())?;
+    Ok(())
+}
+
+fn capturer(partage: &Partage, chemins: &[PathBuf]) -> u32 {
+    let mut compte = 0;
+    for chemin in chemins {
+        // Le verrou se rend entre deux fichiers : ouvrir le Tiroir n'attend pas un premier inventaire.
+        let mut etat = prendre(partage);
+        if etat.suspendu > horloge() {
+            break;
+        }
+        match etat.depot.capturer(chemin) {
+            Ok(Some(_)) => compte += 1,
+            Ok(None) => {}
+            Err(echec) => {
+                let maintenant = horloge();
+                let raison = if matches!(echec, Echec::Place) { "place" } else { "echec" };
+                let _ = etat.depot.base.trouer(&Trou {
+                    debut: maintenant,
+                    fin: maintenant,
+                    raison: raison.into(),
+                });
+            }
+        }
+    }
+    compte
+}
+
+fn racine(commun: &Path) -> PathBuf {
+    commun.join(rustix::process::getuid().as_raw().to_string())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let commun =
+        std::env::var_os("ABIB_FIL").map_or_else(|| PathBuf::from("/var/lib/abib/fil"), PathBuf::from);
+    let depot = Depot::ouvrir(racine(&commun), depot::cloner, horloge)
+        .map_err(|e| format!("le Fil ne s'ouvre pas : {e:?}"))?;
+    absence(&depot).map_err(|e| format!("{e:?}"))?;
+    let suspendu = depot.base.note("suspendu")?.and_then(|v| v.parse().ok()).unwrap_or(0);
+    let partage = Arc::new(Mutex::new(Etat { depot, suspendu }));
+    let bus = zbus::block_on(
+        zbus::connection::Builder::session()
+            .serve_at("/sn/abib/Fil1", Service(Arc::clone(&partage)))
+            .name("sn.abib.Fil1")
+            .build(),
+    )?;
+    let sortie = SignalEmitter::new(&bus, "/sn/abib/Fil1")?.into_owned();
+
+    let entretien = Arc::clone(&partage);
+    std::thread::spawn(move || {
+        let mut minute = 0_u32;
+        loop {
+            {
+                let mut etat = prendre(&entretien);
+                let _ = etat.depot.base.noter("battement", &horloge().to_string());
+                if minute.is_multiple_of(60) {
+                    let _ = etat.depot.purger();
+                }
+            }
+            minute = minute.wrapping_add(1);
+            std::thread::sleep(Duration::from_mins(1));
+        }
+    });
+
+    let mut guet = Guet::nouveau()?;
+    let mut a_lire: Vec<PathBuf> = dossiers().iter().flat_map(|d| guet.suivre(d)).collect();
+    loop {
+        let compte = capturer(&partage, &a_lire);
+        if compte > 0 {
+            zbus::block_on(Service::point_ajoute(&sortie, compte))?;
+        }
+        a_lire.clear();
+        for nouvelle in guet.attendre()? {
+            match nouvelle {
+                Nouvelle::Ecrit(chemin) => a_lire.push(chemin),
+                Nouvelle::Renomme(avant, apres) => {
+                    let _ = prendre(&partage).depot.base.renommer(&avant, &apres);
+                }
+                Nouvelle::Sature => {
+                    let maintenant = horloge();
+                    let trou = Trou { debut: maintenant - SECONDE, fin: maintenant, raison: "sature".into() };
+                    let _ = prendre(&partage).depot.base.trouer(&trou);
+                    a_lire.extend(dossiers().iter().flat_map(|d| guet.suivre(d)));
+                }
+            }
+        }
+    }
+}

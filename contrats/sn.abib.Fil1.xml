@@ -1,0 +1,30 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<node>
+  <interface name="sn.abib.Fil1">
+    <method name="Lister">
+      <arg name="portee" type="s" direction="in"/>
+      <arg name="depuis" type="x" direction="in"/>
+      <arg name="limite" type="u" direction="in"/>
+      <arg type="a(ssxxx)" direction="out"/>
+    </method>
+    <method name="Apercu">
+      <arg name="point" type="s" direction="in"/>
+      <arg type="(ssa(ss))" direction="out"/>
+    </method>
+    <method name="Restaurer">
+      <arg name="point" type="s" direction="in"/>
+      <arg name="mode" type="s" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <method name="Suspendre">
+      <arg name="duree" type="u" direction="in"/>
+    </method>
+    <method name="Oublier">
+      <arg name="portee" type="s" direction="in"/>
+    </method>
+    <signal name="PointAjoute">
+      <arg name="compte" type="u"/>
+    </signal>
+    <property name="Poids" type="x" access="read"/>
+  </interface>
+</node>

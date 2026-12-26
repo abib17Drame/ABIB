@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! La base du Fil. Un point n'existe que s'il est ici.
+use std::path::Path;
+
+use rusqlite::{Connection, OptionalExtension, Result, Row, params};
+
+use crate::domaine::{Horodatage, Point};
+
+#[derive(Debug)]
+pub(crate) struct Base(Connection);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Trou {
+    pub(crate) debut: Horodatage,
+    pub(crate) fin: Horodatage,
+    pub(crate) raison: String,
+}
+
+// Une version ajoute, ne renomme pas, ne supprime pas (STO-008).
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS fichiers (id INTEGER PRIMARY KEY, chemin BLOB NOT NULL UNIQUE, prive INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS points (id TEXT PRIMARY KEY, fichier INTEGER NOT NULL REFERENCES fichiers(id),
+  instant INTEGER NOT NULL, taille INTEGER NOT NULL, depart INTEGER NOT NULL, protege INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS points_par_fichier ON points (fichier, instant);
+CREATE TABLE IF NOT EXISTS trous (debut INTEGER NOT NULL, fin INTEGER NOT NULL, raison TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS vie (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
+";
+
+fn point(ligne: &Row<'_>) -> Result<Point> {
+    Ok(Point {
+        id: ligne.get("id")?,
+        fichier: ligne.get("fichier")?,
+        instant: ligne.get("instant")?,
+        taille: ligne.get("taille")?,
+        depart: ligne.get("depart")?,
+        protege: ligne.get("protege")?,
+    })
+}
+
+fn octets(chemin: &Path) -> &[u8] {
+    use std::os::unix::ffi::OsStrExt;
+    chemin.as_os_str().as_bytes()
+}
+
+fn chemin(octets: Vec<u8>) -> std::path::PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    std::ffi::OsString::from_vec(octets).into()
+}
+
+impl Base {
+    pub(crate) fn ouvrir(fichier: &Path) -> Result<Self> {
+        let base = Connection::open(fichier)?;
+        base.pragma_update(None, "journal_mode", "WAL")?;
+        base.pragma_update(None, "foreign_keys", "ON")?;
+        // « Oublier » efface vraiment les octets de la ligne (FIL-006).
+        base.pragma_update(None, "secure_delete", "ON")?;
+        base.execute_batch(SCHEMA)?;
+        Ok(Self(base))
+    }
+
+    pub(crate) fn fichier(&self, chemin: &Path) -> Result<i64> {
+        self.0.execute("INSERT OR IGNORE INTO fichiers (chemin) VALUES (?1)", [octets(chemin)])?;
+        self.0.query_row("SELECT id FROM fichiers WHERE chemin = ?1", [octets(chemin)], |l| l.get(0))
+    }
+
+    pub(crate) fn connu(&self, chemin: &Path) -> Result<Option<i64>> {
+        self.0
+            .query_row("SELECT id FROM fichiers WHERE chemin = ?1", [octets(chemin)], |l| l.get(0))
+            .optional()
+    }
+
+    pub(crate) fn chemin(&self, fichier: i64) -> Result<Option<std::path::PathBuf>> {
+        let lu = self.0.query_row("SELECT chemin FROM fichiers WHERE id = ?1", [fichier], |l| l.get(0));
+        Ok(lu.optional()?.map(chemin))
+    }
+
+    pub(crate) fn prive(&self, chemin: &Path) -> Result<bool> {
+        let lu =
+            self.0.query_row("SELECT prive FROM fichiers WHERE chemin = ?1", [octets(chemin)], |l| l.get(0));
+        Ok(lu.optional()?.unwrap_or(false))
+    }
+
+    /// Un fichier renommé garde son histoire. Celle du fichier remplacé reste à l'ancien nom de ce dernier.
+    pub(crate) fn renommer(&self, avant: &Path, apres: &Path) -> Result<()> {
+        if self.connu(apres)?.is_none() {
+            self.0.execute(
+                "UPDATE fichiers SET chemin = ?2 WHERE chemin = ?1",
+                [octets(avant), octets(apres)],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn ajouter(&self, p: &Point) -> Result<()> {
+        self.0.execute(
+            "INSERT INTO points (id, fichier, instant, taille, depart, protege) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![p.id, p.fichier, p.instant, p.taille, p.depart, p.protege],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn retirer(&self, id: &str) -> Result<()> {
+        self.0.execute("DELETE FROM points WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub(crate) fn point(&self, id: &str) -> Result<Option<Point>> {
+        self.0.query_row("SELECT * FROM points WHERE id = ?1", [id], point).optional()
+    }
+
+    /// Du plus récent au plus ancien.
+    pub(crate) fn points(&self, fichier: i64, depuis: Horodatage, limite: u32) -> Result<Vec<Point>> {
+        self.0
+            .prepare("SELECT * FROM points WHERE fichier = ?1 AND instant >= ?2 ORDER BY instant DESC, id DESC LIMIT ?3")?
+            .query_map(params![fichier, depuis, limite], point)?
+            .collect()
+    }
+
+    pub(crate) fn tous(&self) -> Result<Vec<Point>> {
+        self.0.prepare("SELECT * FROM points")?.query_map([], point)?.collect()
+    }
+
+    pub(crate) fn oublier(&mut self, fichier: i64, prive: bool) -> Result<Vec<String>> {
+        let ids = self.points(fichier, i64::MIN, u32::MAX)?.into_iter().map(|p| p.id).collect();
+        let lot = self.0.transaction()?;
+        lot.execute("DELETE FROM points WHERE fichier = ?1", [fichier])?;
+        if prive {
+            lot.execute("UPDATE fichiers SET prive = 1 WHERE id = ?1", [fichier])?;
+        } else {
+            lot.execute("DELETE FROM fichiers WHERE id = ?1", [fichier])?;
+        }
+        lot.commit()?;
+        Ok(ids)
+    }
+
+    pub(crate) fn trouer(&self, t: &Trou) -> Result<()> {
+        self.0.execute("INSERT INTO trous VALUES (?1, ?2, ?3)", params![t.debut, t.fin, t.raison])?;
+        Ok(())
+    }
+
+    /// La suspension en cours finit maintenant.
+    pub(crate) fn abreger(&self, maintenant: Horodatage) -> Result<()> {
+        self.0.execute("UPDATE trous SET fin = ?1 WHERE raison = 'suspendu' AND fin > ?1", [maintenant])?;
+        Ok(())
+    }
+
+    pub(crate) fn trous(&self, depuis: Horodatage) -> Result<Vec<Trou>> {
+        self.0
+            .prepare("SELECT debut, fin, raison FROM trous WHERE fin >= ?1 ORDER BY debut DESC")?
+            .query_map([depuis], |l| Ok(Trou { debut: l.get(0)?, fin: l.get(1)?, raison: l.get(2)? }))?
+            .collect()
+    }
+
+    pub(crate) fn noter(&self, cle: &str, valeur: &str) -> Result<()> {
+        self.0.execute("INSERT OR REPLACE INTO vie VALUES (?1, ?2)", [cle, valeur])?;
+        Ok(())
+    }
+
+    pub(crate) fn note(&self, cle: &str) -> Result<Option<String>> {
+        self.0.query_row("SELECT valeur FROM vie WHERE cle = ?1", [cle], |l| l.get(0)).optional()
+    }
+}
