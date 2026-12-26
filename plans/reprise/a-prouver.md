@@ -133,5 +133,13 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Aperçu d'impression (G7) | Papier, marges, pilote USB ancien, bouton « Préparer cette imprimante » | Vraie imprimante |
 | Accueil en situation (G8) | La phrase « des données partent » | Vrai Témoin |
 | Casque Bluetooth (F2) | Vraie radio, expiration à 3 minutes, casque qui se reconnecte | Machine réelle |
+| Mémoire de la Barre (BUR-009) | 60 Mio ou moins, et l'origine des 49 Mio en propre | Épreuve `bureau` |
+| Partage d'écran | Firefox en appel, « Arrêter » coupe en moins de 500 ms. Avec deux partages, aucun ne continue | Machine virtuelle |
+| Secrets masqués (AUD-010) | Le QR et le mot de passe du Wi-Fi absents d'une capture | Vraie machine avec Wi-Fi |
+| Captures et films | La Barre revient au bord pendant un film, un écran tourné donne une image droite, le film arrêté se lit | Machine virtuelle |
+| Clavier à l'écran (SAI-008) | Il apparaît au toucher et le français s'écrit | Tablette |
+| Japonais et chinois (SAI-007) | La saisie marche dans un Flatpak et en dehors | Machine virtuelle |
+| Historique des copies (SAI-010) | KeePassXC et Bitwarden n'y entrent pas, il est vide après la veille et le verrou | Machine virtuelle |
+| Session Invité | Les hachures dans la vraie session prêtée, jour et nuit | Machine virtuelle |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

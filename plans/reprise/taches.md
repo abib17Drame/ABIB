@@ -50,15 +50,15 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 - [x] **D1. La carte du clavier** (`Super+?`, `Super+,`). Lire l'agencement actif par xkbcommon, le dessiner, changer quand on tient `AltGr`, montrer comment faire `É Ç Œ « » €`. Raccourcis : `image/etapes/raccourcis.ron`.
 - [x] **D2.** `Super+Espace` affiche le nom de l'agencement. Le raccourci figure déjà dans la liste : vérifier ce qu'il fait.
 - [x] **D3.** L'écran de connexion nomme l'agencement employé (SAI-005). Limiter la phrase du disque aux signes saisissables au démarrage.
-- [ ] **D4.** Clavier à l'écran au toucher d'un champ, accents par appui long (SAI-008). Regarder d'abord ce que l'amont offre.
-- [ ] **D5.** Fcitx dans les Flatpak (SAI-007). Historique du presse-papiers, éteint d'origine (SAI-010).
+- [ ] **D4.** Clavier à l'écran au toucher d'un champ, accents par appui long (SAI-008). Regarder d'abord ce que l'amont offre. Fait : le clavier de COSMIC au toucher (ADR-052). Reste : il n'offre aucun accent par appui long.
+- [x] **D5.** Fcitx dans les Flatpak (SAI-007). Historique du presse-papiers, éteint d'origine (SAI-010).
 
 ## E. Captures (AUD-007 à AUD-010)
 
-- [ ] **E1.** `Impr` : écran, fenêtre, zone, au clavier. Vers Images et le presse-papiers. Sans la Barre ni les avis.
-- [ ] **E2.** La vidéo, avec un signe visible et un arrêt depuis la Barre.
-- [ ] **E3.** Un partage d'écran en cours s'arrête depuis la Barre. Elle sait déjà qu'il existe (`captures.rs`).
-- [ ] **E4.** Le QR du Wi-Fi, les mots de passe et les avis ne paraissent pas dans une capture.
+- [x] **E1.** `Impr` : écran, fenêtre, zone, au clavier. Vers Images et le presse-papiers. Sans la Barre ni les avis.
+- [x] **E2.** La vidéo, avec un signe visible et un arrêt depuis la Barre.
+- [x] **E3.** Un partage d'écran en cours s'arrête depuis la Barre. Elle sait déjà qu'il existe (`captures.rs`).
+- [x] **E4.** Le QR du Wi-Fi, les mots de passe et les avis ne paraissent pas dans une capture.
 
 ## F. Périphériques (PER)
 
@@ -85,8 +85,8 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 ## H. La Barre
 
-- [ ] **H1. Mémoire : 122 Mio mesurés, 60 visés** (BUR-009). C'est le plus grand écart de performance connu.
-- [ ] **H2.** Hachures de la session Invité. Entrées « prêter », « éjecter » et « VPN » dans la Recherche.
+- [ ] **H1. Mémoire : 122 Mio mesurés, 60 visés** (BUR-009). C'est le plus grand écart de performance connu. Fait : 45 Mio au lieu de 71 sur l'atelier (ADR-054). Reste : la mesure de l'épreuve `bureau`.
+- [x] **H2.** Hachures de la session Invité. Entrées « prêter », « éjecter » et « VPN » dans la Recherche.
 - [x] **H3.** Passer les textes de `textes.rs` en Fluent.
 - [x] **H4.** Nos icônes dans les fenêtres COSMIC réutilisées. C'est promis au fondateur.
 - [x] **H5.** `ecran.rs` montre le premier écran : préférer l'écran interne.
