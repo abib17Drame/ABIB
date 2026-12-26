@@ -26,10 +26,17 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf skopeo
           df -h /
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            essais/epreuves/f2/target
+          key: barre-${{ hashFiles('essais/epreuves/f2/Cargo.lock', 'rust-toolchain.toml') }}
       - name: Compiler la Barre pendant que l'image se construit
         run: |
           sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libwayland-dev pkg-config
-          (cd essais/epreuves/f2 && cargo build --release --locked; echo $? > "$RUNNER_TEMP/barre.fin") > "$RUNNER_TEMP/barre.txt" 2>&1 &
+          (cd essais/epreuves/f2 && cargo test --release --locked && cargo build --release --locked; echo $? > "$RUNNER_TEMP/barre.fin") > "$RUNNER_TEMP/barre.txt" 2>&1 &
       - run: sudo python3 outils/image.py telecharger
       - run: sudo python3 outils/image.py construire "$VERSION"
       - name: Attendre la Barre

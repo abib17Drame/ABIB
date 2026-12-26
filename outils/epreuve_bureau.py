@@ -119,6 +119,16 @@ def lecteur(m):
     time.sleep(2)
 
 
+FAUTES = []
+
+
+def seuil(nom, valeur, tenu):
+    """Un seuil raté n'arrête pas les mesures suivantes, mais l'épreuve finit en échec."""
+    etape(nom, valeur)
+    if not tenu:
+        FAUTES.append(f"{nom} : {valeur}")
+
+
 def ouvertures(m):
     avant = len(journal(m))
     rates = []
@@ -135,11 +145,11 @@ def ouvertures(m):
             time.sleep(0.15)
     texte = journal(m)[avant:]
     temps = sorted(float(t) for t in re.findall(r"premiere_image_ms (\S+)", texte))
-    etape("ouvertures sans la frappe", f"{len(rates)} sur {OUVERTURES} {rates[:5]}")
-    etape("focus perdus", texte.count("focus_perdu"))
-    if temps:
-        etape("ordre reçu à première image (ms)", {"n": len(temps), "médiane": statistics.median(temps),
-              "p95": temps[int(len(temps) * 0.95)], "max": temps[-1]})
+    seuil("ouvertures sans la frappe", f"{len(rates)} sur {OUVERTURES} {rates[:5]}", not rates)
+    seuil("focus perdus", texte.count("focus_perdu"), "focus_perdu" not in texte)
+    mesure = {"n": len(temps), "médiane": statistics.median(temps), "p95": temps[int(len(temps) * 0.95)], "max": temps[-1]} if temps else {}
+    # Le reste du chemin (touche, compositeur, lancement de l'ordre) n'est pas dans ce chiffre : le rapport le dit.
+    seuil("ordre reçu à première image (ms), moins de 150", mesure, len(temps) >= OUVERTURES and temps[-1] < 150)
 
 
 def ecrans(m):
@@ -151,10 +161,11 @@ def ecrans(m):
         for i in $(seq {BRANCHEMENTS}); do echo on > $c/status; sleep .4; echo off > $c/status; sleep .4; done
         cat $c/status""", 120)
     if code:
-        etape("branchements d'écran", f"non mesuré : {sortie}")
+        seuil("branchements d'écran", f"non mesuré : {sortie}", False)
         return
     time.sleep(2)
-    etape("branchements d'écran", f"{BRANCHEMENTS}, session {'gardée' if m.executer(pids)[1] == avant else 'PERDUE'}")
+    garde = m.executer(pids)[1] == avant
+    seuil("branchements d'écran", f"{BRANCHEMENTS}, session {'gardée' if garde else 'PERDUE'}", garde)
     m.touches("meta_l")
     time.sleep(1)
     exiger(m, "Recherche")
@@ -186,6 +197,8 @@ def main(version):
         ouvertures(m)
         repos(m)
         ecrans(m)
+        if FAUTES:
+            raise Echec("seuils ratés : " + " ; ".join(FAUTES))
     finally:
         try:
             m.photo(ICI / "ecran-fin.png")
