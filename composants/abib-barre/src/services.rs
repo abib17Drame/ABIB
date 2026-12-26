@@ -93,12 +93,10 @@ impl Services {
             };
         feuille.rangees = points.into_iter().map(|p| rangee_du_fil(t, p)).collect();
         if let Some(document) = document {
-            let oublier = Demande::AvantOubli(document.to_owned());
-            feuille.rangees.push(Rangee {
-                milieu: t.dire("fil-histoire", &[]),
-                actes: vec![Acte::nouveau(t.dire("fil-oublier-tout", &[]), oublier)],
-                ..Rangee::default()
-            });
+            for rangee in feuille.rangees.iter_mut().filter(|r| r.point.is_some()) {
+                let oublier = Demande::AvantOubli(document.to_owned());
+                rangee.actes.push(Acte::nouveau(t.dire("fil-oublier-tout", &[]), oublier));
+            }
         }
         feuille
     }

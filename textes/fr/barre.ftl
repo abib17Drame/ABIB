@@ -626,9 +626,6 @@ fin-abandon-eteindre = La machine reste allumée
 # Après un abandon. 60.
 fin-abandon-redemarrer = La machine ne redémarre pas
 
-# Dernière ligne de l'histoire d'un document. 40.
-fil-histoire = Toute l'histoire de ce document
-
 # Bouton : efface toute l'histoire. 24.
 fil-oublier-tout = Oublier ce fichier
 
