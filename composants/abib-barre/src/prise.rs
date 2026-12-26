@@ -8,6 +8,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use cosmic::app::Task;
+use cosmic::cctk::wayland_client::protocol::wl_output::Transform;
 use cosmic::iced::event::wayland::OutputEvent;
 use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedOutput, SctkLayerSurfaceSettings,
@@ -36,6 +37,8 @@ const FILM: &str = "abib-film.service";
 /// L'annonce « image rangée ». La toucher ouvre le fichier.
 pub const RANGEE: u32 = u32::MAX - 1;
 /// Deux images à 30 Hz, et de quoi laisser les Réglages masquer un code.
+/// Ce que le portail met à retirer un flux, quand il le retire.
+const PARTI: Duration = Duration::from_millis(100);
 const CACHEE: Duration = Duration::from_millis(250);
 const NOMMEES: usize = 4;
 
@@ -45,6 +48,8 @@ pub struct Ecran {
     sortie: cosmic::cctk::wayland_client::protocol::wl_output::WlOutput,
     nom: String,
     taille: (f64, f64),
+    /// Ce qui redresse l'image d'un écran tourné, dans les mots de GStreamer.
+    redresse: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +65,7 @@ struct Source {
     ecran: Option<String>,
     fenetre: Option<String>,
     zone: Option<Zoneur>,
+    redresse: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -98,6 +104,13 @@ pub async fn fermer(bus: &Connection, session: &str) -> zbus::Result<()> {
     bus.call_method(Some(PORTAIL), session, interface, "Close", &()).await.map(drop)
 }
 
+/// Le choix déjà fait, tel que le portail de COSMIC l'écrit lui-même : `(suv)`, puis `(asas)` dedans.
+fn choix(ecrans: Vec<&str>, fenetres: Vec<&str>) -> Variant<'static> {
+    let (ecrans, fenetres): (Vec<String>, Vec<String>) =
+        (ecrans.into_iter().map(String::from).collect(), fenetres.into_iter().map(String::from).collect());
+    Variant::from(("COSMIC", 1_u32, Variant::from((ecrans, fenetres))))
+}
+
 /// Le nœud PipeWire de la source, et sa taille en pixels. Aucun dialogue : le geste est déjà fait.
 async fn ouvrir(bus: &Connection, source: &Source, film: bool) -> Issue<(u32, (i32, i32))> {
     let _ = fermer(bus, LA_NOTRE).await;
@@ -107,7 +120,7 @@ async fn ouvrir(bus: &Connection, source: &Source, film: bool) -> Issue<(u32, (i
     portail(bus, "CreateSession", &(&demande, &session, "", &vide)).await?;
     let ecrans: Vec<&str> = source.ecran.as_deref().into_iter().collect();
     let fenetres: Vec<&str> = source.fenetre.as_deref().into_iter().collect();
-    let choix = Variant::from(("COSMIC", 1_u32, Variant::new(Variant::from((ecrans, fenetres)))));
+    let choix = choix(ecrans, fenetres);
     let options = HashMap::from([
         ("types", Variant::from(3_u32)),
         // La souris gêne une image. Un film la suit.
@@ -134,7 +147,13 @@ fn chaine(source: &Source, noeud: u32, taille: (i32, i32), film: bool, ou: &Path
         mots.push("num-buffers=1".into());
     }
     mots.extend(["!", "videoconvert"].map(String::from));
+    // Le portail rend l'image telle que l'écran la reçoit : un écran tourné la rend couchée.
+    if let Some(sens) = source.redresse {
+        mots.extend(["!".into(), "videoflip".into(), format!("video-direction={sens}")]);
+    }
     if let Some(zone) = &source.zone {
+        let couchee = matches!(source.redresse, Some("90r" | "90l" | "ul-lr" | "ur-ll"));
+        let taille = if couchee { (taille.1, taille.0) } else { taille };
         let [gauche, droite, haut, bas] = zone.marges(taille);
         mots.extend(["!".into(), "videocrop".into(), format!("left={gauche}"), format!("right={droite}")]);
         mots.extend([format!("top={haut}"), format!("bottom={bas}")]);
@@ -200,6 +219,13 @@ fn ranger(film: bool) -> Issue<PathBuf> {
     Ok(libre(&dossier, &nom, if film { "webm" } else { "png" }))
 }
 
+/// GStreamer crée le fichier avant de savoir s'il aura une image.
+fn oter_si_vide(fichier: &Path) {
+    if fichier.metadata().is_ok_and(|m| m.len() == 0) {
+        let _ = std::fs::remove_file(fichier);
+    }
+}
+
 fn reussi(commande: &mut std::process::Command) -> Issue<()> {
     let issue = commande.stdin(Stdio::null()).stdout(Stdio::null()).status().map_err(dit)?;
     issue.success().then_some(()).ok_or_else(|| issue.to_string())
@@ -218,9 +244,55 @@ async fn copier(fichier: &Path) -> Issue<()> {
     hors_du_fil(commande).await
 }
 
+/// Les flux d'image du portail. Leur nom est écrit en dur chez lui.
+fn flux(objets: &str) -> Vec<u64> {
+    let Ok(serde_json::Value::Array(objets)) = serde_json::from_str(objets) else { return Vec::new() };
+    let nom = |o: &serde_json::Value| o.pointer("/info/props/node.name")?.as_str().map(str::to_owned);
+    let du_portail = objets.iter().filter(|o| nom(o).as_deref() == Some("cosmic-screencast"));
+    du_portail.filter_map(|o| o.get("id")?.as_u64()).collect()
+}
+
+async fn lire_les_flux() -> Issue<Vec<u64>> {
+    let lire = || Outil::PwDump.commande().arg("--no-colors").stdin(Stdio::null()).output();
+    let rendu = tokio::task::spawn_blocking(lire).await.map_err(dit)?.map_err(dit)?;
+    rendu
+        .status
+        .success()
+        .then(|| flux(&String::from_utf8_lossy(&rendu.stdout)))
+        .ok_or("PipeWire muet".into())
+}
+
+async fn couper(flux: u64) {
+    let mut commande = Outil::PwCli.commande();
+    commande.args(["destroy", &flux.to_string()]).stderr(Stdio::null());
+    // Déjà parti : c'est ce qu'on voulait.
+    let _ = hors_du_fil(commande).await;
+}
+
+/// Finit un partage, et le vérifie. Le portail oublie la session, mais son flux continue (ADR-051).
+pub async fn finir(bus: &Connection, session: &str) -> Issue<()> {
+    let _ = fermer(bus, session).await;
+    tokio::time::sleep(PARTI).await;
+    let encore = partages(bus).await;
+    let permis = encore.len() + enfants(bus, &format!("{SESSIONS}/abib")).await.len();
+    let restes = lire_les_flux().await?;
+    if restes.len() <= permis {
+        return Ok(());
+    }
+    // Rien ne relie un flux à sa session : dans le doute, plus personne ne regarde.
+    for (autre, _) in encore {
+        let _ = fermer(bus, &autre).await;
+    }
+    for un in restes {
+        couper(un).await;
+    }
+    lire_les_flux().await?.is_empty().then_some(()).ok_or_else(|| "un flux résiste".into())
+}
+
 /// PipeWire dit la fin une fraction de seconde plus tard. Avant, une annonce se croirait encore filmée.
-async fn rendre_l_ecran(bus: &Connection) {
+async fn rendre_l_ecran(bus: &Connection, noeud: u32) {
     let _ = fermer(bus, LA_NOTRE).await;
+    couper(noeud.into()).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
 }
 
@@ -232,7 +304,10 @@ async fn image(source: Source) -> Issue<PathBuf> {
     let mut commande = Outil::GstLaunch.commande();
     commande.args(chaine(&source, noeud, taille, false, &ou));
     let issue = hors_du_fil(commande).await;
-    rendre_l_ecran(&bus).await;
+    rendre_l_ecran(&bus, noeud).await;
+    if issue.is_err() {
+        oter_si_vide(&ou);
+    }
     issue?;
     if let Err(erreur) = copier(&ou).await {
         eprintln!("presse-papiers : {erreur}");
@@ -247,13 +322,16 @@ async fn filmer(source: Source) -> Issue<PathBuf> {
     let (noeud, taille) = ouvrir(&bus, &source, true).await?;
     let ou = ranger(true)?;
     let mut commande = Outil::SystemdRun.commande();
-    commande.args(["--user", "--quiet", "--collect", "--wait"]).arg(format!("--unit={FILM}"));
+    commande
+        .args(["--user", "--quiet", "--collect", "--wait", "--expand-environment=no"])
+        .arg(format!("--unit={FILM}"));
     commande.args(["-p", "KillSignal=SIGINT", "-p", "MemoryMax=1G", "-p", "SystemCallArchitectures=native"]);
     commande.arg("/usr/bin/gst-launch-1.0").args(chaine(&source, noeud, taille, true, &ou));
     let issue = hors_du_fil(commande).await;
-    rendre_l_ecran(&bus).await;
+    rendre_l_ecran(&bus, noeud).await;
     // Une fenêtre fermée finit le film par une erreur, mais les images d'avant sont là.
-    if ou.metadata().is_ok_and(|m| m.len() > 0) { Ok(ou) } else { Err(issue.err().unwrap_or_default()) }
+    oter_si_vide(&ou);
+    if ou.exists() { Ok(ou) } else { Err(issue.err().unwrap_or_default()) }
 }
 
 /// Un film laissé par une Barre tombée : personne ne pourrait plus l'arrêter.
@@ -364,16 +442,21 @@ impl Bureau {
 
     /// Le menu est déjà refermé.
     pub fn prendre(&mut self, cible: Cible, film: bool) -> Task<Message> {
-        let nom = |i: usize| self.prise.ecrans.get(i).map(|e| e.nom.clone());
         let source = match cible {
             Cible::Zone(i) => return self.choisir_la_zone(i, film),
-            Cible::Ecran(i) => Source { ecran: nom(i), fenetre: None, zone: None },
+            Cible::Ecran(i) => self.source_ecran(i, None),
             Cible::Fenetre(i) => {
                 let fenetre = self.fenetres.get(i).map(|f| f.identifiant.clone());
-                Source { ecran: None, fenetre, zone: None }
+                Source { ecran: None, fenetre, zone: None, redresse: None }
             }
         };
         self.commencer(source, film)
+    }
+
+    fn source_ecran(&self, i: usize, zone: Option<Zoneur>) -> Source {
+        let ecran = self.prise.ecrans.get(i);
+        let redresse = ecran.and_then(|e| e.redresse);
+        Source { ecran: ecran.map(|e| e.nom.clone()), fenetre: None, zone, redresse }
     }
 
     fn commencer(&mut self, source: Source, film: bool) -> Task<Message> {
@@ -486,8 +569,7 @@ impl Bureau {
             Some(Fin::Annuler) => self.quitter_la_zone(),
             Some(Fin::Prendre) => {
                 let Some((zoneur, id, i, film)) = self.prise.zone.take() else { return Task::none() };
-                let ecran = self.prise.ecrans.get(i).map(|e| e.nom.clone());
-                let suite = self.commencer(Source { ecran, fenetre: None, zone: Some(zoneur) }, film);
+                let suite = self.commencer(self.source_ecran(i, Some(zoneur)), film);
                 Task::batch([destroy_layer_surface(id), suite])
             }
         }
@@ -500,19 +582,38 @@ impl Bureau {
     }
 }
 
+/// L'inverse de ce que le compositeur fait à l'image pour un écran tourné ou renversé.
+const fn redresser(sens: Transform) -> Option<&'static str> {
+    Some(match sens {
+        Transform::_90 => "90r",
+        Transform::_180 => "180",
+        Transform::_270 => "90l",
+        Transform::Flipped => "horiz",
+        Transform::Flipped90 => "ul-lr",
+        Transform::Flipped180 => "vert",
+        Transform::Flipped270 => "ur-ll",
+        _ => return None,
+    })
+}
+
 /// Ce que la connexion qui dessine dit d'un écran.
 pub fn ecran(
     evenement: &OutputEvent,
     sortie: cosmic::cctk::wayland_client::protocol::wl_output::WlOutput,
 ) -> Option<Ecran> {
-    let vide = Ecran { sortie, nom: String::new(), taille: (0.0, 0.0) };
+    let vide = Ecran { sortie, nom: String::new(), taille: (0.0, 0.0), redresse: None };
     let info = match evenement {
         OutputEvent::Created(info) => info.as_ref()?,
         OutputEvent::InfoUpdate(info) => info,
         OutputEvent::Removed => return Some(vide),
     };
     let (l, h) = info.logical_size?;
-    Some(Ecran { nom: info.name.clone()?, taille: (l.into(), h.into()), ..vide })
+    Some(Ecran {
+        nom: info.name.clone()?,
+        taille: (l.into(), h.into()),
+        redresse: redresser(info.transform),
+        ..vide
+    })
 }
 
 #[cfg(test)]
@@ -535,6 +636,25 @@ mod essais {
         std::fs::write(libre(&dossier, "Capture", "png"), "1").unwrap();
         assert_eq!(libre(&dossier, "Capture", "png"), dossier.join("Capture (2).png"));
         std::fs::remove_dir_all(dossier).unwrap();
+    }
+
+    #[test]
+    fn le_choix_a_la_forme_que_le_portail_relit() {
+        let ecrit = choix(vec!["eDP-1"], vec![]);
+        assert_eq!(ecrit.value_signature().to_string(), "(suv)");
+        let Variant::Structure(champs) = &ecrit else { panic!("une structure") };
+        let dedans = champs.fields().last().unwrap();
+        // Un seul étage : deux, et le portail ouvre son dialogue.
+        let Variant::Variant(dedans) = dedans else { panic!("{dedans:?}") };
+        assert_eq!(dedans.value_signature().to_string(), "(asas)");
+    }
+
+    #[test]
+    fn seuls_les_flux_du_portail_se_coupent() {
+        let objets = r#"[{"id":34,"info":{"props":{"node.name":"cosmic-screencast"}}},
+            {"id":35,"info":{"props":{"node.name":"alsa_input"}}},{"id":36,"info":null},{"id":37}]"#;
+        assert_eq!(flux(objets), [34]);
+        assert!(flux("").is_empty());
     }
 
     #[test]

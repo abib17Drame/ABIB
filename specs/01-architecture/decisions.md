@@ -471,7 +471,7 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 
 **La Barre se cache** 250 ms avant, et pendant tout un film de l'écran ou d'une zone. `Impr` arrête le film. La souris au bord de l'écran fait revenir la Barre, qui porte « Arrêter le film » : c'est la demande que prévoit AUD-008. Pour une fenêtre filmée, la Barre reste et porte la marque.
 
-**Partages.** L'onglet « Ce qui sort » lit les sessions ouvertes chez le portail et nomme l'application. « Arrêter » ferme la session.
+**Partages.** L'onglet « Ce qui sort » lit les sessions ouvertes chez le portail et nomme l'application. « Arrêter » ferme la session. Le portail oublie alors la session, mais son flux continue : vu le 26 décembre 2026, 156 images de plus en sept secondes. La Barre retire donc le flux de PipeWire, puis vérifie qu'il est parti avant de dire « Ton écran n'est plus montré ». Rien ne relie un flux à sa session. Si deux partages tournent et que le portail en laisse un de trop, « Arrêter » les arrête tous les deux.
 
 **Secrets (AUD-010).** Un fichier de `$XDG_RUNTIME_DIR` existe tant que l'écran est pris, filmé ou partagé. Les Réglages retirent alors le mot de passe du Wi-Fi et son carré, en 100 ms au plus. Limite : quand une autre application commence un partage, les premières images peuvent encore les contenir. Une image prise par une application, avec l'accord de la personne, aussi.
 

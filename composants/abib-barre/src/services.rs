@@ -345,7 +345,7 @@ impl Services {
             Demande::Couper(cle, duree) => self.temoin("Couper", &(cle, duree)).await,
             Demande::Rendre(cle) => self.temoin("Retablir", &cle).await,
             Demande::FinirPartage(session) => {
-                let issue = crate::prise::fermer(bus, &session).await;
+                let issue = crate::prise::finir(bus, &session).await;
                 return Some(t.dire(if issue.is_ok() { "partage-fini" } else { "partage-tenu" }, &[]));
             }
             Demande::ToutCouper => return Some(self.tout_couper().await),
