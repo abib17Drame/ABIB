@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+enable cosmic-greeter.service
+enable cosmic-greeter-daemon.service
+enable NetworkManager.service
+enable ModemManager.service
+enable bluetooth.service
+enable cups.socket
+enable cups.path
+enable tuned.service
+enable tuned-ppd.service
+enable greenboot-healthcheck.service
+enable greenboot-set-rollback-trigger.service
+enable greenboot-success.target
+enable systemd-oomd.service
+# MEN-003 : aucun port n'écoute après l'installation.
+disable sshd.service
+disable sshd.socket
+disable systemd-resolved-llmnr.socket
+disable cups.service

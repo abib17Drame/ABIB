@@ -1,0 +1,30 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Dernière étape de l'image : services, initramfs, inventaire, nettoyage.
+set -euo pipefail
+
+systemctl set-default graphical.target
+systemctl preset-all
+systemctl --global preset-all
+# Une mise à jour se décide avec l'utilisateur, pas par un minuteur (MAJ-005).
+systemctl mask bootc-fetch-apply-updates.timer
+
+# IMG-009 : tous les claviers dans l'initramfs, qui est générique.
+noyau=$(ls /usr/lib/modules)
+DRACUT_NO_XATTR=1 dracut --force --no-hostonly --reproducible --kver "$noyau" "/usr/lib/modules/$noyau/initramfs.img"
+
+# IMG-004 : inventaire SPDX, trié pour être comparable d'une version à l'autre.
+mkdir -p /usr/share/abib
+{
+  printf '{"spdxVersion":"SPDX-2.3","dataLicense":"CC0-1.0","SPDXID":"SPDXRef-DOCUMENT","name":"abib-%s",' "$ABIB_VERSION"
+  printf '"documentNamespace":"https://github.com/abib17Drame/ABIB/inventaire/%s",' "$ABIB_VERSION"
+  printf '"creationInfo":{"created":"%s","creators":["Tool: abib-finir"]},"packages":[' "$(date -u -d "@$SOURCE_DATE_EPOCH" +%FT%TZ)"
+  rpm -qa --qf '{"name":"%{NAME}","SPDXID":"SPDXRef-%{NAME}-%{ARCH}-%{VERSION}-%{RELEASE}","versionInfo":"%{VERSION}-%{RELEASE}","licenseDeclared":"NOASSERTION","licenseComments":"%{LICENSE}","downloadLocation":"NOASSERTION","filesAnalyzed":false}\n' \
+    | sed 's/\(SPDXRef-[^"]*\)[+~^_]/\1./g' | LC_ALL=C sort | paste -sd,
+  printf ']}\n'
+} > /usr/share/abib/inventaire.spdx.json
+
+# IMG-005 : rien qui identifie une machine.
+: > /etc/machine-id
+rm -f /etc/ssh/ssh_host_* /var/lib/systemd/random-seed /var/lib/dbus/machine-id
+rm -rf /tmp/* /var/tmp/* /var/log/* /var/cache/* /var/lib/dnf /run/dnf

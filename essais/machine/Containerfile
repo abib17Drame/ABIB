@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Couche d'essai, jamais publiée : clé éphémère, registre local, commande par port série virtuel.
+ARG ORIGINE
+FROM ${ORIGINE}
+ARG MARQUE
+ARG CASSE=non
+COPY essais/machine/racine/ /
+COPY sortie/essai/confiance/ /
+RUN mkdir -p /usr/share/abib-essai && echo "$MARQUE" > /usr/share/abib-essai/marque \
+ && chmod 0755 /usr/libexec/abib-essai && systemctl enable abib-essai.service \
+ && if [ "$CASSE" = oui ]; then install -D -m 0755 /dev/stdin /usr/lib/greenboot/check/required.d/99-casse.sh <<< $'#!/bin/bash\nexit 1'; fi

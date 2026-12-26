@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Épreuve F1 : installer, démarrer, mettre à jour, refuser, revenir.
+
+    epreuve_image.py VERSION   sur une machine jetable, après image.py construire VERSION
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+from image import RACINE
+from machine import Echec, Machine, exiger_jetable
+
+ESSAI = RACINE / "sortie" / "essai"
+DEPOT = "10.0.2.2:5000/abib"
+LOCAL = "localhost:5000/abib"
+MESURES = {}
+
+
+def lancer(*args, **options):
+    print("+", *args, flush=True)
+    subprocess.run([str(a) for a in args], check=True, **options)
+
+
+def etape(nom, valeur):
+    MESURES[nom] = valeur
+    print(f"=== {nom} : {valeur}", flush=True)
+    (ESSAI / "mesures.json").write_text(json.dumps(MESURES, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def confiance():
+    """Clé éphémère, créée ici et détruite avec la machine. Aucun lien avec une clé de publication."""
+    racine = ESSAI / "confiance"
+    for d in ("etc/containers/registries.d", "etc/containers/registries.conf.d", "usr/share/abib-essai"):
+        (racine / d).mkdir(parents=True, exist_ok=True)
+    (ESSAI / "phrase").write_text("")
+    for nom in ("bonne", "etrangere"):
+        lancer("skopeo", "generate-sigstore-key", "--output-prefix", ESSAI / nom, "--passphrase-file", ESSAI / "phrase")
+    (racine / "usr/share/abib-essai/essai.pub").write_bytes((ESSAI / "bonne.pub").read_bytes())
+    regle = [{"type": "sigstoreSigned", "keyPath": "/usr/share/abib-essai/essai.pub", "signedIdentity": {"type": "matchRepository"}}]
+    politique = {"default": [{"type": "reject"}], "transports": {"docker": {DEPOT: regle}}}
+    (racine / "etc/containers/policy.json").write_text(json.dumps(politique))
+    attaches = "docker:\n" + "".join(f"  {d}:\n    use-sigstore-attachments: true\n" for d in (DEPOT, LOCAL))
+    (racine / "etc/containers/registries.d/essai.yaml").write_text(attaches)
+    (racine / "etc/containers/registries.conf.d/essai.conf").write_text(f'[[registry]]\nlocation = "{DEPOT.split("/", maxsplit=1)[0]}"\ninsecure = true\n')
+    lancer("cp", racine / "etc/containers/registries.d/essai.yaml", "/etc/containers/registries.d/")
+
+
+def preparer(version, marque, casse="non"):
+    lancer("podman", "build", "-q", "--build-arg", f"ORIGINE=localhost/abib:{version}", "--build-arg", f"MARQUE={marque}",
+           "--build-arg", f"CASSE={casse}", "-t", f"localhost/essai:{marque}", "-f", RACINE / "essais/machine/Containerfile", RACINE)
+
+
+def publier(marque, cle="bonne"):
+    signature = ["--sign-by-sigstore-private-key", ESSAI / f"{cle}.private", "--sign-passphrase-file", ESSAI / "phrase"] if cle else []
+    lancer("skopeo", "copy", "-q", "--dest-tls-verify=false", *signature, f"containers-storage:localhost/essai:{marque}", f"docker://{LOCAL}:stable")
+
+
+def installer(marque):
+    disque = ESSAI / "disque.raw"
+    lancer("truncate", "-s", "20G", disque)
+    # 10.0.2.2 est l'hôte vu de la machine virtuelle. On le donne aussi à l'hôte : un seul nom, une seule politique.
+    lancer("ip", "address", "replace", "10.0.2.2/32", "dev", "lo")
+    lancer("podman", "run", "--rm", "--privileged", "--pid=host", "--network=host", "--security-opt", "label=type:unconfined_t",
+           "-v", "/dev:/dev", "-v", "/var/lib/containers:/var/lib/containers", "-v", f"{ESSAI}:/essai", f"localhost/essai:{marque}",
+           "bootc", "install", "to-disk", "--via-loopback", "--generic-image", "--source-imgref", f"docker://{DEPOT}:stable",
+           "--target-imgref", f"{DEPOT}:stable", "--enforce-container-sigpolicy", "--karg", "console=ttyS0", "/essai/disque.raw")
+    return disque
+
+
+def marque(m):
+    return m.executer("cat /usr/share/abib-essai/marque")[1]
+
+
+def redemarrer(m, delai=420):
+    m.executer("systemd-run --on-active=1 systemctl reboot")
+    time.sleep(12)
+    m.attendre(delai)
+
+
+def bilan(m):
+    m.executer("systemctl is-system-running --wait", 240)
+    for nom, script in {
+        "secure boot": "mokutil --sb-state 2>&1 || bootctl status 2>/dev/null | grep -i 'secure boot'",
+        "selinux": "getenforce", "unités en échec": "systemctl --failed --no-legend --plain",
+        "ports à l'écoute": "ss -Hltnup | grep -vE '127\\.0\\.0|\\[::1\\]'", "mémoire (Mio)": "free -m | awk '/Mem/{print $3}'",
+        "taille de /usr": "du -shx /usr | cut -f1", "démarrage": "systemd-analyze | head -1", "zram": "zramctl --noheadings",
+        "écran de connexion": "systemctl is-active cosmic-greeter", "bootc": "bootc status --format=json | head -c 1500",
+    }.items():
+        etape(nom, m.executer(script)[1])
+
+
+def mettre_a_jour(m, attendue):
+    debut = time.monotonic()
+    code, sortie = m.executer("bootc upgrade 2>&1 | tail -5; exit ${PIPESTATUS[0]}", 900)
+    if code:
+        raise Echec(f"mise à jour vers {attendue} : {sortie}")
+    redemarrer(m)
+    if marque(m) != attendue:
+        raise Echec(f"attendu {attendue}, trouvé {marque(m)}")
+    etape(f"mise à jour vers {attendue}", f"{time.monotonic() - debut:.0f} s")
+
+
+def refus(m, nom):
+    code, sortie = m.executer("bootc upgrade 2>&1 | tail -3; exit ${PIPESTATUS[0]}", 600)
+    if code == 0:
+        raise Echec(f"{nom} : l'image a été acceptée")
+    etape(f"refus, {nom}", sortie[-300:])
+
+
+def main(version):
+    exiger_jetable()
+    ESSAI.mkdir(parents=True, exist_ok=True)
+    confiance()
+    lancer("podman", "run", "-d", "--name", "registre", "-p", "5000:5000", "docker.io/library/registry:2")
+    preparer(version, "A")
+    publier("A")
+    m = Machine(installer("A"), ESSAI / "vm")
+    try:
+        m.demarrer()
+        m.attendre(480)
+        bilan(m)
+        time.sleep(15)
+        m.photo(ESSAI / "ecran-A.png")
+        for suivante in "BC":
+            preparer(version, suivante)
+            publier(suivante)
+            mettre_a_jour(m, suivante)
+        preparer(version, "D")
+        publier("D", None)
+        refus(m, "image non signée")
+        publier("D", "etrangere")
+        refus(m, "clé étrangère")
+        preparer(version, "E", "oui")
+        publier("E")
+        m.executer("bootc upgrade", 900)
+        m.executer("systemd-run --on-active=1 systemctl reboot")
+        fin = time.monotonic() + 900
+        while time.monotonic() < fin:
+            time.sleep(20)
+            try:
+                if marque(m) == "C":
+                    break
+            except (Echec, OSError, ValueError):
+                continue
+        etape("retour après version cassée", marque(m))
+        if marque(m) != "C":
+            raise Echec("la version cassée est restée en place")
+        m.photo(ESSAI / "ecran-retour.png")
+    except (Echec, OSError):
+        try:
+            m.photo(ESSAI / "ecran-echec.png")
+        except (Echec, OSError):
+            pass
+        raise
+    finally:
+        m.couper()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    os.umask(0o022)
+    try:
+        main(sys.argv[1])
+    except (Echec, subprocess.CalledProcessError) as e:
+        sys.exit(f"ÉCHEC {e}")

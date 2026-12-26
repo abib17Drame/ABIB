@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Construit sans réseau par outils/image.py. /rpms et /identite sont montés en lecture seule.
+ARG BASE
+FROM ${BASE}
+ARG ABIB_VERSION
+ARG SOURCE_DATE_EPOCH
+COPY image/racine/ /
+COPY image/etapes/finir.sh /tmp/finir.sh
+RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False --allowerasing install /rpms/*.rpm /identite/*.rpm \
+ && bash /tmp/finir.sh
+RUN bootc container lint

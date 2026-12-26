@@ -1,0 +1,8 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Une ligne reçue : un script en base64. Une ligne rendue : code de sortie, puis sortie en base64.
+exec 3<>/dev/virtio-ports/abib.essai
+while read -r ligne <&3; do
+  sortie=$(base64 -d <<< "$ligne" | bash 2>&1); code=$?
+  printf '%s %s\n' "$code" "$(base64 -w0 <<< "$sortie")" >&3
+done
