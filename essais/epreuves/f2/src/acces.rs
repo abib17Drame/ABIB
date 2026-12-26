@@ -5,7 +5,7 @@
 //! La Barre parle donc elle-même à AccessKit, et sa fonction `a11y` reste éteinte dans libcosmic.
 use accesskit::{
     Action, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Live, Node, NodeId, Role,
-    TextPosition, TextSelection, Tree, TreeUpdate,
+    TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
 use accesskit_unix::Adapter;
 
@@ -115,7 +115,7 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
         }
     };
     noeuds.push((RACINE, racine));
-    TreeUpdate { nodes: noeuds, tree: Some(Tree::new(RACINE)), focus }
+    TreeUpdate { nodes: noeuds, tree: Some(TreeInfo::new(RACINE)), tree_id: TreeId::ROOT, focus }
 }
 
 /// La zone visée par une action du lecteur d'écran.
@@ -153,7 +153,7 @@ impl<F: FnMut(Demande)> ActivationHandler for Relais<F> {
 impl<F: FnMut(Demande)> ActionHandler for Relais<F> {
     fn do_action(&mut self, demande: ActionRequest) {
         if demande.action == Action::Click {
-            (self.0)(Demande::Toucher(demande.target));
+            (self.0)(Demande::Toucher(demande.target_node));
         }
     }
 }
