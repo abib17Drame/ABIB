@@ -20,8 +20,10 @@
 | graine 1, réserve, disque menteur ajouté | 97,7 % | 0 | 0 | 0 |
 | graine 2, réserve, disque menteur ajouté | 99,4 % | 0 | 0 | 0 |
 | graine 1, mêmes réglages, seconde fois | 98,6 % | 0 | 0 | 0 |
+| graine 1, script final | 100 % (99,96) | 0 | 0 | 0, réserve rendue 60 fois |
+| graine 2, script final | 98,7 % | 0 | 0 | 0 |
 
-Contrôle du banc : un disque simulé qui perd des écritures déjà confirmées est pris 28 fois sur 30. Le banc sait donc voir une perte.
+Contrôle du banc : un disque simulé qui perd des écritures déjà confirmées est pris 47 fois sur 50. Le banc sait donc voir une perte.
 
 Une huitième série s'est arrêtée pendant le remplissage : Btrfs a refusé une écriture alors que `statvfs` annonçait moins de 97 %. Le script s'arrête maintenant au refus et le note.
 
