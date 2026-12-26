@@ -1,3 +1,4 @@
 Épreuve « bureau ». Changer la ligne suivante la lance.
 4 : la session ABIB à la place de celle de COSMIC
 5 : la session ABIB et le Tiroir, dossier de sortie rendu à la compilation
+bureau : relance 10:57, réglages, ciel et Témoin à bord
