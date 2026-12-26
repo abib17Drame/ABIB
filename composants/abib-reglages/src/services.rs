@@ -186,6 +186,14 @@ pub(crate) fn aviser(titre: &str, texte: &str) -> Issue<()> {
     services.demander::<_, u32>(services.session.as_ref(), adresse, "Notify", &corps).map(drop)
 }
 
+/// Une fois par semaine : des versions retenues se disent même à qui n'ouvre jamais les Réglages (PUB-012).
+pub(crate) fn dire_retenue() {
+    if Services::ouvrir().version().is_ok_and(|v| v.erreur == "erreur-maj-retenue") {
+        let t = crate::textes();
+        let _ = aviser(&t.dire("maj-retenue-titre", &[]), &t.dire("erreur-maj-retenue", &[]));
+    }
+}
+
 impl Services {
     pub(crate) fn ouvrir() -> Self {
         let moteur = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().ok();

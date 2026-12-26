@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Des nouvelles des versions, une fois par semaine
+PartOf=graphical-session.target
+
+[Timer]
+OnCalendar=weekly
+Persistent=yes
+RandomizedDelaySec=2h

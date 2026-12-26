@@ -1,0 +1,449 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Garde la liste de confiance et l'état des versions hors de la version, les rafraîchit, et règle la politique que
+//! bootc applique (PUB-011, ADR-059). La vérification est celle d'OpenSSL.
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::confiance::{self, Enveloppe, Etat, Liste, Refus};
+use crate::journal;
+
+/// Dans l'image : les clés racines, la première liste, et où trouver les suivantes.
+const FICHES: &str = "/usr/share/abib/confiance";
+/// Hors de l'image : un retour arrière ne le ramène pas.
+const GARDE: &str = "/var/lib/abib/confiance.json";
+const CLES: &str = "/var/lib/abib/cles";
+const POLITIQUE: &str = "/etc/containers/policy.json";
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Garde {
+    schema: u32,
+    liste: Option<Enveloppe>,
+    versions: Option<Enveloppe>,
+    /// Depuis quand on attend un premier état signé. Ensuite, c'est la date de l'état qui compte.
+    attente: i64,
+    #[serde(flatten)]
+    autres: Map<String, Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Source {
+    depot: String,
+    adresse: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct Gardien {
+    garde: Garde,
+    racines: Vec<String>,
+    source: Source,
+    liste: Option<Liste>,
+    versions: Option<Etat>,
+    lieu: Lieu,
+}
+
+#[derive(Debug)]
+struct Lieu {
+    garde: PathBuf,
+    cles: PathBuf,
+    politique: PathBuf,
+}
+
+/// OpenSSL lit des fichiers. Leur dossier est à nous seuls et disparaît aussitôt.
+fn verifier(cle: &str, texte: &[u8], signature: &[u8]) -> bool {
+    let mut hasard = [0_u8; 8];
+    if rustix::rand::getrandom(&mut hasard, rustix::rand::GetRandomFlags::empty()).is_err() {
+        return false;
+    }
+    let ici = std::env::temp_dir().join(format!("abib-confiance-{:x}", u64::from_le_bytes(hasard)));
+    if std::fs::DirBuilder::new().mode(0o700).create(&ici).is_err() {
+        return false;
+    }
+    let poser = |nom: &str, octets: &[u8]| {
+        let chemin = ici.join(nom);
+        std::fs::write(&chemin, octets).ok().map(|()| chemin)
+    };
+    let bon = (|| {
+        let (cle, texte, signature) =
+            (poser("cle", cle.as_bytes())?, poser("texte", texte)?, poser("signature", signature)?);
+        let mut openssl = Command::new("/usr/bin/openssl");
+        openssl.args(["pkeyutl", "-verify", "-pubin", "-rawin", "-inkey"]).arg(cle);
+        openssl.arg("-in").arg(texte).arg("-sigfile").arg(signature);
+        openssl.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        openssl.status().ok().map(|s| s.success())
+    })();
+    let _ = std::fs::remove_dir_all(ici);
+    bon == Some(true)
+}
+
+/// Rien n'est envoyé, sinon l'adresse IP et la date, comme pour toute page.
+fn telecharger(adresse: &str) -> Option<Enveloppe> {
+    let sortie = Command::new("/usr/bin/curl")
+        .env_clear()
+        .args([
+            "--disable",
+            "--silent",
+            "--fail",
+            "--location",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+        ])
+        .args(["--max-time", "30", "--max-filesize", "100000", "--user-agent", "abib", adresse])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    serde_json::from_slice(&sortie.stdout).ok().filter(|_| sortie.status.success())
+}
+
+pub(crate) fn reseau_marche() -> bool {
+    let nmcli = Command::new("/usr/bin/nmcli").args(["networking", "connectivity"]).output();
+    nmcli.is_ok_and(|s| s.stdout.trim_ascii() == b"full")
+}
+
+impl Gardien {
+    /// `None` tant que l'image ne porte aucune clé racine : la politique livrée refuse alors toute version (PUB-001).
+    pub(crate) fn ouvrir(maintenant: i64) -> Option<Self> {
+        let lieu = Lieu { garde: GARDE.into(), cles: CLES.into(), politique: POLITIQUE.into() };
+        Self::ouvrir_dans(Path::new(FICHES), lieu, maintenant)
+    }
+
+    fn ouvrir_dans(fiches: &Path, lieu: Lieu, maintenant: i64) -> Option<Self> {
+        let racines: Vec<String> = std::fs::read_dir(fiches.join("racines"))
+            .into_iter()
+            .flatten()
+            .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+            .collect();
+        if racines.is_empty() {
+            return None;
+        }
+        let source = abib_etat::lire(&fiches.join("source.json")).ok()??;
+        let garde: Garde = abib_etat::lire(&lieu.garde)
+            .unwrap_or_else(|e| {
+                journal(&format!("confiance gardée illisible : {e}"));
+                None
+            })
+            .unwrap_or_default();
+        let mut gardien = Self {
+            racines,
+            source,
+            liste: None,
+            versions: None,
+            lieu,
+            garde: Garde { liste: None, versions: None, ..garde },
+        };
+        if gardien.garde.attente == 0 {
+            gardien.garde.attente = maintenant;
+        }
+        // Ce que l'on a gardé se revérifie : les racines de cette version peuvent ne plus être les mêmes.
+        for liste in
+            [garde.liste, abib_etat::lire(&fiches.join("liste.json")).ok().flatten()].into_iter().flatten()
+        {
+            let _ = gardien.adopter_liste(liste);
+        }
+        if let Some(versions) = garde.versions {
+            let _ = gardien.adopter_versions(versions);
+        }
+        gardien.appliquer(maintenant);
+        Some(gardien)
+    }
+
+    fn adopter_liste(&mut self, neuve: Enveloppe) -> Result<(), Refus> {
+        let gardee = self.liste.as_ref().map(|l| l.numero).zip(self.garde.liste.as_ref());
+        let liste = confiance::liste(&neuve, &self.racines, gardee, &verifier)?;
+        self.liste = Some(liste);
+        self.garde.liste = Some(neuve);
+        // Une clé d'état retirée emporte ce qu'elle a signé, son numéro compris.
+        if let Some(versions) = self.garde.versions.take() {
+            self.versions = None;
+            if self.adopter_versions(versions).is_err() {
+                self.garde.attente = self.liste.as_ref().map(Liste::date).unwrap_or_default();
+            }
+        }
+        Ok(())
+    }
+
+    fn adopter_versions(&mut self, neuf: Enveloppe) -> Result<(), Refus> {
+        let garde = self.versions.as_ref().map(|e| e.numero).zip(self.garde.versions.as_ref());
+        let etat = self.liste.as_ref().ok_or(Refus::Signature)?.etat(&neuf, garde, &verifier)?;
+        self.versions = Some(etat);
+        self.garde.versions = Some(neuf);
+        Ok(())
+    }
+
+    /// Une date signée borne l'horloge par le bas : elle ne peut pas être dans le futur.
+    fn heure(&self, horloge: i64) -> i64 {
+        let signees = [self.liste.as_ref().map(Liste::date), self.versions.as_ref().map(Etat::date)];
+        signees.into_iter().flatten().fold(horloge, i64::max)
+    }
+
+    /// Lit les deux textes avant toute image. Rend vrai si le serveur a répondu.
+    pub(crate) fn rafraichir(&mut self, horloge: i64) -> bool {
+        self.rafraichir_par(horloge, telecharger)
+    }
+
+    fn rafraichir_par(&mut self, horloge: i64, lire: impl Fn(&str) -> Option<Enveloppe>) -> bool {
+        let mut repondu = false;
+        for nom in ["liste.json", "versions.json"] {
+            let Some(neuf) = lire(&format!("{}{nom}", self.source.adresse)) else { continue };
+            repondu = true;
+            let issue =
+                if nom == "liste.json" { self.adopter_liste(neuf) } else { self.adopter_versions(neuf) };
+            // Un refus ne change rien à ce que l'on garde. PUB-S2 demande le numéro reçu dans le journal.
+            if let Err(e) = issue {
+                journal(&format!("{nom} refusé : {e:?}"));
+            }
+        }
+        self.appliquer(horloge);
+        repondu
+    }
+
+    /// La version du registre est-elle celle que l'état signé annonce ?
+    pub(crate) fn juger(&self, machine: &crate::domaine::Machine) -> Result<(), Refus> {
+        self.versions.as_ref().ok_or(Refus::Ecart)?.admettre(machine)
+    }
+
+    /// Sans liste valable, on ne demande même pas au registre.
+    pub(crate) fn valable(&self, horloge: i64) -> Result<(), Refus> {
+        let liste = self.liste.as_ref().ok_or(Refus::Signature)?;
+        if liste.perimee(self.heure(horloge)) { Err(Refus::Perimee) } else { Ok(()) }
+    }
+
+    pub(crate) fn retenue(&self, horloge: i64, reseau: bool) -> bool {
+        let frais = self.versions.as_ref().map_or(self.garde.attente, Etat::date);
+        confiance::retenue(frais, self.heure(horloge), reseau)
+    }
+
+    /// Garde, puis écrit la politique. Une clé sortie de la liste ne signe plus rien, même appelée à la main.
+    fn appliquer(&mut self, horloge: i64) {
+        let cles = self.liste.as_ref().map(|l| l.images(self.heure(horloge))).unwrap_or_default();
+        let poser = || -> std::io::Result<()> {
+            let mut chemins = Vec::new();
+            for (i, cle) in cles.iter().enumerate() {
+                let chemin = self.lieu.cles.join(format!("{i}.pub"));
+                abib_etat::ecrire(&chemin, cle.pem.as_bytes())?;
+                chemins.push(chemin);
+            }
+            let regle = if chemins.is_empty() {
+                json!([{"type": "reject"}])
+            } else {
+                json!([{"type": "sigstoreSigned", "keyPaths": chemins, "signedIdentity": {"type": "matchRepository"}}])
+            };
+            let depot = Map::from_iter([(self.source.depot.clone(), regle)]);
+            let politique = json!({"default": [{"type": "reject"}], "transports": {"docker": depot}});
+            // La politique vient avant la mémoire : une coupure entre les deux laisse la plus récente en place.
+            abib_etat::garder(&self.lieu.politique, &politique)?;
+            abib_etat::garder(&self.lieu.garde, &self.garde)
+        };
+        if let Err(e) = poser() {
+            journal(&format!("politique non écrite : {e}"));
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::print_stderr, reason = "essai")]
+mod essais {
+    use super::*;
+    use crate::domaine::{JOUR, Machine, Version};
+
+    /// Des clés créées ici, pour cet essai, et effacées avec lui. Le signataire est l'outil du fondateur.
+    struct Banc(PathBuf);
+
+    impl Banc {
+        fn neuf(nom: &str) -> Self {
+            let ici = std::env::temp_dir().join(format!("abib-banc-{nom}-{}", std::process::id()));
+            std::fs::create_dir_all(ici.join("fiches/racines")).unwrap();
+            let banc = Self(ici);
+            for cle in ["racine-1", "racine-2", "vieille", "neuve", "etat", "etrangere"] {
+                banc.openssl(&[
+                    "genpkey",
+                    "-algorithm",
+                    "ed25519",
+                    "-out",
+                    &banc.chemin(&format!("{cle}.essai")),
+                ]);
+                let (prive, public) =
+                    (banc.chemin(&format!("{cle}.essai")), banc.chemin(&format!("{cle}.pub")));
+                banc.openssl(&["pkey", "-in", &prive, "-pubout", "-out", &public]);
+            }
+            for r in ["racine-1.pub", "racine-2.pub"] {
+                std::fs::copy(banc.0.join(r), banc.0.join("fiches/racines").join(r)).unwrap();
+            }
+            let source = r#"{"depot":"exemple.invalid/abib","adresse":""}"#;
+            std::fs::write(banc.0.join("fiches/source.json"), source).unwrap();
+            banc
+        }
+
+        fn chemin(&self, nom: &str) -> String {
+            self.0.join(nom).to_str().unwrap().to_owned()
+        }
+
+        fn openssl(&self, mots: &[&str]) {
+            assert!(
+                Command::new("/usr/bin/openssl").args(mots).output().unwrap().status.success(),
+                "{:?}",
+                self.0
+            );
+        }
+
+        fn outil(&self, mots: &[&str]) -> Vec<u8> {
+            let outil = concat!(env!("CARGO_MANIFEST_DIR"), "/../../outils/confiance.py");
+            let s = Command::new("/usr/bin/env").arg("python3").arg(outil).args(mots).output().unwrap();
+            assert!(s.status.success(), "{}{:?}", String::from_utf8_lossy(&s.stderr), self.0);
+            s.stdout
+        }
+
+        fn signer(&self, texte: &[u8], nom: &str, cles: &[&str]) -> Enveloppe {
+            let fichier = self.chemin(nom);
+            std::fs::write(&fichier, texte).unwrap();
+            for cle in cles {
+                self.outil(&["signer", &fichier, cle, &self.chemin(&format!("{cle}.essai"))]);
+            }
+            serde_json::from_slice(&std::fs::read(&fichier).unwrap()).unwrap()
+        }
+
+        fn liste(&self, numero: &str, date: &str, image: &str, signe: &[&str]) -> Enveloppe {
+            let (image, etat) = (self.chemin(&format!("{image}.pub")), self.chemin("etat.pub"));
+            let mots = [
+                "liste",
+                numero,
+                date,
+                "180",
+                &format!("image:stable:{image}"),
+                &format!("etat:etat:{etat}"),
+            ];
+            self.signer(&self.outil(&mots), "liste.json", signe)
+        }
+
+        fn versions(&self, numero: &str, date: &str, version: &str) -> Enveloppe {
+            let texte =
+                self.outil(&["versions", numero, date, &format!("stable={version}@sha256:{version}")]);
+            self.signer(&texte, "versions.json", &["etat"])
+        }
+
+        fn gardien(&self, maintenant: i64) -> Gardien {
+            let lieu = Lieu {
+                garde: self.0.join("var/confiance.json"),
+                cles: self.0.join("var/cles"),
+                politique: self.0.join("etc/policy.json"),
+            };
+            Gardien::ouvrir_dans(&self.0.join("fiches"), lieu, maintenant).unwrap()
+        }
+
+        /// Les clés que bootc accepterait à cet instant.
+        fn acceptees(&self) -> Vec<String> {
+            let p: Value =
+                serde_json::from_slice(&std::fs::read(self.0.join("etc/policy.json")).unwrap()).unwrap();
+            assert_eq!(p["default"][0]["type"], "reject");
+            let regle = &p["transports"]["docker"]["exemple.invalid/abib"][0];
+            let chemins = regle["keyPaths"].as_array().cloned().unwrap_or_default();
+            assert!(!chemins.is_empty() || regle["type"] == "reject");
+            chemins
+                .iter()
+                .map(|c| std::fs::read_to_string(c.as_str().unwrap()).unwrap().trim().to_owned())
+                .collect()
+        }
+
+        fn publique(&self, nom: &str) -> String {
+            std::fs::read_to_string(self.0.join(format!("{nom}.pub"))).unwrap().trim().to_owned()
+        }
+    }
+
+    impl Drop for Banc {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn sert(liste: &Enveloppe, versions: &Enveloppe) -> impl Fn(&str) -> Option<Enveloppe> {
+        let (l, v) = (liste.clone(), versions.clone());
+        move |adresse| Some(if adresse == "liste.json" { l.clone() } else { v.clone() })
+    }
+
+    fn machine(courante: &str, proposee: &str) -> Machine {
+        let v = |n: &str| Version { nom: n.into(), empreinte: format!("sha256:{n}") };
+        Machine {
+            canal: "stable".into(),
+            courante: v(courante),
+            proposee: Some(v(proposee)),
+            ..Machine::default()
+        }
+    }
+
+    const JANVIER: i64 = 1_798_761_600;
+    const RACINES: &[&str] = &["racine-1", "racine-2"];
+
+    #[test]
+    fn pub_s3_rotation_apres_un_vol() {
+        let banc = Banc::neuf("rotation");
+        let avant = banc.liste("1", "2027-01-01", "vieille", RACINES);
+        let mut g = banc.gardien(JANVIER);
+        assert!(banc.acceptees().is_empty(), "sans liste, rien ne passe");
+        assert!(g.rafraichir_par(JANVIER, sert(&avant, &banc.versions("1", "2027-01-01", "2027.01.1"))));
+        assert_eq!(banc.acceptees(), [banc.publique("vieille")]);
+        assert_eq!((g.valable(JANVIER), g.juger(&machine("2027.01.1", "2027.01.1"))), (Ok(()), Ok(())));
+        // Le voleur sert une version de numéro supérieur, bien signée par la clé volée : personne ne l'annonce.
+        assert_eq!(g.juger(&machine("2027.01.1", "2027.09.9")), Err(Refus::Ecart));
+        // La machine dort, saute deux versions, redémarre, et lit la nouvelle liste. Aucun geste.
+        drop(g);
+        let mut g = banc.gardien(JANVIER + 30 * JOUR);
+        assert_eq!(banc.acceptees(), [banc.publique("vieille")], "gardée d'un démarrage à l'autre");
+        let apres = banc.liste("2", "2027-02-01", "neuve", RACINES);
+        let etat = banc.versions("4", "2027-02-01", "2027.02.2");
+        assert!(g.rafraichir_par(JANVIER + 31 * JOUR, sert(&apres, &etat)));
+        assert_eq!(banc.acceptees(), [banc.publique("neuve")], "la clé volée ne signe plus rien");
+        assert_eq!(g.juger(&machine("2027.01.1", "2027.02.2")), Ok(()));
+        // On lui rejoue l'ancienne liste, puis une liste signée par une seule racine : rien ne bouge.
+        for fausse in [avant, banc.liste("9", "2027-02-02", "vieille", &["racine-1", "etrangere"])] {
+            g.rafraichir_par(JANVIER + 32 * JOUR, sert(&fausse, &etat));
+            assert_eq!(banc.acceptees(), [banc.publique("neuve")]);
+        }
+    }
+
+    #[test]
+    fn pub_s4_un_vieil_etat_rejoue_finit_par_se_voir() {
+        let banc = Banc::neuf("retenue");
+        let (liste, etat) = (
+            banc.liste("1", "2027-01-01", "vieille", RACINES),
+            banc.versions("1", "2027-01-01", "2027.01.1"),
+        );
+        let mut g = banc.gardien(JANVIER);
+        for (jours, dit) in [(0, false), (20, false), (21, true)] {
+            assert!(g.rafraichir_par(JANVIER + jours * JOUR, sert(&liste, &etat)));
+            assert_eq!(g.retenue(JANVIER + jours * JOUR, true), dit, "{jours} jours");
+        }
+        assert!(!g.retenue(JANVIER + 60 * JOUR, false));
+        // Une horloge revenue en 1970 ne rajeunit pas une liste. Périmée, elle ferme tout.
+        assert_eq!(g.valable(0), Ok(()));
+        assert_eq!(g.valable(JANVIER + 180 * JOUR), Err(Refus::Perimee));
+        g.rafraichir_par(JANVIER + 180 * JOUR, |_| None);
+        assert!(banc.acceptees().is_empty());
+    }
+
+    #[test]
+    fn pub_s4_un_etat_deja_vieux_au_premier_contact_se_dit() {
+        let banc = Banc::neuf("premier");
+        let (liste, etat) = (
+            banc.liste("1", "2027-01-01", "vieille", RACINES),
+            banc.versions("1", "2027-01-01", "2027.01.1"),
+        );
+        let mut g = banc.gardien(JANVIER + 25 * JOUR);
+        assert!(!g.retenue(JANVIER + 25 * JOUR, true), "rien reçu encore : on attend");
+        g.rafraichir_par(JANVIER + 25 * JOUR, sert(&liste, &etat));
+        assert!(g.retenue(JANVIER + 25 * JOUR, true));
+    }
+
+    #[test]
+    fn sans_cle_racine_le_gardien_se_tait() {
+        let ici = std::env::temp_dir().join(format!("abib-vide-{}", std::process::id()));
+        let lieu = Lieu { garde: ici.join("g"), cles: ici.join("c"), politique: ici.join("p") };
+        assert!(Gardien::ouvrir_dans(&ici, lieu, 0).is_none());
+        assert!(!ici.exists());
+    }
+}

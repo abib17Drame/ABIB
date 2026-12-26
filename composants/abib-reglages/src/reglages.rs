@@ -504,7 +504,10 @@ impl Reglages {
                 page.boutons([(t.dire("maj-preparer", &[]), Bouton::Principal, Quoi::Preparer)]);
             }
             _ => {
-                page.texte(&t.dire("maj-a-jour", &[]));
+                // Après un refus ou un silence, dire « la dernière » serait faux (C12).
+                if v.erreur.is_empty() {
+                    page.texte(&t.dire("maj-a-jour", &[]));
+                }
                 page.boutons([(t.dire("maj-verifier", &[]), Bouton::Principal, Quoi::Verifier)]);
             }
         }

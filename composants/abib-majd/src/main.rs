@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `sn.abib.Maj1` : vérifie, télécharge et prépare les versions. Ne redémarre jamais la machine (MAJ-005).
 mod bootc;
+mod confiance;
 mod domaine;
+mod gardien;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use domaine::{Memoire, PLACE, Version};
+use domaine::{Machine, Memoire, PLACE, Version};
+use gardien::Gardien;
 use zbus::object_server::SignalEmitter;
 
 const MEMOIRE: &str = "/var/lib/abib/maj.json";
@@ -35,6 +38,8 @@ struct Etat {
     derniere: u32,
     /// La clé de la dernière erreur, montrée tant qu'un essai n'a pas réussi.
     erreur: String,
+    /// Absent tant qu'aucune clé racine n'est dans l'image.
+    gardien: Option<Gardien>,
 }
 
 type Partage = Arc<Mutex<Etat>>;
@@ -144,7 +149,12 @@ impl Service {
         let machine = bootc::statut().map_err(|e| refus(&e))?;
         let etat = prendre(&self.0);
         let nom = |v: Option<&Version>| v.map(|v| v.nom.clone()).unwrap_or_default();
-        let proposee = etat.memoire.proposition(&machine);
+        // Refusée par le gardien, elle ne se montre pas « disponible » : le bouton mentirait.
+        let bonne = etat
+            .gardien
+            .as_ref()
+            .is_none_or(|g| g.valable(maintenant()).is_ok() && g.juger(&machine).is_ok());
+        let proposee = etat.memoire.proposition(&machine).filter(|_| bonne);
         let (etape, visee) = if etat.operation.is_some() {
             ("telechargement", nom(proposee))
         } else if machine.retour_choisi {
@@ -172,22 +182,50 @@ impl Service {
 }
 
 fn chercher(partage: &Partage) -> Result<Option<Version>, Erreur> {
-    let lu = bootc::verifier();
+    // La liste et l'état se lisent avant toute image (PUB-011).
+    let (servi, valable) = {
+        let mut etat = prendre(partage);
+        match &mut etat.gardien {
+            Some(g) => (g.rafraichir(maintenant()), g.valable(maintenant())),
+            None => (false, Ok(())),
+        }
+    };
+    let lu = valable.map_err(|r| (r.cle(), format!("{r:?}"))).and_then(|()| {
+        let machine = bootc::verifier().map_err(|e| (domaine::traduire(&e), e))?;
+        juger(partage, &machine).map(|()| machine)
+    });
+    let reseau = servi || lu.is_ok() || gardien::reseau_marche();
     let mut etat = prendre(partage);
+    // Dit même si la vérification a réussi : un vieil état bien signé réussit toujours (PUB-S4).
+    let retenue = etat.gardien.as_ref().is_some_and(|g| g.retenue(maintenant(), reseau));
+    let dit = if retenue { confiance::Refus::Retenue.cle() } else { "" };
     match lu {
         Ok(machine) => {
-            etat.erreur.clear();
+            etat.erreur = dit.into();
             Ok(etat.memoire.proposition(&machine).cloned())
         }
-        Err(e) => {
-            etat.erreur = domaine::traduire(&e).into();
-            Err(refus(&e))
+        Err((cle, technique)) => {
+            journal(&technique);
+            etat.erreur = if retenue { dit } else { cle }.into();
+            Err(Erreur::Refusee(etat.erreur.clone()))
         }
     }
 }
 
+/// Une bonne signature ne suffit pas : la version doit être celle que l'état annonce.
+fn juger(partage: &Partage, machine: &Machine) -> Result<(), (&'static str, String)> {
+    let etat = prendre(partage);
+    let Some(gardien) = &etat.gardien else { return Ok(()) };
+    let recue = machine.proposee.as_ref().map(|v| format!("{} {}", v.nom, v.empreinte)).unwrap_or_default();
+    gardien.juger(machine).map_err(|r| (r.cle(), format!("version reçue : {recue}, {r:?}")))
+}
+
 fn preparer(partage: &Partage, bus: &zbus::Connection) -> Result<u32, Erreur> {
     let machine = bootc::statut().map_err(|e| refus(&e))?;
+    juger(partage, &machine).map_err(|(cle, technique)| {
+        journal(&technique);
+        Erreur::Refusee(cle.into())
+    })?;
     let mut etat = prendre(partage);
     if let Some((op, _)) = etat.operation {
         return Err(Erreur::DejaEnCours(op.to_string()));
@@ -203,8 +241,9 @@ fn preparer(partage: &Partage, bus: &zbus::Connection) -> Result<u32, Erreur> {
     let op = etat.derniere;
     etat.operation = Some((op, enfant.id()));
     // Noté avant la fin : bootc peut poser la version puis perdre le courant avant que l'on écrive.
-    etat.memoire.noter_prete(voulue, maintenant());
+    etat.memoire.noter_prete(voulue.clone(), maintenant());
     garder(&etat.memoire);
+    let stricte = etat.gardien.is_some();
     drop(etat);
     let (partage, bus) = (Arc::clone(partage), bus.clone());
     std::thread::spawn(move || {
@@ -215,7 +254,17 @@ fn preparer(partage: &Partage, bus: &zbus::Connection) -> Result<u32, Erreur> {
         };
         let erreurs = bootc::suivre(&mut enfant, dire);
         let bon = enfant.wait().is_ok_and(|s| s.success());
-        let prete = bootc::statut().ok().and_then(|m| m.prete);
+        let mut prete = bootc::statut().ok().and_then(|m| m.prete);
+        // Le registre a pu changer d'avis entre la question et le téléchargement.
+        let echangee = stricte && prete.as_ref().is_some_and(|p| p.empreinte != voulue.empreinte);
+        if echangee {
+            journal(&format!("version posée différente de l'annoncée : {prete:?}"));
+            prete = None;
+            if let Err(e) = bootc::retirer_prete() {
+                journal(&e);
+            }
+        }
+        let bon = bon && !echangee;
         {
             let mut etat = prendre(&partage);
             etat.operation = None;
@@ -228,8 +277,13 @@ fn preparer(partage: &Partage, bus: &zbus::Connection) -> Result<u32, Erreur> {
                 None => {
                     etat.memoire.attendue = None;
                     // Annulée à la demande : bootc meurt sans rien dire, et ce n'est pas une erreur.
-                    etat.erreur =
-                        if erreurs.is_empty() { String::new() } else { domaine::traduire(&erreurs).into() };
+                    etat.erreur = if echangee {
+                        confiance::Refus::Ecart.cle().into()
+                    } else if erreurs.is_empty() {
+                        String::new()
+                    } else {
+                        domaine::traduire(&erreurs).into()
+                    };
                 }
             }
             garder(&etat.memoire);
@@ -270,7 +324,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Err(e) => journal(&e),
     }
-    let partage = Arc::new(Mutex::new(Etat { memoire, ..Etat::default() }));
+    let gardien = Gardien::ouvrir(maintenant());
+    if gardien.is_none() {
+        journal("aucune clé racine dans cette image : la politique livrée décide seule");
+    }
+    let partage = Arc::new(Mutex::new(Etat { memoire, gardien, ..Etat::default() }));
     let bus = zbus::block_on(
         zbus::connection::Builder::system()
             .serve_at("/sn/abib/Maj1", Service(Arc::clone(&partage)))

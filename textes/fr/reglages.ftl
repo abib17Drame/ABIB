@@ -777,6 +777,21 @@ erreur-maj-signature = La signature de cette version est fausse. Elle a été re
 # Disque trop plein. 60.
 erreur-maj-place = Il manque de la place pour préparer une version.
 
+# Liste de confiance mal signée ou absente. 100.
+erreur-maj-confiance = ABIB ne sait plus à quelle signature croire. Aucune version ne se prépare.
+
+# Liste de confiance trop vieille. 120.
+erreur-maj-perimee = La liste des signatures valables a expiré. Aucune version ne se prépare avant la suivante.
+
+# La version reçue n'est pas celle annoncée. 110.
+erreur-maj-ecart = Le serveur ne donne pas la version annoncée. Rien n'a changé. Réessaie demain.
+
+# 21 jours sans nouvelle signée, avec du réseau. 130.
+erreur-maj-retenue = Aucune nouvelle signée des versions depuis trois semaines, alors que le réseau marche. Quelqu'un les retient peut-être.
+
+# Titre de l'avis. 40.
+maj-retenue-titre = Mises à jour sans nouvelles
+
 # Pas de réseau. 70.
 erreur-maj-reseau = Le serveur des versions ne répond pas. Vérifie la connexion.
 

@@ -2,6 +2,7 @@
 # Hors de l’espace de travail : libcosmic amène six cents dépendances que les services n’ont pas à compiler.
 [package]
 description = "La Barre et ses volets"
+license = "GPL-3.0-or-later"
 name = "abib-barre"
 version = "0.0.0"
 edition = "2024"

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Les signatures voyagent à côté de l'image, dans le même dépôt.
+docker:
+  ghcr.io/abib17drame/abib:
+    use-sigstore-attachments: true

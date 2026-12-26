@@ -559,6 +559,32 @@ Chaque application montre son propre aperçu, ou aucun. Les zones que l'impriman
 
 **On change d'avis si** Fedora livre ces applications d'impression.
 
+## ADR-059 : ce qui entre est contrôlé, ce qui sort est signé et daté
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+**Ce qui entre (PUB-009).** `cargo-deny` juge chaque construction : failles connues, licences permises, crates retirées, sources permises. C'est l'outil courant de l'écosystème, sous licence MIT ou Apache-2.0. Il ne part pas dans l'image. Il ne dit rien d'un changement de main : `image/verrous/editeurs.txt` note donc qui a publié chaque version. Un éditeur nouveau pour une crate connue arrête la construction tant qu'une personne n'a pas regardé.
+
+**L'image (VUL-002).** Chaque jour, l'inventaire de la dernière version est comparé aux avis de sécurité de Fedora. Une faille critique ou élevée fait échouer l'exécution, et GitHub écrit à la personne qui suit le dépôt.
+
+**Écarté.** `cargo-vet`, qui demande de relire six cents crates à la main : trop pour une petite équipe. OSV pour l'image : sa liste d'écosystèmes, lue ce jour, ne contient pas Fedora.
+
+**Limite dite.** Un avis de Fedora naît avec son correctif. Une faille connue mais pas encore corrigée par Fedora ne se voit pas ici. Les applications Flatpak et la clé d'installation ne sont pas dans cette comparaison. Le premier verrou des éditeurs accepte tout le monde : il sert de point de départ, pas de preuve.
+
+**Trouvé au premier passage.** SQLite 3.50 inclus dans le Fil et le Témoin avait une faille ouverte (CVE-2026-119375) : `rusqlite` passe en 0.41. Cette montée amène `hashlink` 0.12, publiée par un autre éditeur que la 0.10 : la marque est posée et attend le fondateur. `chrono` n'est plus suivi, sans faille connue : ADR-020 prévoyait `jiff`, le remplacement est à faire avant la version stable.
+
+**Ce qui sort (PUB-004, 011, 012).** Deux petits textes signés en Ed25519, vérifiés par OpenSSL, déjà dans l'image. La **liste de confiance** nomme les clés de publication : les deux racines la signent, et elle vit six mois au plus. L'**état des versions** dit la version et l'empreinte de chaque canal. `abib-majd` les lit avant toute image et les garde dans `/var`. Un numéro plus petit, ou le même numéro avec un autre texte, est refusé. De la liste, il tire la politique que `bootc` applique : une clé retirée ne signe plus rien, même si l'on tape la commande à la main. Sans liste valable, tout est refusé.
+
+**Deux rôles.** Une clé signe les images, une autre signe l'état. L'état doit être refait au moins toutes les trois semaines : la clé matérielle du canal stable n'a pas à sortir pour cela. Volée, la clé d'état peut retarder une version, pas en fabriquer une.
+
+**Une bonne signature ne suffit pas.** La version reçue doit porter l'empreinte annoncée, et ne pas être plus ancienne que la nôtre (PUB-S2). Le serveur ne peut donc pas rejouer une vieille version, ni taire la nouvelle.
+
+**Contradiction signalée.** PUB-004 fait signer la liste par deux racines, « Incident de clé » dit « une clé racine ». La règle la plus stricte est codée : deux. Une racine perdue se remplace par une image ordinaire, tant que la liste vaut encore.
+
+**Écarté.** Une bibliothèque complète de The Update Framework : quatre rôles et des dépendances pour deux fichiers. La signature de Sigstore sans clé : PUB-008 la refuse.
+
+**Limite dite.** Aucune clé racine n'existe encore. Sans elle, le service se tait et la politique livrée refuse tout. `outils/confiance.py` écrit et signe, sur la machine de chaque personne. Il faut publier l'image puis l'état aussitôt : entre les deux, une machine lit « le serveur ne donne pas la version annoncée ». La lecture passe par github.com, qui voit l'adresse IP, comme pour le registre. `/etc/abib/maj-manuelle` arrête la vérification quotidienne.
+
 ## ADR-060 : ABIB pose lui-même la question des portails
 
 **Date.** 26 décembre 2026.

@@ -777,6 +777,21 @@ erreur-maj-signature = The signature of this version is wrong. It was refused an
 # Disk too full. 60.
 erreur-maj-place = There is not enough space to prepare a version.
 
+# Trust list badly signed or missing. 100.
+erreur-maj-confiance = ABIB no longer knows which signature to trust. No version is being prepared.
+
+# Trust list too old. 120.
+erreur-maj-perimee = The list of valid signatures has expired. No version is prepared until the next one.
+
+# The version received is not the announced one. 110.
+erreur-maj-ecart = The server does not give the announced version. Nothing changed. Try again tomorrow.
+
+# 21 days without signed news, network up. 130.
+erreur-maj-retenue = No signed news about versions for three weeks, though the network works. Someone may be holding them back.
+
+# Notice title. 40.
+maj-retenue-titre = No news of updates
+
 # No network. 70.
 erreur-maj-reseau = The version server does not answer. Check the connection.
 
