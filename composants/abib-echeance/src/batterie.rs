@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! La fin de la batterie : prévenir, laisser le temps d'enregistrer, éteindre proprement (ENE-004).
+use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -8,6 +10,8 @@ use abib_machine::Outil;
 abib_textes::textes!("batterie");
 
 const COMPTE: Duration = Duration::from_secs(60);
+/// Ce que la Barre laisse aux applications pour se fermer.
+const LAISSEES: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Acte {
@@ -96,6 +100,14 @@ fn remettre_la_limite() {
     }
 }
 
+/// La Barre prie chaque application de se fermer. Faux : elle n'est pas là, et rien n'est à attendre.
+fn fermer_les_fenetres() -> bool {
+    let Some(dossier) = std::env::var_os("XDG_RUNTIME_DIR") else { return false };
+    UnixStream::connect(PathBuf::from(dossier).join("abib-barre.sock"))
+        .and_then(|mut prise| prise.write_all(b"batterie-vide\n"))
+        .is_ok()
+}
+
 #[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
 pub(crate) fn garder(bus: &zbus::Connection) {
     let (mut garde, mut avis) = (Garde::default(), 0);
@@ -123,6 +135,10 @@ pub(crate) fn garder(bus: &zbus::Connection) {
             }
             Some(Acte::Eteindre) => {
                 eprintln!("batterie à {part} % : extinction");
+                if fermer_les_fenetres() {
+                    // La Barre éteint dès que tout est fermé. Au-delà, personne n'est attendu (SES-007).
+                    std::thread::sleep(LAISSEES);
+                }
                 if let Err(e) = Outil::Systemctl.faire(&["poweroff", "--ignore-inhibitors"]) {
                     eprintln!("extinction : {e}");
                 }

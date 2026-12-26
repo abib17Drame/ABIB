@@ -14,7 +14,7 @@ use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
 use crate::feuille::{Demande, Feuille, Onglet, RANGEE, Rangee, TOUCHE};
 use crate::menu::Geste;
 use crate::services::{Recu, textes};
-use crate::systeme::{Bascule, Curseur, Ordre};
+use crate::systeme::{Bascule, Curseur, Fin, Ordre};
 use crate::tiroir::MARGE;
 use crate::volets::{centre, dessin, poser, tenir};
 
@@ -126,6 +126,8 @@ impl Bureau {
             "avis" => self.ouvrir_feuille(Onglet::Avis, Demande::Montrer(Onglet::Avis)),
             "sort" => self.ouvrir_feuille(Onglet::Sort, Demande::Montrer(Onglet::Sort)),
             "raccourcis" => self.ouvrir_feuille(Onglet::Carte, Demande::Montrer(Onglet::Carte)),
+            // La batterie est vide : « Échéances » prévient, la Barre ferme les fenêtres.
+            "batterie-vide" => self.finir(Fin::Eteindre, true),
             "couper-tout" => {
                 self.demander(Demande::ToutCouper);
                 Task::none()
@@ -204,7 +206,7 @@ impl Bureau {
         self.accorder()
     }
 
-    fn annoncer(&mut self, annonce: crate::feuille::Annonce) -> Task<Message> {
+    pub fn annoncer(&mut self, annonce: crate::feuille::Annonce) -> Task<Message> {
         // Une surface ouverte est sous les doigts : l'avis attend dans la liste (AVI-001).
         if self.barre.mode != Mode::Applications {
             return Task::none();
@@ -252,12 +254,20 @@ impl Bureau {
                 if self.barre.mode == Mode::Tiroir && onglet == self.barre.tiroir.feuille.onglet => {}
             Zone::Onglet(Onglet::Fil) => return self.ordonner("fil"),
             Zone::Onglet(onglet) => return self.ouvrir_feuille(onglet, Demande::Montrer(onglet)),
+            Zone::Annonce if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE) => {
+                return self.toucher_volet(Zone::Arret);
+            }
             Zone::Annonce => {
                 let id = self.barre.annonce.take().map_or(0, |a| a.id);
                 if id != 0 {
                     self.demander(Demande::Repondre(id, "default".into()));
                 }
                 self.barre.annoncer(None);
+            }
+            Zone::FermerAnnonce
+                if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE) =>
+            {
+                return self.renoncer();
             }
             Zone::FermerAnnonce => self.barre.annoncer(None),
             _ => {}

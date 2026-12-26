@@ -15,6 +15,7 @@ mod etats;
 mod fenetres;
 mod feuille;
 mod fichiers;
+mod fin;
 mod menu;
 mod pages;
 mod services;

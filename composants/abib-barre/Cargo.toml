@@ -40,6 +40,7 @@ abib-jetons = { path = "../../bibliotheques/abib-jetons" }
 abib-mouvement = { path = "../../bibliotheques/abib-mouvement" }
 abib-widgets = { path = "../../bibliotheques/abib-widgets" }
 abib-textes = { path = "../../bibliotheques/abib-textes" }
+abib-machine = { path = "../../bibliotheques/abib-machine" }
 serde = "1"
 serde_json = "1"
 libcosmic.workspace = true

@@ -45,6 +45,8 @@ pub enum Ordre {
     Web(String),
     /// Une page des Réglages, par ses mots d'ouverture.
     Reglages(Vec<String>),
+    /// L'application dont une fenêtre vient de passer devant (SES-005).
+    Devant(String),
 }
 
 /// `None` : la machine n'a pas ce réglage, il ne s'affiche pas.
@@ -322,6 +324,33 @@ fn finir(quoi: Fin) {
     }
 }
 
+/// Les unités qui portent cette application, dans la liste de systemd.
+fn unites_de(liste: &str, application: &str) -> Vec<String> {
+    let siennes = liste.lines().filter_map(|l| l.split_whitespace().next()).filter(|unite| {
+        !unite.ends_with(".slice")
+            && abib_machine::application_de(unite).is_some_and(|a| a.eq_ignore_ascii_case(application))
+    });
+    siennes.map(String::from).collect()
+}
+
+/// Sous manque de mémoire, `systemd-oomd` ne connaît pas la fenêtre de devant : la Barre la lui dit (SES-005).
+/// Il ne suit ce souhait que sous condition, écrite dans l'ADR-050.
+fn proteger(application: &str, protegees: &mut Vec<String>) {
+    let genres = ["--user", "list-units", "--type=scope,service", "--state=active", "--plain", "--no-legend"];
+    let Some(liste) = sortie(Outil::Systemctl, &genres) else { return };
+    let voulues = unites_de(&liste, application);
+    let regler = |unite: &String, souhait: &str| {
+        let souhait = format!("ManagedOOMPreference={souhait}");
+        faire(Outil::Systemctl, &["--user", "set-property", "--runtime", unite, &souhait]);
+    };
+    // La nouvelle d'abord : à aucun moment tout n'est sans protection.
+    voulues.iter().filter(|u| !protegees.contains(u)).for_each(|u| regler(u, "avoid"));
+    // Une unité finie a déjà perdu la sienne.
+    let vit = |unite: &String| liste.lines().any(|l| l.split_whitespace().next() == Some(unite));
+    protegees.iter().filter(|u| !voulues.contains(u) && vit(u)).for_each(|u| regler(u, "none"));
+    *protegees = voulues;
+}
+
 /// Lance sans attendre la fin, puis ramasse le programme quand il s'arrête.
 fn laisser(commande: &mut Command) {
     match commande.spawn() {
@@ -342,6 +371,7 @@ fn web(demande: &str) {
 /// Bloque son fil. Dort tant que le tiroir est fermé.
 pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
     let mut suivre = false;
+    let mut protegees = Vec::new();
     // Lu une fois d'avance : le tiroir a sa bonne taille dès la première ouverture.
     let mut dernier = Systeme::lire();
     dire(dernier.clone());
@@ -358,6 +388,7 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
         };
         // Un curseur tiré vite envoie cent valeurs : seule la dernière compte.
         let mut curseurs = [None, None];
+        let mut devant = None;
         let mut suivant = premier;
         while let Some(ordre) = suivant {
             match ordre {
@@ -368,6 +399,7 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
                 Ordre::Ouvrir(chemin) => ouvrir(&chemin),
                 Ordre::Web(demande) => web(&demande),
                 Ordre::Reglages(mots) => ouvrir_les_reglages(&mots),
+                Ordre::Devant(application) => devant = Some(application),
             }
             suivant = ordres.try_recv().ok();
         }
@@ -375,6 +407,9 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
             if let Some(valeur) = valeur {
                 regler(quoi, valeur);
             }
+        }
+        if let Some(application) = devant {
+            proteger(&application, &mut protegees);
         }
         if !suivre {
             continue;
@@ -390,6 +425,18 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn les_unites_d_une_application_se_reconnaissent() {
+        let liste = "app-flatpak-org.mozilla.firefox-4242.scope loaded active running Firefox\n\
+                     app-cosmic-org.mozilla.firefox-12.scope loaded active running Firefox\n\
+                     abib-barre.service loaded active running La Barre\n\
+                     app-org.gnome.Loupe-7.scope loaded active running Loupe\n";
+        let deux = ["app-flatpak-org.mozilla.firefox-4242.scope", "app-cosmic-org.mozilla.firefox-12.scope"];
+        assert_eq!(unites_de(liste, "org.mozilla.Firefox"), deux);
+        assert_eq!(unites_de(liste, "org.gnome.Loupe"), ["app-org.gnome.Loupe-7.scope"]);
+        assert!(unites_de(liste, "abib-barre").is_empty());
+    }
 
     #[test]
     fn les_reponses_du_systeme_se_lisent() {
