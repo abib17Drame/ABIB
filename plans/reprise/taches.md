@@ -64,7 +64,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 - [x] **F1.** Un appareil sans pilote ou sans micrologiciel est nommé : modèle exact, raison, ce qui existe (PER-S1). Lire le journal du noyau et `hwdata`.
 - [ ] **F2.** Bluetooth : code à comparer, visibilité de 3 min.
-- [ ] **F3.** Téléphones : fichiers Android et photos d'iPhone après accord. `gvfs` et `mtp` sont à contrôler dans `image/paquets.txt`.
+- [x] **F3.** Téléphones : fichiers Android et photos d'iPhone après accord. `gvfs` et `mtp` sont à contrôler dans `image/paquets.txt`.
 - [x] **F4.** Thunderbolt bloqué quand la session est verrouillée, comme l'USB (`usb.rs`).
 - [x] **F5.** Une page d'aide dit la limite de `noexec` (PER-005).
 

@@ -429,3 +429,11 @@ Le nom de l'agencement n'a pas demandé de code : l'écran de connexion de COSMI
 Date : 26 décembre 2026. Statut : décidé par délégation.
 
 Avec `--liveinst`, Anaconda 45.30 ignore `--kickstart` : `find_kickstart`, dans `pyanaconda/startup_utils.py`. L'épreuve d'installation s'est arrêtée là, avant toute écriture. ABIB le lance donc sans cette option. Anaconda se croit alors seul maître de la machine, et la redémarre en sortant, même après une erreur. Un `systemctl` placé devant lui, sur la clé seulement, refuse ces ordres-là et passe les autres. La personne lit la fin, puis redémarre elle-même.
+
+## ADR-048 : sept paquets de Fedora de plus
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+`pipewire-utils` manquait : sans `pw-dump`, la Barre ne pouvait pas dire qui écoute (TEM-004). Les captures ont besoin de `wl-clipboard`, et la vidéo de `pipewire-gstreamer` et `gstreamer1-plugins-good`, en VP8 et WebM, sans brevet à payer (AUD-012). Les téléphones ont besoin de `gvfs-mtp` et `gvfs-gphoto2` (PER-008). `dracut` n'embarque la puce TPM2 qu'avec `tpm2-tools` (CHI-007).
+
+Écarté : écrire ces fonctions nous-mêmes, à cause de C5 et C11. Coût accepté : quelques mégaoctets, à mesurer dans la prochaine image. On change d'avis si l'un d'eux entraîne un paquet au code fermé.
