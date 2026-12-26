@@ -77,7 +77,9 @@ def completer(voulus, verrou, demander):
     neuf = {cle: verrou[cle] for cle in voulus & verrou.keys()}
     for nom, version in sorted(voulus - verrou.keys()):
         qui = demander(nom, version)
-        connus = sorted({e for (n, _), (e, _) in verrou.items() if n == nom})
+        # Un éditeur encore à relire n'est pas connu : monter la crate une seconde fois ne vaut pas une relecture.
+        passes = [(e, avant) for (n, _), (e, avant) in verrou.items() if n == nom]
+        connus = sorted({c for e, avant in passes for c in (avant.split(", ") if avant else [e])})
         neuf[nom, version] = (qui, "" if not connus or qui in connus else ", ".join(connus))
     return neuf
 

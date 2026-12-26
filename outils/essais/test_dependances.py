@@ -31,6 +31,10 @@ class Dependances(unittest.TestCase):
         self.assertEqual(relu, neuf)
         (constat,) = dependances.constats(voulus, relu)
         self.assertIn("a 1.1 vient de mallory, avant de alice", constat)
+        # Monter encore la crate sans avoir relu garde la marque. L'ancien éditeur, lui, reste connu.
+        encore = dependances.completer({("a", "1.2")}, relu, lambda *_: "mallory")
+        self.assertEqual(encore, {("a", "1.2"): ("mallory", "alice")})
+        self.assertEqual(dependances.completer({("a", "1.2")}, relu, lambda *_: "alice"), {("a", "1.2"): ("alice", "")})
         # Le même éditeur, ou une crate jamais vue : rien à relire.
         self.assertEqual(dependances.completer({("b", "1.1")}, avant, lambda *_: "bob"), {("b", "1.1"): ("bob", "")})
 

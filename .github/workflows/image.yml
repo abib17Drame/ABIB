@@ -31,6 +31,8 @@ jobs:
           df -h /
       - run: echo "$JETON" | sudo podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
         env: {JETON: "${{ github.token }}"}
+      # PUB-009 : une crate venue d'un nouvel éditeur arrête la construction. Failles et licences : controler.yml.
+      - run: python3 outils/dependances.py editeurs
       - run: sudo python3 outils/image.py telecharger
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

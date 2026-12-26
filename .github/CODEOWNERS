@@ -4,5 +4,7 @@
 /essais/acceptation/    @abib17Drame
 /essais/images/         @abib17Drame
 /image/verrous/         @abib17Drame
+/deny.toml              @abib17Drame
+/outils/dependances.py  @abib17Drame
 /.github/               @abib17Drame
 /.claude/               @abib17Drame
