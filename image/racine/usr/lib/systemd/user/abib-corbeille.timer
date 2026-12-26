@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=La corbeille, une fois par jour
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=20min
+OnUnitActiveSec=1d
+RandomizedDelaySec=10min

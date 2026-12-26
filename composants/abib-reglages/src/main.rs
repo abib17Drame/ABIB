@@ -14,6 +14,7 @@ mod accueil;
 mod aide;
 mod applis;
 mod catalogue;
+mod cles;
 mod communs;
 mod comptes;
 mod connexions;
@@ -39,6 +40,14 @@ fn main() -> abib_widgets::Resultat {
         Some("secours") => abib_widgets::lancer::<secours::Secours>(),
         Some("mettre-a-jour-applications") => {
             applis::passer();
+            Ok(())
+        }
+        Some("examiner-cles") => {
+            cles::examiner();
+            Ok(())
+        }
+        Some("corbeille") => {
+            cles::vider_les_anciens();
             Ok(())
         }
         Some("poser") => {

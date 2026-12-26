@@ -12,6 +12,7 @@ use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite
 use crate::aide::{self, Aide};
 use crate::applis::{self, Applis};
 use crate::catalogue::{CATALOGUE, Definition, Genre, RUBRIQUES, Rubrique, Valeur, definition};
+use crate::cles::{self, Cles};
 use crate::comptes::{self, Comptes};
 use crate::connexions::{self, Connexions};
 use crate::copies::{self, Copies};
@@ -65,6 +66,7 @@ pub(crate) enum Quoi {
     Applis(applis::Quoi),
     Connexions(connexions::Quoi),
     Comptes(comptes::Quoi),
+    Cles(cles::Quoi),
     Aide(aide::Quoi),
 }
 
@@ -93,6 +95,7 @@ pub(crate) struct Reglages {
     applis: Applis,
     connexions: Connexions,
     comptes: Comptes,
+    cles: Cles,
     /// Pour les fils qui travaillent longtemps sans la voie commune.
     voix: Dire<Message>,
     aide: Aide,
@@ -121,6 +124,7 @@ pub(crate) enum Message {
     Applis(applis::Reponse),
     Connexions(connexions::Reponse),
     Comptes(comptes::Reponse),
+    Cles(cles::Reponse),
     Aide(aide::Reponse),
 }
 
@@ -487,6 +491,7 @@ impl Reglages {
             Some(poids) => page.note(&t.dire("stockage-fil", &[("taille", t.taille(poids).into())])),
             None => page.note(&t.dire("fil-arrete", &[])),
         }
+        page.dans(Quoi::Cles, |p| self.cles.page(p));
         page.dans(Quoi::Copies, |p| self.copies.page(p, self.etat.copies.as_deref()));
         page.dans(Quoi::Reprise, |p| self.reprise.page(p));
         page.section(&t.dire("mes-reglages", &[]));
@@ -551,6 +556,10 @@ impl Reglages {
         self.comptes = Comptes::default();
         if ici == Rubrique::Comptes {
             Comptes::lire(&self.voix);
+        }
+        self.cles = Cles::default();
+        if ici == Rubrique::Stockage {
+            Cles::lire(&self.voix);
         }
         if ici == Rubrique::Reseau {
             Connexions::lire(&self.voix);
@@ -720,6 +729,7 @@ impl Reglages {
             | Quoi::Applis(_)
             | Quoi::Connexions(_)
             | Quoi::Comptes(_)
+            | Quoi::Cles(_)
             | Quoi::Aide(_)
             | Quoi::Oublier(_) => {}
         }
@@ -787,6 +797,9 @@ impl Fenetre for Reglages {
         if ici == Rubrique::Comptes {
             Comptes::lire(&dire);
         }
+        if ici == Rubrique::Stockage {
+            Cles::lire(&dire);
+        }
         let applis = if ici == Rubrique::Applications {
             Applis::lire(&dire);
             Applis::nouvelles(etranger.as_deref())
@@ -812,6 +825,7 @@ impl Fenetre for Reglages {
             applis,
             connexions: Connexions::default(),
             comptes: Comptes::default(),
+            cles: Cles::default(),
             voix: dire,
             aide,
             ici,
@@ -1004,6 +1018,9 @@ impl Fenetre for Reglages {
             Rubrique::Reseau if self.mot.is_empty() => self.connexions.annonce().to_owned(),
             Rubrique::Applications if self.mot.is_empty() => self.applis.annonce().to_owned(),
             Rubrique::Stockage if self.reprise.occupe() => self.reprise.annonce().to_owned(),
+            Rubrique::Stockage if self.mot.is_empty() && !self.cles.annonce().is_empty() => {
+                self.cles.annonce().to_owned()
+            }
             Rubrique::Stockage if self.mot.is_empty() => self.copies.annonce().to_owned(),
             _ => self.mot.clone(),
         }
@@ -1014,6 +1031,9 @@ impl Fenetre for Reglages {
             (Quoi::Recherche, Geste::Ecrire(texte)) => self.cherche = texte,
             (Quoi::Copies(quoi), geste) => {
                 return self.copies.geste(quoi, geste, &self.vers_copies).vers(Quoi::Copies);
+            }
+            (Quoi::Cles(quoi), geste) => {
+                return self.cles.geste(quoi, &geste, &self.voix).vers(Quoi::Cles);
             }
             (Quoi::Comptes(quoi), geste) => {
                 return self.comptes.geste(quoi, geste, &self.voix).vers(Quoi::Comptes);
@@ -1078,6 +1098,7 @@ impl Fenetre for Reglages {
                 }
                 return suite.vers(Quoi::Copies);
             }
+            Message::Cles(reponse) => return self.cles.recevoir(reponse).vers(Quoi::Cles),
             Message::Comptes(reponse) => return self.comptes.recevoir(reponse).vers(Quoi::Comptes),
             Message::Connexions(reponse) => {
                 return self.connexions.recevoir(reponse).vers(Quoi::Connexions);

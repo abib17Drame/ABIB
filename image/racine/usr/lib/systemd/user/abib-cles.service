@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Regarde ce que cache une clé (FIC-007)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages examiner-cles
+MemoryHigh=80M
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native

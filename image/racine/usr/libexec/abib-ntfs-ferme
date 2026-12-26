@@ -1,0 +1,46 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Dit si Windows a bien fermé un volume NTFS : 0 s'il est propre, 1 sinon ou dans le doute (FIC-009). Lecture seule."""
+import struct
+import sys
+
+SALE = 0x0001
+VOLUME = 3
+INFORMATION = 0x70
+
+
+def propre(disque):
+    disque.seek(0)
+    debut = disque.read(512)
+    if debut[3:11] != b"NTFS    ":
+        return False
+    secteur, = struct.unpack_from("<H", debut, 11)
+    par_groupe = debut[13] if debut[13] <= 128 else 1 << (256 - debut[13])
+    mft, = struct.unpack_from("<Q", debut, 48)
+    code, = struct.unpack_from("<b", debut, 64)
+    taille = code * par_groupe * secteur if code > 0 else 1 << -code
+    if secteur not in (512, 1024, 2048, 4096) or not 1024 <= taille <= 65536:
+        return False
+    disque.seek(mft * par_groupe * secteur + VOLUME * taille)
+    fiche = disque.read(taille)
+    if fiche[:4] != b"FILE":
+        return False
+    ici, = struct.unpack_from("<H", fiche, 20)
+    while ici + 24 <= taille:
+        genre, longueur = struct.unpack_from("<II", fiche, ici)
+        if genre == INFORMATION:
+            valeur, = struct.unpack_from("<H", fiche, ici + 20)
+            drapeaux, = struct.unpack_from("<H", fiche, ici + valeur + 10)
+            return not drapeaux & SALE
+        if genre == 0xFFFFFFFF or longueur < 24:
+            return False
+        ici += longueur
+    return False
+
+
+if __name__ == "__main__":
+    try:
+        with open(sys.argv[1], "rb", buffering=0) as f:
+            sys.exit(0 if propre(f) else 1)
+    except (OSError, IndexError, struct.error):
+        sys.exit(1)

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Efface les anciens de la corbeille, si la personne l'a demandé (FIC-005)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages corbeille
+MemoryHigh=80M
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+Nice=10

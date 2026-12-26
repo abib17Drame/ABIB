@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Avant udisks : comment un disque branché s'ouvre.
+ACTION=="remove", GOTO="abib_fin"
+SUBSYSTEM!="block", GOTO="abib_fin"
+ENV{ID_FS_USAGE}!="filesystem", GOTO="abib_fin"
+
+# FIC-008 : rien ne s'exécute depuis une clé.
+ENV{ID_BUS}=="usb", ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}="noexec"
+ENV{ID_FS_TYPE}!="ntfs", GOTO="abib_fin"
+
+# FIC-009 : le disque interne d'un Windows peut dormir sans le dire. Y écrire détruirait ce qu'il croit y trouver.
+ENV{ID_BUS}!="usb", ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}="ro,noexec", GOTO="abib_fin"
+PROGRAM=="/usr/libexec/abib-ntfs-ferme $devnode", GOTO="abib_fin"
+ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}="ro,noexec"
+
+LABEL="abib_fin"
