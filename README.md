@@ -16,6 +16,7 @@ Chaque engagement a des limites, écrites dans sa spec et dites à l'utilisateur
 
 ## Par où commencer
 
+- **Essayer ABIB** : [préparer la clé et installer](INSTALLER.md).
 - **Fondateur** : [vision](specs/00-produit/vision.md), [périmètre](specs/00-produit/perimetre.md), [direction visuelle](specs/03-design/direction.md), puis [les décisions prises](specs/06-projet/a-valider.md).
 - **Agent codeur** : [AGENTS.md](AGENTS.md), [constitution](specs/constitution.md), puis uniquement la spec de la tâche et les fichiers qu'elle cite.
 - **Relecteur** : [grille](specs/07-agents/grille-relecture.md).

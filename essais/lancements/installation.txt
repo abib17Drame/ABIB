@@ -1,2 +1,2 @@
 Épreuve « installation ». Changer la ligne suivante la lance.
-2 : étape des documents, réseau complet, puis Secours
+3 : comme la 2, avec l'ISO d'essai à télécharger
