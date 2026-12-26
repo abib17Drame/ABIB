@@ -73,17 +73,21 @@ pub(crate) fn reprendre() {
 /// Le menu de Fichiers, dans la langue de la session. Un menu que la personne a changé reste le sien.
 pub(crate) fn proposer() {
     let chemin = abib_machine::configuration().join("cosmic/com.system76.CosmicFiles/v1/context_actions");
-    let ecrit = |mot: &str| {
-        format!(
-            "[(name: \"{mot}\", confirm: false, selection: Any, steps: [\"/usr/libexec/abib-reglages copier %F\"])]\n"
-        )
+    let ecrit = |copier: &str, imprimer: &str| {
+        let un = |mot, quoi, ordre| {
+            format!(
+                "(name: \"{mot}\", confirm: false, selection: {quoi}, steps: [\"/usr/libexec/abib-reglages {ordre}\"])"
+            )
+        };
+        format!("[{}, {}]\n", un(copier, "Any", "copier %F"), un(imprimer, "Files", "imprimer %f"))
     };
     let (fr, en) =
         (include_str!("../../../textes/fr/copier.ftl"), include_str!("../../../textes/en/copier.ftl"));
-    let mot = |langue| abib_textes::Textes::nouveau(langue, fr, en).dire("menu", &[]);
-    let siens = [mot(abib_textes::Langue::Francais), mot(abib_textes::Langue::Anglais)].map(|m| ecrit(&m));
+    let mots = |t: &abib_textes::Textes| ecrit(&t.dire("menu", &[]), &t.dire("menu-imprimer", &[]));
+    let siens = [abib_textes::Langue::Francais, abib_textes::Langue::Anglais]
+        .map(|langue| mots(&abib_textes::Textes::nouveau(langue, fr, en)));
     let deja = std::fs::read_to_string(&chemin).unwrap_or_default();
-    let voulu = ecrit(&dire("menu"));
+    let voulu = mots(textes());
     if deja == voulu || !(deja.trim().is_empty() || deja.trim() == "[]" || siens.contains(&deja)) {
         return;
     }
@@ -326,7 +330,7 @@ impl Copier {
             page.texte(&t.dire("fiche", &mots));
         }
         match apercu {
-            Some(Apercu::Image(taille, points)) => page.image(*taille, points.clone(), &dire("apercu-image")),
+            Some(Apercu::Image(taille, points)) => page.image(150.0, *taille, points, &dire("apercu-image")),
             Some(Apercu::Texte(debut)) => {
                 page.note(&t.dire("apercu-texte", &[("debut", debut.clone().into())]))
             }

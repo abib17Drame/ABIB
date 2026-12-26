@@ -9,18 +9,22 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use abib_widgets::Points;
+
 /// Le plus grand côté de l'aperçu, en points : net sur un écran à 200 %.
 const COTE: u32 = 512;
 /// Au-delà, l'aperçu coûte plus que ce qu'il montre.
 const PLUS_LOURD: u64 = 64 << 20;
 const MEMOIRE: u64 = 512 << 20;
-const PATIENCE: Duration = Duration::from_secs(5);
+const PATIENCE: Duration = Duration::from_secs(10);
+/// Le grand côté d'une page dessinée : une feuille A4 à deux points par millimètre.
+const PAGE: u32 = 594;
 /// Assez pour reconnaître une lettre.
 const SIGNES: usize = 240;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Apercu {
-    Image((u32, u32), Vec<u8>),
+    Image((u32, u32), Points),
     Texte(String),
 }
 
@@ -44,8 +48,8 @@ pub(crate) fn decoder() -> Result<(), Box<dyn std::error::Error>> {
     Ok(sortie.flush()?)
 }
 
-/// `/usr` pour les bibliothèques, ce programme, et rien d'autre.
-fn bac(programme: &Path) -> Command {
+/// `/usr` pour les bibliothèques, et rien d'autre.
+fn murs() -> Command {
     let mut bac = Command::new("/usr/bin/bwrap");
     bac.args(["--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL"])
         .args([
@@ -59,9 +63,21 @@ fn bac(programme: &Path) -> Command {
             "usr/lib64",
             "/lib64",
         ])
-        .arg("--ro-bind")
-        .arg(programme)
-        .args(["/abib", "--chdir", "/", "--", "/abib", "decoder"]);
+        .args(["--chdir", "/"]);
+    bac
+}
+
+fn bac(programme: &Path) -> Command {
+    let mut bac = murs();
+    bac.arg("--ro-bind").arg(programme).args(["/abib", "--", "/abib", "decoder"]);
+    bac
+}
+
+/// Un outil de l'amont, dans les mêmes murs. Il ne voit de plus que la liste des polices.
+fn bac_pdf(outil: &str, de: u32, a: u32) -> Command {
+    let mut bac = murs();
+    bac.args(["--ro-bind-try", "/etc/fonts", "/etc/fonts", "--tmpfs", "/tmp", "--", outil]);
+    bac.args(["-f", &de.to_string(), "-l", &a.to_string()]);
     bac
 }
 
@@ -75,7 +91,8 @@ fn lire_points(octets: &[u8]) -> Option<Apercu> {
         return None;
     }
     let attendu = usize::try_from(u64::from(large) * u64::from(haut) * 4).ok()?;
-    (points.len() == attendu).then(|| Apercu::Image((large, haut), points.to_vec()))
+    (points.len() == attendu)
+        .then(|| Apercu::Image((large, haut), Points::from_rgba(large, haut, points.to_vec())))
 }
 
 fn image(fichier: &Path) -> Option<Apercu> {
@@ -83,16 +100,16 @@ fn image(fichier: &Path) -> Option<Apercu> {
     if entree.metadata().ok()?.len() > PLUS_LOURD {
         return None;
     }
-    let mut enfant = bac(&std::env::current_exe().ok()?)
-        .stdin(entree)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let plus = u64::from(COTE) * u64::from(COTE) * 4 + 9;
+    lire_points(&passer(bac(&std::env::current_exe().ok()?), entree, plus)?)
+}
+
+/// Le fichier entre par un tuyau. Ce qui sort est borné, en taille et en temps.
+fn passer(mut bac: Command, entree: File, plus: u64) -> Option<Vec<u8>> {
+    let mut enfant = bac.stdin(entree).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let sortie = enfant.stdout.take()?;
     // Une image qui boucle ne bloque pas la fenêtre.
     let (dire, entendre) = std::sync::mpsc::channel();
-    let plus = u64::from(COTE) * u64::from(COTE) * 4 + 9;
     std::thread::spawn(move || {
         let mut octets = Vec::new();
         let lu = sortie.take(plus).read_to_end(&mut octets);
@@ -101,7 +118,87 @@ fn image(fichier: &Path) -> Option<Apercu> {
     let octets = entendre.recv_timeout(PATIENCE).ok().flatten();
     let _ = enfant.kill();
     let _ = enfant.wait();
-    lire_points(&octets?)
+    octets
+}
+
+/// Une page dessinée, et sa taille sur le papier.
+#[derive(Clone, Debug)]
+pub(crate) struct Feuillet {
+    pub(crate) points: image::RgbImage,
+    /// En dixièmes de millimètre, dans le sens où elle se lit.
+    pub(crate) taille: (u32, u32),
+}
+
+/// Le nombre de pages, puis la taille de celles de `de` à `a`, telle que `pdfinfo` l'écrit.
+fn lire_infos(texte: &str) -> Option<(u32, Vec<(f64, f64)>)> {
+    let total = texte.lines().find_map(|l| l.strip_prefix("Pages:"))?.trim().parse().ok()?;
+    let taille = |l: &str| {
+        let (_, reste) = l.strip_prefix("Page ")?.split_once("size:")?;
+        let (large, haut) = reste.trim().split_once(" x ")?;
+        Some((large.trim().parse().ok()?, haut.split_whitespace().next()?.parse().ok()?))
+    };
+    Some((total, texte.lines().filter_map(taille).collect()))
+}
+
+/// Des images `P6` à la suite, comme `pdftoppm` les écrit. Une mesure hors borne arrête la lecture.
+fn lire_ppm(mut octets: &[u8]) -> Vec<image::RgbImage> {
+    let mut une = || {
+        let mut mots = [0_u32; 3];
+        octets = octets.strip_prefix(b"P6")?;
+        for mot in &mut mots {
+            octets = octets.trim_ascii_start();
+            let n = octets.iter().position(u8::is_ascii_whitespace)?;
+            let (tete, reste) = octets.split_at_checked(n)?;
+            *mot = std::str::from_utf8(tete).ok()?.parse().ok()?;
+            octets = reste;
+        }
+        let [large, haut, 255] = mots else { return None };
+        if !(1..=PAGE + 1).contains(&large) || !(1..=PAGE + 1).contains(&haut) {
+            return None;
+        }
+        // Un seul blanc sépare l'en-tête des points.
+        let (_, reste) = octets.split_first()?;
+        let (points, reste) = reste.split_at_checked(usize::try_from(large * haut * 3).ok()?)?;
+        octets = reste;
+        image::RgbImage::from_raw(large, haut, points.to_vec())
+    };
+    std::iter::from_fn(&mut une).collect()
+}
+
+/// Les pages de `de` à `a` d'un PDF, et leur nombre total. `None` : illisible, ou fermé par un mot de passe.
+pub(crate) fn pages(fichier: &Path, de: u32, a: u32) -> Option<(u32, Vec<Feuillet>)> {
+    let ouvrir = || File::open(fichier).ok();
+    let mut infos = bac_pdf("/usr/bin/pdfinfo", de, a);
+    infos.arg("-");
+    let (total, tailles) = lire_infos(&String::from_utf8_lossy(&passer(infos, ouvrir()?, 1 << 20)?))?;
+    let mut dessin = bac_pdf("/usr/bin/pdftoppm", de, a);
+    dessin.args(["-scale-to", &PAGE.to_string(), "-"]);
+    let plus = u64::from(a.saturating_sub(de) + 1) * (u64::from(PAGE + 1).pow(2) * 3 + 32);
+    let images = lire_ppm(&passer(dessin, ouvrir()?, plus)?);
+    if images.is_empty() {
+        return None;
+    }
+    let un = |(points, (l, h)): (image::RgbImage, (f64, f64))| {
+        // Le sens vient de l'image : une page tournée garde ses mesures d'origine dans `pdfinfo`.
+        let (l, h) = if (points.width() > points.height()) == (l > h) { (l, h) } else { (h, l) };
+        Feuillet { points, taille: (dixiemes(l), dixiemes(h)) }
+    };
+    Some((total, images.into_iter().zip(tailles).map(un).collect()))
+}
+
+/// Des points de PDF, 72 par pouce, en dixièmes de millimètre. Bornés : un PDF peut mentir.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "borné juste avant")]
+fn dixiemes(points: f64) -> u32 {
+    (points * 254.0 / 72.0).clamp(1.0, 50_000.0) as u32
+}
+
+/// Une photo, étirée à la page comme CUPS le fait.
+pub(crate) fn photo(fichier: &Path) -> Option<Feuillet> {
+    let Apercu::Image((large, haut), Points::Rgba { pixels, .. }) = image(fichier)? else { return None };
+    let points = image::RgbaImage::from_raw(large, haut, pixels.to_vec())?;
+    let mut fond = image::RgbaImage::from_pixel(large, haut, image::Rgba([u8::MAX; 4]));
+    image::imageops::overlay(&mut fond, &points, 0, 0);
+    Some(Feuillet { points: image::DynamicImage::ImageRgba8(fond).into_rgb8(), taille: (large, haut) })
 }
 
 /// Le début d'un texte. Un fichier qui contient un octet nul n'en est pas un.
@@ -151,6 +248,20 @@ mod essais {
         assert!(points(2, 1, 8).is_some());
         assert!(points(2, 1, 7).is_none() && points(0, 1, 0).is_none());
         assert!(points(u32::MAX, u32::MAX, 8).is_none() && lire_points(b"abc").is_none());
+    }
+
+    #[test]
+    fn imp_006_les_pages_se_comptent_et_se_mesurent() {
+        let texte = "Pages:           12\nPage    3 size:  612 x 792 pts (letter)\nPage    3 rot:   0\n";
+        assert_eq!(lire_infos(texte), Some((12, vec![(612.0, 792.0)])));
+        assert_eq!((dixiemes(595.28), dixiemes(841.89), dixiemes(f64::MAX)), (2100, 2970, 50_000));
+        let deux = lire_ppm(b"P6\n1 1\n255\nabcP6\n2 1\n255\nabcdef");
+        assert_eq!(deux.iter().map(image::RgbImage::width).collect::<Vec<_>>(), [1, 2]);
+        assert!(
+            lire_ppm(b"P6\n60000 60000\n255\nabc").is_empty() && lire_ppm(b"P6\n2 1\n255\nabc").is_empty()
+        );
+        let murs = format!("{:?}", bac_pdf("/usr/bin/pdftoppm", 1, 2));
+        assert!(murs.contains("--unshare-all") && !murs.contains("/home") && !murs.contains("--share-net"));
     }
 
     #[test]

@@ -9,6 +9,7 @@
 //!     abib-reglages garder-par-defaut  note qui ouvre quoi, sans fenêtre
 //!     abib-reglages mettre-a-jour-applications  le passage quotidien, sans fenêtre
 //!     abib-reglages copier FICHIERS  copie, relit, et reprend après un arrêt
+//!     abib-reglages imprimer FICHIER  l'aperçu d'un PDF ou d'une image, puis l'impression
 //!     abib-reglages decoder     un aperçu, dans son bac : une image entre, des points sortent
 //!     abib-reglages accueil     le premier démarrage
 //!     abib-reglages installer   l'installateur, sur la clé
@@ -33,9 +34,11 @@ mod energie;
 mod enligne;
 mod entretien;
 mod famille;
+mod feuille;
 mod flatpak;
 mod greetd;
 mod impression;
+mod imprimer;
 mod installateur;
 mod ipp;
 mod machine;
@@ -70,6 +73,7 @@ fn main() -> abib_widgets::Resultat {
             Ok(())
         }
         Some("copier") => abib_widgets::lancer::<copier::Copier>(),
+        Some("imprimer") => abib_widgets::lancer::<imprimer::Imprimer>(),
         Some("decoder") => {
             // Sans un mot : l'appelant dit qu'il n'y a pas d'aperçu.
             let bien = apercu::decoder().is_ok();

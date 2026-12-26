@@ -3,6 +3,9 @@
 # Dans le menu de Fichiers. 40.
 menu = Copy and check…
 
+# Dans le menu de Fichiers. 40.
+menu-imprimer = Preview and print…
+
 # Titre. 40.
 titre = Copy and check
 

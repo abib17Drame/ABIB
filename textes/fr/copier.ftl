@@ -3,6 +3,9 @@
 # Dans le menu de Fichiers. 40.
 menu = Copier et vérifier…
 
+# Dans le menu de Fichiers. 40.
+menu-imprimer = Aperçu et impression…
+
 # Titre. 40.
 titre = Copier et vérifier
 

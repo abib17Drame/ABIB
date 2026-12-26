@@ -487,3 +487,21 @@ Fichiers de COSMIC 1.12 écrit une copie directement sous son nom final, sans la
 **Limite dite.** Copier et coller dans Fichiers garde le comportement de COSMIC. Proposer nos garanties à l'amont reste à faire.
 
 **Partage local (FIC-011).** ABIB 1 n'a pas de partage entre appareils : aucun service n'écoute, et le pare-feu refuse les entrées. Un test tient cette porte fermée. Écrire notre protocole serait un composant de plus, exposé au réseau : C11 dit non. On change d'avis avec un outil libre, audité, qui sait s'ouvrir pour un temps et demander l'accord du destinataire.
+
+## ADR-058 : l'aperçu d'impression est à nous, les pilotes anciens sont ceux de CUPS
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+Chaque application montre son propre aperçu, ou aucun. Les zones que l'imprimante ne touche pas n'y sont presque jamais (IMP-006). Lever les limites écrites dans l'ADR-036 demandait une fenêtre commune.
+
+**Choix.** « Aperçu et impression… », dans le menu de Fichiers, ouvre un PDF, un PNG ou un JPEG. La feuille A4 montre le recto à gauche et le verso à droite, une, deux ou quatre pages par face. En taille réelle, les bords perdus sont rayés. Les marges viennent de l'imprimante par IPP. Si elle se tait, la fenêtre dit qu'elle les suppose. `pdftoppm` et `pdfinfo` dessinent dans le bac de l'ADR-057. `lp` imprime : ni protocole ni filtre de plus.
+
+**Reliure.** On choisit « comme un livre » ou « comme un bloc-notes ». Le bord long ou court s'en déduit, selon le sens de la feuille.
+
+**Modèles anciens (IMP-002).** L'imprimante annonce ses langages par USB. PostScript et PCL ont un pilote libre général, livré avec CUPS : un bouton l'installe. Pour un langage de fabricant, ABIB dit qu'aucun pilote livré ne le parle, et propose le PDF.
+
+**Limite dite.** IMP-002 demande une application d'impression isolée « quand elle existe ». Celles d'OpenPrinting sont publiées en Snap et en conteneurs, deux formats qu'ABIB n'installe pas. Non vérifié : une version en Flatpak ou dans Fedora. Le pilote général tourne sous le compte `lp`, dans le service CUPS.
+
+**Limite dite.** Une application qui imprime elle-même garde son aperçu. Le rendu final appartient à l'imprimante : la correspondance se vérifie sur du papier.
+
+**On change d'avis si** Fedora livre ces applications d'impression.

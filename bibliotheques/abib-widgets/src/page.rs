@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 //! La description d'une fenêtre : des pièces posées de haut en bas. Sans affichage.
 use abib_jetons::Style;
-use cosmic::iced::advanced::image::Handle;
+/// Une image gardée d'un dessin à l'autre : `Points::from_rgba`.
+pub use cosmic::iced::advanced::image::Handle as Points;
 
 use crate::dessin::plier;
 
@@ -67,7 +68,7 @@ pub enum Forme {
     Progres(Option<f32>),
     Icone(&'static [u8]),
     /// Une photo ou un aperçu, déjà décodé.
-    Image(Handle),
+    Image(Points),
     /// Un carré à lire avec un téléphone : le côté, puis chaque case.
     Damier(usize, Vec<bool>),
 }
@@ -395,12 +396,11 @@ impl<Q> Page<Q> {
     }
 
     /// Des points rouge, vert, bleu, opacité, tels qu'un bac isolé les a rendus. `nom` dit ce que l'on voit.
-    pub fn image(&mut self, (large, haut): (u32, u32), points: Vec<u8>, nom: &str) {
-        const HAUT: f64 = 150.0;
+    pub fn image(&mut self, plus_haut: f64, (large, haut): (u32, u32), points: &Points, nom: &str) {
         let part = f64::from(large) / f64::from(haut.max(1));
-        let l = (HAUT * part).min(self.large - 2.0 * MARGE).max(1.0);
+        let l = (plus_haut * part).min(self.large - 2.0 * MARGE).max(1.0);
         let cadre = (MARGE, self.haut, l, l / part.max(0.001));
-        self.piece(Forme::Image(Handle::from_rgba(large, haut, points)), nom.to_owned(), cadre, None);
+        self.piece(Forme::Image(points.clone()), nom.to_owned(), cadre, None);
         self.haut += cadre.3 + 14.0;
     }
 

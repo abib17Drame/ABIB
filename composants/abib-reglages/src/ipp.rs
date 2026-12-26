@@ -7,6 +7,7 @@ use std::time::Duration;
 
 pub(crate) const IMPRIMANTES: u16 = 0x4002;
 pub(crate) const TRAVAUX: u16 = 0x000a;
+const UNE_IMPRIMANTE: u16 = 0x000b;
 
 /// Un attribut et ses valeurs, en texte.
 pub(crate) type Groupe = BTreeMap<String, Vec<String>>;
@@ -20,14 +21,16 @@ fn attribut(corps: &mut Vec<u8>, genre: u8, nom: &str, valeur: &[u8]) -> Option<
     Some(())
 }
 
-fn question(operation: u16, voulus: &[&str], compte: &str) -> Option<Vec<u8>> {
+fn question(operation: u16, chemin: &str, voulus: &[&str], compte: &str) -> Option<Vec<u8>> {
     let mut corps = vec![2, 0];
     corps.extend(operation.to_be_bytes());
     corps.extend([0, 0, 0, 1, 1]);
     attribut(&mut corps, 0x47, "attributes-charset", b"utf-8")?;
     attribut(&mut corps, 0x48, "attributes-natural-language", b"en")?;
+    if operation != IMPRIMANTES {
+        attribut(&mut corps, 0x45, "printer-uri", format!("ipp://localhost{chemin}").as_bytes())?;
+    }
     if operation == TRAVAUX {
-        attribut(&mut corps, 0x45, "printer-uri", b"ipp://localhost/")?;
         attribut(&mut corps, 0x42, "requesting-user-name", compte.as_bytes())?;
         attribut(&mut corps, 0x22, "my-jobs", &[1])?;
     }
@@ -122,11 +125,22 @@ fn corps(http: &[u8]) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn demander(operation: u16, voulus: &[&str]) -> Option<Vec<Groupe>> {
-    let question = question(operation, voulus, &std::env::var("USER").unwrap_or_default())?;
+    envoyer(operation, "/", voulus)
+}
+
+/// Ce qu'une imprimante déjà installée sait faire.
+pub(crate) fn imprimante(nom: &str, voulus: &[&str]) -> Option<Groupe> {
+    let simple = nom.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c));
+    let chemin = simple.then(|| format!("/printers/{nom}"))?;
+    envoyer(UNE_IMPRIMANTE, &chemin, voulus)?.into_iter().next()
+}
+
+fn envoyer(operation: u16, chemin: &str, voulus: &[&str]) -> Option<Vec<Groupe>> {
+    let question = question(operation, chemin, voulus, &std::env::var("USER").unwrap_or_default())?;
     let mut prise = UnixStream::connect("/run/cups/cups.sock").ok()?;
     prise.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     let entete = format!(
-        "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST {chemin} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         question.len()
     );
     prise.write_all(entete.as_bytes()).ok()?;

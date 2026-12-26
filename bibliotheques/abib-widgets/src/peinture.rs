@@ -10,7 +10,7 @@ use cosmic::iced::{Color, Length, Point, Rectangle, Size, Vector, mouse};
 
 use crate::dessin::{arrondi, centre, couvert, ecrit, fondre, mesurer, plier, poser, px, teinte, tenir};
 use crate::fenetre::{COTE, ENTREE, Endroit, Fenetre, Interne, PANNEAU, RANG_MENU, Vue, couper};
-use crate::page::{BANDEAU, BASCULE, Bouton, Forme, GLISSIERE, MARGE, PASTILLE, Piece, TETE, Ton};
+use crate::page::{BANDEAU, BASCULE, Bouton, Forme, GLISSIERE, MARGE, PASTILLE, Piece, Points, TETE, Ton};
 
 /// L'ombre d'une surface posée plus haut. Chaque point est peint une seule fois, à sa teinte finale. Des couches pâles
 /// empilées faisaient des marches, puis viraient au violet à force d'arrondis.
@@ -310,8 +310,11 @@ impl<F: Fenetre> Peinture<'_, F> {
                 }
             }
             Forme::Image(image) => {
-                let ou = Rectangle::new(Point::new(x, y), Size::new(l, h));
-                c.draw_image(ou, Image::new(image.clone()).opacity(vue));
+                let bord = px(self.0.bandeau() - self.0.sommet() + self.0.defil.valeur());
+                if let Some((image, passe)) = sous(image, ((bord - y) / h).clamp(0.0, 1.0)) {
+                    let ou = Rectangle::new(Point::new(x, y + h * passe), Size::new(l, h * (1.0 - passe)));
+                    c.draw_image(ou, Image::new(image).opacity(vue));
+                }
             }
             Forme::Icone(octets) => {
                 poser(c, octets, Rectangle::new(Point::new(x, y), Size::new(l, h)), encre);
@@ -646,6 +649,20 @@ impl<F: Fenetre> Peinture<'_, F> {
             c.pop_transform();
         }
     }
+}
+
+/// Une image, sans les lignes passées sous le bandeau : aucun moteur ne coupe une image au bord d'une toile. Rend
+/// aussi la part retirée.
+fn sous(image: &Points, passe: f32) -> Option<(Points, f32)> {
+    let Points::Rgba { width, height, pixels, .. } = image else { return Some((image.clone(), 0.0)) };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "une part de 0 à 1")]
+    let de = ((f64::from(passe) * f64::from(*height)) as u32).min(*height);
+    if de == 0 || de == *height {
+        return (de == 0).then(|| (image.clone(), 0.0));
+    }
+    let debut = usize::try_from(u64::from(de) * u64::from(*width) * 4).ok()?;
+    let reste = (debut <= pixels.len()).then(|| pixels.slice(debut..))?;
+    Some((Points::from_rgba(*width, height - de, reste), px(f64::from(de) / f64::from(*height))))
 }
 
 /// Le Cran en relief. En contraste élevé, un mur nu.
