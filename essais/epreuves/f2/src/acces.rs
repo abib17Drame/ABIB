@@ -14,7 +14,6 @@ use chrono::Datelike;
 use crate::barre::{Barre, Mode, Zone};
 use crate::systeme::Bascule;
 use crate::textes::TEXTES;
-use crate::trouve;
 use crate::volets;
 
 const RACINE: NodeId = NodeId(1);
@@ -93,7 +92,7 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
             racine.set_children(enfants);
             RACINE
         }
-        Mode::Reglages | Mode::Agenda | Mode::Arret => volet(barre, &mut racine, &mut noeuds),
+        Mode::Reglages | Mode::Agenda | Mode::Arret | Mode::Menu => volet(barre, &mut racine, &mut noeuds),
         Mode::Recherche => {
             racine.set_label("Recherche");
             racine.set_children([CHAMP, LISTE, ANNONCE]);
@@ -108,7 +107,7 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
             for (rang, ligne) in barre.lignes.iter().enumerate() {
                 let mut noeud = Node::new(Role::ListBoxOption);
                 noeud.set_label(barre.nom(ligne.quoi));
-                noeud.set_description(trouve::nature(ligne.quoi, &barre.tiroir));
+                noeud.set_description(barre.nature(ligne.quoi));
                 noeud.set_selected(rang == barre.choix);
                 noeud.set_position_in_set(rang);
                 noeud.add_action(Action::Click);
@@ -139,6 +138,7 @@ fn volet(barre: &Barre, racine: &mut Node, noeuds: &mut Vec<(NodeId, Node)>) -> 
             TEXTES.mois[usize::try_from(tiroir.mois().month0()).unwrap_or(0)],
             tiroir.mois().year()
         ),
+        Mode::Menu => tiroir.menu_nom.clone(),
         Mode::Arret => format!("{}. {}", TEXTES.arret, TEXTES.enregistre),
         _ => TEXTES.rapides.to_owned(),
     });
@@ -162,6 +162,7 @@ fn volet(barre: &Barre, racine: &mut Node, noeuds: &mut Vec<(NodeId, Node)>) -> 
                 }
                 noeud
             }
+            Zone::Menu(i) => bouton(&tiroir.menu[i].1),
             _ => bouton(volets::nom(zone)),
         };
         enfants.push(numero(VOLET, i));

@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Le clic secondaire : la Barre devient le menu de ce qu'on a touché.
+use cosmic::app::Task;
+
+use crate::affichage::{Bureau, Message};
+use crate::barre::{Mode, Zone};
+use crate::fenetres::Fenetre;
+use crate::textes::TEXTES;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Geste {
+    /// Le rang dans la liste du compositeur.
+    Montrer(usize),
+    Ouvrir(usize),
+    Epingler(usize),
+    Reduire(usize),
+    Fermer(usize),
+    Cote,
+    Reglages,
+}
+
+impl Bureau {
+    fn siennes(&self, application: usize) -> impl Iterator<Item = (usize, &Fenetre)> {
+        self.fenetres
+            .iter()
+            .enumerate()
+            .filter(move |(_, f)| self.trouver(&f.application) == Some(application))
+    }
+
+    pub fn ouvrir_menu(&mut self, zone: Option<Zone>) -> Task<Message> {
+        let t = *TEXTES;
+        let application = match zone {
+            Some(Zone::Place(i)) => Some(self.barre.places[i].application),
+            Some(Zone::Ligne(i)) => match self.barre.lignes[i].quoi {
+                crate::trouve::Trouve::Application(a) => Some(a),
+                _ => return Task::none(),
+            },
+            _ if self.barre.mode == Mode::Applications => None,
+            _ => return Task::none(),
+        };
+        let mut menu = Vec::new();
+        if let Some(a) = application {
+            let ouvertes: Vec<_> = self.siennes(a).map(|(i, f)| (i, f.titre.clone())).collect();
+            // Cinq fenêtres au plus : au-delà, la Recherche les trouve toutes par leur titre.
+            for (i, titre) in ouvertes.iter().take(5) {
+                menu.push((Geste::Montrer(*i), titre.clone()));
+            }
+            menu.push((Geste::Ouvrir(a), if ouvertes.is_empty() { t.ouvrir } else { t.nouvelle }.to_owned()));
+            let epinglee = self.barre.places.iter().any(|p| p.application == a && p.epinglee);
+            menu.push((Geste::Epingler(a), if epinglee { t.detacher } else { t.epingler }.to_owned()));
+            if !ouvertes.is_empty() {
+                menu.push((Geste::Reduire(a), t.reduire.to_owned()));
+                let fermer = if ouvertes.len() > 1 { t.fermer_tout } else { t.fermer };
+                menu.push((Geste::Fermer(a), fermer.to_owned()));
+            }
+        } else {
+            menu.push((
+                Geste::Cote,
+                if self.barre.en_haut { t.placer_en_bas } else { t.placer_en_haut }.to_owned(),
+            ));
+            menu.push((Geste::Reglages, t.reglages.to_owned()));
+        }
+        self.barre.tiroir.menu = menu;
+        self.barre.tiroir.menu_nom =
+            application.map_or_else(|| t.barre.to_owned(), |a| self.barre.applications[a].nom.clone());
+        self.barre.mode = Mode::Applications;
+        self.barre.aller(Mode::Menu);
+        self.accorder()
+    }
+
+    pub fn choisir_menu(&mut self, rang: usize) -> Task<Message> {
+        let Some((geste, _)) = self.barre.tiroir.menu.get(rang).cloned() else { return Task::none() };
+        self.barre.refermer();
+        let suite = match geste {
+            Geste::Montrer(i) => {
+                self.montrer_fenetre(i);
+                Task::none()
+            }
+            Geste::Ouvrir(a) => self.lancer_application(a),
+            Geste::Epingler(a) => {
+                self.barre.epingler(a);
+                self.garder_epinglees();
+                Task::none()
+            }
+            Geste::Reduire(a) | Geste::Fermer(a) => {
+                if let Some(gestes) = &self.gestes {
+                    for (_, fenetre) in self.siennes(a) {
+                        if matches!(geste, Geste::Fermer(_)) {
+                            gestes.fermer(fenetre)
+                        } else {
+                            gestes.reduire(fenetre)
+                        }
+                    }
+                }
+                Task::none()
+            }
+            Geste::Cote => self.changer_de_cote(),
+            Geste::Reglages => self.ouvrir_reglages(),
+        };
+        Task::batch([self.accorder(), suite])
+    }
+
+    pub fn montrer_fenetre(&self, i: usize) {
+        if let Some((fenetre, gestes)) = self.fenetres.get(i).zip(self.gestes.as_ref()) {
+            gestes.activer(fenetre);
+        }
+    }
+}

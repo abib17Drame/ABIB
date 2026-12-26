@@ -7,6 +7,7 @@ use abib_mouvement::{Mobile, Mouvements};
 use chrono::{Datelike, Months, NaiveDate};
 
 use crate::barre::{Mode, Zone};
+use crate::menu::Geste;
 use crate::systeme::{Bascule, Curseur, Fin, Systeme};
 use crate::textes::TEXTES;
 
@@ -17,6 +18,8 @@ const TUILE: f64 = 92.0;
 const ECART: f64 = 10.0;
 const ROND: f64 = 44.0;
 const JOUR: f64 = 42.0;
+pub const LIGNE_MENU: f64 = 40.0;
+const LARGEUR_MENU: f64 = 340.0;
 const TETE: f64 = 58.0;
 /// La grille va toujours jusqu'à six semaines : le volet ne change pas de taille d'un mois à l'autre.
 const SEMAINES: u8 = 6;
@@ -33,6 +36,8 @@ pub struct Tiroir {
     pub allumees: [Mobile; 6],
     /// Rang de l'élément tenu au clavier.
     pub vise: Option<usize>,
+    pub menu: Vec<(Geste, String)>,
+    pub menu_nom: String,
     pub decalage: i32,
     pub aujourdhui: NaiveDate,
 }
@@ -48,6 +53,8 @@ impl Tiroir {
             curseurs: [Mobile::pose(0.0, Ressort::Vif), Mobile::pose(0.0, Ressort::Vif)],
             allumees: std::array::from_fn(|_| Mobile::pose(0.0, Ressort::Net)),
             vise: None,
+            menu: Vec::new(),
+            menu_nom: String::new(),
             decalage: 0,
             aujourdhui,
         }
@@ -155,6 +162,12 @@ impl Tiroir {
                     tout.push((Zone::Fin(fin), (MARGE + petit(i) * (114.0 + ECART), MARGE, 114.0, 104.0)));
                 }
             }
+            Mode::Menu => {
+                for i in 0..self.menu.len() {
+                    let y = MARGE + LIGNE_MENU * petit(i + 1);
+                    tout.push((Zone::Menu(i), (8.0, y, LARGEUR_MENU - 16.0, LIGNE_MENU)));
+                }
+            }
             Mode::Agenda => {
                 let droite = MARGE + 7.0 * JOUR;
                 tout.push((Zone::Mois(-1), (droite - 80.0, MARGE, 36.0, 36.0)));
@@ -167,6 +180,7 @@ impl Tiroir {
     pub fn taille(&self, mode: Mode) -> (f64, f64) {
         match mode {
             Mode::Arret => (2.0 * MARGE + 4.0 * 114.0 + 3.0 * ECART, 160.0),
+            Mode::Menu => (LARGEUR_MENU, MARGE + LIGNE_MENU * petit(self.menu.len() + 1) + 8.0),
             Mode::Agenda => (2.0 * MARGE + 7.0 * JOUR, TETE + f64::from(SEMAINES + 1) * JOUR + MARGE),
             _ => {
                 let bas = self.disposition(mode).iter().map(|(_, c)| c.1 + c.3).fold(0.0, f64::max);
@@ -254,7 +268,8 @@ mod essais {
             energie: Some(1),
             ..Systeme::default()
         };
-        for mode in [Mode::Reglages, Mode::Arret, Mode::Agenda] {
+        t.menu = (0..9).map(|i| (Geste::Montrer(i), String::new())).collect();
+        for mode in [Mode::Reglages, Mode::Arret, Mode::Agenda, Mode::Menu] {
             let (l, h) = t.taille(mode);
             assert!(h + 12.0 <= f64::from(crate::barre::HAUTEUR_SURFACE), "{mode:?} : {h}");
             let tout = t.disposition(mode);

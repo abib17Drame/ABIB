@@ -20,6 +20,7 @@ use cosmic::cctk;
 #[derive(Clone, Debug)]
 pub struct Fenetre {
     pub application: String,
+    pub titre: String,
     pub active: bool,
     pub reduite: bool,
     poignee: Option<ZcosmicToplevelHandleV1>,
@@ -44,6 +45,14 @@ impl Gestes {
     pub fn reduire(&self, fenetre: &Fenetre) {
         if let (Some(gestion), Some(poignee)) = (&self.gestion, &fenetre.poignee) {
             gestion.set_minimized(poignee);
+            self.partir();
+        }
+    }
+
+    /// L'application peut encore demander d'enregistrer : c'est une demande, pas un arrêt.
+    pub fn fermer(&self, fenetre: &Fenetre) {
+        if let (Some(gestion), Some(poignee)) = (&self.gestion, &fenetre.poignee) {
+            gestion.close(poignee);
             self.partir();
         }
     }
@@ -130,6 +139,7 @@ impl Etat {
             .toplevels()
             .map(|t| Fenetre {
                 application: t.app_id.clone(),
+                titre: t.title.clone(),
                 active: t.state.contains(&State::Activated),
                 reduite: t.state.contains(&State::Minimized),
                 poignee: t.cosmic_toplevel.clone(),

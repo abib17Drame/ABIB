@@ -39,6 +39,10 @@ pub enum Ordre {
     Regler(Curseur, u8),
     Basculer(Bascule),
     Finir(Fin),
+    /// Un fichier ou un dossier, dans l'application qui le lit.
+    Ouvrir(PathBuf),
+    /// La seule demande qui sort de l'ordinateur, sur un choix explicite (REC-004).
+    Web(String),
 }
 
 /// `None` : la machine n'a pas ce réglage, il ne s'affiche pas.
@@ -65,20 +69,26 @@ const RADIO: [&str; 3] = ["org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1"];
 #[derive(Clone, Copy, Debug)]
 enum Outil {
     Busctl,
+    Firefox,
+    Flatpak,
     Loginctl,
     Nmcli,
     Systemctl,
     Wpctl,
+    XdgOpen,
 }
 
 impl Outil {
     fn commande(self) -> Command {
         match self {
             Self::Busctl => Command::new("/usr/bin/busctl"),
+            Self::Firefox => Command::new("/usr/bin/firefox"),
+            Self::Flatpak => Command::new("/usr/bin/flatpak"),
             Self::Loginctl => Command::new("/usr/bin/loginctl"),
             Self::Nmcli => Command::new("/usr/bin/nmcli"),
             Self::Systemctl => Command::new("/usr/bin/systemctl"),
             Self::Wpctl => Command::new("/usr/bin/wpctl"),
+            Self::XdgOpen => Command::new("/usr/bin/xdg-open"),
         }
     }
 }
@@ -138,18 +148,26 @@ const SILENCE: &str = "cosmic/com.system76.CosmicNotifications/v1/do_not_disturb
 const NUIT: &str = "cosmic/com.system76.CosmicTheme.Mode/v1/is_dark";
 const CALME: &str = "abib/moins-de-mouvement";
 
+const fn mot(vrai: bool) -> &'static str {
+    if vrai { "true" } else { "false" }
+}
+
+pub fn preference(chemin: &str) -> Option<String> {
+    read_to_string(configuration().join(chemin)).ok()
+}
+
 fn vrai(chemin: &str) -> bool {
     read_to_string(configuration().join(chemin)).is_ok_and(|t| t.trim() == "true")
 }
 
 /// Écrit à côté puis renomme : une coupure ne laisse pas un réglage à moitié écrit (REG-008).
-fn poser(chemin: &str, valeur: bool) {
+pub fn poser(chemin: &str, valeur: &str) {
     let chemin = configuration().join(chemin);
     let neuf = chemin.with_extension("neuf");
     let issue = chemin
         .parent()
         .map_or(Ok(()), create_dir_all)
-        .and_then(|()| write(&neuf, valeur.to_string()))
+        .and_then(|()| write(&neuf, valeur))
         .and_then(|()| rename(&neuf, &chemin));
     if let Err(erreur) = issue {
         eprintln!("réglage non écrit : {erreur}");
@@ -201,9 +219,9 @@ impl Systeme {
                     &["--system", "set-property", service, objet, type_, "Powered", "b", voulu],
                 );
             }
-            Bascule::Silence => poser(SILENCE, !self.silence),
-            Bascule::Nuit => poser(NUIT, !self.nuit),
-            Bascule::Calme => poser(CALME, !self.calme),
+            Bascule::Silence => poser(SILENCE, mot(!self.silence)),
+            Bascule::Nuit => poser(NUIT, mot(!self.nuit)),
+            Bascule::Calme => poser(CALME, mot(!self.calme)),
             Bascule::Energie => {
                 let voulu = PROFILS[(self.energie.unwrap_or(0) + 1) % PROFILS.len()];
                 let [service, objet, type_] = ENERGIE;
@@ -243,6 +261,23 @@ fn finir(quoi: Fin) {
     }
 }
 
+/// Lance sans attendre la fin, puis ramasse le programme quand il s'arrête.
+fn laisser(commande: &mut Command) {
+    match commande.spawn() {
+        Ok(mut enfant) => drop(std::thread::spawn(move || enfant.wait())),
+        Err(erreur) => eprintln!("ouverture refusée : {erreur}"),
+    }
+}
+
+/// Le moteur choisi dans Firefox, pas le nôtre.
+fn web(demande: &str) {
+    if Path::new("/usr/bin/firefox").exists() {
+        laisser(Outil::Firefox.commande().args(["--search", demande]));
+    } else {
+        laisser(Outil::Flatpak.commande().args(["run", "org.mozilla.firefox", "--search", demande]));
+    }
+}
+
 /// Bloque son fil. Dort tant que le tiroir est fermé.
 pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
     let mut suivre = false;
@@ -269,6 +304,8 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
                 Ordre::Regler(quoi, valeur) => curseurs[usize::from(quoi == Curseur::Son)] = Some(valeur),
                 Ordre::Basculer(quoi) => dernier.basculer(quoi),
                 Ordre::Finir(quoi) => finir(quoi),
+                Ordre::Ouvrir(chemin) => laisser(Outil::XdgOpen.commande().arg(chemin)),
+                Ordre::Web(demande) => web(&demande),
             }
             suivant = ordres.try_recv().ok();
         }

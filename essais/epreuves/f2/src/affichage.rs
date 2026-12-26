@@ -13,7 +13,7 @@ use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedOutput, SctkLayerSurfaceSettings,
 };
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
-    Anchor, KeyboardInteractivity, Layer, get_layer_surface, set_input_zone,
+    Anchor, KeyboardInteractivity, Layer, get_layer_surface, set_anchor, set_input_zone,
 };
 use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
@@ -24,6 +24,7 @@ use crate::clavier::{self, Commande, Frappe, Nouvelle};
 use crate::dessin::{Icone, Peinture, charger_polices, largeur_nom};
 use crate::etats::Etats;
 use crate::fenetres::{Fenetre, Gestes, suivre};
+use crate::fichiers::{self, Index};
 use crate::signal;
 use crate::systeme::{self, Curseur, Ordre, Systeme};
 
@@ -38,6 +39,13 @@ const EPINGLEES: &[&str] = &[
     "debian-xterm",
 ];
 
+const PLACES: &str = "abib/barre";
+const COTE: &str = "abib/barre-cote";
+
+fn ancre(en_haut: bool) -> Anchor {
+    Anchor::LEFT | Anchor::RIGHT | if en_haut { Anchor::TOP } else { Anchor::BOTTOM }
+}
+
 const PERTE_QUI_DURE: Duration = Duration::from_millis(120);
 
 #[derive(Clone, Debug)]
@@ -47,6 +55,9 @@ pub enum Message {
     Survol(Option<Zone>, f64),
     Appui(Zone, f64),
     Clic(Option<Zone>),
+    Menu(Option<Zone>),
+    Index(std::sync::Arc<std::sync::Mutex<Index>>),
+    VoieIndex(std::sync::mpsc::Sender<()>),
     Clavier(Nouvelle),
     Voie(Sender<Commande>),
     Systeme(Systeme),
@@ -68,13 +79,16 @@ pub struct Bureau {
     /// Le volet des réglages est ouvert, le système se relit chaque seconde.
     suivi: bool,
     systeme: Option<std::sync::mpsc::Sender<Ordre>>,
+    relire: Option<std::sync::mpsc::Sender<()>>,
+    /// Arrivé pendant une recherche : posé à la fermeture, pour que rien ne bouge sous les yeux (REC-003).
+    index: Option<Index>,
     /// Le curseur tenu à la souris.
     pub tenu: Option<Curseur>,
     pub barre: Barre,
     entrees: Vec<DesktopEntryData>,
     icones: Vec<Option<Icone>>,
-    fenetres: Vec<Fenetre>,
-    gestes: Option<Gestes>,
+    pub fenetres: Vec<Fenetre>,
+    pub gestes: Option<Gestes>,
     heure: String,
     etats: Etats,
     avant: Option<Instant>,
@@ -124,7 +138,7 @@ async fn ouvrir(entree: &DesktopEntryData, chemins: &[&str]) -> Result<(), Strin
 }
 
 impl Bureau {
-    fn trouver(&self, application: &str) -> Option<usize> {
+    pub fn trouver(&self, application: &str) -> Option<usize> {
         let voulue = application.to_lowercase();
         self.entrees.iter().position(|e| {
             e.id.to_lowercase() == voulue || e.wm_class.as_ref().is_some_and(|c| c.to_lowercase() == voulue)
@@ -141,7 +155,7 @@ impl Bureau {
         self.trouver("com.system76.CosmicSettings").map_or_else(Task::none, |i| self.toucher_ou_ouvrir(i))
     }
 
-    fn lancer_application(&self, i: usize) -> Task<Message> {
+    pub fn lancer_application(&self, i: usize) -> Task<Message> {
         let entree = self.entrees[i].clone();
         Task::perform(
             async move {
@@ -169,6 +183,18 @@ impl Bureau {
         Task::none()
     }
 
+    pub fn garder_epinglees(&self) {
+        let places = self.barre.places.iter().filter(|p| p.epinglee);
+        let noms: Vec<_> = places.map(|p| self.entrees[p.application].id.as_str()).collect();
+        systeme::poser(PLACES, &noms.join("\n"));
+    }
+
+    pub fn changer_de_cote(&mut self) -> Task<Message> {
+        self.barre.en_haut = !self.barre.en_haut;
+        systeme::poser(COTE, if self.barre.en_haut { "haut" } else { "bas" });
+        set_anchor(self.id, ancre(self.barre.en_haut))
+    }
+
     pub fn reveiller(&mut self) {
         self.avant.get_or_insert_with(Instant::now);
     }
@@ -187,6 +213,14 @@ impl Bureau {
             && let Some(voie) = &self.voie
         {
             let _ = voie.send(if ouverte { Commande::Prendre } else { Commande::Rendre });
+            if !ouverte {
+                if let Some(index) = self.index.take() {
+                    self.barre.index = index;
+                }
+                if let Some(relire) = &self.relire {
+                    let _ = relire.send(());
+                }
+            }
         }
         let suivi = self.barre.mode == Mode::Reglages;
         if std::mem::replace(&mut self.suivi, suivi) != suivi {
@@ -243,6 +277,14 @@ impl Bureau {
                 self.barre.appuyer(if let Zone::Place(i) = zone { Some(i) } else { None });
                 self.avant.get_or_insert_with(Instant::now);
             }
+            Message::Menu(zone) => return self.ouvrir_menu(zone),
+            Message::VoieIndex(voie) => self.relire = Some(voie),
+            Message::Index(neuf) => {
+                self.index = neuf.lock().ok().map(|mut i| std::mem::take(&mut *i));
+                if !self.ouverte {
+                    self.barre.index = self.index.take().unwrap_or_default();
+                }
+            }
             Message::Clic(_) if self.tenu.take().is_some() => {}
             Message::Clic(zone) => {
                 self.barre.appuyer(None);
@@ -276,7 +318,9 @@ impl Bureau {
                     Frappe::Bas => self.barre.deplacer(true),
                     Frappe::Effacer => self.barre.effacer(),
                     Frappe::Texte(texte) => self.barre.taper(&texte),
-                    Frappe::Gauche | Frappe::Droite | Frappe::Suivant | Frappe::Precedent => {}
+                    // Vers la droite : le menu du résultat choisi, comme un clic secondaire.
+                    Frappe::Droite => return self.ouvrir_menu(Some(Zone::Ligne(self.barre.choix))),
+                    Frappe::Gauche | Frappe::Suivant | Frappe::Precedent => {}
                 }
                 return self.accorder();
             }
@@ -291,6 +335,9 @@ impl Bureau {
             }
             Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "reglages" => {
                 return self.toucher_volet(Zone::Etats);
+            }
+            Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "cote" => {
+                return Task::batch([self.changer_de_cote(), self.accorder()]);
             }
             Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "agenda" => {
                 return self.toucher_volet(Zone::Heure);
@@ -325,6 +372,8 @@ impl Bureau {
                     .and_then(|f| self.trouver(&f.application));
                 let mut compte: Vec<_> = compte.into_iter().collect();
                 compte.sort_unstable();
+                self.barre.titres =
+                    fenetres.iter().map(|f| (self.trouver(&f.application), f.titre.clone())).collect();
                 self.barre.fenetres(&compte, active);
                 self.fenetres = fenetres;
                 self.gestes = Some(gestes);
@@ -419,6 +468,16 @@ fn flux_heure() -> impl Stream<Item = Message> {
     })
 }
 
+fn flux_index() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        let (voie, demandes) = std::sync::mpsc::channel();
+        dire(&mut sortie, Message::VoieIndex(voie));
+        fichiers::suivre(&demandes, |index| {
+            dire(&mut sortie, Message::Index(std::sync::Arc::new(std::sync::Mutex::new(index))));
+        });
+    })
+}
+
 fn flux_systeme() -> impl Stream<Item = Message> {
     depuis_un_fil(|mut sortie| {
         let (voie, ordres) = std::sync::mpsc::channel();
@@ -462,11 +521,18 @@ impl cosmic::Application for Bureau {
                 cherche: plier(&format!("{} {}", e.id, e.categories.join(" "))),
             })
             .collect::<Vec<_>>();
+        let choisies = systeme::preference(PLACES);
+        let voulues: Vec<&str> =
+            choisies.as_ref().map_or_else(|| EPINGLEES.to_vec(), |t| t.lines().collect());
         let epinglees: Vec<_> =
-            EPINGLEES.iter().filter_map(|id| applications.iter().position(|a| a.id == *id)).collect();
+            voulues.iter().filter_map(|id| applications.iter().position(|a| a.id == *id)).collect();
+        let en_haut = systeme::preference(COTE).is_some_and(|t| t.trim() == "haut");
+        let web = applications.iter().any(|a| a.id.to_lowercase().contains("firefox"));
         let icones = entrees.iter().map(icone).collect();
         let id = window::Id::unique();
         let mut barre = Barre::nouvelle(applications, &epinglees, largeur_nom);
+        barre.en_haut = en_haut;
+        barre.web = web;
         if Systeme::calme() {
             barre.mouvements = abib_mouvement::Mouvements::Reduits;
         }
@@ -477,6 +543,8 @@ impl cosmic::Application for Bureau {
             ouverte: false,
             suivi: false,
             systeme: None,
+            relire: None,
+            index: None,
             tenu: None,
             barre,
             entrees,
@@ -497,7 +565,7 @@ impl cosmic::Application for Bureau {
             layer: Layer::Top,
             keyboard_interactivity: KeyboardInteractivity::None,
             input_zone: None,
-            anchor: Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+            anchor: ancre(en_haut),
             output: IcedOutput::Active,
             namespace: "abib-barre".into(),
             #[allow(
@@ -536,6 +604,7 @@ impl cosmic::Application for Bureau {
             Subscription::run(flux_heure),
             Subscription::run(flux_acces),
             Subscription::run(flux_systeme),
+            Subscription::run(flux_index),
         ];
         if self.avant.is_some() {
             tout.push(window::frames().map(|(_, instant)| Message::Image(instant)));

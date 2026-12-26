@@ -14,6 +14,9 @@ pub enum Trouve {
     Volet(Mode),
     Verrou,
     Calcul,
+    Fenetre(usize),
+    Fichier(usize),
+    Web,
 }
 
 /// Le réglage et les mots par lesquels on le cherche, sans accent, dans les deux langues (REC-007).
@@ -46,11 +49,34 @@ impl Trouve {
     pub fn numero(self) -> usize {
         match self {
             Self::Application(i) => 100 + i,
+            Self::Fenetre(i) => 100_000 + i,
+            Self::Fichier(i) => 200_000 + i,
+            Self::Web => 97,
             Self::Calcul => 99,
             Self::Curseur(quoi, _) => usize::from(quoi == Curseur::Son),
             autre => REGLAGES.iter().position(|(t, _)| *t == autre).unwrap_or(98),
         }
     }
+}
+
+/// À une faute près : une lettre en trop, en moins, fausse, ou deux lettres inversées. Pas sur les mots courts.
+pub fn presque(tape: &str, mot: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (tape.chars().collect(), mot.chars().collect());
+    if a.len() < 4 || a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let debut = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let fin = |i: usize, j: usize| a.get(debut + i..) == b.get(debut + j..);
+    let inversion = a.len() == b.len()
+        && debut + 1 < a.len()
+        && a[debut] == b[debut + 1]
+        && a[debut + 1] == b[debut]
+        && fin(2, 2);
+    a == b
+        || inversion
+        || fin(1, 0) && debut < a.len()
+        || fin(0, 1) && debut < b.len()
+        || debut < a.len() && fin(1, 1)
 }
 
 /// Le nombre à la fin de la demande, puis ce qui précède : « son 30 % » donne « son » et 30.
@@ -83,7 +109,7 @@ pub fn reglages(demande: &str, tiroir: &Tiroir) -> Vec<(u8, Trouve)> {
         .filter_map(|(quoi, synonymes)| {
             let trouve =
                 |liste: &str| mots.iter().all(|m| liste.split_whitespace().any(|s| s.starts_with(m)));
-            let note = if trouve(&plier(&nom(*quoi, tiroir))) { 3 } else { u8::from(trouve(synonymes)) };
+            let note = if trouve(&plier(&nom(*quoi, tiroir))) { 3 } else { 2 * u8::from(trouve(synonymes)) };
             let quoi = if let Trouve::Curseur(c, _) = quoi { Trouve::Curseur(*c, nombre) } else { *quoi };
             (note > 0).then_some((note, quoi))
         })
@@ -102,7 +128,8 @@ pub fn nom(quoi: Trouve, tiroir: &Tiroir) -> String {
         Trouve::Volet(Mode::Arret) => t.arret.to_owned(),
         Trouve::Volet(_) => t.rapides.to_owned(),
         Trouve::Verrou => t.verrouiller.to_owned(),
-        Trouve::Application(_) | Trouve::Calcul => String::new(),
+        Trouve::Web => t.web.to_owned(),
+        Trouve::Application(_) | Trouve::Calcul | Trouve::Fenetre(_) | Trouve::Fichier(_) => String::new(),
     }
 }
 
@@ -111,6 +138,9 @@ pub fn nature(quoi: Trouve, tiroir: &Tiroir) -> String {
     let t = *TEXTES;
     match quoi {
         Trouve::Application(_) => t.application.to_owned(),
+        Trouve::Fenetre(_) => t.fenetre.to_owned(),
+        Trouve::Fichier(_) => String::new(),
+        Trouve::Web => format!("{} ↗", t.sort),
         Trouve::Calcul => t.calcul.to_owned(),
         Trouve::Volet(_) | Trouve::Verrou => t.action.to_owned(),
         Trouve::Bascule(quoi) => format!("{}, {}", t.reglage, tiroir.mots(quoi).1),
@@ -133,6 +163,16 @@ mod essais {
         let mut t = Tiroir::nouveau(chrono::NaiveDate::default());
         t.systeme = Systeme { lumiere: Some(80), son: Some((30, false)), ..Systeme::default() };
         t
+    }
+
+    #[test]
+    fn une_faute_passe_deux_non() {
+        for tape in ["terminal", "terminl", "termminal", "terminak", "termianl", "erminal"] {
+            assert!(presque(tape, "terminal"), "{tape}");
+        }
+        for tape in ["tirmunal", "ter", "termi", "fichiers"] {
+            assert!(!presque(tape, "terminal"), "{tape}");
+        }
     }
 
     #[test]

@@ -13,7 +13,9 @@ use cosmic::iced::{Color, Font, Point, Rectangle, Size, Vector, mouse};
 use crate::affichage::Message;
 use crate::barre::{Barre, CHAMP, ETATS, LIGNE, Mode, TUILE, Zone};
 use crate::etats::{Etats, Reseau};
+use crate::textes::TEXTES;
 use crate::trouve::Trouve;
+use crate::volets::tenir;
 
 const POLICES: [&[u8]; 4] = [
     include_bytes!("../polices/MonaSans-Regular.ttf"),
@@ -276,33 +278,48 @@ impl Peinture<'_> {
     }
 
     fn recherche(&self, cadre: &mut Frame, l: f32, h: f32, p: &Palette, opacite: f32) {
-        let champ = h - px(CHAMP);
-        let base = champ - px(LIGNE) * f32::from(u8::try_from(self.barre.lignes.len()).unwrap_or(u8::MAX));
+        let lignes = px(LIGNE) * f32::from(u8::try_from(self.barre.lignes.len()).unwrap_or(u8::MAX));
+        let (champ, base) =
+            if self.barre.en_haut { (0.0, px(CHAMP)) } else { (h - px(CHAMP), h - px(CHAMP) - lignes) };
         if !self.barre.lignes.is_empty() {
             let (a, b) = self.barre.soufre_lignes.bords();
             cadre.fill(&arrondi(10.0, base + px(a), l - 20.0, px(b - a), 16.0), teinte(p.ici, opacite));
         }
         for (i, ligne) in self.barre.lignes.iter().enumerate() {
             let y = base + px(ligne.y.valeur() + LIGNE / 2.0);
-            if y < 0.0 {
+            if y < 0.0 || y > h {
                 continue;
             }
             let arrivee = 1.0 - px((ligne.y.valeur() - ligne.y.cible()).abs() / 46.0).min(1.0);
             let o = opacite * arrivee;
             let choisie = i == self.barre.choix;
-            let encre = if choisie { p.sur_ici } else { p.barre_texte };
+            let web = ligne.quoi == Trouve::Web;
+            let encre = if choisie {
+                p.sur_ici
+            } else if web {
+                p.barre_sort
+            } else {
+                p.barre_texte
+            };
             if let Trouve::Application(a) = ligne.quoi {
                 self.icone(cadre, a, Point::new(46.0, y), px(TUILE), o);
             } else {
                 let cote = px(TUILE);
                 let fond = if choisie { teinte(p.barre, o) } else { teinte(p.barre_texte, 0.12 * o) };
                 cadre.fill(&arrondi(46.0 - cote / 2.0, y - cote / 2.0, cote, cote, 13.0), fond);
-                crate::volets::glyphe(cadre, ligne.quoi, Point::new(46.0, y), teinte(p.barre_texte, o));
+                crate::volets::glyphe(
+                    cadre,
+                    self.barre,
+                    ligne.quoi,
+                    Point::new(46.0, y),
+                    teinte(p.barre_texte, o),
+                );
             }
-            let nature = crate::trouve::nature(ligne.quoi, &self.barre.tiroir);
+            let nature = tenir(&self.barre.nature(ligne.quoi), 260.0, Style::Note);
             let droite = l - 28.0 - px(mesurer(&nature, Style::Note));
             ecrit(cadre, &nature, Point::new(droite, y), Style::Note, teinte(encre, 0.7 * o));
-            ecrit(cadre, &self.barre.nom(ligne.quoi), Point::new(82.0, y), Style::Texte, teinte(encre, o));
+            let nom = tenir(&self.barre.nom(ligne.quoi), f64::from(droite) - 98.0, Style::Texte);
+            ecrit(cadre, &nom, Point::new(82.0, y), Style::Texte, teinte(encre, o));
         }
         let y = champ + 36.0;
         let trait_ = canvas::Stroke::default()
@@ -312,7 +329,7 @@ impl Peinture<'_> {
         cadre.stroke(&Path::circle(Point::new(37.0, y - 2.0), 8.0), trait_);
         cadre.stroke(&Path::line(Point::new(43.5, y + 4.5), Point::new(49.0, y + 10.0)), trait_);
         let vide = self.barre.requete.is_empty();
-        let montre = if vide { "Que cherches-tu\u{a0}?" } else { &self.barre.requete };
+        let montre = if vide { TEXTES.question } else { &self.barre.requete };
         ecrit(
             cadre,
             montre,
@@ -320,6 +337,10 @@ impl Peinture<'_> {
             Style::Titre,
             teinte(p.barre_texte, opacite * if vide { 0.45 } else { 1.0 }),
         );
+        if let Some(rien) = self.barre.rien() {
+            let gauche = l - 28.0 - px(mesurer(&rien, Style::Note));
+            ecrit(cadre, &rien, Point::new(gauche, y), Style::Note, teinte(p.barre_texte, 0.65 * opacite));
+        }
         let fin = if vide { 0.0 } else { px(mesurer(&self.barre.requete, Style::Titre)) };
         cadre.fill(&arrondi(67.0 + fin, y - 16.0, 3.0, 32.0, 1.5), teinte(p.ici, opacite));
     }
@@ -343,6 +364,7 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
             Event::Mouse(mouse::Event::CursorLeft) => Message::Survol(None, x),
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Message::Appui(zone?, x),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Message::Clic(zone),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => Message::Menu(zone),
             _ => return None,
         };
         Some(Action::publish(message))

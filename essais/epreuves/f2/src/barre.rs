@@ -5,6 +5,7 @@ use std::time::Duration;
 use abib_jetons::{MARGE_BARRE, Ressort};
 use abib_mouvement::{Coulee, Mobile, Mouvements, cascade};
 
+use crate::fichiers::Index;
 use crate::systeme::{Bascule, Curseur, Fin};
 use crate::textes::TEXTES;
 use crate::tiroir::Tiroir;
@@ -38,10 +39,11 @@ pub enum Mode {
     Reglages,
     Agenda,
     Arret,
+    Menu,
 }
 
 impl Mode {
-    pub const VOLETS: [Self; 4] = [Self::Recherche, Self::Reglages, Self::Agenda, Self::Arret];
+    pub const VOLETS: [Self; 5] = [Self::Recherche, Self::Reglages, Self::Agenda, Self::Arret, Self::Menu];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +62,7 @@ pub enum Zone {
     Arret,
     Fin(Fin),
     Mois(i32),
+    Menu(usize),
     /// Dans un volet, entre ses éléments.
     Vide,
 }
@@ -90,11 +93,19 @@ pub struct Barre {
     /// Le résultat du calcul tapé, s'il y en a un.
     pub resultat: Option<String>,
     pub choix: usize,
+    pub survol: Option<Zone>,
     pub active: Option<usize>,
     pub largeur: Mobile,
     pub hauteur: Mobile,
     /// Un par entrée de `Mode::VOLETS` : 0 caché, 100 montré.
-    pub volets: [Mobile; 4],
+    pub volets: [Mobile; 5],
+    /// La Barre est en haut : les volets descendent, le champ reste contre elle (BUR-010).
+    pub en_haut: bool,
+    pub index: Index,
+    /// Application et titre de chaque fenêtre, dans l'ordre du compositeur.
+    pub titres: Vec<(Option<usize>, String)>,
+    /// Un navigateur est là pour chercher sur le web.
+    pub web: bool,
     pub tiroir: Tiroir,
     pub soufre: Coulee,
     pub soufre_lignes: Coulee,
@@ -124,6 +135,17 @@ pub fn plier(texte: &str) -> String {
 }
 
 impl Place {
+    fn ouverte(application: usize) -> Self {
+        Self {
+            application,
+            largeur: Mobile::pose(0.0, Ressort::Vif),
+            appui: Mobile::pose(100.0, Ressort::Vif),
+            leve: Mobile::pose(0.0, Ressort::Vif),
+            fenetres: 0,
+            epinglee: false,
+        }
+    }
+
     /// Ouverte sans être épinglée, puis fermée : elle se replie et disparaît.
     fn partante(&self) -> bool {
         !self.epinglee && self.fenetres == 0
@@ -155,10 +177,15 @@ impl Barre {
             requete: String::new(),
             resultat: None,
             choix: 0,
+            survol: None,
             active: None,
             largeur: Mobile::pose(0.0, Ressort::Vif),
             hauteur: Mobile::pose(64.0, Ressort::Vif),
             volets: std::array::from_fn(|_| Mobile::pose(0.0, Ressort::Souple)),
+            en_haut: false,
+            index: Index::default(),
+            titres: Vec::new(),
+            web: false,
             tiroir: Tiroir::nouveau(chrono::Local::now().date_naive()),
             soufre: Coulee::pose(DEBUT, DEBUT),
             soufre_lignes: Coulee::pose(0.0, LIGNE),
@@ -281,17 +308,19 @@ impl Barre {
         let mut trouves: Vec<(u8, Trouve)> = if mots.is_empty() {
             self.places.iter().map(|p| (1, Trouve::Application(p.application))).take(LIGNES).collect()
         } else {
+            let debute = |texte: &str, mot: &str| {
+                texte.split(|c: char| !c.is_alphanumeric()).any(|m| m.starts_with(mot))
+            };
             let note = |a: &Application| {
                 let nom = plier(&a.nom);
-                let debute = |texte: &str, mot: &str| {
-                    texte.split(|c: char| !c.is_alphanumeric()).any(|m| m.starts_with(mot))
-                };
                 if nom.starts_with(&mots.join(" ")) {
-                    3
+                    4
                 } else if mots.iter().all(|m| debute(&nom, m)) {
+                    3
+                } else if mots.iter().all(|m| debute(&nom, m) || debute(&a.cherche, m)) {
                     2
                 } else {
-                    u8::from(mots.iter().all(|m| debute(&nom, m) || debute(&a.cherche, m)))
+                    u8::from(mots.iter().all(|m| nom.split(' ').any(|n| trouve::presque(m, n))))
                 }
             };
             let applications = self
@@ -300,24 +329,40 @@ impl Barre {
                 .enumerate()
                 .map(|(i, a)| (note(a), Trouve::Application(i)))
                 .filter(|(n, _)| *n > 0);
-            let calcul = self.resultat.iter().map(|_| (4, Trouve::Calcul));
-            calcul.chain(applications).chain(trouve::reglages(&plier(&self.requete), &self.tiroir)).collect()
+            let calcul = self.resultat.iter().map(|_| (5, Trouve::Calcul));
+            let fenetres = self.titres.iter().enumerate().filter_map(|(i, (_, titre))| {
+                let titre = plier(titre);
+                mots.iter().all(|m| debute(&titre, m)).then_some((2, Trouve::Fenetre(i)))
+            });
+            let fichiers = self.index.chercher(&mots, 3).into_iter().map(|(n, i)| (n, Trouve::Fichier(i)));
+            calcul
+                .chain(applications)
+                .chain(trouve::reglages(&plier(&self.requete), &self.tiroir))
+                .chain(fenetres)
+                .chain(fichiers)
+                .collect()
         };
         // Tri stable : à note égale, l'ordre de la Barre ou de l'alphabet reste.
         trouves.sort_by_key(|(note, _)| std::cmp::Reverse(*note));
-        trouves.truncate(LIGNES);
+        // Le web, toujours le plus loin du champ (REC-004).
+        let web = self.web && !mots.is_empty() && self.resultat.is_none();
+        trouves.truncate(LIGNES - usize::from(web));
+        if web {
+            trouves.push((0, Trouve::Web));
+        }
         let nombre = trouves.len();
         let mut anciennes = std::mem::take(&mut self.lignes);
         for (rang, (_, quoi)) in trouves.into_iter().enumerate() {
-            // Le meilleur résultat est contre le champ, donc en bas.
-            let y = f64::from(u8::try_from(nombre - 1 - rang).unwrap_or(0)) * LIGNE;
+            // Le meilleur résultat est contre le champ.
+            let place = if self.en_haut { rang } else { nombre - 1 - rang };
+            let y = f64::from(u8::try_from(place).unwrap_or(0)) * LIGNE;
             let connue = anciennes
                 .iter()
                 .position(|l| l.quoi.numero() == quoi.numero())
                 .map(|i| anciennes.swap_remove(i));
             let mut ligne = connue.unwrap_or(Ligne {
                 quoi,
-                y: Mobile::pose(y + 46.0, Ressort::Vif),
+                y: Mobile::pose(if self.en_haut { y - 46.0 } else { y + 46.0 }, Ressort::Vif),
                 retard: cascade(rang),
             });
             ligne.quoi = quoi;
@@ -353,23 +398,43 @@ impl Barre {
     pub fn nom(&self, quoi: Trouve) -> String {
         match quoi {
             Trouve::Application(i) => self.applications[i].nom.clone(),
+            Trouve::Fenetre(i) => self.titres.get(i).map(|(_, titre)| titre.clone()).unwrap_or_default(),
+            Trouve::Fichier(i) => self.index.fichiers.get(i).map(|f| f.nom.to_string()).unwrap_or_default(),
             Trouve::Calcul => format!("= {}", self.resultat.as_deref().unwrap_or_default()),
             autre => trouve::nom(autre, &self.tiroir),
         }
+    }
+
+    /// « Rien pour … », quand la machine n'a rien. La ligne du web ne compte pas.
+    pub fn rien(&self) -> Option<String> {
+        let vide = !self.requete.trim().is_empty() && self.lignes.iter().all(|l| l.quoi == Trouve::Web);
+        vide.then(|| format!("{} «\u{a0}{}\u{a0}»", TEXTES.rien, self.requete.trim()))
+    }
+
+    /// La nature en toutes lettres, le chemin d'un fichier, la valeur d'un réglage.
+    pub fn nature(&self, quoi: Trouve) -> String {
+        match quoi {
+            Trouve::Fichier(i) => self.index.ou(i),
+            autre => trouve::nature(autre, &self.tiroir),
+        }
+    }
+
+    pub fn epingler(&mut self, application: usize) {
+        if let Some(place) = self.places.iter_mut().find(|p| p.application == application) {
+            place.epinglee = !place.epinglee;
+        } else {
+            let mut place = Place::ouverte(application);
+            place.epinglee = true;
+            self.places.push(place);
+        }
+        self.viser();
     }
 
     /// Les fenêtres ouvertes, dites par le compositeur.
     pub fn fenetres(&mut self, compte: &[(usize, usize)], active: Option<usize>) {
         for &(application, _) in compte {
             if !self.places.iter().any(|p| p.application == application) {
-                self.places.push(Place {
-                    application,
-                    largeur: Mobile::pose(0.0, Ressort::Vif),
-                    appui: Mobile::pose(100.0, Ressort::Vif),
-                    leve: Mobile::pose(0.0, Ressort::Vif),
-                    fenetres: 0,
-                    epinglee: false,
-                });
+                self.places.push(Place::ouverte(application));
             }
         }
         for place in &mut self.places {
@@ -386,6 +451,7 @@ impl Barre {
     }
 
     pub fn survoler(&mut self, zone: Option<Zone>) {
+        self.survol = zone;
         for (i, p) in self.places.iter_mut().enumerate() {
             p.leve.viser(if zone == Some(Zone::Place(i)) { 5.0 } else { 0.0 }, self.mouvements);
         }
@@ -426,16 +492,26 @@ impl Barre {
             && self.lignes.iter().all(|l| l.y.au_repos())
     }
 
+    fn sommet(&self, h: f64) -> f64 {
+        let marge = f64::from(MARGE_BARRE);
+        if self.en_haut { marge } else { f64::from(HAUTEUR_SURFACE) - marge - h }
+    }
+
+    /// Où commence la première ligne de la Recherche.
+    pub fn debut_lignes(&self) -> f64 {
+        if self.en_haut { CHAMP } else { 10.0 }
+    }
+
     /// Gauche, haut, largeur et hauteur dans la surface.
     pub fn cadre(&self) -> (f64, f64, f64, f64) {
         let (l, h) = (self.largeur.valeur().max(64.0), self.hauteur.valeur().max(40.0));
-        ((self.ecran - l) / 2.0, f64::from(HAUTEUR_SURFACE) - f64::from(MARGE_BARRE) - h, l, h)
+        ((self.ecran - l) / 2.0, self.sommet(h), l, h)
     }
 
     /// Le cadre d'arrivée : seul endroit où la surface reçoit la souris.
     pub fn cadre_vise(&self) -> (f64, f64, f64, f64) {
         let (l, h) = (self.largeur.cible(), self.hauteur.cible());
-        ((self.ecran - l) / 2.0, f64::from(HAUTEUR_SURFACE) - f64::from(MARGE_BARRE) - h, l, h)
+        ((self.ecran - l) / 2.0, self.sommet(h), l, h)
     }
 
     pub fn zone(&self, x: f64, y: f64) -> Option<Zone> {
@@ -448,7 +524,7 @@ impl Barre {
             return self
                 .lignes
                 .iter()
-                .position(|r| y >= 10.0 + r.y.cible() && y < 10.0 + r.y.cible() + LIGNE)
+                .position(|r| (0.0..LIGNE).contains(&(y - self.debut_lignes() - r.y.cible())))
                 .map(Zone::Ligne)
                 .or(Some(Zone::Champ));
         }

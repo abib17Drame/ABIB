@@ -11,6 +11,8 @@ mod clavier;
 mod dessin;
 mod etats;
 mod fenetres;
+mod fichiers;
+mod menu;
 mod signal;
 mod systeme;
 mod textes;

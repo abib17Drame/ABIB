@@ -7,7 +7,7 @@ use cosmic::iced::widget::canvas::{self, Frame, Path};
 use cosmic::iced::{Point, Rectangle, Size};
 
 use crate::affichage::{Bureau, Message};
-use crate::barre::{Mode, Zone};
+use crate::barre::{Barre, Mode, Zone};
 use crate::clavier::Frappe;
 use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
@@ -48,6 +48,20 @@ impl Bureau {
                 self.barre.refermer();
                 return Task::batch([self.accorder(), self.toucher_ou_ouvrir(i)]);
             }
+            Trouve::Fenetre(i) => {
+                self.montrer_fenetre(i);
+                self.barre.refermer();
+            }
+            Trouve::Fichier(i) => {
+                if let Some(chemin) = self.barre.index.chemin(i) {
+                    self.commander(Ordre::Ouvrir(chemin));
+                }
+                self.barre.refermer();
+            }
+            Trouve::Web => {
+                self.commander(Ordre::Web(self.barre.requete.clone()));
+                self.barre.refermer();
+            }
             Trouve::Calcul => {
                 let resultat = self.barre.resultat.clone().unwrap_or_default();
                 self.barre.requete.clear();
@@ -77,6 +91,7 @@ impl Bureau {
             Zone::Heure => self.barre.aller(Mode::Agenda),
             Zone::Arret => self.barre.aller(Mode::Arret),
             Zone::Bascule(quoi) => self.commander(Ordre::Basculer(quoi)),
+            Zone::Menu(i) => return self.choisir_menu(i),
             Zone::Mois(sens) => self.barre.tiroir.decalage += sens,
             Zone::TousLesReglages => {
                 self.barre.refermer();
@@ -157,6 +172,10 @@ fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
         Zone::Bascule(Bascule::Energie) => icone!("batterie"),
         Zone::Bascule(Bascule::Calme) => icone!("pause"),
         Zone::Heure => icone!("calendrier"),
+        Zone::Suite => icone!("applications"),
+        Zone::Champ => icone!("document"),
+        Zone::Cran => icone!("dossier"),
+        Zone::Vide => icone!("reseau"),
         Zone::TousLesReglages => icone!("reglages"),
         Zone::Fin(Fin::Verrou) => icone!("verrou"),
         Zone::Fin(Fin::Veille) => icone!("veille"),
@@ -167,7 +186,7 @@ fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
 }
 
 /// Le dessin d'un résultat qui n'est pas une application.
-pub fn glyphe(cadre: &mut Frame, quoi: Trouve, milieu: Point, couleur: cosmic::iced::Color) {
+pub fn glyphe(cadre: &mut Frame, barre: &Barre, quoi: Trouve, milieu: Point, couleur: cosmic::iced::Color) {
     let zone = match quoi {
         Trouve::Curseur(quoi, _) => Zone::Curseur(quoi),
         Trouve::Bascule(quoi) => Zone::Bascule(quoi),
@@ -175,6 +194,10 @@ pub fn glyphe(cadre: &mut Frame, quoi: Trouve, milieu: Point, couleur: cosmic::i
         Trouve::Volet(Mode::Arret) => Zone::Arret,
         Trouve::Volet(Mode::Agenda) => Zone::Heure,
         Trouve::Volet(_) => Zone::TousLesReglages,
+        Trouve::Fenetre(_) => Zone::Suite,
+        Trouve::Fichier(i) if barre.index.fichiers.get(i).is_some_and(|f| f.dossier) => Zone::Cran,
+        Trouve::Fichier(_) => Zone::Champ,
+        Trouve::Web => Zone::Vide,
         Trouve::Calcul | Trouve::Application(_) => return centre(cadre, "=", milieu, Style::Titre, couleur),
     };
     let ou = Rectangle::new(Point::new(milieu.x - 10.0, milieu.y - 10.0), Size::new(20.0, 20.0));
@@ -201,7 +224,7 @@ impl Peinture<'_> {
         let tiroir = &self.barre.tiroir;
         let (large, haut) = tiroir.taille(mode);
         let glisse = (dans.width - px(large)) / 2.0;
-        let monte = dans.height - px(haut);
+        let monte = if self.barre.en_haut { 0.0 } else { dans.height - px(haut) };
         cadre.translate(cosmic::iced::Vector::new(glisse, monte));
         for (i, (zone, ou)) in tiroir.disposition(mode).into_iter().enumerate() {
             let (x, y, l, h) = (px(ou.0), px(ou.1), px(ou.2), px(ou.3));
@@ -214,6 +237,16 @@ impl Peinture<'_> {
                     let ou = Rectangle::new(Point::new(x + l / 2.0 - 14.0, y + 22.0), Size::new(28.0, 28.0));
                     poser(cadre, dessin(zone, true), ou, blanc);
                     centre(cadre, nom(zone), Point::new(x + l / 2.0, y + 78.0), Style::Note, blanc);
+                }
+                Zone::Menu(i) => {
+                    let vise = tiroir.vise == Some(i) || self.barre.survol == Some(zone);
+                    if vise {
+                        cadre.fill(&arrondi(x, y, l, h, 14.0), teinte(p.ici, opacite));
+                    }
+                    let encre = teinte(if vise { p.sur_ici } else { p.barre_texte }, opacite);
+                    let texte = tenir(&tiroir.menu[i].1, f64::from(l) - 36.0, Style::Texte);
+                    ecrit(cadre, &texte, Point::new(x + 18.0, y + h / 2.0), Style::Texte, encre);
+                    continue;
                 }
                 Zone::Mois(sens) => {
                     let fleche = if sens < 0 { "‹" } else { "›" };
@@ -253,6 +286,10 @@ impl Peinture<'_> {
                 );
             }
             Mode::Agenda => self.agenda(cadre, p, opacite),
+            Mode::Menu => {
+                let nom = tenir(&tiroir.menu_nom, large - 52.0, Style::TexteFort);
+                ecrit(cadre, &nom, Point::new(26.0, px(MARGE) + 18.0), Style::TexteFort, discret);
+            }
             Mode::Applications | Mode::Recherche => {}
         }
     }
@@ -301,7 +338,13 @@ impl Peinture<'_> {
         let ou = Rectangle::new(Point::new(x + 15.0, y + 13.0), Size::new(22.0, 22.0));
         poser(cadre, dessin(zone, tiroir.allumee(quoi)), ou, encre);
         let (nom, etat) = tiroir.mots(quoi);
-        ecrit(cadre, &tenir(&nom, f64::from(l) - 26.0), Point::new(x + 15.0, y + 54.0), Style::Barre, encre);
+        ecrit(
+            cadre,
+            &tenir(&nom, f64::from(l) - 26.0, Style::Barre),
+            Point::new(x + 15.0, y + 54.0),
+            Style::Barre,
+            encre,
+        );
         ecrit(
             cadre,
             etat,
@@ -353,15 +396,15 @@ impl Peinture<'_> {
 }
 
 /// Raccourcit un nom trop long, avec des points de suspension.
-fn tenir(texte: &str, large: f64) -> String {
-    if mesurer(texte, Style::Barre) <= large {
+pub fn tenir(texte: &str, large: f64, style: Style) -> String {
+    if mesurer(texte, style) <= large {
         return texte.to_owned();
     }
     let mut court: Vec<char> = texte.chars().collect();
     while court.len() > 1 {
         court.pop();
         let essai = format!("{}…", court.iter().collect::<String>().trim_end());
-        if mesurer(&essai, Style::Barre) <= large {
+        if mesurer(&essai, style) <= large {
             return essai;
         }
     }
