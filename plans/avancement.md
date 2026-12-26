@@ -12,7 +12,7 @@ Une ligne par étape, mise à jour dans le commit qui la termine. Une étape n'e
 | 0.4 | Intégration continue | fait | workflow `controler` |
 | 0.5 | `abib-jetons`, comparé à la spec | fait | `cargo test -p abib-jetons` : 9 tests lisent `jetons.md` |
 | F1 | Image : construire, signer, installer, mettre à jour, revenir | en cours | workflow `image` |
-| F2 | Bureau : barre et recherche jetables sur `cosmic-comp` | en cours | workflow `bureau` |
+| F2 | Bureau : barre et recherche jetables sur `cosmic-comp` | seuils tenus en machine virtuelle, montée de version de COSMIC à essayer | [rapport](rapport-f2.md) |
 | F3 | Accès : Orca et libcosmic | en cours, avec F2 | ADR-017 |
 | F4 | Disque : Btrfs et coupures | partie virtuelle faite, coupures réelles à faire par une personne | [rapport](rapport-f4.md) |
 | F5 | Témoin : compter et couper | fait en machine virtuelle | [rapport](rapport-f5.md) |
