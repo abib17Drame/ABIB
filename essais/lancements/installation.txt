@@ -1,2 +1,2 @@
 Épreuve « installation ». Changer la ligne suivante la lance.
-3 : comme la 2, avec l'ISO d'essai à télécharger
+4 : le robot active l'accessibilité avant de lire l'installateur

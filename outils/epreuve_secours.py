@@ -12,7 +12,7 @@ import sys
 import time
 
 from epreuve_installation import ICI as INSTALLATION
-from epreuve_installation import attendre_ecran, taper
+from epreuve_installation import attendre_ecran, ecouter, taper
 from image import RACINE
 from machine import Echec, Machine, exiger_jetable
 from registre import lancer
@@ -189,6 +189,7 @@ def main():
         vu = dire(m, ouvrir, {"Effacer": {"secret": phrase, "recopie": "autre"}}, {"Effacer": {"secret": phrase, "recopie": nom}}, "Regarder")
         exiger("effacer demande le nom, puis efface", vu[1] == {"Erreur": "refus-recopie"} and vu[2] == "Fait"
                and vu[3]["Vue"]["volumes"] == [], vu)
+        ecouter(m)
         attendre_ecran(m, "Bonjour", 120)
     except Echec:
         if m.processus and m.processus.poll() is None:

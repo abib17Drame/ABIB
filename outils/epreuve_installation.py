@@ -49,6 +49,15 @@ def ecran(m):
     return m.executer(f"{SESSION} /usr/bin/python3 /usr/libexec/abib-lire")[1]
 
 
+def ecouter(m):
+    """Comme le bouton « Lecteur d'écran » : sans lui, les fenêtres ne décrivent rien et l'épreuve est aveugle."""
+    for propriete in ("IsEnabled", "ScreenReaderEnabled"):
+        code, dit = m.executer(f"for i in $(seq 60); do {SESSION} busctl --user set-property org.a11y.Bus /org/a11y/bus "
+                               f"org.a11y.Status {propriete} b true 2>&1 && exit 0; sleep 1; done; exit 1")
+        if code:
+            raise Echec(f"accessibilité : {dit[-400:]}")
+
+
 def attendre_ecran(m, texte, delai, chaque=2):
     fin = time.monotonic() + delai
     while time.monotonic() < fin:
@@ -62,6 +71,7 @@ def installer(m):
     m.demarrer()
     m.attendre(400)
     try:
+        ecouter(m)
         attendre_ecran(m, "Bonjour", 120)
         m.photo(ICI / "ecran-1-langue.png")
         touches(m, "tab", "ret")
