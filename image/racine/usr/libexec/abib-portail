@@ -1,0 +1,87 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""La page d'entrée d'un réseau d'hôtel, isolée : sans cookies, sans historique, sans téléchargement (RES-002).
+
+Elle se ferme seule dès qu'internet répond.
+"""
+import locale
+import os
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("WebKit", "6.0")
+from gi.repository import Gio, GLib, Gtk, WebKit  # noqa: E402
+
+NM = "org.freedesktop.NetworkManager"
+ADRESSE = os.environ.get("ABIB_PORTAIL", "http://fedoraproject.org/static/hotspot.txt")
+INTERNET = 4
+
+
+def phrases():
+    francais = (locale.setlocale(locale.LC_MESSAGES, "") or "").startswith("fr")
+    textes = {}
+    fichier = f"/usr/share/abib/textes/{'fr' if francais else 'en'}/portail.ftl"
+    with open(fichier, encoding="utf-8") as f:
+        for ligne in f:
+            cle, egal, valeur = ligne.partition(" = ")
+            if egal and not ligne.startswith("#"):
+                textes[cle] = valeur.strip()
+    return textes
+
+
+class Portail(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="io.github.abib17drame.Abib.Portail")
+
+    def do_activate(self):
+        if self.get_active_window():
+            return self.get_active_window().present()
+        textes = phrases()
+        reglages = WebKit.Settings(enable_developer_extras=False, enable_webrtc=False, enable_media_stream=False)
+        vue = WebKit.WebView(network_session=WebKit.NetworkSession.new_ephemeral(), settings=reglages)
+        vue.connect("decide-policy", self.rester_ici)
+        vue.connect("permission-request", lambda _, demande: demande.deny() or True)
+        vue.get_network_session().connect("download-started", lambda _, fichier: fichier.cancel())
+        adresse = Gtk.Label(selectable=True, ellipsize=3, margin_start=12, margin_end=12)
+        vue.connect("notify::uri", lambda v, _: adresse.set_text(v.get_uri() or ""))
+        barre = Gtk.HeaderBar(title_widget=adresse)
+        fenetre = Gtk.ApplicationWindow(application=self, title=textes["portail-titre"], default_width=560, default_height=720)
+        fenetre.set_titlebar(barre)
+        pile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        note = Gtk.Label(label=textes["portail-note"], wrap=True, margin_top=10, margin_bottom=10, margin_start=16, margin_end=16)
+        pile.append(note)
+        vue.set_vexpand(True)
+        pile.append(vue)
+        fenetre.set_child(pile)
+        vue.load_uri(ADRESSE)
+        fenetre.present()
+        self.suivre()
+
+    @staticmethod
+    def rester_ici(vue, decision, genre):
+        # Un lien « nouvelle fenêtre » s'ouvre dans celle-ci.
+        if genre == WebKit.PolicyDecisionType.NEW_WINDOW_ACTION:
+            vue.load_request(decision.get_navigation_action().get_request())
+            decision.ignore()
+            return True
+        return False
+
+    def suivre(self):
+        self.nm = Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SYSTEM, 0, None, NM, "/org/freedesktop/NetworkManager", NM, None)
+        self.nm.connect("g-properties-changed", lambda *_: self.regarder())
+        # Le réseau s'ouvre souvent sans que rien ne le dise : on demande.
+        GLib.timeout_add_seconds(3, self.demander)
+
+    def demander(self):
+        self.nm.call("CheckConnectivity", None, 0, 5000, None, lambda *_: self.regarder())
+        return True
+
+    def regarder(self):
+        etat = self.nm.get_cached_property("Connectivity")
+        if etat and etat.unpack() == INTERNET:
+            self.quit()
+
+
+if __name__ == "__main__":
+    Portail().run()

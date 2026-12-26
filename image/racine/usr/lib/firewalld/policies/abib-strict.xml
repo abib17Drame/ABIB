@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<policy target="CONTINUE">
+  <short>ABIB, rien hors du VPN</short>
+  <description>Inactive tant que sa cible est CONTINUE. Les Réglages la passent à DROP et y ajoutent l'adresse du VPN (RES-007).</description>
+  <ingress-zone name="HOST"/>
+  <egress-zone name="abib"/>
+  <egress-zone name="abib-confiance"/>
+</policy>

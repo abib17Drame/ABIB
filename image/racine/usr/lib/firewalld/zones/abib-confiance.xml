@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<zone>
+  <short>ABIB, réseau de confiance</short>
+  <description>Chez soi : les imprimantes et les partages voisins se découvrent. Rien d'autre n'entre.</description>
+  <service name="dhcpv6-client"/>
+  <service name="mdns"/>
+  <service name="ipp-client"/>
+  <service name="samba-client"/>
+</zone>

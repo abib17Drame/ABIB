@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=La page d'entrée d'un réseau d'hôtel, isolée
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/abib-portail
+Slice=app.slice
+Restart=on-failure
+RestartSec=2
+MemoryHigh=500M
+PrivateUsers=yes
+ProtectHome=tmpfs
+ProtectSystem=strict
+PrivateTmp=yes
+SystemCallArchitectures=native

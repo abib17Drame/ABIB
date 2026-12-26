@@ -15,6 +15,12 @@ ln -s /dev/null /usr/lib/systemd/system/boot.automount
 sed -i 's/^GREENBOOT_MAX_BOOT_ATTEMPTS=.*/GREENBOOT_MAX_BOOT_ATTEMPTS=2/; s/^DISABLED_HEALTHCHECKS=.*/DISABLED_HEALTHCHECKS=("01_repository_dns_check.sh" "01_update_platforms_check.sh")/' /etc/greenboot/greenboot.conf
 grep -cE '^(GREENBOOT_MAX_BOOT_ATTEMPTS=2|DISABLED_HEALTHCHECKS=\("01.*)$' /etc/greenboot/greenboot.conf | grep -qx 2
 
+# RES-009 : rien n'entre par défaut. NetworkManager refuse un profil que tout le monde peut lire.
+sed -i 's/^DefaultZone=.*/DefaultZone=abib/' /etc/firewalld/firewalld.conf
+grep -qx 'DefaultZone=abib' /etc/firewalld/firewalld.conf
+firewall-offline-cmd --check-config
+chmod 0600 /usr/lib/NetworkManager/system-connections/*.nmconnection
+
 # IMG-009 : tous les claviers dans l'initramfs, qui est générique.
 noyau=$(ls /usr/lib/modules)
 DRACUT_NO_XATTR=1 dracut --force --no-hostonly --reproducible --kver "$noyau" "/usr/lib/modules/$noyau/initramfs.img"

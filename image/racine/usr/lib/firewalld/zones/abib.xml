@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<zone target="DROP">
+  <short>ABIB</short>
+  <description>Rien n'entre sans qu'on l'ait demandé (RES-009). Seule l'attribution d'adresse IPv6 répond.</description>
+  <service name="dhcpv6-client"/>
+</zone>

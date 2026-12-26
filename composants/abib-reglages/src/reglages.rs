@@ -12,6 +12,7 @@ use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite
 use crate::aide::{self, Aide};
 use crate::applis::{self, Applis};
 use crate::catalogue::{CATALOGUE, Definition, Genre, RUBRIQUES, Rubrique, Valeur, definition};
+use crate::connexions::{self, Connexions};
 use crate::copies::{self, Copies};
 use crate::ecran::Affichage;
 use crate::ouvrier::{self, Etat, Ordre};
@@ -61,6 +62,7 @@ pub(crate) enum Quoi {
     Copies(copies::Quoi),
     Reprise(reprise::Quoi),
     Applis(applis::Quoi),
+    Connexions(connexions::Quoi),
     Aide(aide::Quoi),
 }
 
@@ -87,6 +89,7 @@ pub(crate) struct Reglages {
     copies: Copies,
     reprise: Reprise,
     applis: Applis,
+    connexions: Connexions,
     /// Pour les fils qui travaillent longtemps sans la voie commune.
     voix: Dire<Message>,
     aide: Aide,
@@ -113,6 +116,7 @@ pub(crate) enum Message {
     Copies(copies::Reponse),
     Reprise(reprise::Reponse),
     Applis(applis::Reponse),
+    Connexions(connexions::Reponse),
     Aide(aide::Reponse),
 }
 
@@ -307,7 +311,7 @@ impl Reglages {
             return;
         }
         if self.etat.valeurs.get("wifi").is_none_or(|v| v.brute != "true") {
-            return;
+            return page.dans(Quoi::Connexions, |p| self.connexions.liste(p));
         }
         page.section(&t.dire("reseaux", &[]));
         if self.etat.reseaux.is_empty() {
@@ -324,6 +328,7 @@ impl Reglages {
             let force = t.dire("reseau-force", &[("n", u32::from(r.force).into())]);
             page.rangee(&r.nom, &t.dire(detail, &[]), &force, r.ici, Some(Quoi::Reseau(r.nom.clone())));
         }
+        page.dans(Quoi::Connexions, |p| self.connexions.liste(p));
     }
 
     fn entrer(&self, page: &mut Page<Quoi>, entree: &Entree) {
@@ -538,6 +543,10 @@ impl Reglages {
         self.reprise = Reprise::default();
         self.aide = Aide::default();
         self.ordonner(Ordre::Voir(ici));
+        self.connexions = Connexions::default();
+        if ici == Rubrique::Reseau {
+            Connexions::lire(&self.voix);
+        }
         if ici == Rubrique::Applications {
             self.applis = Applis::nouvelles(None);
             Applis::lire(&self.voix);
@@ -636,6 +645,9 @@ impl Reglages {
                 let Some(r) = self.etat.reseaux.iter().find(|r| r.nom == nom).cloned() else {
                     return Suite::Rien;
                 };
+                if r.ici && self.connexions.ouvrir(&nom) {
+                    return Suite::Rien;
+                }
                 if r.ici {
                     return Suite::Proposer(Quoi::Oublier(nom), vec![textes().dire("oublier-reseau", &[])]);
                 }
@@ -698,6 +710,7 @@ impl Reglages {
             | Quoi::Copies(_)
             | Quoi::Reprise(_)
             | Quoi::Applis(_)
+            | Quoi::Connexions(_)
             | Quoi::Aide(_)
             | Quoi::Oublier(_) => {}
         }
@@ -759,6 +772,9 @@ impl Fenetre for Reglages {
             std::env::args().nth(2).filter(|_| std::env::args().nth(1).as_deref() == Some("etranger"));
         let defaut = if etranger.is_some() { Rubrique::Applications } else { Rubrique::Reseau };
         let ici = demandee.unwrap_or(defaut);
+        if ici == Rubrique::Reseau {
+            Connexions::lire(&dire);
+        }
         let applis = if ici == Rubrique::Applications {
             Applis::lire(&dire);
             Applis::nouvelles(etranger.as_deref())
@@ -782,6 +798,7 @@ impl Fenetre for Reglages {
             copies: Copies::default(),
             reprise: Reprise::default(),
             applis,
+            connexions: Connexions::default(),
             voix: dire,
             aide,
             ici,
@@ -810,6 +827,7 @@ impl Fenetre for Reglages {
             Rubrique::Stockage => self.copies.lieu(),
             Rubrique::Aide => self.aide.lieu(),
             Rubrique::Applications => self.applis.lieu(),
+            Rubrique::Reseau => self.connexions.lieu(),
             _ => 0,
         };
         cherche + etape * 1000 + RUBRIQUES.iter().position(|(r, _)| *r == self.ici).unwrap_or(99)
@@ -887,6 +905,9 @@ impl Fenetre for Reglages {
                 page.note(&t.dire("rien-trouve", &[]));
             }
             return;
+        }
+        if self.ici == Rubrique::Reseau && self.connexions.occupe() {
+            return page.dans(Quoi::Connexions, |p| self.connexions.page(p));
         }
         if self.ici == Rubrique::Applications && self.applis.occupe() {
             return page.dans(Quoi::Applis, |p| self.applis.page(p, &self.etat.ouvertes));
@@ -969,6 +990,7 @@ impl Fenetre for Reglages {
         }
         match self.ici {
             Rubrique::Aide => self.aide.annonce(),
+            Rubrique::Reseau if self.mot.is_empty() => self.connexions.annonce().to_owned(),
             Rubrique::Applications if self.mot.is_empty() => self.applis.annonce().to_owned(),
             Rubrique::Stockage if self.reprise.occupe() => self.reprise.annonce().to_owned(),
             Rubrique::Stockage if self.mot.is_empty() => self.copies.annonce().to_owned(),
@@ -981,6 +1003,9 @@ impl Fenetre for Reglages {
             (Quoi::Recherche, Geste::Ecrire(texte)) => self.cherche = texte,
             (Quoi::Copies(quoi), geste) => {
                 return self.copies.geste(quoi, geste, &self.vers_copies).vers(Quoi::Copies);
+            }
+            (Quoi::Connexions(quoi), geste) => {
+                return self.connexions.geste(quoi, &geste, &self.voix).vers(Quoi::Connexions);
             }
             (Quoi::Applis(quoi), geste) => {
                 let suite = self.applis.geste(quoi, &geste, &self.etat.ouvertes, &self.voix);
@@ -1038,6 +1063,9 @@ impl Fenetre for Reglages {
                     "prete".clone_into(&mut c.presence);
                 }
                 return suite.vers(Quoi::Copies);
+            }
+            Message::Connexions(reponse) => {
+                return self.connexions.recevoir(reponse).vers(Quoi::Connexions);
             }
             Message::Applis(reponse) => self.applis.recevoir(reponse),
             Message::Reprise(reponse) => {

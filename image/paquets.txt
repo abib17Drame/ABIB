@@ -40,8 +40,14 @@ wireless-regdb
 # --- Réseau
 ModemManager
 NetworkManager-bluetooth
+NetworkManager-openvpn
 NetworkManager-wifi
 NetworkManager-wwan
+firewalld
+mobile-broadband-provider-info
+# La page d'entrée des hôtels, avant qu'un navigateur soit installé (ADR-033)
+python3-gobject
+webkitgtk6.0
 wpa_supplicant
 
 # --- Son et image

@@ -100,7 +100,7 @@ fn dire(cle: &str) -> String {
 }
 
 /// Le dossier du compte pour ce genre, tel que la session le nomme.
-fn arrivee(genre: Genre) -> PathBuf {
+pub(crate) fn arrivee(genre: Genre) -> PathBuf {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let dirs =
         std::fs::read_to_string(abib_machine::configuration().join("user-dirs.dirs")).unwrap_or_default();

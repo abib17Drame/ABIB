@@ -260,6 +260,15 @@ Deux surfaces portent la lumière du bureau dans la fenêtre. La colonne des rub
 **Retirer.** Une application retirée est notée comme faite : elle ne revient pas.
 **On change d'avis si** les essais auprès de personnes sans connexion montrent un blocage. La clé d'installation pourrait alors les porter.
 
+## ADR-033 : le réseau s'appuie sur firewalld, WebKitGTK et `qrcodegen`
+
+**Pare-feu.** firewalld, avec trois zones à nous : tout refusé, réseau de confiance, VPN. Le mode strict est une règle de sortie déjà présente, que les Réglages activent. Aucun programme maison en root : polkit demande un administrateur.
+**Portail d'hôtel.** Une fenêtre WebKitGTK de cent lignes, sans cookies ni dossier personnel. Firefox arrive avec internet : il ne peut pas ouvrir la page qui donne internet.
+**Carré à scanner.** La bibliothèque `qrcodegen` (MIT, sans dépendance). La norme est longue et une erreur ne se voit pas à l'œil.
+**Coût accepté.** WebKitGTK pèse lourd dans l'image. Sa taille exacte est à lire à la prochaine construction.
+**Limite dite.** En mode strict, le VPN est joint par son adresse. Si elle change, il faut ajouter le fichier de nouveau.
+**On change d'avis si** COSMIC ouvre lui-même ces pages.
+
 ## Gabarit
 
 ```text

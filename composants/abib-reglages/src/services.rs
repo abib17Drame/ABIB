@@ -75,7 +75,7 @@ fn erreur(e: &zbus::Error) -> String {
 }
 
 /// Sépare une ligne de `nmcli -t`, où « \: » est un deux-points.
-fn champs(ligne: &str) -> Vec<String> {
+pub(crate) fn champs(ligne: &str) -> Vec<String> {
     let mut tous = vec![String::new()];
     let mut lettres = ligne.chars();
     while let Some(c) = lettres.next() {
@@ -500,6 +500,66 @@ impl Services {
     }
 
     #[allow(clippy::unused_self, reason = "avec les autres services")]
+    /// Ouvre un point d'accès et rend son identifiant. Rien n'est gardé après sa fermeture.
+    pub(crate) fn point_d_acces(&self, nom: &str, passe: &str) -> Issue<String> {
+        type Blocs<'a> = HashMap<&'a str, Bloc<'a>>;
+        let blocs: Blocs<'_> = HashMap::from([
+            (
+                "connection",
+                HashMap::from([
+                    ("id", nom.into()),
+                    ("type", "802-11-wireless".into()),
+                    ("autoconnect", false.into()),
+                ]),
+            ),
+            ("802-11-wireless", HashMap::from([("ssid", nom.as_bytes().into()), ("mode", "ap".into())])),
+            (
+                "802-11-wireless-security",
+                HashMap::from([
+                    ("key-mgmt", "wpa-psk".into()),
+                    // WPA2 et AES seuls : tous les téléphones les lisent, WEP et TKIP jamais.
+                    ("proto", vec!["rsn"].into()),
+                    ("pairwise", vec!["ccmp"].into()),
+                    ("group", vec!["ccmp"].into()),
+                    ("psk", passe.into()),
+                ]),
+            ),
+            ("ipv4", HashMap::from([("method", "shared".into())])),
+            ("ipv6", HashMap::from([("method", "ignore".into())])),
+        ]);
+        let bus = self.systeme.as_ref();
+        let ou = (NM, "/org/freedesktop/NetworkManager", NM);
+        let appareils: Vec<OwnedObjectPath> = self.demander(bus, ou, "GetDevices", &())?;
+        let carte = format!("{NM}.Device");
+        let sans_fil =
+            |a: &&OwnedObjectPath| self.lire_nm::<u32>(a.as_str(), &carte, "DeviceType") == Some(2);
+        let appareil = appareils.iter().find(sans_fil).ok_or("aucune carte sans fil")?;
+        let borne = OwnedObjectPath::try_from("/").map_err(|e| e.to_string())?;
+        let options: Bloc<'_> = HashMap::from([("persist", "volatile".into())]);
+        let corps = (blocs, appareil, borne, options);
+        let (chemin, _, _): (OwnedObjectPath, OwnedObjectPath, HashMap<String, OwnedVariant>) =
+            self.demander(bus, ou, "AddAndActivateConnection2", &corps)?;
+        for _ in 0..80 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            match self.lire_nm::<u32>(appareil.as_str(), &carte, "State") {
+                Some(100) => {
+                    let reglages: HashMap<String, HashMap<String, OwnedVariant>> = self.demander(
+                        bus,
+                        (NM, chemin.as_str(), "org.freedesktop.NetworkManager.Settings.Connection"),
+                        "GetSettings",
+                        &(),
+                    )?;
+                    let uuid = reglages.get("connection").and_then(|c| c.get("uuid"));
+                    let uuid = uuid.and_then(|u| <&str>::try_from(&**u).ok()).ok_or("sans identifiant")?;
+                    return Ok(uuid.to_owned());
+                }
+                Some(120) => return Err("la carte a refusé".into()),
+                _ => {}
+            }
+        }
+        Err("la carte ne répond pas".into())
+    }
+
     pub(crate) fn oublier_reseau(&self, nom: &str) -> Issue<()> {
         Outil::Nmcli.faire(&["connection", "delete", "id", nom])
     }

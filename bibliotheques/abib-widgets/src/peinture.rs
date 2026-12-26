@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //! La fenêtre peinte, d'après le prototype.
-use abib_jetons::{Contraste, Hachures, Palette, Rayon, Style};
+use abib_jetons::{Ambiance, Contraste, Hachures, Palette, Rayon, Style, palette};
 use cosmic::iced::advanced::image::{Image, Renderer as _};
 use cosmic::iced::advanced::widget::Tree;
 use cosmic::iced::advanced::{Layout, Renderer as _, Widget, layout, renderer};
@@ -273,6 +273,19 @@ impl<F: Fenetre> Peinture<'_, F> {
                     }
                 };
                 c.fill(&arrondi(x + debut, y, large.max(h), h, h / 2.0), teinte(p.ici, vue));
+            }
+            Forme::Damier(cote, cases) => {
+                // Toujours sombre sur clair, avec quatre cases de marge : la norme, et ce que lisent les téléphones.
+                let jour = palette(Ambiance::Jour, Contraste::Normal);
+                c.fill(&arrondi(x, y, l, h, rayon), teinte(jour.champ, vue));
+                let case = l / px(f64::from(u32::try_from(cote + 8).unwrap_or(1)));
+                let encre = teinte(jour.encre, vue);
+                for (i, _) in cases.iter().enumerate().filter(|(_, noire)| **noire) {
+                    let rang = |n: usize| px(f64::from(u32::try_from(n + 4).unwrap_or(0))) * case;
+                    let coin = Point::new(x + rang(i % cote), y + rang(i / cote));
+                    // Un soupçon de plus : sans lui, un filet clair sépare les cases.
+                    c.fill_rectangle(coin, Size::new(case + 0.3, case + 0.3), encre);
+                }
             }
             Forme::Icone(octets) => {
                 poser(c, octets, Rectangle::new(Point::new(x, y), Size::new(l, h)), encre);

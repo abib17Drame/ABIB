@@ -7,6 +7,8 @@ ARG ABIB_VERSION
 ARG SOURCE_DATE_EPOCH
 COPY image/racine/ /
 COPY image/verrous/flathub.flatpakrepo /usr/share/flatpak/remotes.d/flathub.flatpakrepo
+COPY textes/fr/portail.ftl /usr/share/abib/textes/fr/
+COPY textes/en/portail.ftl /usr/share/abib/textes/en/
 COPY image/etapes/finir.sh image/etapes/var.sh image/etapes/applications.py image/etapes/session.py image/etapes/raccourcis.ron /etapes/
 RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /run/rpms/*.rpm /run/identite/*.rpm \
  && install -m 0755 -t /usr/libexec /run/composants/* && python3 /etapes/applications.py && python3 /etapes/session.py && bash /etapes/finir.sh && bash /etapes/var.sh && rm -r /etapes

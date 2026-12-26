@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<zone target="DROP">
+  <short>ABIB, VPN</short>
+  <description>L'intérieur d'un VPN n'est pas un réseau de confiance.</description>
+</zone>

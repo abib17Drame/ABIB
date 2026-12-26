@@ -65,6 +65,8 @@ pub enum Forme {
     /// De 0 à 1. Sans valeur : ça avance, sans qu'on sache de combien.
     Progres(Option<f32>),
     Icone(&'static [u8]),
+    /// Un carré à lire avec un téléphone : le côté, puis chaque case.
+    Damier(usize, Vec<bool>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -378,6 +380,14 @@ impl<Q> Page<Q> {
         if let Some(piece) = self.pieces.iter_mut().find(|p| p.quoi.as_ref() == Some(quoi)) {
             piece.eteint = Some(raison.to_owned());
         }
+    }
+
+    /// `nom` dit au lecteur d'écran ce que le carré contient.
+    pub fn damier(&mut self, cote: usize, cases: Vec<bool>, nom: &str) {
+        const TAILLE: f64 = 208.0;
+        let cadre = (MARGE, self.haut, TAILLE, TAILLE);
+        self.piece(Forme::Damier(cote, cases), nom.to_owned(), cadre, None);
+        self.haut += TAILLE + 14.0;
     }
 
     pub fn icone(&mut self, octets: &'static [u8], taille: f64) {

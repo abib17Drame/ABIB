@@ -2,6 +2,7 @@
 enable cosmic-greeter.service
 enable cosmic-greeter-daemon.service
 enable NetworkManager.service
+enable firewalld.service
 enable ModemManager.service
 enable bluetooth.service
 enable cups.socket

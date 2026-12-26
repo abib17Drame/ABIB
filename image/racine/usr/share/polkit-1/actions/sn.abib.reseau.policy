@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>ABIB</vendor>
+  <action id="sn.abib.reseau.montrer">
+    <description>Show the Wi-Fi password</description>
+    <description xml:lang="fr">Montrer le mot de passe du Wi-Fi</description>
+    <message>Your password is needed to show the Wi-Fi password.</message>
+    <message xml:lang="fr">Ton mot de passe est demandé pour montrer celui du Wi-Fi.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

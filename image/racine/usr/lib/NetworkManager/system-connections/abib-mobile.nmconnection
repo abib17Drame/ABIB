@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# RES-010 : l'opérateur se trouve dans la base publique, sans rien demander.
+[connection]
+id=Réseau mobile
+uuid=0b8a3b0e-6a53-4a5e-9c0a-ab1bab1bab1b
+type=gsm
+autoconnect=true
+
+[gsm]
+auto-config=true
+
+[ipv4]
+method=auto
+route-metric=1000
+
+[ipv6]
+method=auto
+route-metric=1000
