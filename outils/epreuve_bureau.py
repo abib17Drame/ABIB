@@ -60,7 +60,7 @@ def exiger(m, mode, requete=None):
 def accueil(m):
     """Le premier démarrage, au clavier seul : ACC-S1. Le compte vient de l'accueil, pas de l'épreuve."""
     code, sortie = m.executer("for i in $(seq 90); do pgrep -f 'abib-reglages accueil' > /dev/null && exit 0; sleep 1; done; "
-                              "journalctl -b --no-pager -t abib-accueil -t greetd -u cosmic-greeter | tail -40; exit 1", 120)
+                              "journalctl -b --no-pager -t abib-accueil -t greetd | tail -40; journalctl -b --no-pager -u 'cosmic-greeter*' | tail -20; exit 1", 120)
     if code:
         raise Echec(f"l'accueil ne s'ouvre pas : {sortie}")
     time.sleep(8)
@@ -83,8 +83,10 @@ def accueil(m):
     debut = time.monotonic()
     m.touches("ret")
     code, sortie = m.executer("for i in $(seq 60); do id essai > /dev/null 2>&1 && [ ! -e /var/lib/abib/accueil-en-cours ] && exit 0; sleep 0.5; done; "
-                              "journalctl -b --no-pager -t abib-accueil -u 'abib-accueil*' -u cosmic-greeter | tail -40; "
-                              "ausearch -m avc -ts boot 2> /dev/null | tail -20; exit 1", 60)
+                              "systemctl --no-pager status abib-accueil.socket | head -12; ls -lZ /run/abib-accueil.sock; "
+                              # Deux demandes : `-t` et `-u` ensemble ne gardent que ce qui répond aux deux.
+                              "journalctl -b --no-pager -t abib-accueil | tail -20; journalctl -b --no-pager -u 'abib-accueil*' | tail -30; "
+                              "journalctl -b --no-pager | grep -E 'avc: |AVC ' | tail -20; exit 1", 60)
     if code:
         m.photo(ICI / "ecran-0-rate.png")
         raise Echec(f"l'accueil ne crée pas le compte : {sortie}")

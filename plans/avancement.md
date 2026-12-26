@@ -17,6 +17,18 @@ Une ligne par étape, mise à jour dans le commit qui la termine. Une étape n'e
 | F4 | Disque : Btrfs et coupures | partie virtuelle faite, coupures réelles à faire par une personne | [rapport](rapport-f4.md) |
 | F5 | Témoin : compter et couper | fait en machine virtuelle | [rapport](rapport-f5.md) |
 
+## Lots 1 à 5
+
+L'état détaillé et la suite sont dans [la reprise](../REPRISE.md) et [les tâches](reprise/taches.md).
+
+| Lot | État | Preuve |
+|---|---|---|
+| 1 Socle | codé, ISO démarrée, installation complète non prouvée | épreuve `installation` |
+| 2 Quotidien | en grande partie codé | `just controler`, `just interface`, [reste à prouver](reprise/a-prouver.md) |
+| 3 Signature | codé | épreuves du Témoin et du Fil dans `controler` |
+| 4 Confiance | codé, sans relecture indépendante | épreuves de migration et de sauvegarde |
+| 5 Ouverture | à coder | |
+
 ## Attend une personne
 
 - Vérifier que le nom « ABIB » est libre comme marque ([licences et droit](../specs/06-projet/licences-droit.md)). Le dépôt est public depuis le 26 décembre 2026.

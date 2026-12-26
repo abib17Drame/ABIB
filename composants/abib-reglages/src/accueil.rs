@@ -123,7 +123,10 @@ fn creer(gardes: &Gardes, passe: &str) -> Result<(), String> {
     let compte = match demander() {
         Ok(Reponse::Compte(nom)) => nom,
         Ok(Reponse::Erreur(cle)) => return Err(cle),
-        Err(_) => return Err("rate".into()),
+        Err(e) => {
+            eprintln!("premier compte : {e}");
+            return Err("rate".into());
+        }
     };
     let _ = std::fs::remove_file(memoire());
     let choix = serde_json::to_string(&gardes.reglages()).map_err(|_| "rate-session")?;

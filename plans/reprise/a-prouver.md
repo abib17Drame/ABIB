@@ -1,0 +1,100 @@
+# Ce qui reste à prouver
+
+## Codé, jamais vu sur le vrai système
+
+Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé du tout. La machine virtuelle peut en prouver une grande partie.
+
+| Sujet | Ce qu'il faut voir | Où |
+|---|---|---|
+| Verrouillage | L'écran verrouillé de COSMIC pose-t-il `LockedHint` ? USB bloqué et Famille en dépendent | `usb.rs`, `famille.rs` |
+| USB | Un clavier branché session verrouillée n'écrit rien, puis marche après l'ouverture | `usb.rs` |
+| Batterie | Limite de charge, réveil par l'horloge, arrêt à 3 % | `batterie.rs`, `10-abib.conf` d'UPower |
+| Écrans | Syntaxe réelle de `cosmic-randr` pour dupliquer et placer | `ecrans.rs` |
+| Son | Réglages WirePlumber, casque arraché, casque Bluetooth en appel | `wireplumber.conf.d` |
+| Impression | Une vraie imprimante, trouvée par le réseau | `impression.rs` |
+| Famille | `malcontent-client` accepte notre écriture, Flatpak refuse au-dessus de l'âge, l'avis paraît chez l'enfant | `famille.rs` |
+| Comptes | Phrase de disque par personne, session Invité | `comptes.rs`, `abib-invite-fin` |
+| VPN strict | Aucun paquet ne sort hors du tunnel, tunnel réellement monté, partage de connexion | `connexions.rs` |
+| Réseau | DNS chiffré, fenêtre du portail d'hôtel, rejoindre un Wi-Fi | `connexions.rs`, `abib-portail` |
+| Clés USB | NTFS et règles udev, éjection sans perte | `cles.rs` |
+| Applications | Retrait réel, paquet étranger, fermeture forcée | `applis.rs` |
+| Diagnostic | « Agir » puis « Défaire » sur la vraie machine | `abib-assistant` |
+| Secours | Les six actions | `epreuve_secours.py` |
+| Sauvegarde | Un stockage S3 | `sauvegarde` |
+| Affichage | Fenêtre étroite, texte à 200 %, contraste élevé, lecteur d'écran sur chaque page | `abib-widgets` |
+| Versions | La page des mises à jour avec une vraie version prête | `abib-majd` |
+
+## Déjà prouvé
+
+- Image construite, démarrée, mise à jour et revenue en arrière, en machine virtuelle.
+- Coupures de courant virtuelles : épreuve 51927860555.
+- Témoin sur le vrai noyau, import d'un ancien disque, sauvegarde avec le vrai restic : à chaque poussée, dans `controler`.
+- L'ISO démarre et montre l'installateur.
+- Vus au clavier, avec de faux outils : énergie, bourrage papier et reprise à la page 4, trois pages numérisées en un PDF, plusieurs écrans et retour après 15 s, volumes, comptes, famille.
+
+## État de chaque exigence
+
+Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
+
+- **Tracée** : le code ou un essai cite l'identifiant. Ce n'est pas une preuve de conformité.
+- **Tâche** : à coder, présente dans [les tâches](taches.md).
+- **À confirmer** : aucun code ne la cite. Elle est peut-être tenue par COSMIC, par l'image ou par la conception. Lis l'exigence, vérifie, puis cite-la dans le code ou crée une tâche.
+
+| Spec | Tracées | Tâche | À confirmer |
+|---|---|---|---|
+| [materiel](../../specs/00-produit/materiel.md) | 0 |  | MAT-001, 002, 003 |
+| [code](../../specs/01-architecture/code.md) | 5 |  | COD-002, 007, 008 |
+| [contrats](../../specs/01-architecture/contrats.md) | 4 |  | CTR-001, 002, 004 |
+| [image](../../specs/01-architecture/image.md) | 6 |  | IMG-003, 007, 008 |
+| [session](../../specs/01-architecture/session.md) | 3 | SES-003, 005, 007 | SES-004 |
+| [stockage](../../specs/01-architecture/stockage.md) | 5 | STO-004 | STO-003, 006, 007 |
+| [systeme](../../specs/01-architecture/systeme.md) | 2 |  | ARC-001, 002, 003, 005 |
+| [demarrage-chiffrement](../../specs/02-securite/demarrage-chiffrement.md) | 5 | CHI-007, 008, 009, 010 | CHI-001 |
+| [isolation](../../specs/02-securite/isolation.md) | 2 | ISO-008, 009 | ISO-001, 003, 004, 005, 006, 007 |
+| [menaces](../../specs/02-securite/menaces.md) | 1 | MEN-002 | MEN-001, 004, 005 |
+| [publication](../../specs/02-securite/publication.md) | 1 | PUB-003, 004, 009, 011, 012 | PUB-001, 002, 005, 007, 008, 010 |
+| [vie-privee](../../specs/02-securite/vie-privee.md) | 2 |  | VIE-001, 002, 004, 006 |
+| [vulnerabilites](../../specs/02-securite/vulnerabilites.md) | 0 | VUL-002 | VUL-001, 003, 004, 005 |
+| [anti-generique](../../specs/03-design/anti-generique.md) | 0 |  | ANT-001, 002, 003 |
+| [composants](../../specs/03-design/composants.md) | 2 |  | CMO-001, 003 |
+| [ecrans-reference](../../specs/03-design/ecrans-reference.md) | 1 |  | VUE-001, 003 |
+| [ecriture](../../specs/03-design/ecriture.md) | 5 |  | ECR-001, 005, 007, 008 |
+| [icones](../../specs/03-design/icones.md) | 0 |  | ICO-001, 002, 003, 004, 005, 006 |
+| [identite](../../specs/03-design/identite.md) | 0 |  | IDE-001, 002, 003, 004, 005 |
+| [interaction](../../specs/03-design/interaction.md) | 0 |  | INT-001, 002, 003, 004, 005, 006 |
+| [jetons](../../specs/03-design/jetons.md) | 4 |  | JET-004 |
+| [langues](../../specs/03-design/langues.md) | 1 |  | LNG-001, 002, 003, 004, 005, 006, 008 |
+| [mouvement-son](../../specs/03-design/mouvement-son.md) | 5 |  | MOU-002, 005, 006, 008, 009, 010, 012, SON-001, 002, 003 |
+| [accueil](../../specs/04-fonctions/accueil.md) | 4 | ACC-006 | ACC-002, 005 |
+| [applications](../../specs/04-fonctions/applications.md) | 4 | APP-005, 007 | APP-001, 002, 009 |
+| [assistant](../../specs/04-fonctions/assistant.md) | 0 | ASS-001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012 |  |
+| [avis](../../specs/04-fonctions/avis.md) | 6 |  | AVI-002, 007 |
+| [bureau](../../specs/04-fonctions/bureau.md) | 2 | BUR-009 | BUR-001, 002, 003, 004, 005, 007, 008 |
+| [compatibilite](../../specs/04-fonctions/compatibilite.md) | 0 | CMP-001, 002, 003, 004, 005 |  |
+| [comptes](../../specs/04-fonctions/comptes.md) | 8 |  | CPT-003, 004, 005, 009, 011 |
+| [diagnostic](../../specs/04-fonctions/diagnostic.md) | 7 |  | DIA-005 |
+| [echeances](../../specs/04-fonctions/echeances.md) | 6 |  | ECH-002, 005 |
+| [ecrans](../../specs/04-fonctions/ecrans.md) | 5 | AFF-006, 007, 009 | AFF-005, 010 |
+| [energie](../../specs/04-fonctions/energie.md) | 8 | ENE-008 | ENE-001, 003 |
+| [famille](../../specs/04-fonctions/famille.md) | 6 |  | FAM-007 |
+| [fichiers](../../specs/04-fonctions/fichiers.md) | 5 | FIC-001, 002, 010, 011 | FIC-003, 004, 012 |
+| [fil](../../specs/04-fonctions/fil.md) | 8 |  | FIL-005, 008, 009 |
+| [impression](../../specs/04-fonctions/impression.md) | 5 | IMP-002, 006 | IMP-001, 004, 009 |
+| [installation](../../specs/04-fonctions/installation.md) | 7 |  | INS-002, 006, 007, 010 |
+| [migration](../../specs/04-fonctions/migration.md) | 6 | MIG-003 |  |
+| [mises-a-jour](../../specs/04-fonctions/mises-a-jour.md) | 7 | MAJ-012 | MAJ-006, 014, 007, 008, 009, 013 |
+| [peripheriques](../../specs/04-fonctions/peripheriques.md) | 1 | PER-001, 002, 005, 006, 008 | PER-004, 007, 009, 010 |
+| [recherche](../../specs/04-fonctions/recherche.md) | 7 | REC-002 | REC-009 |
+| [reglages](../../specs/04-fonctions/reglages.md) | 4 |  | REG-002, 003, 005, 006, 009 |
+| [reseau](../../specs/04-fonctions/reseau.md) | 10 | RES-005 | RES-001 |
+| [saisie](../../specs/04-fonctions/saisie.md) | 0 | SAI-001, 002, 003, 004, 005, 006, 007, 008, 009, 010 |  |
+| [sauvegarde](../../specs/04-fonctions/sauvegarde.md) | 9 |  |  |
+| [secours](../../specs/04-fonctions/secours.md) | 9 |  |  |
+| [son-capture](../../specs/04-fonctions/son-capture.md) | 5 | AUD-007, 008, 009, 010 | AUD-002, 011, 012 |
+| [temoin](../../specs/04-fonctions/temoin.md) | 10 |  | TEM-001 |
+| [budgets](../../specs/05-qualite/budgets.md) | 0 |  | BUD-020, 021 |
+| [tests](../../specs/05-qualite/tests.md) | 3 | TST-006 | TST-004, 005, 007, 008 |
+| [versions](../../specs/05-qualite/versions.md) | 0 |  | VER-001, 002, 003, 004 |
+| [licences-droit](../../specs/06-projet/licences-droit.md) | 1 |  | LIC-002, 003, 004 |
+
+Total : 207 tracées, 72 en tâche, 164 à confirmer.

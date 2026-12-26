@@ -2,7 +2,7 @@
 
 ABIB est un système d'exploitation de bureau libre, fondé sur Linux, né au Sénégal en 2026 et conçu pour le monde. Il porte le prénom de son créateur, Mouhamadou Abib Dramé.
 
-Ce dépôt contient les spécifications et le code du lot 0. Des agents IA codent à partir de ces fichiers, sous validation humaine. L'état exact du travail est dans [l'avancement](plans/avancement.md).
+Ce dépôt contient les spécifications et le code. Des agents IA codent à partir de ces fichiers, sous validation humaine. L'état exact du travail est dans [l'avancement](plans/avancement.md).
 
 ## Les trois engagements
 
@@ -16,6 +16,7 @@ Chaque engagement a des limites, écrites dans sa spec et dites à l'utilisateur
 
 ## Par où commencer
 
+- **Reprendre le projet**, personne ou IA : [REPRISE.md](REPRISE.md).
 - **Essayer ABIB** : [préparer la clé et installer](INSTALLER.md).
 - **Fondateur** : [vision](specs/00-produit/vision.md), [périmètre](specs/00-produit/perimetre.md), [direction visuelle](specs/03-design/direction.md), puis [les décisions prises](specs/06-projet/a-valider.md).
 - **Agent codeur** : [AGENTS.md](AGENTS.md), [constitution](specs/constitution.md), puis uniquement la spec de la tâche et les fichiers qu'elle cite.

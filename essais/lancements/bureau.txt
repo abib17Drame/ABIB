@@ -3,3 +3,4 @@
 5 : la session ABIB et le Tiroir, dossier de sortie rendu à la compilation
 bureau : relance 10:57, réglages, ciel et Témoin à bord
 bureau : relance 11:05, le compte vient de l'accueil
+bureau : relance 13:15, l'échec de création du premier compte dit sa raison

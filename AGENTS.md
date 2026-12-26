@@ -2,6 +2,8 @@
 
 Tu travailles sur ABIB, un système d'exploitation de bureau. Une erreur peut effacer les documents de quelqu'un. Lis ce fichier en entier, puis [la constitution](specs/constitution.md).
 
+Tu découvres le projet ? Commence par [REPRISE.md](REPRISE.md) : l'état, les tâches dans l'ordre, et comment essayer.
+
 ## Avant d'écrire du code
 
 1. Identifie l'exigence (par exemple `MAJ-004`) et son scénario (`MAJ-S2`). Sans identifiant, il n'y a pas de tâche.
