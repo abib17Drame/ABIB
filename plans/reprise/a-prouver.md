@@ -116,5 +116,6 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Installateur, taille des fichiers Windows | La taille montrée est celle que Windows affiche, à quelques Mo près. Le format n'a été lu que sur une image fabriquée par le test | Vrai disque Windows |
 | Micrologiciels et chargeur | La page liste les mises à jour et le chargeur attend le certificat de 2023 | Vrai ordinateur |
 | Icônes d'ABIB dans Fichiers, Terminal et Applications | Les boutons des fenêtres portent nos dessins, en clair et en sombre. Les dossiers et les types de fichiers gardent ceux de COSMIC | Épreuve `bureau` |
+| Question du portail | Firefox demande la caméra : la question d'ABIB s'affiche par-dessus tout, au lecteur d'écran aussi. « Oublier mes réponses » la fait revenir | Épreuve `bureau`, avec un Flatpak qui demande la caméra |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

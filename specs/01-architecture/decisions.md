@@ -445,3 +445,13 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 CHI-S5 interdit de préparer une version dont le shim n'est signé que par le certificat de 2023, quand le micrologiciel ne le connaît pas. Préparer une version ne touche pas au shim : seul `bootloader-update.service` le remplace, au démarrage suivant. La garde est donc là. `abib-chargeur-sur` lit les certificats du micrologiciel et ceux du shim neuf. Il refuse la pose si aucun ne correspond et si Secure Boot est actif. La version s'installe, l'ancien shim continue de démarrer, et la page « Mises à jour » dit quoi faire.
 
 Écarté : refuser toute la version, ce qui priverait la machine de ses correctifs de sécurité. Coût accepté : une révocation de l'ancien shim par le fabricant arrêterait le démarrage. Le Secours reste alors la sortie.
+
+## ADR-060 : ABIB pose lui-même la question des portails
+
+**Date.** 26 décembre 2026.
+
+**Problème.** ISO-008 refuse toute réponse dans les 500 ms après l'apparition d'une question, ISO-009 exige un écran assombri et un cadre. Le portail de COSMIC 1.12 n'a ni délai ni voile (`src/access.rs`). Le corriger demanderait un fork, que C5 refuse.
+
+**Choix.** `portals.conf` choisit un programme par interface. ABIB prend la seule interface `Access` : caméra, position, image de l'écran, fond d'écran, activité sans fenêtre. Le programme est un mode de `abib-reglages`, pas un composant de plus. Il s'arrête une minute après la dernière question. La question vit sur la couche `overlay`, que `cosmic-comp` n'offre pas aux applications isolées. Le refus est tenu d'avance. Une question fermée, ratée ou retirée vaut un refus.
+
+**Coût accepté.** Le partage d'écran et le choix de fichier gardent la fenêtre de COSMIC, sans délai ni voile. Partager y demande déjà deux gestes : choisir, puis partager. La question de mot de passe d'administration reste aussi celle de COSMIC : un clic volé n'y suffit pas. Seul l'écran actif est assombri. Un programme hors du bac pourrait imiter la question, comme il peut déjà tout lire.

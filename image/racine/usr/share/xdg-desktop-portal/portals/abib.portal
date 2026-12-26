@@ -1,0 +1,4 @@
+[portal]
+DBusName=org.freedesktop.impl.portal.desktop.abib
+Interfaces=org.freedesktop.impl.portal.Access;
+UseIn=COSMIC

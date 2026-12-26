@@ -271,6 +271,11 @@ pub(crate) fn permettre(id: &str, acces: &str, rendre: bool) -> Result<(), Strin
     flatpak(&["override", "--user", &option, id]).map(drop)
 }
 
+/// Ce que la personne a répondu aux questions du portail : accordé ou refusé, tout est redemandé (ISO-004).
+pub(crate) fn oublier_les_reponses(id: &str) -> Result<(), String> {
+    flatpak(&["permission-reset", id]).map(drop)
+}
+
 /// Garde ses données, ou les efface avec elle (APP-004).
 pub(crate) fn retirer(application: &Application, effacer: bool) -> Result<(), String> {
     let mut arguments = vec!["uninstall", "--noninteractive", "-y", "--app", ou(application.a_soi)];

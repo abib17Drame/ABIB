@@ -35,6 +35,8 @@ fn ombre(c: &mut Frame, force: Color, ou: Rectangle, rayon: f32, descente: f32, 
 
 /// Entre le décor et le bord de la page.
 const BORD: f32 = 8.0;
+/// Ce qui reste de l'écran derrière une question de confiance : on le devine, on ne s'y trompe pas.
+const VOILE: f32 = 0.72;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Plan {
@@ -526,8 +528,10 @@ impl<F: Fenetre> Peinture<'_, F> {
         let (l, h) = (px(self.0.taille.0.min(PANNEAU)), px(self.0.panneau.valeur()));
         ombre(c, teinte(p.ombre, 0.26), Rectangle { x, y, width: l, height: h }, 26.0, 18.0, 40);
         c.fill(&arrondi(x, y, l, h, 26.0), teinte(p.plan, 1.0));
-        let filet = Stroke::default().with_width(1.0).with_color(teinte(p.encre, 0.12));
-        c.stroke(&arrondi(x + 0.5, y + 0.5, l - 1.0, h - 1.0, 26.0), filet);
+        // Une question de confiance porte le soufre d'ABIB tout autour.
+        let (large, filet) = if F::VOILE { (3.0, teinte(p.ici, 1.0)) } else { (1.0, teinte(p.encre, 0.12)) };
+        let trait_ = Stroke::default().with_width(large).with_color(filet);
+        c.stroke(&arrondi(x + large / 2.0, y + large / 2.0, l - large, h - large, 26.0), trait_);
     }
 
     fn titre(&self, c: &mut Frame, p: &Palette) {
@@ -669,6 +673,11 @@ impl<F: Fenetre> Widget<Interne<F::Message>, cosmic::Theme, cosmic::Renderer> fo
         _: &Rectangle,
     ) {
         let vue = self.0;
+        if F::VOILE {
+            let zone = renderer::Quad { bounds: place.bounds(), ..Default::default() };
+            rendu.fill_quad(zone, teinte(vue.palette().ombre, VOILE));
+            return;
+        }
         let sans_tete = !vue.pieces.iter().any(|p| p.forme == Forme::Tete);
         if sans_tete && !F::PLEINE || vue.apparence.contraste == Contraste::Eleve {
             return;

@@ -94,7 +94,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 ## I. Sécurité et publication
 
 - [ ] **I1.** Miniatures et aperçus dans un bac sans réseau (MEN-002).
-- [ ] **I2.** Portail : aucune réponse avant 500 ms (ISO-008), reste de l'écran assombri (ISO-009).
+- [x] **I2.** Portail : aucune réponse avant 500 ms (ISO-008), reste de l'écran assombri (ISO-009).
 - [ ] **I3.** Liste de confiance et état des versions, signés et datés (PUB-004, 011, 012). Avec des clés d'essai seulement.
 - [ ] **I4.** Contrôle des dépendances et vulnérabilités à chaque construction (PUB-009, VUL-002).
 
