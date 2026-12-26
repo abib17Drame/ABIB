@@ -107,7 +107,7 @@ def verrouiller():
             montages.append((IDENTITE, "/identite:ro"))
             options, extra = "--allowerasing", "/identite/*.rpm"
         dans_la_base(
-            f"{DNF} {options} --store=/tmp/t install {paquets} {extra}; "
+            f"{DNF} install {options} --store=/tmp/t {paquets} {extra}; "
             f"find /tmp/t -name '*.rpm' ! -name 'abib-*' -exec mv -t /rpms {{}} +", *montages)
         trouves = inventorier(dossier)
         corps = "".join(f"{e}  {n}\n" for n, e in sorted(trouves.items()))

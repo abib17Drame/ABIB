@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Liste les commandes
+defaut:
+    @just --list
+
+# Format, lint, types, règles. Rapide : à chaque fin de tour
+verifier: specs
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    python3 outils/regles.py
+
+# Tout, sauf image et matériel
+controler: verifier trace
+    cargo test --workspace --locked
+    python3 -m unittest discover -q -s outils/essais
+
+# Confirme qu'un test échoue pour la bonne raison : just rouge MAJ-S3
+rouge scenario:
+    python3 outils/rouge.py {{scenario}}
+
+# Relie exigences, scénarios, tests et commits
+trace:
+    python3 outils/tracabilite.py
+
+# Contrôle les specs
+specs:
+    python3 tools/spec_check.py
+
+# Construit l'image, puis la démarre en machine virtuelle
+image version:
+    python3 outils/image.py telecharger
+    python3 outils/image.py construire {{version}}

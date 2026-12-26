@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Contrôle les specs : liens, identifiants uniques, vérifications rattachées, références connues."""
 import re
 import sys
