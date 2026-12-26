@@ -30,21 +30,6 @@ decrits=$(grep -o '"versionInfo"' /usr/share/abib/inventaire.spdx.json | wc -l)
 # IMG-005 : rien qui identifie une machine.
 : > /etc/machine-id
 rm -f /etc/ssh/ssh_host_* /var/lib/systemd/random-seed /var/lib/dbus/machine-id
-rm -rf /tmp/* /var/tmp/* /var/log/* /var/cache/* /var/lib/dnf /run/dnf
-
-# Après l'effacement ci-dessus : une graine ou un identifiant ne doit pas devenir un modèle livré à tous.
-# /var n'est posé qu'à l'installation : une version suivante n'y ajoute rien. Ce que les paquets y ont mis
-# se décrit donc dans /usr, et systemd le recrée à chaque démarrage.
-connus=$(systemd-tmpfiles --cat-config | awk '$1 !~ /^#/ && NF > 1 {print $2}' | sort -u)
-{
-  echo '# Écrit par finir.sh.'
-  find /var -mindepth 1 \( -path /var/cache -o -path /var/log -o -path /var/tmp -o -path /var/lib/dnf -o -path /var/lib/rpm \) -prune \
-    -o -type d -printf 'd %p 0%m %u %g - -\n' -o -type l -printf 'L %p - - - - %l\n' -o -type f -printf 'C %p 0%m %u %g - -\n'
-} | CONNUS="$connus" awk 'BEGIN {n = split(ENVIRON["CONNUS"], a, "\n"); for (i = 1; i <= n; i++) vu[a[i]] = 1} /^#/ || !vu[$2]' \
-  | LC_ALL=C sort > /usr/lib/tmpfiles.d/abib-var.conf
-# Une ligne « C » copie depuis /usr/share/factory.
-while read -r genre chemin _; do
-  [ "$genre" = C ] || continue
-  install -D "$chemin" "/usr/share/factory$chemin"
-done < /usr/lib/tmpfiles.d/abib-var.conf
-find /run -mindepth 1 -maxdepth 1 ! -name .containerenv ! -name secrets -exec rm -rf {} + 2>/dev/null || true
+rm -rf /tmp/* /var/tmp/* /var/cache/* /var/lib/dnf /run/dnf
+# Les journaux partent, leurs dossiers restent : sous SELinux, tuned-ppd ne peut pas recréer le sien.
+find /var/log -type f -delete

@@ -5,7 +5,7 @@ FROM ${BASE}
 ARG ABIB_VERSION
 ARG SOURCE_DATE_EPOCH
 COPY image/racine/ /
-COPY image/etapes/finir.sh /tmp/finir.sh
+COPY image/etapes/finir.sh image/etapes/var.sh /etapes/
 RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /rpms/*.rpm /identite/*.rpm \
- && bash /tmp/finir.sh
+ && bash /etapes/finir.sh && bash /etapes/var.sh && rm -r /etapes
 RUN bootc container lint
