@@ -1,3 +1,4 @@
 Épreuve « installation ». Changer la ligne suivante la lance.
 4 : le robot active l'accessibilité avant de lire l'installateur
 5 : le robot ne demande plus qu'IsEnabled, seule propriété publiée depuis at-spi 2.61
+6 : un champ sans clavier donne son texte, la phrase du disque se lit

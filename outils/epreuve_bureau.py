@@ -57,14 +57,27 @@ def exiger(m, mode, requete=None):
         raise Echec(f"attendu {mode} {requete!r}, trouvé {trouve}")
 
 
+def attendre_image(m, photo, delai=120):
+    """Le programme tourne avant que son écran soit peint : une touche tapée trop tôt se perd."""
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        m.photo(photo)
+        # Le fond uni du compositeur pèse 5 Ko, l'accueil plus de 300.
+        if photo.stat().st_size > 100_000:
+            time.sleep(2)
+            m.photo(photo)
+            return
+        time.sleep(1)
+    raise Echec(f"l'écran reste vide après {delai} s")
+
+
 def accueil(m):
     """Le premier démarrage, au clavier seul : ACC-S1. Le compte vient de l'accueil, pas de l'épreuve."""
     code, sortie = m.executer("for i in $(seq 90); do pgrep -f 'abib-reglages accueil' > /dev/null && exit 0; sleep 1; done; "
                               "journalctl -b --no-pager -t abib-accueil -t greetd | tail -40; journalctl -b --no-pager -u 'cosmic-greeter*' | tail -20; exit 1", 120)
     if code:
         raise Echec(f"l'accueil ne s'ouvre pas : {sortie}")
-    time.sleep(8)
-    m.photo(ICI / "ecran-0-accueil.png")
+    attendre_image(m, ICI / "ecran-0-accueil.png")
     m.touches("tab")
     m.touches("ret")
     time.sleep(3)

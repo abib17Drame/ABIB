@@ -5,3 +5,4 @@ bureau : relance 10:57, réglages, ciel et Témoin à bord
 bureau : relance 11:05, le compte vient de l'accueil
 bureau : relance 13:15, l'échec de création du premier compte dit sa raison
 bureau : relance 13:35, l'accueil a le droit de demander le premier compte (SELinux)
+bureau : relance 16:30, le robot attend l'écran peint avant de taper
