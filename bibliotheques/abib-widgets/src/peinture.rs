@@ -12,6 +12,27 @@ use crate::dessin::{arrondi, centre, couvert, ecrit, fondre, mesurer, plier, pos
 use crate::fenetre::{COTE, ENTREE, Endroit, Fenetre, Interne, PANNEAU, RANG_MENU, Vue, couper};
 use crate::page::{BANDEAU, BASCULE, Bouton, Forme, GLISSIERE, MARGE, PASTILLE, Piece, TETE, Ton};
 
+/// L'ombre d'une surface posée plus haut. Chaque point est peint une seule fois, à sa teinte finale. Des couches pâles
+/// empilées faisaient des marches, puis viraient au violet à force d'arrondis.
+fn ombre(c: &mut Frame, force: Color, ou: Rectangle, rayon: f32, descente: f32, portee: u8) {
+    let bord = |t: &mut canvas::path::Builder, d: f32, descente: f32| {
+        let taille = Size::new((ou.width + 2.0 * d).max(0.0), (ou.height + 2.0 * d).max(0.0));
+        let rayon = (rayon + d).min(taille.width / 2.0).min(taille.height / 2.0);
+        t.rounded_rectangle(Point::new(ou.x - d, ou.y - d + descente), taille, rayon.into());
+    };
+    for i in 0..=portee {
+        let d = f32::from(i);
+        let anneau = Path::new(|t| {
+            bord(t, d, descente);
+            // Le premier anneau est la bande que la surface laisse voir sous elle.
+            if i == 0 { bord(t, 0.0, 0.0) } else { bord(t, d - 1.0, descente) }
+        });
+        let reste = (1.0 - d / f32::from(portee.saturating_add(1))).powi(2);
+        let style = Color { a: force.a * reste, ..force }.into();
+        c.fill(&anneau, canvas::Fill { style, rule: canvas::fill::Rule::EvenOdd });
+    }
+}
+
 /// Entre le décor et le bord de la page.
 const BORD: f32 = 8.0;
 
@@ -396,11 +417,7 @@ impl<F: Fenetre> Peinture<'_, F> {
         c.translate(Vector::new((x + l) * (1.0 - e), y * (1.0 - e)));
         c.scale(e);
         let opaque = vue.min(1.0);
-        for i in 0..12_u8 {
-            let d = f32::from(i) * 1.3;
-            let ombre = teinte(p.ombre, 0.014 * opaque);
-            c.fill(&arrondi(x - d, y - d + 7.0, l + 2.0 * d, h + 2.0 * d, 18.0 + d), ombre);
-        }
+        ombre(c, teinte(p.ombre, 0.16 * opaque), Rectangle { x, y, width: l, height: h }, 18.0, 7.0, 16);
         c.fill(&arrondi(x, y, l, h, 18.0), teinte(p.champ, opaque));
         let bord = if self.0.apparence.contraste == Contraste::Eleve { 1.0 } else { 0.12 };
         let filet = Stroke::default().with_width(1.0).with_color(teinte(p.encre, bord * opaque));
@@ -507,11 +524,7 @@ impl<F: Fenetre> Peinture<'_, F> {
     fn laque(&self, c: &mut Frame, p: &Palette) {
         let (x, y) = (px(self.0.gauche()), px(self.0.sommet()));
         let (l, h) = (px(self.0.taille.0.min(PANNEAU)), px(self.0.panneau.valeur()));
-        for i in 0..8_u8 {
-            let d = f32::from(i) * 5.0;
-            let ombre = teinte(p.ombre, 0.035);
-            c.fill(&arrondi(x - d, y - d + 18.0, l + 2.0 * d, h + 2.0 * d, 26.0 + d), ombre);
-        }
+        ombre(c, teinte(p.ombre, 0.26), Rectangle { x, y, width: l, height: h }, 26.0, 18.0, 40);
         c.fill(&arrondi(x, y, l, h, 26.0), teinte(p.plan, 1.0));
         let filet = Stroke::default().with_width(1.0).with_color(teinte(p.encre, 0.12));
         c.stroke(&arrondi(x + 0.5, y + 0.5, l - 1.0, h - 1.0, 26.0), filet);

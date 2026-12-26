@@ -4,12 +4,13 @@ Coche une tâche dans le commit qui la termine. Une tâche finie a son code, ses
 
 ## A. Finir l'ISO
 
-- [ ] **A0. BLOQUANT : confirmer que le premier compte se crée sur l'image réelle.** Cause trouvée dans l'épreuve [51952138135](https://github.com/abib17Drame/ABIB/actions/runs/51952138135) : SELinux refusait à l'écran d'accueil (`xdm_t`) d'écrire sur `/run/abib-accueil.sock`.
+- [x] **A0. BLOQUANT : confirmer que le premier compte se crée sur l'image réelle.** Cause trouvée dans l'épreuve [51952138135](https://github.com/abib17Drame/ABIB/actions/runs/51952138135) : SELinux refusait à l'écran d'accueil (`xdm_t`) d'écrire sur `/run/abib-accueil.sock`.
   - Corrigé par `image/racine/usr/share/selinux/abib/abib.cil`, chargé par `image/etapes/selinux.sh`. La règle compile avec la politique d'Ubuntu. Reste à la voir marcher sur Fedora.
+  - Vu marcher sur Fedora dans l'épreuve [51980209508](https://github.com/abib17Drame/ABIB/actions/runs/51980209508) : compte créé, session ouverte, 200 ouvertures de la Recherche sans une frappe perdue.
   - Lis la dernière épreuve `bureau` avec `outils/atelier/suivre.sh`. Si un autre refus paraît, ajoute une permission nommée au même fichier, jamais un mode permissif (MEN-004).
 - [ ] **A1. Installation complète.** Lis la dernière épreuve `installation` avec `outils/atelier/suivre.sh`.
   - Réussie : l'ISO se télécharge en bas de la page, sous le nom `abib-iso-essai`. Donne le lien au fondateur et rappelle que l'image n'est pas signée.
-  - Ratée : deux essais ont échoué avant la première question, car le robot ne lisait pas l'écran. L'ISO (4,70 Go) démarre et montre « Bonjour. Hello. ». Le robot demande maintenant `IsEnabled` seul, l'unique propriété publiée depuis at-spi 2.61. Trouve la cause suivante, corrige, change la dernière ligne de `essais/lancements/installation.txt`.
+  - Ratée : le robot lit l'écran et arrive jusqu'à Anaconda. L'essai 7 s'est arrêté là, car `--liveinst` faisait ignorer nos ordres (ADR-047). L'essai 8 est lancé avec la correction. Trouve la cause suivante, corrige, change la dernière ligne de `essais/lancements/installation.txt`.
 - [ ] **A2. Le Secours.** `outils/epreuve_secours.py` n'a jamais tourné. Le lancer par `essais/lancements/disque.txt`.
 - [ ] **A3. Installateur, restes.** Santé du disque par SMART avant d'écrire, taille exacte des fichiers NTFS, écrans qui suivent l'affichage de la clé de récupération (INS).
 - [ ] **A4. Refaire `image` et `bureau`** avec tout ce qui a été ajouté : batterie, USB, impression, son, écrans, famille.
