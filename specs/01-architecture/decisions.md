@@ -445,3 +445,16 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 CHI-S5 interdit de préparer une version dont le shim n'est signé que par le certificat de 2023, quand le micrologiciel ne le connaît pas. Préparer une version ne touche pas au shim : seul `bootloader-update.service` le remplace, au démarrage suivant. La garde est donc là. `abib-chargeur-sur` lit les certificats du micrologiciel et ceux du shim neuf. Il refuse la pose si aucun ne correspond et si Secure Boot est actif. La version s'installe, l'ancien shim continue de démarrer, et la page « Mises à jour » dit quoi faire.
 
 Écarté : refuser toute la version, ce qui priverait la machine de ses correctifs de sécurité. Coût accepté : une révocation de l'ancien shim par le fabricant arrêterait le démarrage. Le Secours reste alors la sortie.
+
+## ADR-050 : qui part quand la mémoire manque, et comment la machine s'éteint
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+**Mémoire (SES-005).** `systemd-oomd` était allumé sans rien surveiller. Il surveille maintenant `app.slice` du compte, à 60 % de pression. Le compositeur et la Barre sont dans `session.slice`, donc jamais candidats. La Barre pose `ManagedOOMPreference=avoid` sur l'unité de l'application de devant, et `none` sur l'ancienne. D'après `man systemd.resource-control`, oomd ne suit ce souhait que si l'unité et son ancêtre surveillé ont le même propriétaire. C'est le cas ici, et c'est pourquoi la tranche surveillée est celle du compte. Le souhait n'est pas suivi quand oomd agit parce que l'espace d'échange est plein.
+
+**Arrêt (SES-007).** Éteindre ou redémarrer prie chaque fenêtre de se fermer. La machine finit dès qu'il n'en reste aucune. Après 10 s, la Barre nomme ce qui reste : montrer, éteindre sans enregistrer, ne pas éteindre. Fermer le menu, ou prendre une autre fenêtre, vaut « ne pas éteindre ». La demande est alors oubliée, et une phrase le dit.
+
+- **Batterie vide.** « Échéances » demande à la Barre de fermer les fenêtres, puis éteint 10 s plus tard sans rien demander.
+- **Après la décision.** Une application a 10 s pour finir, la session entière 15 s. Systemd en laissait 90 et 120.
+
+Écarté : attendre sans fin la fenêtre qui demande d'enregistrer. Une machine rangée dans un sac doit s'éteindre, ou dire pourquoi elle ne le fait pas. Coût accepté : une demande abandonnée se refait. On change d'avis si une application courante met plus de 10 s à écrire un document sain.

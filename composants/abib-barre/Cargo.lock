@@ -23,6 +23,7 @@ name = "abib-barre"
 version = "0.0.0"
 dependencies = [
  "abib-jetons",
+ "abib-machine",
  "abib-mouvement",
  "abib-textes",
  "abib-widgets",

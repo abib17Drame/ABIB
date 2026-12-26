@@ -27,6 +27,7 @@ use crate::etats::Etats;
 use crate::fenetres::{Fenetre, Gestes, suivre};
 use crate::feuille::{Demande, Onglet};
 use crate::fichiers::{self, Index};
+use crate::fin::Arret;
 use crate::services::{self, Recu};
 use crate::signal;
 use crate::systeme::{self, Curseur, Ordre, Systeme};
@@ -75,6 +76,8 @@ pub enum Message {
     VoieServices(tokio::sync::mpsc::UnboundedSender<Demande>),
     Defiler(bool),
     FinAnnonce(u32),
+    /// Les 10 s laissées aux applications sont passées.
+    FinAttente(u32),
 }
 
 pub struct Bureau {
@@ -96,6 +99,9 @@ pub struct Bureau {
     /// Le curseur tenu à la souris.
     pub tenu: Option<Curseur>,
     pub barre: Barre,
+    pub arret: Arret,
+    /// L'application que systemd protège en ce moment.
+    devant: Option<usize>,
     entrees: Vec<DesktopEntryData>,
     icones: Vec<Option<Icone>>,
     pub fenetres: Vec<Fenetre>,
@@ -239,7 +245,12 @@ impl Bureau {
         if std::mem::replace(&mut self.suivi, suivi) != suivi {
             self.commander(Ordre::Suivre(suivi));
         }
-        set_input_zone(self.id, Some(vec![zone]))
+        let forme = set_input_zone(self.id, Some(vec![zone]));
+        if self.arret.au_choix() && self.barre.mode != Mode::Menu {
+            // Le menu s'est refermé sans choix : la demande est oubliée.
+            return Task::batch([forme, self.renoncer()]);
+        }
+        forme
     }
 
     /// Une fois par lettre, sans retarder ce qui s'affiche déjà (REC-002).
@@ -389,6 +400,10 @@ impl Bureau {
                 return self.accorder();
             }
             Message::FinAnnonce(_) => {}
+            Message::FinAttente(rang) => {
+                let suite = self.arret.delai(rang);
+                return self.suivre_l_arret(suite);
+            }
             Message::Clavier(Nouvelle::Carte(carte)) => {
                 if self.barre.mode == Mode::Tiroir && self.barre.tiroir.feuille.onglet == Onglet::Carte {
                     self.barre.feuille(carte.clone().feuille());
@@ -432,7 +447,17 @@ impl Bureau {
                 self.barre.fenetres(&compte, active);
                 self.fenetres = fenetres;
                 self.gestes = Some(gestes);
-                return self.accorder();
+                // Fermée puis rouverte, une application a une autre unité.
+                self.devant = self.devant.filter(|a| compte.iter().any(|(b, _)| a == b));
+                if active.is_some() && self.devant != active {
+                    self.devant = active;
+                    if let Some(entree) = active.and_then(|a| self.entrees.get(a)) {
+                        self.commander(Ordre::Devant(entree.id.clone()));
+                    }
+                }
+                let suite = self.arret.restent(self.fenetres.len());
+                let arret = self.suivre_l_arret(suite);
+                return Task::batch([self.accorder(), arret]);
             }
             Message::Seconde => {
                 self.heure = heure();
@@ -630,6 +655,8 @@ impl cosmic::Application for Bureau {
             index: None,
             tenu: None,
             barre,
+            arret: Arret::default(),
+            devant: None,
             entrees,
             icones,
             fenetres: Vec::new(),

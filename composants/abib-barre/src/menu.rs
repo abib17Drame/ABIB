@@ -5,6 +5,7 @@ use cosmic::app::Task;
 use crate::affichage::{Bureau, Message};
 use crate::barre::{Mode, Zone};
 use crate::fenetres::Fenetre;
+use crate::fin::Suite;
 use crate::textes::TEXTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +20,10 @@ pub enum Geste {
     Reglages,
     /// Un réglage pour un moment : son rang dans `MOMENTS`.
     Moment(usize),
+    /// Éteindre ou redémarrer sans attendre celles qui restent.
+    FinirQuandMeme,
+    /// Ne pas éteindre.
+    Rester,
 }
 
 impl Bureau {
@@ -75,6 +80,10 @@ impl Bureau {
 
     pub fn choisir_menu(&mut self, rang: usize) -> Task<Message> {
         let Some((geste, _)) = self.barre.tiroir.menu.get(rang).cloned() else { return Task::none() };
+        if let (Geste::FinirQuandMeme, Some(quoi)) = (geste, self.arret.quoi()) {
+            self.arret.abandonner();
+            return self.suivre_l_arret(Suite::Finir(quoi));
+        }
         self.barre.refermer();
         let suite = match geste {
             Geste::Montrer(i) => {
@@ -102,6 +111,8 @@ impl Bureau {
             Geste::Cote => self.changer_de_cote(),
             Geste::Reglages => self.ouvrir_reglages(),
             Geste::Moment(i) => self.choisir_moment(i),
+            // Refermer le menu a déjà oublié la demande.
+            Geste::FinirQuandMeme | Geste::Rester => Task::none(),
         };
         Task::batch([self.accorder(), suite])
     }

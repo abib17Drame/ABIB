@@ -581,3 +581,41 @@ voix-reseau-sans = réseau sans fil
 
 # Dit à voix. 24.
 voix-reseau-coupe = réseau coupé
+
+### Éteindre et redémarrer (SES-007)
+
+# Titre d'une annonce, pendant que les fenêtres se ferment. 50.
+fin-attente-eteindre = Extinction dès que tout est fermé
+
+# Titre d'une annonce, pendant que les fenêtres se ferment. 50.
+fin-attente-redemarrer = Redémarrage dès que tout est fermé
+
+# Sous le titre. La croix est à droite de l'annonce. 70.
+fin-attente-dit = La machine attend 10 secondes. La croix annule.
+
+# Sous le titre, batterie vide. 70.
+fin-attente-urgente = La batterie est vide : extinction dans 10 secondes au plus.
+
+# Titre du menu. $nom : une application ou une fenêtre. 34.
+fin-bloque = Encore ouverte : { $nom }
+
+# Menu. $nom : une application ou une fenêtre. 34.
+fin-montrer = Montrer { $nom }
+
+# Menu. Ce geste ne se rattrape pas. 34.
+fin-force-eteindre = Éteindre sans enregistrer
+
+# Menu. Ce geste ne se rattrape pas. 34.
+fin-force-redemarrer = Redémarrer sans enregistrer
+
+# Menu. 34.
+fin-reste-eteindre = Ne pas éteindre
+
+# Menu. 34.
+fin-reste-redemarrer = Ne pas redémarrer
+
+# Après un abandon. 60.
+fin-abandon-eteindre = La machine reste allumée
+
+# Après un abandon. 60.
+fin-abandon-redemarrer = La machine ne redémarre pas

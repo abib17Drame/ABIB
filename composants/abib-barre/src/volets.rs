@@ -104,6 +104,11 @@ impl Bureau {
         match zone {
             Zone::Etats => self.barre.aller(Mode::Reglages),
             Zone::Heure => self.barre.aller(Mode::Agenda),
+            // Déjà demandé : le choix vient tout de suite, sans attendre la fin du délai.
+            Zone::Arret if self.arret.quoi().is_some() => {
+                let suite = self.arret.presser();
+                return self.suivre_l_arret(suite);
+            }
             Zone::Arret => self.barre.aller(Mode::Arret),
             Zone::Bascule(quoi) => self.commander(Ordre::Basculer(quoi)),
             Zone::Menu(i) => return self.choisir_menu(i),
@@ -115,10 +120,7 @@ impl Bureau {
                 self.barre.refermer();
                 return Task::batch([self.accorder(), self.ouvrir_reglages()]);
             }
-            Zone::Fin(quoi) => {
-                self.barre.refermer();
-                self.commander(Ordre::Finir(quoi));
-            }
+            Zone::Fin(quoi) => return self.finir(quoi, false),
             _ => {}
         }
         self.accorder()
