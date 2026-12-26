@@ -67,6 +67,8 @@ fn commun(langue: &str, clavier: &str) -> Vec<String> {
         // Le premier compte se crée au premier démarrage. Personne n'entre en root.
         "rootpw --lock".into(),
         "firstboot --disable".into(),
+        // Anaconda ne reconnaît pas l'écran de connexion de COSMIC : sans cet ordre, la machine démarre en mode texte.
+        "xconfig --startxonboot".into(),
         // Sans cet ordre, Anaconda attend une touche à la fin. Le redémarrage lui-même reste à la personne.
         "reboot".into(),
         // CHI-005 : la phrase se tape avec le clavier choisi.
@@ -83,6 +85,7 @@ fn suite() -> String {
         "%post --erroronfail\n\
          set -eu\n\
          bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy {DEPOT}\n\
+         restorecon /var || echo \"/var garde son étiquette\"\n\
          %end\n"
     )
 }

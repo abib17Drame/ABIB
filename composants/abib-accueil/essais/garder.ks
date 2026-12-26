@@ -6,6 +6,7 @@ timezone Etc/UTC --utc
 network --hostname=abib
 rootpw --lock
 firstboot --disable
+xconfig --startxonboot
 reboot
 bootloader --append="rd.vconsole.keymap=fr quiet splash"
 ostreecontainer --stateroot=default --transport=dir --url=/run/install/repo/abib --no-signature-verification
@@ -20,4 +21,5 @@ btrfs /var/home --subvol --name=home --useexisting LABEL=abib
 %post --erroronfail
 set -eu
 bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy ghcr.io/abib17drame/abib:stable
+restorecon /var || echo "/var garde son étiquette"
 %end

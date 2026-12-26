@@ -8,3 +8,4 @@
 10 : la clé porte l'image avec sa signature, et la politique d'ABIB la vérifie
 11 : /mnt est un vrai dossier sur la clé, l'installation se fait sans aucune carte réseau
 12 : sans console série la phrase se demande à l'écran, et l'installateur porte ses corrections (clé abîmée, installation coupée)
+13 : la machine installée démarre sur son écran, et un échec se raconte en entier

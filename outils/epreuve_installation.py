@@ -124,6 +124,8 @@ def premier_demarrage(m, phrase):
     m.touches("ret")
     try:
         m.attendre(300)
+        # Pour l'épreuve du Secours, qui part de ce disque. Il ne quitte pas la machine jetable.
+        (ICI / "phrase").write_text(phrase, encoding="utf-8")
     except Echec:
         m.photo(ICI / "ecran-rate.png")
         # Échap retire l'image du démarrage et montre les messages.
@@ -132,6 +134,7 @@ def premier_demarrage(m, phrase):
         m.photo(ICI / "ecran-rate-messages.png")
         raise
     etape("disques", m.executer("lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS; btrfs subvolume list /sysroot; findmnt -t btrfs")[1])
+    etape("départ graphique", m.executer("systemctl get-default; ls -Zd /var")[1])
     etape("version", m.executer("bootc status --format yaml | grep -E 'image:|transport|signature|version' | head")[1])
     etape("cartes réseau", m.executer("ls /sys/class/net")[1])
     if MESURES["cartes réseau"] != "lo":
@@ -147,6 +150,14 @@ def premier_demarrage(m, phrase):
     time.sleep(8)
     m.photo(ICI / "ecran-8-accueil.png")
     if code:
+        print(m.executer("systemctl get-default; systemctl --no-pager --failed; systemctl --no-pager status cosmic-greeter greetd | head -40; "
+                         "ls -Zd / /var /var/home /var/lib /var/lib/cosmic-greeter /etc; ls -l /dev/dri; tail -n 3 /etc/passwd; cat /proc/cmdline; "
+                         "journalctl -b --no-pager | grep -E 'avc: |AVC ' | tail -40; journalctl -b --no-pager -p warning | tail -80", 60)[1], flush=True)
+        # L'écran s'ouvre-t-il si on le demande ? La réponse sépare un réglage oublié d'un vrai défaut.
+        m.executer("systemctl isolate graphical.target", 60)
+        time.sleep(40)
+        m.photo(ICI / "ecran-9-demande.png")
+        print(m.executer("journalctl -b --no-pager -t abib-accueil -u cosmic-greeter | tail -40")[1], flush=True)
         raise Echec("l'accueil ne s'ouvre pas après l'installation")
 
 
@@ -166,8 +177,6 @@ def main(version):
         phrase, _ = installer(m)
         m.couper()
         premier_demarrage(m, phrase)
-        # Pour l'épreuve du Secours, qui part de ce disque. Il ne quitte pas la machine jetable.
-        (ICI / "phrase").write_text(phrase, encoding="utf-8")
         m.executer("sync")
     finally:
         m.couper()

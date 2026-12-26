@@ -26,6 +26,10 @@ class Kickstart(unittest.TestCase):
             self.assertEqual([p.passphrase for p in chiffree], ['été "à\\ côté" %end'])
             self.assertEqual(chiffree[0].luks_version, "luks2")
 
+    def test_la_machine_demarre_sur_un_ecran(self):
+        for nom in ("entier", "a-cote", "garder"):
+            self.assertTrue(self.lire(nom).xconfig.startX, nom)
+
     def test_a_cote_garde_la_partition_de_demarrage(self):
         lu = self.lire("a-cote")
         esp = lu.partition.partitions[0]
