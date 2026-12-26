@@ -5,5 +5,5 @@ BindsTo=abib-compositeur.service graphical-session.target
 Before=graphical-session.target
 Wants=graphical-session-pre.target xdg-desktop-autostart.target
 Wants=abib-reglages-cosmic.service abib-osd.service abib-fond.service abib-veille.service abib-verrou.service abib-espaces.service abib-bouton.service
-Wants=abib-echeance.service abib-avis.service abib-barre.service abib-fil.service
+Wants=abib-echeance.service abib-avis.service abib-barre.service abib-fil.service abib-sauvegarde.service
 After=abib-compositeur.service graphical-session-pre.target

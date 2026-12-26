@@ -91,6 +91,11 @@ orca
 speech-dispatcher
 speech-dispatcher-espeak-ng
 
+# --- Sauvegarde et disques externes
+gvfs-udisks2
+restic
+udisks2
+
 # --- Écritures
 google-noto-color-emoji-fonts
 google-noto-naskh-arabic-vf-fonts

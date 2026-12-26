@@ -183,6 +183,15 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Coût accepté.** Un langage de plus, tenu dans un fichier. La construction demande `clang` et les en-têtes de `libbpf`.
 **On change d'avis si** `bpf-linker` accepte le LLVM de Fedora.
 
+## ADR-025 : restic, conduit par une seconde entrée de `abib-fil`
+
+**Choix.** Le moteur de sauvegarde est restic (BSD-2-Clause), paquet de Fedora, 0.17 au moins. `abib-fil sauvegarde` le conduit dans son propre processus et sert `sn.abib.Sauvegarde1`. Aucun douzième composant (C11).
+**Raison.** SAU demandait de confirmer le moteur. Essayé le 26 décembre 2026 avec restic 0.18.1 (`outils/epreuve_sauvegarde.py`) : 1 000 fichiers identiques sur une seconde machine, reprise après un retrait à 40 %, altération trouvée et fichier nommé. Garder les états passés, ici ou ailleurs, est le même métier que le Fil. Deux processus : une copie lente ou tuée n'arrête pas le Fil.
+**Clé.** Trente signes tirés par le noyau, sans lettre ambiguë, montrés une fois. La personne les retape avant la première copie. Une copie de la clé reste dans le compte, en 0600, pour que la sauvegarde parte seule. Elle est exclue de la sauvegarde.
+**Écarté.** Borg : pas de S3. Écrire notre format : contraire à C5 et SAU-002. Le trousseau de session : absent à l'ouverture automatique, et une sauvegarde bloquée par une fenêtre ne se fait pas.
+**Coût accepté.** Qui lit le compte lit la clé, mais il lit déjà les documents. restic demande plusieurs centaines de Mo pour un très gros dépôt : non mesuré.
+**On change d'avis si** une version de restic perd des données, ou si la mesure sur 200 Go dépasse la mémoire de la machine Plancher.
+
 ## Gabarit
 
 ```text

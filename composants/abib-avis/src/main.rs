@@ -132,7 +132,7 @@ impl Norme {
 /// Un nom du bus tenu par un composant à nous : une application ne peut pas se dire système.
 async fn d_abib(bus: &zbus::Connection, auteur: &str) -> bool {
     let Ok(annuaire) = zbus::fdo::DBusProxy::new(bus).await else { return false };
-    for nom in ["sn.abib.Echeance1", "sn.abib.Fil1", "sn.abib.Barre1"] {
+    for nom in ["sn.abib.Echeance1", "sn.abib.Fil1", "sn.abib.Sauvegarde1", "sn.abib.Barre1"] {
         let Ok(nom) = zbus::names::BusName::try_from(nom) else { continue };
         if annuaire.get_name_owner(nom).await.is_ok_and(|p| p.as_str() == auteur) {
             return true;
