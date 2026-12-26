@@ -58,7 +58,14 @@ def exiger(m, mode, requete=None):
 
 
 def ouvrir_session(m):
-    m.executer("useradd -m -G wheel essai; restorecon -R /home/essai; systemctl restart cosmic-greeter")
+    # L'assistant de COSMIC s'ouvre au premier démarrage. ABIB a le sien (abib-accueil) : l'épreuve l'écarte.
+    m.executer("""useradd -m -G wheel essai
+        mkdir -p /home/essai/.config/autostart
+        touch /home/essai/.config/cosmic-initial-setup-done
+        for f in $(rpm -ql cosmic-initial-setup | grep 'autostart/.*desktop$'); do
+          printf '[Desktop Entry]\\nType=Application\\nName=x\\nHidden=true\\n' > /home/essai/.config/autostart/$(basename $f)
+        done
+        chown -R essai: /home/essai/.config; restorecon -R /home/essai; systemctl restart cosmic-greeter""")
     code, sortie = m.executer("for i in $(seq 90); do [ -S /run/user/$(id -u essai)/wayland-1 ] && exit 0; sleep 1; done; "
                               "journalctl -b --no-pager | tail -40; exit 1", 120)
     if code:
@@ -66,6 +73,7 @@ def ouvrir_session(m):
     time.sleep(12)
     m.executer(f"nohup {SESSION} epreuve-f2 > {JOURNAL} 2>&1 &")
     time.sleep(6)
+    etape("assistant de COSMIC encore là", m.executer("pkill -u essai -f cosmic-initial-setup && echo oui || echo non")[1])
     etape("processus du bureau", m.executer("ps -u essai -o comm= | sort | uniq -c | grep -i cosmic")[1])
 
 
