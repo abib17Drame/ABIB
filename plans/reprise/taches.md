@@ -6,7 +6,7 @@ Coche une tâche dans le commit qui la termine. Une tâche finie a son code, ses
 
 - [ ] **A0. BLOQUANT : le premier compte ne se crée pas sur l'image réelle.** Vu dans l'épreuve `bureau` [51938665037](https://github.com/abib17Drame/ABIB/actions/runs/51938665037). Les cinq questions s'affichent, puis « Le compte n'a pas pu être créé ». Sans compte, l'ISO ne sert à rien.
   - Ce qu'on sait : l'écran parle à `/run/abib-accueil.sock`, qui lance `abib-accueil@.service`. Le journal affiché était vide à cause d'une mauvaise demande à `journalctl`. C'est corrigé, et l'écran note désormais la raison.
-  - Une épreuve `bureau` a été relancée avec ces corrections. Lis-la en premier, avec `outils/atelier/suivre.sh`.
+  - L’épreuve [51952138135](https://github.com/abib17Drame/ABIB/actions/runs/51952138135) a été relancée avec ces corrections. Lis-la en premier, avec `outils/atelier/suivre.sh`.
   - Pistes, non vérifiées : SELinux refuse à l'écran de connexion d'écrire sur la prise, dont l'étiquette est générale (`ls -lZ` et les refus `avc` sont maintenant dans le journal). Ou la prise n'est pas ouverte. Ou `useradd` manque d'un droit dans l'unité. Si c'est SELinux, ajoute une étiquette ou une règle nommée, jamais un mode permissif (MEN-004).
   - Les prises du Secours et de l'installateur suivent le même modèle : corrige les trois.
 
