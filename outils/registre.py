@@ -5,6 +5,7 @@ import os
 import subprocess
 
 from image import RACINE
+from machine import exiger_jetable
 
 ESSAI = RACINE / "sortie" / "essai"
 DEPOT = "10.0.2.2:5000/abib"
@@ -49,10 +50,30 @@ def publier(image, cle="bonne"):
 
 
 def installer(image, disque):
-    """Installe la version « stable » du registre. Une image non signée est refusée ici comme à la mise à jour."""
+    """Installe la version « stable » du registre. Une image non signée est refusée ici comme à la mise à jour.
+
+    Partitions de stockage.md : ESP, /boot en ext4, puis Btrfs. GRUB n'écrit pas dans Btrfs : sans /boot séparé, il ne
+    compte pas les démarrages ratés et une version cassée tourne en boucle (MAJ-003). Il manque encore LUKS et les sous-volumes."""
+    exiger_jetable()
+    cible = disque.parent / "cible"
     lancer("truncate", "-s", "20G", disque)
-    lancer("podman", "run", "--rm", "--privileged", "--pid=host", "--network=host", "--security-opt", "label=type:unconfined_t",
-           "-v", "/dev:/dev", "-v", "/var/lib/containers:/var/lib/containers", "-v", f"{disque.parent}:/essai", image,
-           "bootc", "install", "to-disk", "--via-loopback", "--generic-image", "--source-imgref", f"docker://{DEPOT}:stable",
-           "--target-imgref", f"{DEPOT}:stable", "--enforce-container-sigpolicy", "--karg", "console=ttyS0", f"/essai/{disque.name}")
+    # Un fichier, jamais un disque : sfdisk ne reçoit que ce chemin.
+    lancer("sfdisk", "-q", disque, input=b"label: gpt\nsize=1GiB, type=U\nsize=2GiB, type=BC13C2FF-59E6-4262-A352-B275FD6F7172\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709\n")
+    boucle = subprocess.run(["losetup", "--find", "--show", "--partscan", str(disque)], check=True, capture_output=True, text=True).stdout.strip()
+    try:
+        lancer("udevadm", "settle")
+        lancer("mkfs.fat", "-F", "32", "-n", "EFI-SYSTEM", f"{boucle}p1")
+        lancer("mkfs.ext4", "-q", "-L", "boot", f"{boucle}p2")
+        lancer("mkfs.btrfs", "-q", "-L", "abib", f"{boucle}p3")
+        cible.mkdir(exist_ok=True)
+        for partition, dossier in (("p3", cible), ("p2", cible / "boot"), ("p1", cible / "boot" / "efi")):
+            dossier.mkdir(exist_ok=True)
+            lancer("mount", f"{boucle}{partition}", dossier)
+        lancer("podman", "run", "--rm", "--privileged", "--pid=host", "--network=host", "--security-opt", "label=type:unconfined_t",
+               "-v", "/dev:/dev", "-v", "/var/lib/containers:/var/lib/containers", "-v", f"{cible}:/target:rslave", image,
+               "bootc", "install", "to-filesystem", "--generic-image", "--source-imgref", f"docker://{DEPOT}:stable",
+               "--target-imgref", f"{DEPOT}:stable", "--enforce-container-sigpolicy", "--karg", "console=ttyS0", "/target")
+    finally:
+        subprocess.run(["umount", "-R", str(cible)], check=False)
+        lancer("losetup", "--detach", boucle)
     return disque
