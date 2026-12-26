@@ -204,7 +204,8 @@ def ouvertures(m):
     seuil("focus perdus", texte.count("focus_perdu"), "focus_perdu" not in texte)
     mesure = {"n": len(temps), "médiane": statistics.median(temps), "p95": temps[int(len(temps) * 0.95)], "max": temps[-1]} if temps else {}
     # Le reste du chemin (touche, compositeur, lancement de l'ordre) n'est pas dans ce chiffre : le rapport le dit.
-    seuil("ordre reçu à première image (ms), moins de 150", mesure, len(temps) >= OUVERTURES and temps[-1] < 150)
+    # Le 95e centile, comme tout budget (budgets.md). Le maximum reste écrit.
+    seuil("ordre reçu à première image (ms), p95 sous 150", mesure, len(temps) >= OUVERTURES and mesure["p95"] < 150)
 
 
 def ecrans(m):
