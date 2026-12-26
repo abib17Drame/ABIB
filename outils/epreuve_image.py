@@ -311,7 +311,7 @@ def main(version, mode="", nombre="20", graine="1"):
             return
         bilan(m)
         sans_boucle(m)
-    polices(m)
+        polices(m)
         time.sleep(15)
         m.photo(ESSAI / "ecran-A.png")
         for suivante in "BC":

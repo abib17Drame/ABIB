@@ -132,6 +132,12 @@ def controler(chemin, texte):
         yield 1, "LIC-001", "identifiant SPDX absent des trois premières lignes"
     if chemin.stem.lower() in NOMS_VAGUES:
         yield 1, "COD", f"nom vague : {chemin.name}"
+    if chemin.suffix == ".py":
+        # Une épreuve qui ne tourne que chez GitHub ne doit pas y découvrir une faute de frappe.
+        try:
+            compile(texte, str(chemin), "exec", dont_inherit=True)
+        except SyntaxError as e:
+            yield e.lineno or 1, "COD", f"ce fichier ne se lance pas : {e.msg}"
     if chemin.suffix in PAR_SUFFIXE:
         yield from PAR_SUFFIXE[chemin.suffix](chemin, texte)
 
