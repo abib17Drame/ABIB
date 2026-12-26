@@ -1,2 +1,2 @@
 Épreuve « bureau ». Changer la ligne suivante la lance.
-0 : jamais lancée d'ici
+1 : écran de connexion contrôlé, attente périmée réécrite, trois démarrages
