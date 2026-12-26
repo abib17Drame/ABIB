@@ -19,7 +19,7 @@ Une ligne par étape, mise à jour dans le commit qui la termine. Une étape n'e
 
 ## Attend une personne
 
-- **Rétablir la facturation ou le plafond des machines GitHub.** Sans elles, F1 et F2 ne peuvent pas finir.
+- Vérifier que le nom « ABIB » est libre comme marque ([licences et droit](../specs/06-projet/licences-droit.md)). Le dépôt est public depuis le 26 décembre 2026.
 - F3 : que faire des applications de COSMIC, muettes au lecteur d'écran. Trois voies dans le [rapport](rapport-f3.md).
 - Activer la protection de la branche `main` avec « Require review from Code Owners » (HAR-004).
 - Réserver le nom de domaine, faire chercher « ABIB » et le logo dans les registres de marques.

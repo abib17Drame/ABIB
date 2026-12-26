@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Construit l'image sans réseau, puis joue l'épreuve F1 dans une machine virtuelle. Ne publie rien.
 name: image
-# Sur demande seulement : ces minutes sont payées. Lancer une fois par lot de changements, pas à chaque commit.
+# Sur demande seulement : ces épreuves sont longues. Lancer une fois par lot de changements, pas à chaque commit.
 on:
   workflow_dispatch:
   # Hors de la branche par défaut, GitHub ignore la demande : ce fichier en tient lieu.
