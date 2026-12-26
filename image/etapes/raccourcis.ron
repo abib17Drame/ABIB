@@ -63,7 +63,7 @@
     (modifiers: [Super], key: "Tab"): System(WindowSwitcher),
     (modifiers: [Super, Shift], key: "Tab"): System(WindowSwitcherPrevious),
 
-    (modifiers: [], key: "Print"): System(Screenshot),
+    (modifiers: [], key: "Print"): Spawn("/usr/libexec/abib-barre capture"),
     (modifiers: [], key: "XF86AudioRaiseVolume"): System(VolumeRaise),
     (modifiers: [], key: "XF86AudioLowerVolume"): System(VolumeLower),
     (modifiers: [], key: "XF86AudioMute"): System(Mute),

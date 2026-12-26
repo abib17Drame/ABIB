@@ -169,6 +169,21 @@ impl Services {
             vide: t.dire("sort-vide", &[]),
             ..Feuille::default()
         };
+        // Sans image qui part, une session ouverte n'est encore qu'une question posée à la personne.
+        if self.signes.ecran_partage {
+            for (session, application) in crate::prise::partages(&self.session).await {
+                feuille.rangees.push(Rangee {
+                    gauche: application,
+                    milieu: t.dire("partage-ecran", &[]),
+                    actes: vec![Acte::nouveau(
+                        t.dire("partage-arreter", &[]),
+                        Demande::FinirPartage(session),
+                    )],
+                    sort: true,
+                    ..Rangee::default()
+                });
+            }
+        }
         let Ok(envois) = self.envois().await else {
             feuille.vide = t.dire("sort-arrete", &[]);
             return feuille;
@@ -329,6 +344,10 @@ impl Services {
             }
             Demande::Couper(cle, duree) => self.temoin("Couper", &(cle, duree)).await,
             Demande::Rendre(cle) => self.temoin("Retablir", &cle).await,
+            Demande::FinirPartage(session) => {
+                let issue = crate::prise::fermer(bus, &session).await;
+                return Some(t.dire(if issue.is_ok() { "partage-fini" } else { "partage-tenu" }, &[]));
+            }
             Demande::ToutCouper => return Some(self.tout_couper().await),
             Demande::Repondre(id, action) => appeler(bus, "Avis1", "Agir", &(id, action)).await,
             Demande::RetirerAvis(id) => appeler(bus, "Avis1", "Retirer", &id).await,
@@ -622,7 +641,7 @@ pub async fn servir(
                 s.signes.captures = cles.into_iter().map(|c| textes().dire(c, &[])).collect();
                 s.signes.ecran_partage = ecran;
                 dire(Recu::Signes(s.signes.clone()));
-                continue;
+                if !matches!(s.ouverte, Some(Demande::Montrer(Onglet::Sort))) { continue; }
             }
             _ = battement.tick(), if s.temoin_vu => {
                 let avant = s.signes.clone();

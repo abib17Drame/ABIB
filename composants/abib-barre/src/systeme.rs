@@ -47,6 +47,8 @@ pub enum Ordre {
     Reglages(Vec<String>),
     /// L'application dont une fenêtre vient de passer devant (SES-005).
     Devant(String),
+    /// Le film de l'écran s'arrête et se range (AUD-007).
+    FinirFilm,
 }
 
 /// `None` : la machine n'a pas ce réglage, il ne s'affiche pas.
@@ -75,6 +77,7 @@ pub enum Outil {
     Busctl,
     Firefox,
     Flatpak,
+    GstLaunch,
     Loginctl,
     Nmcli,
     PwDump,
@@ -90,6 +93,7 @@ impl Outil {
             Self::Busctl => Command::new("/usr/bin/busctl"),
             Self::Firefox => Command::new("/usr/bin/firefox"),
             Self::Flatpak => Command::new("/usr/bin/flatpak"),
+            Self::GstLaunch => Command::new("/usr/bin/gst-launch-1.0"),
             Self::Loginctl => Command::new("/usr/bin/loginctl"),
             Self::Nmcli => Command::new("/usr/bin/nmcli"),
             Self::PwDump => Command::new("/usr/bin/pw-dump"),
@@ -399,6 +403,7 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
                 Ordre::Ouvrir(chemin) => ouvrir(&chemin),
                 Ordre::Web(demande) => web(&demande),
                 Ordre::Reglages(mots) => ouvrir_les_reglages(&mots),
+                Ordre::FinirFilm => crate::prise::nettoyer(),
                 Ordre::Devant(application) => devant = Some(application),
             }
             suivant = ordres.try_recv().ok();

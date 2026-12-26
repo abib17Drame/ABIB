@@ -275,7 +275,7 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         let x = curseur.position().map_or(0.0, |p| f64::from(p.x - bords.x) - self.barre.cadre().0);
         let message = match evenement {
             Event::Mouse(mouse::Event::CursorMoved { .. }) => Message::Survol(zone, x),
-            Event::Mouse(mouse::Event::CursorLeft) => Message::Survol(None, x),
+            Event::Mouse(mouse::Event::CursorLeft) => Message::Sortie,
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Message::Appui(zone?, x),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Message::Clic(zone),
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => Message::Menu(zone),
@@ -298,6 +298,9 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
     ) -> Vec<Geometry> {
         let p = &self.barre.palette();
         let mut cadre = Frame::new(rendu, bords.size());
+        if self.barre.cachee {
+            return Vec::new();
+        }
         let (x, y, l, h) = self.barre.cadre();
         let (x, y, l, h) = (px(x), px(y), px(l), px(h));
         let rayon = f32::from(Rayon::Barre.px());

@@ -126,6 +126,7 @@ impl Bureau {
             "avis" => self.ouvrir_feuille(Onglet::Avis, Demande::Montrer(Onglet::Avis)),
             "sort" => self.ouvrir_feuille(Onglet::Sort, Demande::Montrer(Onglet::Sort)),
             "raccourcis" => self.ouvrir_feuille(Onglet::Carte, Demande::Montrer(Onglet::Carte)),
+            "capture" => self.capturer(),
             // La batterie est vide : « Échéances » prévient, la Barre ferme les fenêtres.
             "batterie-vide" => self.finir(Fin::Eteindre, true),
             "couper-tout" => {
@@ -145,7 +146,15 @@ impl Bureau {
     pub fn recevoir(&mut self, recu: Recu) -> Task<Message> {
         let feuille = &mut self.barre.tiroir.feuille;
         match recu {
-            Recu::Feuille(neuve) => {
+            Recu::Feuille(mut neuve) => {
+                // Un partage arrive avec l'identifiant de son application.
+                for r in neuve.rangees.iter_mut().filter(|r| neuve.onglet == Onglet::Sort && r.sort) {
+                    if let Some(a) =
+                        self.barre.applications.iter().find(|a| a.id.eq_ignore_ascii_case(&r.gauche))
+                    {
+                        r.gauche.clone_from(&a.nom);
+                    }
+                }
                 self.barre.feuille(neuve);
                 self.demander_apercu();
             }
@@ -170,7 +179,12 @@ impl Bureau {
                 return self.annoncer(annonce);
             }
             Recu::Annonce(annonce) => return self.annoncer(annonce),
-            Recu::Signes(signes) => self.barre.signaler(signes),
+            Recu::Signes(signes) => {
+                if signes.ecran_partage != self.barre.signes.ecran_partage {
+                    crate::captures::prevenir(signes.ecran_partage);
+                }
+                self.barre.signaler(signes);
+            }
             Recu::Comprise(texte, sue) => self.barre.comprendre(&texte, sue),
             Recu::Ouvrir(genre, cible) => return self.ouvrir_proposition(&genre, &cible),
         }
@@ -256,6 +270,10 @@ impl Bureau {
             Zone::Onglet(onglet) => return self.ouvrir_feuille(onglet, Demande::Montrer(onglet)),
             Zone::Annonce if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE) => {
                 return self.toucher_volet(Zone::Arret);
+            }
+            Zone::Annonce if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::prise::RANGEE) => {
+                self.montrer_la_prise();
+                self.barre.annoncer(None);
             }
             Zone::Annonce => {
                 let id = self.barre.annonce.take().map_or(0, |a| a.id);

@@ -18,6 +18,7 @@ mod fichiers;
 mod fin;
 mod menu;
 mod pages;
+mod prise;
 mod services;
 mod signal;
 mod systeme;
@@ -25,6 +26,7 @@ mod textes;
 mod tiroir;
 mod trouve;
 mod volets;
+mod zoneur;
 
 fn main() -> cosmic::iced::Result {
     if let Some(ordre) = std::env::args().nth(1) {

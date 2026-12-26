@@ -619,3 +619,74 @@ fin-abandon-eteindre = The machine stays on
 
 # Après un abandon. 60.
 fin-abandon-redemarrer = The machine will not restart
+
+### Captures (AUD-007 à AUD-010)
+
+# Titre du menu ouvert par Impr. 34.
+prise-titre = Take a picture
+
+# Titre du menu. La touche se nomme comme sur le clavier. 34.
+prise-titre-film = Record. Print Screen stops.
+
+# Menu. Suit « Prendre une image » ou « Filmer ». 34.
+prise-ecran = The whole screen
+
+# Menu, quand il y a plusieurs écrans. $nom : celui du câble, HDMI-A-1. 34.
+prise-ecran-nom = Screen { $nom }
+
+# Menu. 34.
+prise-zone = An area
+
+# Menu. $titre : le titre de la fenêtre. 60.
+prise-fenetre = Window: { $titre }
+
+# Menu : passer aux films. Rien n'est encore filmé. 34.
+prise-filmer = Record instead
+
+# Menu : revenir aux images. 34.
+prise-photo = Take a picture instead
+
+# Sous la zone. Les flèches la déplacent. 70.
+prise-zone-place = Arrows: move. Tab: resize. Enter: take.
+
+# Sous la zone. Les flèches changent sa taille. 70.
+prise-zone-taille = Arrows: resize. Tab: move. Enter: take.
+
+# Marque de la Barre, pendant un film. La toucher arrête. 20.
+prise-arreter = Stop recording
+
+# Annonce. 50.
+prise-rangee = Picture saved in Pictures
+
+# Sous l'annonce. La toucher ouvre l'image. 70.
+prise-rangee-dit = It is also in the clipboard. Touch here to open it.
+
+# Annonce. 50.
+prise-film-range = Recording saved in Pictures
+
+# Sous l'annonce. 70.
+prise-film-dit = It has no sound. Touch here to open it.
+
+# Annonce. 50.
+prise-ratee = The screen could not be taken
+
+# Sous l'annonce. 70.
+prise-ratee-dit = Nothing was saved. Try again with Print Screen.
+
+# Nom de fichier, sans son genre. $quand : 2026-12-26 18.30.12.
+prise-fichier = Screenshot { $quand }
+
+# Nom de fichier, sans son genre. $quand : 2026-12-26 18.30.12.
+prise-fichier-film = Recording { $quand }
+
+# Une ligne de « Ce qui sort », après le nom de l'application. 40.
+partage-ecran = is showing your screen
+
+# Bouton. 20.
+partage-arreter = Stop
+
+# Ce qui vient de se passer. 60.
+partage-fini = Your screen is no longer shown
+
+# L'arrêt a échoué. Fermer l'application y met fin. 70.
+partage-tenu = Sharing continues. Close the app to stop it.

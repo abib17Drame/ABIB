@@ -619,3 +619,74 @@ fin-abandon-eteindre = La machine reste allumée
 
 # Après un abandon. 60.
 fin-abandon-redemarrer = La machine ne redémarre pas
+
+### Captures (AUD-007 à AUD-010)
+
+# Titre du menu ouvert par Impr. 34.
+prise-titre = Prendre une image
+
+# Titre du menu. La touche se nomme comme sur le clavier. 34.
+prise-titre-film = Filmer. Impr arrête.
+
+# Menu. Suit « Prendre une image » ou « Filmer ». 34.
+prise-ecran = Tout l'écran
+
+# Menu, quand il y a plusieurs écrans. $nom : celui du câble, HDMI-A-1. 34.
+prise-ecran-nom = L'écran { $nom }
+
+# Menu. 34.
+prise-zone = Une zone
+
+# Menu. $titre : le titre de la fenêtre. 60.
+prise-fenetre = Fenêtre : { $titre }
+
+# Menu : passer aux films. Rien n'est encore filmé. 34.
+prise-filmer = Filmer plutôt
+
+# Menu : revenir aux images. 34.
+prise-photo = Prendre une image plutôt
+
+# Sous la zone. Les flèches la déplacent. 70.
+prise-zone-place = Flèches : déplacer. Tab : agrandir. Entrée : prendre.
+
+# Sous la zone. Les flèches changent sa taille. 70.
+prise-zone-taille = Flèches : agrandir. Tab : déplacer. Entrée : prendre.
+
+# Marque de la Barre, pendant un film. La toucher arrête. 20.
+prise-arreter = Arrêter le film
+
+# Annonce. 50.
+prise-rangee = Image rangée dans Images
+
+# Sous l'annonce. La toucher ouvre l'image. 70.
+prise-rangee-dit = Elle est aussi dans le presse-papiers. Touche ici pour l'ouvrir.
+
+# Annonce. 50.
+prise-film-range = Film rangé dans Images
+
+# Sous l'annonce. 70.
+prise-film-dit = Il est muet. Touche ici pour l'ouvrir.
+
+# Annonce. 50.
+prise-ratee = L'écran n'a pas pu être pris
+
+# Sous l'annonce. 70.
+prise-ratee-dit = Rien n'est rangé. Réessaie avec Impr.
+
+# Nom de fichier, sans son genre. $quand : 2026-12-26 18.30.12.
+prise-fichier = Capture { $quand }
+
+# Nom de fichier, sans son genre. $quand : 2026-12-26 18.30.12.
+prise-fichier-film = Film { $quand }
+
+# Une ligne de « Ce qui sort », après le nom de l'application. 40.
+partage-ecran = montre ton écran
+
+# Bouton. 20.
+partage-arreter = Arrêter
+
+# Ce qui vient de se passer. 60.
+partage-fini = Ton écran n'est plus montré
+
+# L'arrêt a échoué. Fermer l'application y met fin. 70.
+partage-tenu = Le partage continue. Ferme l'application pour l'arrêter.

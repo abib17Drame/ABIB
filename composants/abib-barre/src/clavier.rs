@@ -65,8 +65,18 @@ pub enum Nouvelle {
     Agencement(String),
 }
 
-pub const ORDRES_QUI_OUVRENT: [&str; 9] =
-    ["basculer", "reglages", "agenda", "arret", "fil", "fil-systeme", "echeances", "avis", "raccourcis"];
+pub const ORDRES_QUI_OUVRENT: [&str; 10] = [
+    "basculer",
+    "reglages",
+    "agenda",
+    "arret",
+    "fil",
+    "fil-systeme",
+    "echeances",
+    "avis",
+    "raccourcis",
+    "capture",
+];
 
 struct Clavier {
     registre: RegistryState,

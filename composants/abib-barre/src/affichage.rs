@@ -8,6 +8,8 @@ use cosmic::Element;
 use cosmic::app::{Core, Settings, Task};
 use cosmic::cctk::sctk::reexports::calloop::channel::{Sender, channel};
 use cosmic::desktop::{DesktopEntryData, fde, load_applications};
+use cosmic::iced::event::PlatformSpecific;
+use cosmic::iced::event::wayland::{self, OutputEvent};
 use cosmic::iced::futures::{SinkExt, Stream, channel::mpsc};
 use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedOutput, SctkLayerSurfaceSettings,
@@ -78,6 +80,12 @@ pub enum Message {
     FinAnnonce(u32),
     /// Les 10 s laissées aux applications sont passées.
     FinAttente(u32),
+    Ecran(OutputEvent, crate::prise::Ecran),
+    /// La souris a quitté la Barre.
+    Sortie,
+    Zone(crate::zoneur::GesteZone),
+    /// Une image ou un film est rangé, ou n'a pas pu l'être.
+    Prise(Result<std::path::PathBuf, String>),
 }
 
 pub struct Bureau {
@@ -85,7 +93,7 @@ pub struct Bureau {
     id: window::Id,
     /// Pour demander et rendre le clavier.
     voie: Option<Sender<Commande>>,
-    ouverte: bool,
+    pub ouverte: bool,
     /// Le volet des réglages est ouvert, le système se relit chaque seconde.
     suivi: bool,
     systeme: Option<std::sync::mpsc::Sender<Ordre>>,
@@ -100,6 +108,7 @@ pub struct Bureau {
     pub tenu: Option<Curseur>,
     pub barre: Barre,
     pub arret: Arret,
+    pub prise: crate::prise::Prise,
     /// L'application que systemd protège en ce moment.
     devant: Option<usize>,
     entrees: Vec<DesktopEntryData>,
@@ -223,10 +232,10 @@ impl Bureau {
         if !self.barre.au_repos() {
             self.avant.get_or_insert_with(Instant::now);
         }
-        let (x, y, l, h) = self.barre.cadre_vise();
+        let (x, y, l, h) = self.barre.sensible();
         #[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran")]
         let zone = Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 };
-        let ouverte = self.barre.mode != Mode::Applications;
+        let ouverte = self.barre.mode != Mode::Applications || self.zone_ouverte();
         // Seulement au changement : rendre deux fois lâcherait un clavier que le fil vient de prendre.
         if std::mem::replace(&mut self.ouverte, ouverte) != ouverte
             && let Some(voie) = &self.voie
@@ -294,6 +303,18 @@ impl Bureau {
                 if self.avant.is_none() {
                     println!("repos_apres_images {}", std::mem::take(&mut self.images));
                 }
+            }
+            Message::Survol(..) if self.barre.cachee => return self.chercher_la_barre(true),
+            Message::Sortie => {
+                self.barre.survoler(None);
+                self.reveiller();
+                return self.chercher_la_barre(false);
+            }
+            Message::Ecran(evenement, ecran) => self.suivre_les_ecrans(evenement, ecran),
+            Message::Zone(geste) => return self.regler_la_zone(Err(geste)),
+            Message::Prise(issue) => return self.dire_la_prise(issue),
+            Message::Clavier(Nouvelle::Frappe(frappe)) if self.zone_ouverte() => {
+                return self.regler_la_zone(Ok(&frappe));
             }
             Message::Survol(_, x) if self.tenu.is_some() => self.tirer(x),
             Message::Survol(zone, _) => {
@@ -429,7 +450,8 @@ impl Bureau {
             Message::FocusPerdu(instant) if instant == self.focus && self.ouverte => {
                 println!("focus_perdu");
                 self.barre.refermer();
-                return self.accorder();
+                let zone = self.quitter_la_zone();
+                return Task::batch([self.accorder(), zone]);
             }
             Message::Fenetres(fenetres, gestes) => {
                 let mut compte: HashMap<usize, usize> = HashMap::new();
@@ -586,6 +608,7 @@ fn flux_systeme() -> impl Stream<Item = Message> {
     depuis_un_fil(|mut sortie| {
         let (voie, ordres) = std::sync::mpsc::channel();
         dire(&mut sortie, Message::VoieSysteme(voie));
+        crate::prise::nettoyer();
         systeme::servir(&ordres, |lu| dire(&mut sortie, Message::Systeme(lu)));
     })
 }
@@ -656,6 +679,7 @@ impl cosmic::Application for Bureau {
             tenu: None,
             barre,
             arret: Arret::default(),
+            prise: crate::prise::Prise::default(),
             devant: None,
             entrees,
             icones,
@@ -706,6 +730,9 @@ impl cosmic::Application for Bureau {
             Event::Window(window::Event::Opened { size, .. } | window::Event::Resized(size)) => {
                 Some(Message::Largeur(id, size.width))
             }
+            Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Output(quoi, sortie))) => {
+                crate::prise::ecran(&quoi, sortie).map(|e| Message::Ecran(quoi, e))
+            }
             _ => None,
         });
         let mut tout = vec![
@@ -749,6 +776,10 @@ impl cosmic::Application for Bureau {
     }
 
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        if let Some(zoneur) = self.voile(id) {
+            let voile = crate::zoneur::Voile { zoneur, palette: self.barre.palette() };
+            return Canvas::new(voile).width(Length::Fill).height(Length::Fill).into();
+        }
         if id != self.id {
             return cosmic::iced::widget::Space::new().into();
         }

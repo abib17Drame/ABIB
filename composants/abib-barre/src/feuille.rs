@@ -51,6 +51,8 @@ pub enum Demande {
     /// Application, secondes. Zéro : jusqu'à nouvel ordre.
     Couper(String, u32),
     Rendre(String),
+    /// Le chemin de la session d'un partage d'écran (AUD-009).
+    FinirPartage(String),
     ToutCouper,
     Repondre(u32, String),
     RetirerAvis(u32),
