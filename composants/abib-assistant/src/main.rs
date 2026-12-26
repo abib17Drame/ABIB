@@ -295,6 +295,9 @@ impl Service {
 
     /// Une phrase, au niveau 0 : numéro, effet exact, ce que cela change. Le numéro 0 : on ne sait pas (ASS-007).
     fn comprendre(&self, texte: &str) -> (u32, String, String) {
+        if !local::propositions() {
+            return (0, String::new(), String::new());
+        }
         self.propositions.proposer(texte, &self.savoir, textes())
     }
 
@@ -307,7 +310,11 @@ impl Service {
         let (propositions, savoir, bus) =
             (Arc::clone(&self.propositions), Arc::clone(&self.savoir), bus.clone());
         std::thread::spawn(move || {
-            let (numero, effet, change) = propositions.approfondir(&texte, &savoir, textes());
+            let (numero, effet, change) = if local::propositions() {
+                propositions.approfondir(&texte, &savoir, textes())
+            } else {
+                Default::default()
+            };
             if let Ok(sortie) = SignalEmitter::new(&bus, CHEMIN) {
                 let _ = zbus::block_on(Self::approfondie(&sortie, op, numero, &effet, &change));
             }

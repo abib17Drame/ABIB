@@ -19,6 +19,7 @@ use crate::copies::{self, Copies};
 use crate::ecran::Affichage;
 use crate::ecrans::{self, Ecrans};
 use crate::energie::{self, Energie};
+use crate::enligne::{self, EnLigne};
 use crate::famille::{self, Famille};
 use crate::impression::{self, Impression};
 use crate::ouvrier::{self, Etat, Ordre};
@@ -73,6 +74,7 @@ pub(crate) enum Quoi {
     Cles(cles::Quoi),
     Energie(energie::Quoi),
     Famille(famille::Quoi),
+    EnLigne(enligne::Quoi),
     Ecrans(ecrans::Quoi),
     Son(son::Quoi),
     Impression(impression::Quoi),
@@ -107,6 +109,7 @@ pub(crate) struct Reglages {
     cles: Cles,
     energie: Energie,
     famille: Famille,
+    en_ligne: EnLigne,
     ecrans: Ecrans,
     son: Son,
     impression: Impression,
@@ -141,6 +144,7 @@ pub(crate) enum Message {
     Cles(cles::Reponse),
     Energie(energie::Reponse),
     Famille(famille::Reponse),
+    EnLigne(enligne::Reponse),
     Ecrans(ecrans::Reponse),
     Son(son::Reponse),
     Impression(impression::Reponse),
@@ -284,7 +288,7 @@ impl Reglages {
                 self.etat.version.as_ref().and_then(|v| v.as_ref().ok()).map(|v| v.courante.clone())
             }
             Rubrique::Aide => None,
-            Rubrique::Assistant => Some(t.dire("assistant-absent", &[])),
+            Rubrique::Assistant => Some(self.en_ligne.etat()),
             Rubrique::Machine => fiche(0),
             Rubrique::Modifies => {
                 let n = u32::try_from(self.modifies().len()).unwrap_or(0);
@@ -580,6 +584,10 @@ impl Reglages {
         }
         self.energie = Energie::default();
         self.famille = Famille::default();
+        self.en_ligne = EnLigne::default();
+        if ici == Rubrique::Assistant {
+            EnLigne::lire(&self.voix);
+        }
         if ici == Rubrique::Comptes {
             Famille::lire(&self.voix);
         }
@@ -765,6 +773,7 @@ impl Reglages {
             | Quoi::Cles(_)
             | Quoi::Energie(_)
             | Quoi::Famille(_)
+            | Quoi::EnLigne(_)
             | Quoi::Ecrans(_)
             | Quoi::Son(_)
             | Quoi::Impression(_)
@@ -844,6 +853,9 @@ impl Fenetre for Reglages {
         if ici == Rubrique::Comptes {
             Famille::lire(&dire);
         }
+        if ici == Rubrique::Assistant {
+            EnLigne::lire(&dire);
+        }
         if ici == Rubrique::Son {
             Son::suivre(&dire);
         }
@@ -881,6 +893,7 @@ impl Fenetre for Reglages {
             cles: Cles::default(),
             energie: Energie::default(),
             famille: Famille::default(),
+            en_ligne: EnLigne::default(),
             ecrans: Ecrans::default(),
             son: Son::default(),
             impression: Impression::default(),
@@ -1056,7 +1069,7 @@ impl Fenetre for Reglages {
             }
             Rubrique::Stockage => self.stockage(page),
             Rubrique::Versions => self.versions(page),
-            Rubrique::Assistant => page.texte(&t.dire("assistant-dit", &[])),
+            Rubrique::Assistant => page.dans(Quoi::EnLigne, |p| self.en_ligne.page(p)),
             Rubrique::Machine => self.machine(page),
             _ => {}
         }
@@ -1071,6 +1084,7 @@ impl Fenetre for Reglages {
         match self.ici {
             Rubrique::Aide => self.aide.annonce(),
             Rubrique::Imprimantes if self.mot.is_empty() => self.impression.annonce().to_owned(),
+            Rubrique::Assistant if self.mot.is_empty() => self.en_ligne.annonce().to_owned(),
             Rubrique::Energie if self.mot.is_empty() => self.energie.annonce().to_owned(),
             Rubrique::Comptes if self.mot.is_empty() && !self.famille.annonce().is_empty() => {
                 self.famille.annonce().to_owned()
@@ -1103,6 +1117,9 @@ impl Fenetre for Reglages {
             (Quoi::Famille(quoi), geste) => {
                 let suite = self.famille.geste(quoi, &geste, self.comptes.personnes(), &self.voix);
                 return suite.vers(Quoi::Famille);
+            }
+            (Quoi::EnLigne(quoi), geste) => {
+                return self.en_ligne.geste(quoi, &geste, &self.voix).vers(Quoi::EnLigne);
             }
             (Quoi::Energie(quoi), geste) => {
                 return self.energie.geste(quoi, &geste, &self.voix).vers(Quoi::Energie);
@@ -1179,6 +1196,7 @@ impl Fenetre for Reglages {
             Message::Son(reponse) => return self.son.recevoir(reponse).vers(Quoi::Son),
             Message::Ecrans(reponse) => return self.ecrans.recevoir(reponse).vers(Quoi::Ecrans),
             Message::Famille(reponse) => return self.famille.recevoir(reponse).vers(Quoi::Famille),
+            Message::EnLigne(reponse) => return self.en_ligne.recevoir(reponse).vers(Quoi::EnLigne),
             Message::Energie(reponse) => return self.energie.recevoir(reponse).vers(Quoi::Energie),
             Message::Cles(reponse) => return self.cles.recevoir(reponse).vers(Quoi::Cles),
             Message::Comptes(reponse) => return self.comptes.recevoir(reponse).vers(Quoi::Comptes),

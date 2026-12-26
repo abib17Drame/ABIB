@@ -483,9 +483,6 @@ texte-a = Text size: { $taille }
 # State at the top of the page. $n: how many. 50.
 coupees = Apps cut from the internet: { $n }
 
-# State at the top of the page. 30.
-assistant-absent = Not installed
-
 # State at the top of the page. $n: how many. 40.
 modifies-n = Changed settings: { $n }
 
@@ -743,9 +740,6 @@ erreur-maj-reseau = The version server does not answer. Check the connection.
 
 # Other failure. 60.
 erreur-maj-inconnue = The update failed. The running version keeps going.
-
-# State of the Assistant. 200.
-assistant-dit = Everything works without it. If you install it one day, it runs on this computer, without network. It suggests, you confirm.
 
 # Line of the sheet. 24.
 fiche-modele = Model

@@ -483,9 +483,6 @@ texte-a = Taille du texte : { $taille }
 # État en tête de page. $n : combien. 50.
 coupees = Applications coupées d'internet : { $n }
 
-# État en tête de page. 30.
-assistant-absent = Pas installé
-
 # État en tête de page. $n : combien. 40.
 modifies-n = Réglages changés : { $n }
 
@@ -743,9 +740,6 @@ erreur-maj-reseau = Le serveur des versions ne répond pas. Vérifie la connexio
 
 # Autre échec. 60.
 erreur-maj-inconnue = La mise à jour a échoué. La version en service continue.
-
-# État de l'Assistant. 200.
-assistant-dit = Tout marche sans lui. S'il est installé un jour, il tournera sur cette machine, sans réseau, et proposera des actions que tu confirmes.
 
 # Ligne de la fiche. 24.
 fiche-modele = Modèle

@@ -22,6 +22,7 @@ mod copies;
 mod ecran;
 mod ecrans;
 mod energie;
+mod enligne;
 mod famille;
 mod flatpak;
 mod greetd;
@@ -37,6 +38,7 @@ mod ron;
 mod secours;
 mod services;
 mod son;
+mod trousseau;
 
 abib_textes::textes!("reglages");
 

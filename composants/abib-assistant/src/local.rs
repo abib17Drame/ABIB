@@ -42,6 +42,13 @@ fn montree(texte: &str) -> bool {
     entete.lines().any(|l| l.replace(' ', "") == "Type=Application") && !vrai("NoDisplay") && !vrai("Hidden")
 }
 
+/// Vrai sauf si la personne a éteint les propositions dans les Réglages (ASS-008, ASS-012).
+pub(crate) fn propositions() -> bool {
+    let choix = std::fs::read(abib_machine::configuration().join("abib/assistant.json")).unwrap_or_default();
+    let choix: serde_json::Value = serde_json::from_slice(&choix).unwrap_or_default();
+    choix.get("propositions").and_then(serde_json::Value::as_bool).unwrap_or(true)
+}
+
 /// Où la personne garde le modèle qu'elle a choisi.
 pub(crate) fn donnees() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME").map_or_else(|| maison().join(".local/share"), PathBuf::from)

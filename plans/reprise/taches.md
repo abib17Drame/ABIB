@@ -34,9 +34,9 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
   - Tout texte de `chercher` et `rappeler` doit être fait de mots présents dans la phrase de la personne, sinon rejet (ASS-003).
   - Une fiche JSON par modèle : origine, licence, taille, empreinte, mémoire, langues, échecs (ASS-011). Sous 8 Go, ne pas proposer.
   - Essai ASS-S2 : un faux moteur hostile qui tente réseau, fichiers et D-Bus.
-- [ ] **B4. Niveau 2, un service choisi.** Hors de `abib-assistant`, qui reste sans réseau. Une page dans la rubrique Assistant des Réglages : adresse, modèle, clé rangée dans le trousseau. Montrer le texte exact et le domaine avant l'envoi. Un document part dans une requête sans historique, et sa réponse n'est que du texte, marqué « généré ». Aucun chemin de cette réponse vers une demande (ASS-005).
-- [ ] **B5. Le retirer** (ASS-008) : modèles, historique, clé et propositions disparaissent, le diagnostic reste.
-- [ ] **B6. Les 300 cas d'épreuve** doivent être rédigés par des humains. Prépare le fichier et le programme qui note, pas les cas.
+- [x] **B4. Niveau 2, un service choisi.** Hors de `abib-assistant`, qui reste sans réseau. Une page dans la rubrique Assistant des Réglages : adresse, modèle, clé rangée dans le trousseau. Montrer le texte exact et le domaine avant l'envoi. Un document part dans une requête sans historique, et sa réponse n'est que du texte, marqué « généré ». Aucun chemin de cette réponse vers une demande (ASS-005).
+- [x] **B5. Le retirer** (ASS-008) : modèles, historique, clé et propositions disparaissent, le diagnostic reste.
+- [x] **B6. Les 300 cas d'épreuve** doivent être rédigés par des humains. Prépare le fichier et le programme qui note, pas les cas.
 
 ## C. Applications Windows (CMP, lot 5)
 

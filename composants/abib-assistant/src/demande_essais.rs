@@ -4,6 +4,9 @@ use chrono::{NaiveDate, TimeZone};
 
 use super::*;
 
+#[path = "note.rs"]
+mod note;
+
 pub(crate) fn avec<R>(faire: impl FnOnce(&Contexte<'_>) -> R) -> R {
     let app = |cle: &str, nom: &str| Application { cle: cle.into(), nom: nom.into() };
     let applications = [

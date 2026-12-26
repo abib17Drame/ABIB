@@ -340,6 +340,19 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 - **La phrase attend un geste.** `Approfondir` répond par un signal. La Recherche ne l'appelle pas : elle le fera quand un modèle aura passé l'épreuve.
 - **Limites dites** : le seuil de pression (20 % sur 10 s) est choisi, pas mesuré. Une faille du noyau traverse le bac.
 
+## ADR-041 : le service en ligne, dans les Réglages, montré avant chaque envoi
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+- **Hors de l'Assistant.** `abib-assistant` reste sans réseau. La page Assistant des Réglages appelle `curl`, déjà dans l'image, sans ouvrir de lien ni suivre de redirection.
+- **Toujours montrer** (ASS-006). La spec demande de montrer au premier envoi, puis dès qu'un document ou le presse-papiers est présent. ABIB ne sait pas si un texte a été collé. Il montre donc le texte exact et le domaine à chaque fois.
+- **Une requête seule.** Ni historique, ni consigne cachée : ce qui est montré est tout ce qui part.
+- **Le domaine ne trompe pas.** L'adresse n'accepte que des lettres sans accent, en `https`. Le clair n'est permis que vers cette machine.
+- **La clé vit dans le trousseau.** Changer de service l'efface. Elle ne paraît dans aucun fichier ni aucune liste de processus.
+- **La réponse est un texte** (ASS-005). Rien dans ce code ne connaît le type `Demande`.
+- **Retirer** (ASS-008) efface clé, adresse et modèle local, et éteint les propositions. Le diagnostic reste.
+- **Limites dites** : textes et PDF jusqu'à 20 000 signes. Un trousseau fermé demande de rouvrir la session.
+
 ## Gabarit
 
 ```text

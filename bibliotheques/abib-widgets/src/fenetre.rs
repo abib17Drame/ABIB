@@ -46,6 +46,10 @@ impl<M> Debug for Dire<M> {
 }
 
 impl<M> Dire<M> {
+    pub fn nouvelle(faire: impl Fn(M) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(faire))
+    }
+
     pub fn dire(&self, message: M) {
         (self.0)(message);
     }

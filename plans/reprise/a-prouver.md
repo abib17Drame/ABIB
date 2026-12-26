@@ -20,6 +20,8 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Applications | Retrait réel, paquet étranger, fermeture forcée | `applis.rs` |
 | Assistant | « Coupe Firefox » coupe vraiment le réseau, un rappel paraît après un redémarrage | `proposition.rs`, `rappels.rs` |
 | Moteur local | `bwrap` présent dans l'image, `Approfondir` avec un vrai moteur, seuil de pression mesuré | `moteur.rs` |
+| Service en ligne | Un vrai service en `https`, le choix d'un fichier par le portail, un PDF, la clé après un redémarrage | `enligne.rs`, `trousseau.rs` |
+| Épreuve de l'Assistant | 300 cas écrits par des personnes | `essais/assistant` |
 | Diagnostic | « Agir » puis « Défaire » sur la vraie machine | `abib-assistant` |
 | Secours | Les six actions | `epreuve_secours.py` |
 | Sauvegarde | Un stockage S3 | `sauvegarde` |
