@@ -6,17 +6,18 @@
 
 **Matériel et versions.** Machine virtuelle QEMU/KVM de GitHub, image ABIB signée et installée par `bootc`, COSMIC 1.12.0 non modifié, écran de 1366 × 768, sans carte graphique. La Barre dessine au processeur.
 
-**Méthode.** La session s'ouvre comme pour une personne. Les touches passent par le clavier de la machine virtuelle. Chaque ouverture attend de 120 à 300 ms, tape une lettre, puis demande à la Barre ce qu'elle a reçu. Le second écran est branché puis débranché par le noyau. Reproduire : workflow `bureau`. Chiffres de l'exécution 51899284899, commit `64ff1ff`.
+**Méthode.** La session s'ouvre comme pour une personne. Les touches passent par le clavier de la machine virtuelle. Chaque ouverture attend de 120 à 300 ms, tape une lettre, puis demande à la Barre ce qu'elle a reçu. Le second écran est branché puis débranché par le noyau. Reproduire : workflow `bureau`. Chiffres des exécutions 51899284899 (`64ff1ff`) et 51902650864 (`c1d3f6a`).
 
 ## Mesures
 
 | Mesure | Seuil | Résultat |
 |---|---|---|
-| Ouvertures où la lettre n'arrive pas | 0 sur 200 | **0 sur 200** |
+| Ouvertures où la lettre n'arrive pas | 0 sur 200 | **0 sur 200**, deux fois |
 | Pertes de focus | 0 | **0** |
-| De l'ordre reçu à la première image | moins de 150 ms | médiane 14 ms, 95 % sous 47 ms, pire 84 ms |
-| Branchements du second écran | 50, session gardée | **50, session gardée** |
+| De l'ordre reçu à la première image | moins de 150 ms | médiane 14 puis 11 ms, 95 % sous 47 puis 27 ms, pire 84 puis 48 ms |
+| Branchements du second écran | 50, session gardée | **50, session gardée**, deux fois |
 | Processeur au repos pendant 20 s | aucun réveil inutile | 0 centième de seconde |
+| Mémoire de l'unité après 200 ouvertures (BUR-009) | 60 Mio, budget du produit | **121 Mio, deux fois trop** : 47 en propre, 39 d'images partagées, le reste en fichiers lus |
 
 ## Verdict
 
@@ -26,10 +27,10 @@
 
 - Une surface qui demande le clavier après coup ne le reçoit pas quand aucune fenêtre n'est ouverte (`refresh_focus`, cosmic-comp 1.12.0). La première exécution l'a montré : la Recherche s'ouvrait sourde sur un bureau vide. La Barre ouvre donc une surface d'un pixel, née avec le clavier, et la ferme avec la Recherche. À signaler en amont.
 - L'assistant de premier démarrage de COSMIC s'ouvre par-dessus le bureau. `abib-accueil` devra le remplacer, pas s'y ajouter.
+- La Barre du produit ne pourra pas reprendre ce dessin tel quel : 121 Mio contre 60 permis. Les images partagées de la surface sont la première piste.
 
 ## Pas mesuré
 
 - Le temps entre la touche et l'ordre : le chiffre commence quand la Barre reçoit l'ordre. Une lettre tapée dans les toutes premières millisecondes va encore à la fenêtre d'avant.
 - Le retrait de l'écran qui porte la Barre : seul le second est débranché.
-- La mémoire de la Barre seule dans COSMIC. Le banc la comptait avec lui-même ; elle a maintenant son unité.
 - Carte graphique réelle, écran à haute densité, veille.
