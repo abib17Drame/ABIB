@@ -185,3 +185,15 @@ voir = Ouvrir mes documents
 
 # Bouton. 24.
 fini = Terminer
+
+# L'ancien disque a été débranché en route. 140.
+migration-refus-partie = L'ancien disque n'est plus là. Tout n'est pas copié. Rebranche-le et relance : ce qui est venu reste.
+
+# Titre quand des fichiers n'ont pas pu être lus. 40.
+fin-titre-incomplete = Tout n'est pas venu
+
+# Sous ce titre. $n : fichiers ou dossiers illisibles. 140.
+fin-illisibles = { $n ->
+    [one] Un fichier ou dossier ne se lit pas.
+   *[other] { $n } fichiers ou dossiers ne se lisent pas.
+ } N'efface pas encore l'ancien disque.

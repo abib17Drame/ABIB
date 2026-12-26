@@ -123,6 +123,7 @@ fn refus(e: &Refus) -> String {
             t.dire("migration-refus-difference", &[("nom", nom.into())])
         }
         Refus::Annule => dire("arretee"),
+        Refus::SourcePartie => dire("migration-refus-partie"),
         Refus::Ecriture(_) => dire("migration-refus-disque"),
     }
 }
@@ -311,7 +312,13 @@ impl Reprise {
             Vue::Fin => {
                 let b = &self.bilan;
                 let taille = t.taille(b.octets);
-                page.tete(&dire("fin-titre"), &t.dire("fin-sous", &[("n", b.copies.into())]));
+                let illisibles = b.laisses.iter().filter(|(r, _)| *r == Raison::Illisible).count();
+                let titre = if illisibles == 0 { "fin-titre" } else { "fin-titre-incomplete" };
+                page.tete(&dire(titre), &t.dire("fin-sous", &[("n", b.copies.into())]));
+                if illisibles > 0 {
+                    // Avant toute bonne nouvelle : sans elle, l'ancien disque pourrait être effacé trop tôt.
+                    page.erreur(&t.dire("fin-illisibles", &[("n", illisibles.into())]));
+                }
                 page.texte(
                     &t.dire("migration-fin", &[("fichiers", b.copies.into()), ("taille", taille.into())]),
                 );

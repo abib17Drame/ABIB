@@ -185,3 +185,15 @@ voir = Open my documents
 
 # Bouton. 24.
 fini = Finish
+
+# L'ancien disque a été débranché en route. 140.
+migration-refus-partie = The old disk is gone. Not everything was copied. Plug it back in and start again: what arrived stays.
+
+# Titre quand des fichiers n'ont pas pu être lus. 40.
+fin-titre-incomplete = Not everything came across
+
+# Sous ce titre. $n : fichiers ou dossiers illisibles. 140.
+fin-illisibles = { $n ->
+    [one] One file or folder cannot be read.
+   *[other] { $n } files or folders cannot be read.
+ } Do not erase the old disk yet.
