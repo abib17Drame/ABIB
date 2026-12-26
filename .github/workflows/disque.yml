@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Épreuve F4 virtuelle : cent coupures rejouées sur un Btrfs presque plein. Fichiers en boucle, rien d'autre.
+name: disque
+on:
+  workflow_dispatch:
+  push:
+    paths: [outils/epreuve_disque.py, .github/workflows/disque.yml]
+permissions:
+  contents: read
+concurrency:
+  group: disque-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  disque:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: {graine: [1, 2]}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Préparer la machine jetable
+        run: |
+          sudo touch /etc/abib-machine-jetable
+          sudo modprobe dm-log-writes || { sudo apt-get update -qq; sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"; }
+          sudo btrfs --version || sudo apt-get install -y -qq btrfs-progs
+          df -h / /dev/shm
+      - run: sudo python3 outils/epreuve_disque.py 100 "${{ matrix.graine }}"
