@@ -1,20 +1,47 @@
-#!/usr/bin/bash
+#!/usr/bin/python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# greenboot 0.16.7 note la version attendue avant que la mise à jour soit posée. Si le courant coupe entre les deux,
-# il croit que cette version a échoué et recule d'un cran depuis une version saine. Ici, une attente jamais posée
-# s'efface avant le contrôle. À retirer quand greenboot livrera « UnfinalizedUpdate » (déjà dans son dépôt).
-set -euo pipefail
+"""Efface l'annonce d'une mise à jour qui n'a jamais été posée (MAJ-S1).
 
-env=/boot/grub2/grubenv
-grub2-editenv "$env" list | grep -q '^greenboot_next_deployment_id=' || exit 0
-# Un vrai repli de GRUB laisse une autre version en tête : bootc le dit, et greenboot doit alors faire son travail.
-[[ $(bootc status --format=json) =~ \"rollbackQueued\":\ *false ]] || exit 0
-attendue=$(grub2-editenv "$env" list | sed -n 's/^greenboot_next_deployment_id=//p')
-# La version attendue est bien celle qui tourne : c'est son essai, rien à effacer.
-[[ $(bootc status --booted --format=json) != *"$attendue"* ]] || exit 0
+greenboot 0.16.7 note la version attendue avant qu'ostree la pose. Si le courant coupe entre les deux, il croit qu'elle
+a échoué et recule d'un cran depuis une version saine. À retirer quand une version de greenboot livrera
+« UnfinalizedUpdate », déjà dans son dépôt.
+"""
+import json
+import os
+import subprocess
 
-mount -o remount,rw /boot
-trap 'mount -o remount,bind,ro /boot' EXIT
-grub2-editenv "$env" unset greenboot_next_deployment_id fallback
-sync -f "$env"
-echo "Mise à jour $attendue jamais posée : l'attente est effacée."
+GRUBENV = "/boot/grub2/grubenv"
+CLE = "greenboot_next_deployment_id"
+
+
+def sortie(*commande):
+    return subprocess.run(commande, check=True, capture_output=True, text=True).stdout
+
+
+def perimee(attendue, etat):
+    """Vrai si la version en cours est saine, première au démarrage, et n'est pas celle qu'on attendait."""
+    statut = etat["status"]
+    # Un vrai repli de GRUB laisse une autre version en tête : bootc le dit, et greenboot doit alors faire son travail.
+    if statut["rollbackQueued"] is not False:
+        return False
+    # Seule l'image en cours compte. « cachedUpdate » porte l'empreinte de la version téléchargée, donc celle qu'on attend.
+    return statut["booted"]["image"]["imageDigest"] != attendue
+
+
+def main():
+    lignes = dict(ligne.split("=", 1) for ligne in sortie("grub2-editenv", GRUBENV, "list").splitlines() if "=" in ligne)
+    attendue = lignes.get(CLE)
+    if not attendue or not perimee(attendue, json.loads(sortie("bootc", "status", "--format=json"))):
+        return
+    subprocess.run(["mount", "-o", "remount,rw", "/boot"], check=True)
+    try:
+        subprocess.run(["grub2-editenv", GRUBENV, "unset", CLE, "fallback"], check=True)
+        os.sync()
+    finally:
+        # « bind » : sans lui, tout le volume qui porte /boot passerait en lecture seule.
+        subprocess.run(["mount", "-o", "remount,bind,ro", "/boot"], check=True)
+    print(f"Mise à jour {attendue} jamais posée : l'attente est effacée.")
+
+
+if __name__ == "__main__":
+    main()

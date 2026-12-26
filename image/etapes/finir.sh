@@ -11,6 +11,9 @@ systemctl mask bootc-fetch-apply-updates.timer
 # systemd croit /boot libre et le démonte après 120 s sans usage : la mise à jour ne peut plus s'y poser à l'arrêt.
 # ostree monte déjà /boot par boot.mount. Le générateur de systemd écrit après /usr, ce lien l'emporte.
 ln -s /dev/null /usr/lib/systemd/system/boot.automount
+# MAJ-003 : greenboot compte à partir du premier échec, 2 donne donc trois démarrages. Et une machine sans réseau est saine (C2).
+sed -i 's/^GREENBOOT_MAX_BOOT_ATTEMPTS=.*/GREENBOOT_MAX_BOOT_ATTEMPTS=2/; s/^DISABLED_HEALTHCHECKS=.*/DISABLED_HEALTHCHECKS=("01_repository_dns_check.sh" "01_update_platforms_check.sh")/' /etc/greenboot/greenboot.conf
+grep -cE '^(GREENBOOT_MAX_BOOT_ATTEMPTS=2|DISABLED_HEALTHCHECKS=\("01.*)$' /etc/greenboot/greenboot.conf | grep -qx 2
 
 # IMG-009 : tous les claviers dans l'initramfs, qui est générique.
 noyau=$(ls /usr/lib/modules)

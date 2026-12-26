@@ -105,8 +105,13 @@ def attente_perimee(m):
     """Courant coupé après l'annonce de la version suivante, avant sa pose. La version saine doit rester."""
     avant = marque(m)
     m.executer("systemctl is-system-running --wait", 240)
+    code, sortie = m.executer("bootc upgrade 2>&1 | tail -3; exit ${PIPESTATUS[0]}", 900)
+    if code:
+        raise Echec(f"mise à jour non préparée : {sortie}")
+    prete = json.loads(m.executer("bootc status --format=json")[1])["status"]["staged"]["image"]["imageDigest"]
+    # Ce que greenboot écrit à l'arrêt, juste avant qu'ostree pose la version. La coupure tombe entre les deux.
     code, sortie = m.executer("mount -o remount,rw /boot && grub2-editenv /boot/grub2/grubenv set fallback=1 "
-                              f"greenboot_next_deployment_id=sha256:{'0' * 64} && sync -f /boot && mount -o remount,bind,ro /boot")
+                              f"greenboot_next_deployment_id={prete} && sync -f /boot && mount -o remount,bind,ro /boot")
     if code:
         raise Echec(f"annonce impossible : {sortie}")
     m.couper()
@@ -117,6 +122,8 @@ def attente_perimee(m):
     redemarrer(m)
     if marque(m) != avant:
         raise Echec(f"une version saine a été quittée : {avant} vers {marque(m)} ; {dit}")
+    if "jamais posée" not in dit:
+        raise Echec(f"le cas n'a pas été provoqué, l'essai ne prouve rien : {dit}")
     etape("mise à jour annoncée jamais posée", f"{avant} gardée ; {dit}")
 
 
@@ -175,9 +182,8 @@ def casser(m):
             break
     essais = int(m.executer("journalctl --list-boots -q | wc -l")[1]) - compte - 1
     etape("retour après version cassée", {"versions vues": vues, "démarrages de E": essais})
-    # Sans démarrage de E, revenir à C ne prouverait rien.
-    if vues[-1:] != ["C"] or essais < 1:
-        raise Echec("la version cassée n'a pas été essayée puis abandonnée")
+    if vues[-1:] != ["C"] or essais != 3:
+        raise Echec("la version cassée devait démarrer trois fois, puis laisser la place (MAJ-003)")
     absent = m.executer("getent passwd renvoye")[0] != 0
     garde = bool(attendu) and m.executer("grep '^root:' /etc/shadow")[1] == attendu
     etape("retour automatique, comptes", {"changés sous E": bool(attendu), "compte supprimé absent": absent, "nouveau mot de passe gardé": garde})
@@ -229,6 +235,11 @@ def coupures(m, version, nombre, graine):
         print(f"coupure {i} à {attente:.1f} s : {'ancienne' if trouvee == courante else 'nouvelle'} ({trouvee})", flush=True)
         gardees += trouvee == courante
         courante = trouvee
+    # Un recul abusif ne se voit qu'au démarrage suivant : la dernière coupure a droit au sien.
+    sain(m)
+    redemarrer(m)
+    if marque(m) != courante:
+        fautes.append({"coupure": "après la dernière", "avant": courante, "version": marque(m)})
     etape("coupures", {"nombre": nombre, "fenêtre s": round(duree), "réveils sur l'ancienne": gardees,
                        "réveils sur la nouvelle": nombre - gardees, "fautes": fautes})
     if fautes:
@@ -303,6 +314,8 @@ def main(version, mode="", nombre="20", graine="1"):
         mettre_a_jour(m, "C")
         next(comptes, None)
         mettre_a_jour(m, "C")
+        preparer(version, "F")
+        publier("F")
         attente_perimee(m)
         preparer(version, "D")
         publier("D", None)

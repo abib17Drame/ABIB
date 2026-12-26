@@ -4,7 +4,7 @@ name: coupures
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/coupures.yml, outils/epreuve_image.py, outils/machine.py, outils/registre.py, "essais/machine/**"]
+    paths: [.github/workflows/coupures.yml, outils/epreuve_image.py, outils/machine.py, outils/registre.py, "essais/machine/**", "image/racine/usr/libexec/**", "image/racine/usr/lib/greenboot/**", "image/racine/usr/lib/systemd/**", image/etapes/finir.sh]
 permissions:
   contents: read
 concurrency:

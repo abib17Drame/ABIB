@@ -5,7 +5,7 @@ import os
 import subprocess
 
 from image import RACINE
-from machine import exiger_jetable
+from machine import Echec, exiger_jetable
 
 ESSAI = RACINE / "sortie" / "essai"
 DEPOT = "10.0.2.2:5000/abib"
@@ -83,6 +83,8 @@ def installer(image, disque):
                "bootc", "install", "to-filesystem", "--generic-image", "--source-imgref", f"docker://{DEPOT}:stable",
                "--target-imgref", f"{DEPOT}:stable", "--enforce-container-sigpolicy", "--karg", "console=ttyS0", "/target")
     finally:
-        subprocess.run(["umount", "-R", str(cible)], check=False)
+        demonte = subprocess.run(["umount", "-R", str(cible)], check=False).returncode == 0
         lancer("losetup", "--detach", boucle)
+    if not demonte:
+        raise Echec("le disque installé reste monté : QEMU ne doit pas l'ouvrir")
     return disque
