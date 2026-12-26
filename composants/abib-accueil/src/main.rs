@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Les deux gestes d'administration d'avant le premier compte. Une demande par connexion, puis s'arrête.
+//! Les gestes d'administration qu'aucun compte ne peut faire : avant le premier, ou quand plus rien ne démarre.
 //!
 //!     abib-accueil              crée le premier compte (ACC-007, CPT-002)
 //!     abib-accueil installer    installe ABIB, sur la clé seulement (INS)
+//!     abib-accueil secours      répare, depuis la clé ou le menu de démarrage (SEC)
 //!
 //! systemd ouvre la prise et la réserve à l'écran d'accueil. Dès qu'une personne a son compte, toute demande est
 //! refusée.
 mod domaine;
 mod installation;
 mod kickstart;
+mod secours;
 
 use std::fs::{File, Permissions, read_to_string, remove_file, set_permissions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use domaine::{Demande, Refus, comptes, identifiant, personne};
+use domaine::{Demande, Refus, comptes, identifiant, numero_libre, personne};
 
 /// Présent : ce compte n'est pas fini. Il part au prochain essai.
 const EN_COURS: &str = "/var/lib/abib/accueil-en-cours";
@@ -75,6 +77,12 @@ fn defaire() -> Issue<()> {
     effacer_marque().map_err(rate("marque"))
 }
 
+/// Les dossiers personnels déjà là, avec leur propriétaire. Un système réinstallé en a, sans compte encore (SEC-004).
+fn proprietaires() -> Vec<(String, u32)> {
+    let dossiers = std::fs::read_dir("/var/home").into_iter().flatten().flatten();
+    dossiers.filter_map(|d| Some((d.file_name().into_string().ok()?, d.metadata().ok()?.uid()))).collect()
+}
+
 fn creer(demande: &Demande) -> Issue<String> {
     demande.verifier().map_err(Refus::cle)?;
     defaire()?;
@@ -90,8 +98,20 @@ fn creer(demande: &Demande) -> Issue<String> {
 
     abib_etat::ecrire(Path::new(EN_COURS), nom.as_bytes()).map_err(rate("marque"))?;
     let affiche = demande.affiche();
-    let compte =
-        ["--create-home", "--groups", "wheel", "--shell", "/usr/bin/bash", "--comment", &affiche, "--", &nom];
+    let numero = numero_libre(&nom, &proprietaires()).to_string();
+    let compte = [
+        "--create-home",
+        "--uid",
+        &numero,
+        "--groups",
+        "wheel",
+        "--shell",
+        "/usr/bin/bash",
+        "--comment",
+        &affiche,
+        "--",
+        &nom,
+    ];
     lancer(Command::new("/usr/sbin/useradd"), &compte, "").map_err(rate("useradd"))?;
     lancer(Command::new("/usr/sbin/chpasswd"), &[], &format!("{nom}:{}\n", demande.passe))
         .map_err(rate("chpasswd"))?;
@@ -114,8 +134,10 @@ fn creer(demande: &Demande) -> Issue<String> {
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("installer") {
-        return installation::repondre();
+    match std::env::args().nth(1).as_deref() {
+        Some("installer") => return installation::repondre(),
+        Some("secours") => return secours::repondre(),
+        _ => {}
     }
     let mut ligne = String::new();
     let lue = BufReader::new(std::io::stdin().take(8192)).read_line(&mut ligne);

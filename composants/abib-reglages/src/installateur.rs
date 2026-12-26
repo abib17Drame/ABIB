@@ -38,6 +38,7 @@ pub(crate) enum Quoi {
     Clavier,
     Essayer,
     Installer,
+    Secours,
     Disque(usize),
     Mode(Mode),
     Phrase,
@@ -391,6 +392,7 @@ impl Fenetre for Installateur {
                 page.titre(&self.t("quoi-titre"));
                 page.option(&self.t("essayer"), &self.t("essayer-detail"), false, Quoi::Essayer);
                 page.option(&self.t("installer"), &self.t("installer-detail"), false, Quoi::Installer);
+                page.option(&self.t("secours"), &self.t("secours-detail"), false, Quoi::Secours);
                 page.boutons([(self.t("retour"), Bouton::Lien, Quoi::Retour)]);
             }
             Etape::Disque => {
@@ -533,6 +535,14 @@ impl Installateur {
             }
             // La session d'essai s'ouvre quand l'installateur se ferme.
             Quoi::Essayer => return Suite::Fermer,
+            // L'ouvreur de la clé lit cette marque et montre le Secours à notre place.
+            Quoi::Secours => {
+                let marque = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
+                if marque.is_some_and(|m| std::fs::write(m.join("abib-secours"), self.langue).is_ok()) {
+                    return Suite::Fermer;
+                }
+                return self.refuser("rate");
+            }
             Quoi::Installer => return self.aller(Etape::Disque),
             Quoi::Disque(i) => {
                 if let Some(disque) = self.disques.as_ref().and_then(|d| d.get(i)).cloned() {

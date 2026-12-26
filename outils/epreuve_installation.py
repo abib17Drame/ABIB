@@ -145,6 +145,9 @@ def main(version):
         phrase, _ = installer(m)
         m.couper()
         premier_demarrage(m, phrase)
+        # Pour l'épreuve du Secours, qui part de ce disque. Il ne quitte pas la machine jetable.
+        (ICI / "phrase").write_text(phrase, encoding="utf-8")
+        m.executer("sync")
     finally:
         m.couper()
 

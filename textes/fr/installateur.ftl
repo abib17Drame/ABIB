@@ -84,6 +84,12 @@ installer = Installer ABIB
 # Détail. 90.
 installer-detail = Tu choisis le disque. Rien ne change avant ton accord.
 
+# Un choix. 40.
+secours = Réparer ou récupérer
+
+# Détail. 90.
+secours-detail = ABIB ne démarre plus, ou tu veux tes documents.
+
 # Titre. 30.
 disque-titre = Sur quel disque ?
 

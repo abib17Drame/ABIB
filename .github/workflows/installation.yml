@@ -15,7 +15,7 @@ concurrency:
 jobs:
   installation:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       VERSION: 2026.12.1
     steps:
@@ -45,10 +45,11 @@ jobs:
           python3 outils/composants.py
       - run: sudo python3 outils/image.py construire "$VERSION"
       - run: sudo python3 outils/epreuve_installation.py "$VERSION"
+      - run: sudo python3 outils/epreuve_secours.py
       - name: Montrer
         if: always()
         run: |
-          sudo chmod -R a+rX sortie/installation || true
-          cat sortie/installation/mesures.json || true
+          sudo chmod -R a+rX sortie/installation sortie/secours || true
+          cat sortie/installation/mesures.json sortie/secours/mesures.json || true
           tail -c 6000 sortie/installation/vm/console.txt || true
-          for f in sortie/installation/ecran-*.png; do echo "PHOTO $f"; base64 -w 4000 "$f"; done || true
+          for f in sortie/installation/ecran-*.png sortie/secours/ecran-*.png; do echo "PHOTO $f"; base64 -w 4000 "$f"; done || true

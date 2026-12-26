@@ -1,0 +1,90 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Écrit l'entrée « Secours » du menu, à partir de la version en cours, qui vient de démarrer avec succès (SEC-006).
+
+Le Secours est cette même version, ouverte sans rien écrire : disques en lecture seule, journal non rejoué, mémoire vive
+pour tout le reste. ostree refait ses propres entrées à chaque mise à jour, mais jamais « custom.cfg ».
+"""
+import os
+import subprocess
+from pathlib import Path
+
+MARQUE = "### ABIB SECOURS"
+LIEN = "ostree/abib-secours"
+RETIRES = ("ostree=", "rootflags=", "abib.", "systemd.unit=")
+AJOUTS = (f"ostree=/{LIEN} ro rootflags=subvol=racine,ro,rescue=nologreplay rd.luks.options=read-only abib.secours fstab=no "
+          "systemd.gpt_auto=0 systemd.mount-extra=tmpfs:/var:tmpfs:mode=0755 enforcing=0")
+
+
+def champs(texte):
+    lus = {}
+    for ligne in texte.splitlines():
+        nom, _, valeur = ligne.strip().partition(" ")
+        lus[nom] = valeur.strip()
+    return lus
+
+
+def en_cours(entrees, cmdline):
+    """L'entrée dont le système en marche porte l'option « ostree= »."""
+    ici = next(m for m in cmdline.split() if m.startswith("ostree="))
+    return next(e for e in entrees if ici in e.get("options", "").split())
+
+
+def bloc(entree, uuid):
+    options = [o for o in entree["options"].split() if o not in ("rw", "ro") and not o.startswith(RETIRES)]
+    return f"""{MARQUE}
+if [ "${{abib_precedente}}" = "1" ]; then
+  set default=1
+  unset abib_precedente
+  save_env abib_precedente
+fi
+if [ "${{timeout}}" = "1" ]; then
+  set timeout=2
+fi
+menuentry "Secours ABIB / ABIB Rescue" --id abib-secours --hotkey=s {{
+  search --no-floppy --fs-uuid --set=root {uuid}
+  linux {entree["linux"]} {" ".join(options)} {AJOUTS}
+  initrd {entree["initrd"]}
+}}
+{MARQUE} FIN
+"""
+
+
+def remplacer(ancien, neuf):
+    """Garde ce que la personne a pu écrire autour de notre bloc."""
+    avant, trouve, reste = ancien.partition(MARQUE + "\n")
+    return avant + neuf + (reste.partition(MARQUE + " FIN\n")[2] if trouve else "")
+
+
+def ecrire(chemin, texte):
+    neuf = chemin.with_suffix(".neuf")
+    with open(neuf, "w", encoding="utf-8") as f:
+        f.write(texte)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(neuf, chemin)
+
+
+def main():
+    lire = lambda *a: subprocess.run(a, check=True, capture_output=True, text=True).stdout.strip()
+    entrees = [champs(p.read_text()) for p in sorted(Path("/boot/loader/entries").glob("*.conf"))]
+    entree = en_cours(entrees, Path("/proc/cmdline").read_text())
+    ici = next(o for o in entree["options"].split() if o.startswith("ostree=")).removeprefix("ostree=")
+    systeme = os.path.realpath("/sysroot" + ici)
+    for point in ("/boot", "/sysroot"):
+        subprocess.run(["mount", "-o", "remount,rw", point], check=True)
+    # Un lien à nous : ceux d'ostree changent de nom à chaque mise à jour, et le Secours sert justement après elles.
+    lien, neuf = Path("/sysroot", LIEN), Path("/sysroot", LIEN + ".neuf")
+    neuf.unlink(missing_ok=True)
+    neuf.symlink_to(os.path.relpath(systeme, lien.parent))
+    os.rename(neuf, lien)
+    perso = Path("/boot/grub2/custom.cfg")
+    ancien = perso.read_text() if perso.exists() else ""
+    texte = remplacer(ancien, bloc(entree, lire("findmnt", "-no", "UUID", "/boot")))
+    if texte != ancien:
+        ecrire(perso, texte)
+    os.sync()
+
+
+if __name__ == "__main__":
+    main()

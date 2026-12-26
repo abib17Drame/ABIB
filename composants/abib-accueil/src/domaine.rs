@@ -114,6 +114,19 @@ pub(crate) const fn personne(numero: u32) -> bool {
     numero >= 1000 && numero < 60_000
 }
 
+/// Le numéro du compte à créer. Son dossier est déjà là : il reprend le sien. Sinon, un numéro que personne n'a sur
+/// ses fichiers : deux comptes recréés dans l'autre ordre ne s'échangent pas leurs documents (SEC-S4).
+pub(crate) fn numero_libre(nom: &str, dossiers: &[(String, u32)]) -> u32 {
+    let ici = dossiers.iter().find(|(n, uid)| n == nom && personne(*uid));
+    ici.map_or_else(
+        || {
+            let pris = dossiers.iter().map(|(_, uid)| *uid).filter(|n| personne(*n)).max();
+            pris.map_or(1000, |n| n.saturating_add(1))
+        },
+        |(_, uid)| *uid,
+    )
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -165,5 +178,14 @@ mod essais {
             lus.iter().filter(|(_, n)| personne(*n)).map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
             ["awa"]
         );
+    }
+
+    #[test]
+    fn sec_s4_chacun_retrouve_son_numero() {
+        let dossiers = [("awa".to_owned(), 1000), ("moussa".to_owned(), 1001), ("lost".to_owned(), 0)];
+        assert_eq!(numero_libre("moussa", &dossiers), 1001);
+        assert_eq!(numero_libre("awa", &dossiers), 1000);
+        assert_eq!(numero_libre("fatou", &dossiers), 1002);
+        assert_eq!(numero_libre("fatou", &[]), 1000);
     }
 }

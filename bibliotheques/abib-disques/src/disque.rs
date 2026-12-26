@@ -9,41 +9,41 @@ const SECTEUR: u64 = 512;
 const MIO: u64 = 1 << 20;
 /// Partition réservée de Microsoft : présente dès que Windows a préparé le disque.
 const RESERVE_MICROSOFT: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
-const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+pub(crate) const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 
 /// Les colonnes à demander à `lsblk -J -b -o`.
 pub(crate) const COLONNES: &str =
     "NAME,TYPE,SIZE,START,MODEL,SERIAL,TRAN,RM,RO,HOTPLUG,FSTYPE,LABEL,PARTTYPE,MOUNTPOINTS,PTTYPE";
 
 #[derive(Deserialize)]
-struct Liste {
-    blockdevices: Vec<Brut>,
+pub(crate) struct Liste {
+    pub(crate) blockdevices: Vec<Brut>,
 }
 
 #[derive(Deserialize)]
-struct Brut {
-    name: String,
+pub(crate) struct Brut {
+    pub(crate) name: String,
     #[serde(rename = "type")]
-    genre: String,
-    size: u64,
-    start: Option<u64>,
-    model: Option<String>,
-    serial: Option<String>,
-    tran: Option<String>,
+    pub(crate) genre: String,
+    pub(crate) size: u64,
+    pub(crate) start: Option<u64>,
+    pub(crate) model: Option<String>,
+    pub(crate) serial: Option<String>,
+    pub(crate) tran: Option<String>,
     #[serde(default)]
-    rm: bool,
+    pub(crate) rm: bool,
     #[serde(default)]
-    ro: bool,
+    pub(crate) ro: bool,
     #[serde(default)]
-    hotplug: bool,
-    fstype: Option<String>,
-    label: Option<String>,
-    parttype: Option<String>,
+    pub(crate) hotplug: bool,
+    pub(crate) fstype: Option<String>,
+    pub(crate) label: Option<String>,
+    pub(crate) parttype: Option<String>,
     #[serde(default)]
-    mountpoints: Vec<Option<String>>,
-    pttype: Option<String>,
+    pub(crate) mountpoints: Vec<Option<String>>,
+    pub(crate) pttype: Option<String>,
     #[serde(default)]
-    children: Vec<Self>,
+    pub(crate) children: Vec<Self>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -99,7 +99,7 @@ impl Disque {
     }
 }
 
-fn tous<'a>(brut: &'a Brut, sortie: &mut Vec<&'a Brut>) {
+pub(crate) fn tous<'a>(brut: &'a Brut, sortie: &mut Vec<&'a Brut>) {
     sortie.push(brut);
     for enfant in &brut.children {
         tous(enfant, sortie);
@@ -121,6 +121,22 @@ fn contenu(brut: &Brut) -> Option<Contenu> {
         "vfat" if brut.parttype.as_deref() == Some(ESP) => None,
         _ => Some(Contenu::Fichiers),
     }
+}
+
+pub(crate) fn espaces(texte: Option<&str>) -> String {
+    texte.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub(crate) fn est_externe(brut: &Brut) -> bool {
+    brut.rm || brut.hotplug || matches!(brut.tran.as_deref(), Some("usb" | "mmc" | "ieee1394"))
+}
+
+/// ABIB démarre dessus en ce moment.
+pub(crate) fn est_support(brut: &Brut) -> bool {
+    let mut noeuds = Vec::new();
+    tous(brut, &mut noeuds);
+    let ici = |m: &String| m.starts_with("/run/initramfs") || m == "/";
+    noeuds.iter().any(|n| n.mountpoints.iter().flatten().any(ici))
 }
 
 /// Le plus grand trou, en laissant un mébioctet à chaque bout pour la table et l'alignement.
@@ -148,21 +164,15 @@ fn disque(brut: &Brut) -> Disque {
         .filter(|p| p.genre == "part")
         .filter_map(|p| Some((p.start?.saturating_mul(SECTEUR), p.size)))
         .collect();
-    let propre = |t: &Option<String>| {
-        t.as_deref().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ")
-    };
-    let externe = brut.rm || brut.hotplug || matches!(brut.tran.as_deref(), Some("usb" | "mmc" | "ieee1394"));
     // Un système de fichiers posé sans table occupe tout le disque.
     let occupe = if brut.fstype.is_some() { brut.size } else { parts.iter().map(|(_, l)| l).sum() };
     Disque {
         noyau: brut.name.clone(),
-        modele: propre(&brut.model),
-        serie: propre(&brut.serial),
+        modele: espaces(brut.model.as_deref()),
+        serie: espaces(brut.serial.as_deref()),
         taille: brut.size,
-        externe,
-        support: noeuds
-            .iter()
-            .any(|n| n.mountpoints.iter().flatten().any(|m| m.starts_with("/run/initramfs") || m == "/")),
+        externe: est_externe(brut),
+        support: est_support(brut),
         contenus,
         occupe,
         libre: if brut.fstype.is_some() { 0 } else { trou(brut.size, &parts) },
@@ -180,7 +190,7 @@ pub(crate) fn analyser(json: &str) -> Result<Vec<Disque>, serde_json::Error> {
     Ok(disques)
 }
 
-pub fn lire() -> std::io::Result<Vec<Disque>> {
+pub(crate) fn lsblk() -> std::io::Result<String> {
     let sortie = std::process::Command::new("/usr/bin/lsblk")
         .args(["-J", "-b", "-o", COLONNES])
         .env_clear()
@@ -189,7 +199,11 @@ pub fn lire() -> std::io::Result<Vec<Disque>> {
     if !sortie.status.success() {
         return Err(std::io::Error::other(String::from_utf8_lossy(&sortie.stderr).into_owned()));
     }
-    analyser(&String::from_utf8_lossy(&sortie.stdout)).map_err(std::io::Error::other)
+    Ok(String::from_utf8_lossy(&sortie.stdout).into_owned())
+}
+
+pub fn lire() -> std::io::Result<Vec<Disque>> {
+    analyser(&lsblk()?).map_err(std::io::Error::other)
 }
 
 #[cfg(test)]

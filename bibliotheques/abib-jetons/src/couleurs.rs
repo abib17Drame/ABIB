@@ -89,6 +89,9 @@ impl Palette {
             champ: self.barre_forme,
             encre: self.barre_texte,
             encre_2: self.barre_texte,
+            // La laque est sombre de jour comme de nuit : les rôles de la nuit s'y lisent.
+            irreversible: NUIT.irreversible,
+            sort: NUIT.sort,
             ..*self
         }
     }

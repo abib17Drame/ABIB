@@ -69,11 +69,6 @@ impl Refus {
     }
 }
 
-fn pareil(a: &str, b: &str) -> bool {
-    let plier = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-    plier(a) == plier(b)
-}
-
 impl Disque {
     /// Peut-on y installer ABIB, de cette façon ?
     pub fn convient(&self, mode: Mode) -> Result<(), Refus> {
@@ -92,6 +87,12 @@ impl Disque {
 }
 
 impl Choix {
+    /// Le nom recopié : ni les majuscules ni les espaces en trop ne comptent.
+    pub fn nom_pareil(a: &str, b: &str) -> bool {
+        let plier = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        plier(a) == plier(b)
+    }
+
     /// Majuscules, espaces et traits ne comptent pas : c'est une note prise à la main.
     pub fn cle_pareille(a: &str, b: &str) -> bool {
         let plier =
@@ -107,7 +108,7 @@ impl Choix {
         self.disque.convient(self.mode)?;
         if self.mode == Mode::Entier
             && !self.disque.vide()
-            && !pareil(&self.recopie, self.disque.nom_a_recopier())
+            && !Self::nom_pareil(&self.recopie, self.disque.nom_a_recopier())
         {
             return Err(Refus::Recopie);
         }

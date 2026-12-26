@@ -4,12 +4,14 @@
 # --- Démarrage, disque, retour arrière
 btrfs-progs
 cryptsetup
+efibootmgr
 greenboot
 greenboot-default-health-checks
 plymouth
 plymouth-plugin-two-step
 plymouth-system-theme
 tpm2-tss
+smartmontools
 zram-generator
 
 # --- Matériel

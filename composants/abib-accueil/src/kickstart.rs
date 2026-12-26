@@ -13,7 +13,6 @@ fn citer(texte: &str) -> String {
 }
 
 fn place(choix: &Choix) -> Option<Vec<String>> {
-    let sur = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric());
     let disque = Some(choix.disque.noyau.as_str()).filter(|n| sur(n))?;
     // Les autres disques n'existent pas pour Anaconda : il ne peut ni les lire ni les effacer.
     let mut lignes = vec![format!("ignoredisk --only-use={disque}")];
@@ -47,28 +46,80 @@ fn place(choix: &Choix) -> Option<Vec<String>> {
     Some(lignes)
 }
 
-/// `None` si un nom du noyau n'en est pas un.
-pub(crate) fn kickstart(choix: &Choix) -> Option<String> {
-    let (disposition, variante) = choix.clavier.split_once('-').unwrap_or((&choix.clavier, ""));
+/// Un nom de disque ou de partition, et rien d'autre : il entre dans un ordre.
+fn sur(noyau: &str) -> bool {
+    !noyau.is_empty() && noyau.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// Ce qui ne dépend pas du disque.
+fn commun(langue: &str, clavier: &str) -> Vec<String> {
+    let (disposition, variante) = clavier.split_once('-').unwrap_or((clavier, ""));
     let graphique =
         if variante.is_empty() { disposition.to_owned() } else { format!("{disposition} ({variante})") };
-    let mut lignes = vec![
+    vec![
         "# Écrit par ABIB dans la mémoire vive, effacé après l'installation : la phrase du disque y est."
             .into(),
         "cmdline".into(),
-        format!("lang {}", choix.langue),
-        format!("keyboard --vckeymap={} --xlayouts={}", choix.clavier, citer(&graphique)),
+        format!("lang {langue}"),
+        format!("keyboard --vckeymap={clavier} --xlayouts={}", citer(&graphique)),
         "timezone Etc/UTC --utc".into(),
         "network --hostname=abib".into(),
         // Le premier compte se crée au premier démarrage. Personne n'entre en root.
         "rootpw --lock".into(),
         "firstboot --disable".into(),
         // CHI-005 : la phrase se tape avec le clavier choisi.
-        format!("bootloader --append=\"rd.vconsole.keymap={} quiet splash\"", choix.clavier),
+        format!("bootloader --append=\"rd.vconsole.keymap={clavier} quiet splash\""),
         format!(
             "ostreecontainer --stateroot=default --transport=oci --url={SOURCE} --no-signature-verification"
         ),
-    ];
+    ]
+}
+
+/// D'où viendront les versions suivantes, avec leur signature exigée.
+fn suite() -> String {
+    format!(
+        "%post --erroronfail\n\
+         set -eu\n\
+         bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy {DEPOT}\n\
+         %end\n"
+    )
+}
+
+/// Un système neuf dans le volume déjà ouvert. `home` et la partition EFI sont gardés tels quels (SEC-004).
+pub(crate) fn reinstaller(
+    disque: &str,
+    esp: &str,
+    boot: &str,
+    langue: &str,
+    clavier: &str,
+) -> Option<String> {
+    let simple = |t: &str| {
+        !t.is_empty() && !t.starts_with('-') && t.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+    };
+    if ![disque, esp, boot].iter().all(|n| sur(n))
+        || !simple(clavier)
+        || !matches!(langue, "fr_FR.UTF-8" | "en_US.UTF-8")
+    {
+        return None;
+    }
+    let mut lignes = commun(langue, clavier);
+    lignes.extend([
+        format!("ignoredisk --only-use={disque}"),
+        "clearpart --none".into(),
+        format!("part /boot/efi --fstype=efi --noformat --onpart={esp}"),
+        format!("part /boot --fstype=ext4 --label=boot --onpart={boot}"),
+        "btrfs none --label=abib --useexisting LABEL=abib".into(),
+        "btrfs / --subvol --name=racine LABEL=abib".into(),
+        "btrfs /var --subvol --name=var LABEL=abib".into(),
+        "btrfs /var/home --subvol --name=home --useexisting LABEL=abib".into(),
+        suite(),
+    ]);
+    Some(lignes.join("\n"))
+}
+
+/// `None` si un nom du noyau n'en est pas un.
+pub(crate) fn kickstart(choix: &Choix) -> Option<String> {
+    let mut lignes = commun(&choix.langue, &choix.clavier);
     lignes.extend(place(choix)?);
     // La clé arrive par un fichier en mémoire, jamais par la ligne de commande : `ps` la montrerait.
     lignes.push(format!(
@@ -85,12 +136,7 @@ pub(crate) fn kickstart(choix: &Choix) -> Option<String> {
          %end",
         choix.disque.noyau
     ));
-    lignes.push(format!(
-        "%post --erroronfail\n\
-         set -eu\n\
-         bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy {DEPOT}\n\
-         %end\n"
-    ));
+    lignes.push(suite());
     Some(lignes.join("\n"))
 }
 
@@ -156,10 +202,23 @@ mod essais {
 
     /// Lu par le vrai analyseur de Fedora dans `outils/essais/test_kickstart.py`.
     #[test]
+    fn sec_004_reinstaller_ne_formate_que_les_versions() {
+        let texte = reinstaller("vda", "vda1", "vda2", "fr_FR.UTF-8", "fr").unwrap();
+        for interdit in ["zerombr", "--initlabel", "clearpart --all", "--drives", "--grow", "--encrypted"] {
+            assert!(!texte.contains(interdit), "{interdit}");
+        }
+        assert!(texte.contains("--noformat --onpart=vda1"));
+        assert_eq!(reinstaller("vda", "vda1;x", "vda2", "fr_FR.UTF-8", "fr"), None);
+        assert_eq!(reinstaller("vda", "vda1", "vda2", "fr_FR.UTF-8", "fr quiet"), None);
+    }
+
+    #[test]
     fn l_exemple_verifie_par_pykickstart_est_a_jour() {
-        for (mode, nom) in [(Mode::Entier, "entier"), (Mode::ACote, "a-cote")] {
+        let garder = reinstaller("nvme0n1", "nvme0n1p1", "nvme0n1p2", "fr_FR.UTF-8", "fr").unwrap();
+        let entier = kickstart(&choix(Mode::Entier)).unwrap();
+        let a_cote = kickstart(&choix(Mode::ACote)).unwrap();
+        for (texte, nom) in [(entier, "entier"), (a_cote, "a-cote"), (garder, "garder")] {
             let chemin = format!("{}/essais/{nom}.ks", env!("CARGO_MANIFEST_DIR"));
-            let texte = kickstart(&choix(mode)).unwrap();
             if std::env::var_os("ABIB_ECRIRE").is_some() {
                 std::fs::write(&chemin, &texte).unwrap();
             }

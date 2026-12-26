@@ -24,11 +24,13 @@ def exiger_jetable():
 
 
 class Machine:
-    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None):
+    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None, usb=None):
         exiger_jetable()
         self.disque, self.dossier, self.memoire, self.ecrans = Path(disque), Path(dossier), memoire, ecrans
         # Une clé USB à brancher au démarrage. La remettre à None la retire.
         self.cle = cle
+        # Un disque externe où l'on peut écrire.
+        self.usb = usb
         self.dossier.mkdir(parents=True, exist_ok=True)
         self.variables = self.dossier / "variables.fd"
         if not self.variables.exists():
@@ -41,6 +43,9 @@ class Machine:
             (self.dossier / nom).unlink(missing_ok=True)
         cle = ["-drive", f"if=none,id=cle,file={self.cle},format=raw,readonly=on", "-device", "qemu-xhci",
                "-device", "usb-storage,drive=cle,removable=on,bootindex=0"] if self.cle else []
+        if self.usb:
+            cle += [*([] if self.cle else ["-device", "qemu-xhci"]), "-drive", f"if=none,id=usb,file={self.usb},format=raw",
+                    "-device", "usb-storage,drive=usb,removable=on"]
         self.processus = subprocess.Popen([
             "qemu-system-x86_64", "-machine", "q35,smm=on,accel=kvm", "-cpu", "host", "-smp", "2", "-m", str(self.memoire),
             "-global", "driver=cfi.pflash01,property=secure,value=on",

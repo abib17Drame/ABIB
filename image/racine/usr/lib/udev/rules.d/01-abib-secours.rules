@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SEC-009 : au Secours, chaque disque est verrouillé en lecture seule avant que quiconque le voie, clé USB comprise.
+# Le programme du Secours rouvre ensuite ce qu'il change, et rien d'autre.
+ACTION=="add", SUBSYSTEM=="block", KERNEL!="loop*|zram*|ram*|dm-*", IMPORT{cmdline}="abib.secours", ENV{abib.secours}=="?*", RUN+="/usr/sbin/blockdev --setro $devnode"

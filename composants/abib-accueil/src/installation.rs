@@ -33,21 +33,19 @@ fn poser(nom: &str, texte: &str) -> std::io::Result<()> {
     fichier.write_all(texte.as_bytes())
 }
 
-fn preparer(choix: &Choix) -> Result<(), &'static str> {
+fn preparer(texte: &str, secrets: Option<(&str, &str)>) -> Result<(), &'static str> {
     let rate = |e: std::io::Error| {
         journal(&format!("préparation : {e}"));
         "rate"
     };
-    let texte = kickstart(choix).ok_or("rate")?;
     match remove_dir_all(DOSSIER) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(rate(e)),
         _ => {}
     }
     DirBuilder::new().mode(0o700).create(DOSSIER).map_err(rate)?;
-    poser("ks", &texte)
-        .and_then(|()| poser("phrase", &choix.phrase))
-        .and_then(|()| poser("cle", &choix.cle))
-        .map_err(rate)
+    poser("ks", texte).map_err(rate)?;
+    let Some((phrase, cle)) = secrets else { return Ok(()) };
+    poser("phrase", phrase).and_then(|()| poser("cle", cle)).map_err(rate)
 }
 
 /// Les octets déjà posés sur la cible, tant qu'elle est montée.
@@ -63,7 +61,7 @@ fn part(poses: u64, attendus: u64) -> f64 {
     if attendus == 0 { 0.0 } else { (poses as f64 / attendus as f64).min(0.95) }
 }
 
-fn anaconda() -> Result<(), &'static str> {
+fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str> {
     let attendus: u64 =
         read_to_string(format!("{SOURCE}.octets")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
     let lance = Command::new("/usr/bin/anaconda")
@@ -85,7 +83,7 @@ fn anaconda() -> Result<(), &'static str> {
             }
         });
     }
-    let mut avant = json!(null);
+    let mut avant = None;
     loop {
         match enfant.try_wait() {
             Ok(Some(issue)) if issue.success() => return Ok(()),
@@ -99,16 +97,29 @@ fn anaconda() -> Result<(), &'static str> {
                 return Err("rate-installation");
             }
         }
-        let ici = poses().map_or(json!({ "etape": ["copie-disque", null] }), |n| {
+        let ici = poses().map_or(("copie-disque", None), |n| {
             let part = part(n, attendus);
-            json!({ "etape": [if part < 0.95 { "copie-systeme" } else { "copie-fin" }, part] })
+            (if part < 0.95 { "copie-systeme" } else { "copie-fin" }, Some(part))
         });
-        if ici != avant {
-            dire(&ici);
-            avant = ici;
+        if avant != Some(ici) {
+            suivi(ici.0, ici.1);
+            avant = Some(ici);
         }
         std::thread::sleep(Duration::from_millis(500));
     }
+}
+
+/// Écrit les ordres en mémoire, lance Anaconda, puis efface les ordres. `secrets` : la phrase et la clé de secours.
+pub(crate) fn poser_systeme(
+    texte: &str,
+    secrets: Option<(&str, &str)>,
+    suivi: &mut dyn FnMut(&str, Option<f64>),
+) -> Result<(), &'static str> {
+    let issue = preparer(texte, secrets).and_then(|()| anaconda(suivi));
+    if let Err(e) = remove_dir_all(DOSSIER) {
+        journal(&format!("ordres non effacés : {e}"));
+    }
+    issue
 }
 
 fn installer(ligne: &str) -> Result<(), &'static str> {
@@ -123,11 +134,10 @@ fn installer(ligne: &str) -> Result<(), &'static str> {
     })?;
     choix.verifier(&presents).map_err(abib_disques::Refus::cle)?;
     journal(&format!("installation : {choix:?}"));
-    let issue = preparer(&choix).and_then(|()| anaconda());
-    if let Err(e) = remove_dir_all(DOSSIER) {
-        journal(&format!("ordres non effacés : {e}"));
-    }
-    issue
+    let texte = kickstart(&choix).ok_or("rate")?;
+    poser_systeme(&texte, Some((&choix.phrase, &choix.cle)), &mut |cle, part| {
+        dire(&json!({ "etape": [cle, part] }));
+    })
 }
 
 pub(crate) fn repondre() {

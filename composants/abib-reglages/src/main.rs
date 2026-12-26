@@ -6,6 +6,7 @@
 //!     abib-reglages aide lenteur  cherche la cause d'une panne
 //!     abib-reglages accueil     le premier démarrage
 //!     abib-reglages installer   l'installateur, sur la clé
+//!     abib-reglages secours     quand plus rien ne démarre, sur la clé ou au menu de démarrage
 //!     abib-reglages poser       pose les choix de l'accueil dans la session neuve
 mod accueil;
 mod aide;
@@ -19,6 +20,7 @@ mod machine;
 mod ouvrier;
 mod reglages;
 mod ron;
+mod secours;
 mod services;
 
 abib_textes::textes!("reglages");
@@ -27,6 +29,7 @@ fn main() -> abib_widgets::Resultat {
     match std::env::args().nth(1).as_deref() {
         Some("accueil") => abib_widgets::lancer::<accueil::Accueil>(),
         Some("installer") => abib_widgets::lancer::<installateur::Installateur>(),
+        Some("secours") => abib_widgets::lancer::<secours::Secours>(),
         Some("poser") => {
             accueil::poser();
             Ok(())

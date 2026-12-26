@@ -23,6 +23,23 @@ impl Langue {
     }
 }
 
+/// « 8 412 fichiers » : les milliers séparés, comme chaque langue les écrit.
+fn milliers(valeur: &FluentValue<'_>, signe: char) -> Option<String> {
+    let FluentValue::Number(n) = valeur else { return None };
+    let texte = n.as_string().into_owned();
+    if texte.len() < 4 || !texte.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut groupe = String::new();
+    for (i, c) in texte.chars().enumerate() {
+        if i > 0 && (texte.len() - i).is_multiple_of(3) {
+            groupe.push(signe);
+        }
+        groupe.push(c);
+    }
+    Some(groupe)
+}
+
 #[allow(missing_debug_implementations, reason = "FluentBundle ne sait pas s'écrire")]
 pub struct Textes {
     paquet: FluentBundle<FluentResource>,
@@ -40,6 +57,10 @@ impl Textes {
         let mut paquet = FluentBundle::new_concurrent(langues);
         // Les marques d'isolement gênent les noms de fichiers copiés, et ces deux langues vont de gauche à droite.
         paquet.set_use_isolating(false);
+        paquet.set_formatter(Some(match langue {
+            Langue::Francais => |v, _| milliers(v, '\u{202f}'),
+            Langue::Anglais => |v, _| milliers(v, ','),
+        }));
         let lu = FluentResource::try_new(texte.to_owned()).unwrap_or_else(|(partiel, _)| partiel);
         let _ = paquet.add_resource(lu);
         Self { paquet, langue }
@@ -162,6 +183,16 @@ mod essais {
             fr,
             "n = { $n ->\n    [one] one paragraph\n   *[other] { $n } paragraphs\n}\n",
         )
+    }
+
+    #[test]
+    fn les_milliers_se_separent() {
+        for (langue, attendu) in
+            [(Langue::Francais, "8\u{202f}412 en 999"), (Langue::Anglais, "8,412 en 999")]
+        {
+            let t = Textes::nouveau(langue, "a = { $n } en { $m }", "a = { $n } en { $m }");
+            assert_eq!(t.dire("a", &[("n", 8412.into()), ("m", 999.into())]), attendu);
+        }
     }
 
     #[test]

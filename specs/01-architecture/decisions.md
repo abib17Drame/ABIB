@@ -233,6 +233,17 @@ Deux surfaces portent la lumière du bureau dans la fenêtre. La colonne des rub
 **Écarté.** L'interface d'Anaconda habillée : elle ne nomme pas le contenu du disque (INS-003) et ne demande pas de recopier son nom (INS-004). Notre propre partitionnement : c'est l'endroit où un défaut détruit des données.
 **Coût accepté.** La clé tourne avec SELinux en mode permissif, comme l'installateur de Fedora. Le système installé l'applique.
 
+## ADR-030 : le Secours est la dernière version saine, ouverte sans rien écrire
+
+**Choix.** Après chaque démarrage réussi, le système inscrit sa propre version dans le menu sous le nom « Secours ABIB ». Elle démarre alors autrement : chaque disque verrouillé par le noyau dès l'initramfs, LUKS et Btrfs en lecture seule, journal non rejoué, tout le reste en mémoire vive. La même fenêtre existe sur la clé d'installation. Un seul programme en root, `abib-accueil secours`, rouvre en écriture la partition qu'il change, et elle seule.
+**Raison.** Une version qui n'a jamais démarré ne devient pas le Secours (SEC-006). Aucun second système à télécharger : un système à part pèserait plusieurs centaines de Mo à chaque mise à jour, sur des connexions payées au volume. Le menu passe de une à deux secondes.
+**Limite dite.** Si la racine de Btrfs ne se monte plus, ce Secours-là ne démarre pas non plus. Il faut la clé d'installation. Réinstaller demande aussi la clé : elle porte le système neuf.
+**Copie.** Un fichier abîmé vient avec des zéros à la place des trous, et il est nommé. Les sommes de contrôle de Btrfs restent exigées : un contenu faux ne passe pas pour bon. Si l'arborescence ne se monte plus, `btrfs restore` prend la suite.
+**Réinstaller.** Anaconda écrit dans des sous-volumes neufs. `home` est gardé. Une empreinte de tout son contenu, droits et contextes compris, est comparée avant et après. L'ancien système ne part qu'après cette comparaison.
+**Écarté.** Remettre des comptes neufs : leurs numéros changeraient, et avec eux le propriétaire des fichiers.
+**Coût accepté.** SELinux est permissif dans le Secours. `efibootmgr` et `smartmontools` entrent dans l'image.
+**On change d'avis si** l'épreuve montre un octet écrit pendant l'inspection (SEC-S1).
+
 ## Gabarit
 
 ```text

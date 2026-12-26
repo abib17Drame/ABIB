@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Répare ou récupère un disque ABIB
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/libexec/abib-accueil secours
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# Une réparation coupée ne repart jamais seule.
+Restart=no
+# Il ouvre des disques, monte et répare : il lui faut le système entier. Aucun réseau pourtant.
+IPAddressDeny=any
+MemoryHigh=80%
+SystemCallArchitectures=native

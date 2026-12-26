@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Terminal du Secours
+# Lancé par le programme du Secours, après la phrase du disque (SEC-008).
+
+[Service]
+Type=idle
+ExecStartPre=/usr/bin/chvt 3
+ExecStart=/usr/sbin/sulogin --force
+ExecStopPost=/usr/bin/chvt 1
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty3
+TTYReset=yes
+TTYVHangup=yes
+Restart=no
+# C'est un terminal d'administration : seul le réseau lui est retiré.
+IPAddressDeny=any
+MemoryHigh=50%
+SystemCallArchitectures=native

@@ -1,0 +1,707 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Le Secours (SEC). Tous les disques sont verrouillés en lecture seule. Une action qui écrit n'ouvre que ce qu'elle
+//! change, le temps de le changer, et l'écran l'a décrite avant (SEC-001).
+mod copie;
+mod demarrage;
+mod garder;
+mod outils;
+
+use std::fs::{DirBuilder, File, create_dir_all, read_dir, read_to_string};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use abib_disques::secours::{
+    Constat, Demande, Ouvert, Reponse, Volume, Vue, cle_tapee, nom_pareil, regarder,
+};
+use serde_json::Value;
+
+use self::copie::{Arret, Copie};
+use self::outils::{dev, faire, lancer, verrouiller};
+use crate::{installation, journal, kickstart};
+
+const LIEU: &str = "/run/abib-secours";
+const CLAIR: &str = "abib-secours";
+/// Présent sur la clé d'installation, une fois son empreinte vérifiée.
+const SUPPORT_SAIN: &str = "/run/abib-support-sain";
+
+type Issue<T> = Result<T, &'static str>;
+
+fn mount() -> Command {
+    Command::new("/usr/bin/mount")
+}
+
+fn dire(reponse: &Reponse) -> bool {
+    let mut sortie = std::io::stdout();
+    serde_json::to_string(reponse)
+        .is_ok_and(|t| writeln!(sortie, "{t}").and_then(|()| sortie.flush()).is_ok())
+}
+
+/// Démonté quand il sort de portée, même sur une erreur.
+struct Montage(PathBuf);
+
+impl Montage {
+    fn nouveau(source: &str, nom: &str, options: &str) -> Option<Self> {
+        let point = Path::new(LIEU).join(nom);
+        create_dir_all(&point).ok()?;
+        let ici = point.to_str()?;
+        faire(mount(), &["-o", options, source, ici]).ok()?;
+        Some(Self(point))
+    }
+}
+
+impl Drop for Montage {
+    fn drop(&mut self) {
+        let _ = faire(Command::new("/usr/bin/sync"), &[]);
+        if let Some(point) = self.0.to_str() {
+            let _ = faire(Command::new("/usr/bin/umount"), &["--recursive", point]);
+        }
+    }
+}
+
+/// Une partition rendue inscriptible, reverrouillée quand on a fini.
+struct Ecriture(Vec<String>);
+
+impl Ecriture {
+    fn ouvrir(noyaux: &[&str]) -> Issue<Self> {
+        let ici = Self(noyaux.iter().map(|n| (*n).to_owned()).collect());
+        for n in &ici.0 {
+            verrouiller(n, false)?;
+        }
+        Ok(ici)
+    }
+}
+
+impl Drop for Ecriture {
+    fn drop(&mut self) {
+        for n in self.0.iter().rev() {
+            let _ = verrouiller(n, true);
+        }
+    }
+}
+
+/// Une partition du disque malade.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Part {
+    noyau: String,
+    numero: u32,
+    genre: String,
+    partuuid: String,
+    format: String,
+    uuid: String,
+    etiquette: String,
+}
+
+fn parts(json: &str) -> Option<Vec<Part>> {
+    let lu: Value = serde_json::from_str(json).ok()?;
+    let texte = |v: &Value, c: &str| v.get(c).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let enfants = lu.get("blockdevices")?.get(0)?.get("children")?.as_array()?;
+    let numero = |v: &Value| {
+        let n = v.get("partn")?;
+        n.as_u64().and_then(|n| u32::try_from(n).ok()).or_else(|| n.as_str()?.parse().ok())
+    };
+    Some(
+        enfants
+            .iter()
+            .map(|v| Part {
+                noyau: texte(v, "name"),
+                numero: numero(v).unwrap_or(0),
+                genre: texte(v, "parttype"),
+                partuuid: texte(v, "partuuid"),
+                format: texte(v, "fstype"),
+                uuid: texte(v, "uuid"),
+                etiquette: texte(v, "label"),
+            })
+            .collect(),
+    )
+}
+
+const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+
+struct Malade {
+    volume: Volume,
+    clair: String,
+    /// La racine de Btrfs. Absente : l'arborescence ne se monte plus.
+    racine: Option<Montage>,
+    abime: bool,
+}
+
+#[derive(Default)]
+struct Secours {
+    malade: Option<Malade>,
+}
+
+impl Malade {
+    fn homes(&self) -> Option<PathBuf> {
+        Some(self.racine.as_ref()?.0.join("home"))
+    }
+
+    /// Le dossier du système le plus récent, dans `ostree`.
+    fn systeme(&self) -> Option<PathBuf> {
+        deploiement(&self.racine.as_ref()?.0.join("racine"))
+    }
+
+    fn parts(&self) -> Issue<Vec<Part>> {
+        let disque = dev(&self.volume.disque).ok_or("rate")?;
+        let colonnes = ["-J", "-o", "NAME,PARTN,PARTTYPE,PARTUUID,FSTYPE,UUID,LABEL", &disque];
+        faire(Command::new("/usr/bin/lsblk"), &colonnes).ok().and_then(|t| parts(&t)).ok_or("rate")
+    }
+
+    fn boot(&self) -> Issue<Part> {
+        self.parts()?.into_iter().find(|p| p.format == "ext4" && p.etiquette == "boot").ok_or("rate-boot")
+    }
+
+    fn esp(&self) -> Issue<Part> {
+        self.parts()?.into_iter().find(|p| p.genre == ESP).ok_or("rate-esp")
+    }
+
+    /// `noload` : sans rejouer le journal d'ext4.
+    fn lire_boot(&self) -> Option<Montage> {
+        Montage::nouveau(&dev(&self.boot().ok()?.noyau)?, "boot", "ro,noload,nosuid,nodev,noexec")
+    }
+
+    fn comptes(&self) -> Vec<String> {
+        let entrees = self.homes().and_then(|h| read_dir(h).ok()).into_iter().flatten().flatten();
+        let personne = |e: &std::fs::DirEntry| e.metadata().is_ok_and(|m| m.is_dir() && m.uid() >= 1000);
+        let mut noms: Vec<String> =
+            entrees.filter(personne).filter_map(|e| e.file_name().into_string().ok()).collect();
+        noms.sort_unstable();
+        noms
+    }
+
+    /// Vrai si ce secret ouvre bien le disque (SEC-005).
+    fn prouver(&self, secret: &str) -> bool {
+        dev(&self.volume.noyau).is_some_and(|p| ouvrir_luks(&p, secret, None).is_ok())
+    }
+}
+
+fn deploiement(racine: &Path) -> Option<PathBuf> {
+    let dossiers = read_dir(racine.join("ostree/deploy/default/deploy")).ok()?.flatten();
+    dossiers
+        .map(|e| e.path())
+        .filter(|p| p.join("etc/passwd").exists())
+        .max_by_key(|p| p.join("etc").metadata().and_then(|m| m.modified()).ok())
+}
+
+/// `nom` : le volume clair à créer. Sans nom, la phrase est seulement essayée.
+fn ouvrir_luks(partition: &str, secret: &str, nom: Option<&str>) -> Issue<()> {
+    let essayer = |secret: &str| {
+        let mut arguments = vec!["open", "--readonly", "--key-file", "-"];
+        match nom {
+            Some(nom) => arguments.extend([partition, nom]),
+            None => arguments.extend(["--test-passphrase", partition]),
+        }
+        lancer(Command::new("/usr/sbin/cryptsetup"), &arguments, secret)
+    };
+    let mut issue = essayer(secret);
+    if issue == Err(Some(2))
+        && let Some(cle) = cle_tapee(secret)
+    {
+        issue = essayer(&cle);
+    }
+    match issue {
+        Ok(_) => Ok(()),
+        Err(Some(2)) => Err("rate-phrase"),
+        // L'en-tête ne se lit plus : sans lui, personne ne peut rien déchiffrer. On le dit.
+        Err(_) => Err("rate-entete"),
+    }
+}
+
+/// Du plus sûr au plus tolérant. Les sommes de contrôle restent exigées : un fichier faux ne passe jamais pour bon.
+fn monter(clair: &str) -> (Option<Montage>, bool) {
+    let source = format!("/dev/mapper/{clair}");
+    let sur = "ro,nosuid,nodev,noexec,subvolid=5";
+    let essais = [
+        (format!("{sur},rescue=nologreplay"), false),
+        // Déjà monté par le système en marche : les options de secours sont celles du premier montage.
+        (sur.to_owned(), false),
+        (format!("{sur},rescue=nologreplay:usebackuproot:ignorebadroots"), true),
+    ];
+    for (options, abime) in essais {
+        if let Some(m) = Montage::nouveau(&source, "systeme", &options) {
+            return (Some(m), abime);
+        }
+    }
+    (None, true)
+}
+
+impl Secours {
+    fn malade(&self) -> Issue<&Malade> {
+        self.malade.as_ref().ok_or("rate-ferme")
+    }
+
+    fn regarder() -> Issue<Vue> {
+        let mut vue = regarder().map_err(|e| {
+            journal(&format!("lsblk : {e}"));
+            "rate"
+        })?;
+        vue.cle = Path::new(SUPPORT_SAIN).exists();
+        // Avant même d'ouvrir : à partir d'ici, rien ne peut écrire sur ces disques (SEC-009).
+        for v in &vue.volumes {
+            for n in [&v.disque, &v.noyau] {
+                verrouiller(n, true)?;
+            }
+            if v.clair.is_some() {
+                continue;
+            }
+            let dossier = Path::new("/sys/class/block").join(&v.disque);
+            for e in read_dir(dossier).into_iter().flatten().flatten() {
+                let nom = e.file_name().to_string_lossy().into_owned();
+                if nom.starts_with(&v.disque) {
+                    verrouiller(&nom, true)?;
+                }
+            }
+        }
+        Ok(vue)
+    }
+
+    fn fermer(&mut self) {
+        if let Some(m) = self.malade.take() {
+            drop(m.racine);
+            if m.clair == CLAIR {
+                let _ = faire(Command::new("/usr/sbin/cryptsetup"), &["close", CLAIR]);
+            }
+        }
+    }
+
+    fn ouvrir(&mut self, noyau: &str, secret: &str) -> Issue<Ouvert> {
+        self.fermer();
+        let volume = Self::regarder()?.volumes.into_iter().find(|v| v.noyau == noyau).ok_or("rate-parti")?;
+        let clair = match &volume.clair {
+            // Ouvert au démarrage, avec la phrase.
+            Some(clair) => clair.clone(),
+            None => {
+                ouvrir_luks(&dev(noyau).ok_or("rate")?, secret, Some(CLAIR))?;
+                CLAIR.to_owned()
+            }
+        };
+        let (racine, abime) = monter(&clair);
+        let malade = Malade { volume, clair, racine, abime };
+        let versions = malade.lire_boot().map(|b| demarrage::versions(&b.0)).unwrap_or_default();
+        let numero = |i: usize| versions.get(i).map(|e| demarrage::numero(&e.titre));
+        let ouvert = Ouvert {
+            comptes: malade.comptes(),
+            version: numero(0),
+            precedente: numero(1),
+            abime: malade.abime,
+        };
+        self.malade = Some(malade);
+        Ok(ouvert)
+    }
+
+    fn verifier(&self) -> Issue<Vec<Constat>> {
+        let m = self.malade()?;
+        let mut constats = Vec::new();
+        dire(&Reponse::Etape("verif-disque".into(), None));
+        let disque = dev(&m.volume.disque).ok_or("rate")?;
+        // Bit 3 du code de fin : le disque lui-même annonce sa panne. Un disque muet n'est pas accusé.
+        if let Err(Some(code)) = faire(Command::new("/usr/sbin/smartctl"), &["--health", &disque])
+            && code & 8 != 0
+        {
+            constats.push(Constat::DisqueMourant);
+        }
+        dire(&Reponse::Etape("verif-fichiers".into(), None));
+        let clair = format!("/dev/mapper/{}", m.clair);
+        let lu = faire(Command::new("/usr/sbin/btrfs"), &["check", "--readonly", "--force", &clair]);
+        if m.abime || lu.is_err() {
+            constats.push(Constat::Arborescence);
+        }
+        dire(&Reponse::Etape("verif-demarrage".into(), None));
+        let boot = m.lire_boot().is_some_and(|b| demarrage::demarrable(&b.0));
+        let esp = m
+            .esp()
+            .ok()
+            .and_then(|p| Montage::nouveau(&dev(&p.noyau)?, "esp", "ro,nosuid,nodev,noexec"))
+            .is_some_and(|p| {
+                let mut dossiers = read_dir(p.0.join("EFI")).into_iter().flatten().flatten();
+                dossiers.any(|d| d.path().join("shimx64.efi").exists() && d.path().join("grub.cfg").exists())
+            });
+        if !(boot && esp) {
+            constats.push(Constat::Demarrage);
+        }
+        if let Some(r) = &m.racine
+            && let Ok(v) = rustix::fs::statvfs(&r.0)
+            && v.f_bavail.saturating_mul(100) < v.f_blocks
+        {
+            constats.push(Constat::Plein);
+        }
+        if constats.is_empty() {
+            constats.push(Constat::Sain);
+        }
+        Ok(constats)
+    }
+
+    fn sortie(vers: &str) -> Issue<(Ecriture, Montage, String)> {
+        let sortie = regarder()
+            .ok()
+            .and_then(|v| v.sorties.into_iter().find(|s| s.noyau == vers))
+            .ok_or("rate-sortie")?;
+        let chemin = dev(&sortie.noyau).ok_or("rate")?;
+        let parent = faire(Command::new("/usr/bin/lsblk"), &["-ndo", "PKNAME", &chemin]).unwrap_or_default();
+        let parent = parent.trim();
+        let noyaux = if parent.is_empty() { vec![vers] } else { vec![parent, vers] };
+        let ecriture = Ecriture::ouvrir(&noyaux)?;
+        let montage = Montage::nouveau(&chemin, "sortie", "rw,nosuid,nodev,noexec").ok_or("rate-sortie")?;
+        let date = faire(Command::new("/usr/bin/date"), &["+%Y-%m-%d %Hh%M"]).unwrap_or_default();
+        Ok((ecriture, montage, date.trim().to_owned()))
+    }
+
+    fn copier(&self, comptes: &[String], vers: &str) -> Issue<Reponse> {
+        let m = self.malade()?;
+        let presents = m.comptes();
+        let (_ecriture, montage, date) = Self::sortie(vers)?;
+        let nom = format!("ABIB, documents du {date}");
+        let arrivee = montage.0.join(&nom);
+        DirBuilder::new().create(&arrivee).map_err(|e| {
+            journal(&format!("arrivée : {e}"));
+            "rate-sortie"
+        })?;
+        let mut dernier = Instant::now();
+        let mut suivi = |fichiers, octets| {
+            // Un écran parti ne répond plus : on s'arrête, sans laisser un fichier à moitié.
+            if dernier.elapsed() < Duration::from_millis(250) {
+                return true;
+            }
+            dernier = Instant::now();
+            dire(&Reponse::Avance(fichiers, octets))
+        };
+        let mut copie = Copie::nouvelle(&arrivee, &mut suivi).map_err(|_| "rate-sortie")?;
+        copie.bilan.etendue_inconnue = m.abime;
+        if let Some(homes) = m.homes().filter(|h| h.is_dir()) {
+            for compte in comptes.iter().filter(|c| presents.contains(c)) {
+                match copie.compte(&homes.join(compte), compte) {
+                    Ok(()) => {}
+                    Err(Arret::Plein) => {
+                        copie.bilan.plein = true;
+                        break;
+                    }
+                    Err(Arret::Parti) => return Err("rate-arrete"),
+                }
+            }
+        } else {
+            copie.bilan.etendue_inconnue = true;
+            drop(copie);
+            return Self::fouiller(m, &arrivee, nom);
+        }
+        let mut bilan = copie.bilan;
+        if bilan.illisibles == 0 && bilan.incomplets == 0 {
+            let _ = std::fs::remove_file(arrivee.join("Fichiers illisibles.txt"));
+        }
+        bilan.dossier = nom;
+        Ok(Reponse::Copie(bilan))
+    }
+
+    /// L'arborescence ne se monte plus : `btrfs restore` suit les restes d'arbre et sort ce qu'il retrouve.
+    fn fouiller(m: &Malade, arrivee: &Path, nom: String) -> Issue<Reponse> {
+        dire(&Reponse::Etape("copie-fouille".into(), None));
+        let (source, vers) = (format!("/dev/mapper/{}", m.clair), arrivee.to_str().ok_or("rate")?);
+        let arguments = ["restore", "--ignore-errors", "--path-regex", "^/(|home(|/.*))$", &source, vers];
+        let _ = faire(Command::new("/usr/sbin/btrfs"), &arguments);
+        let mut bilan =
+            abib_disques::secours::Bilan { dossier: nom, etendue_inconnue: true, ..Default::default() };
+        let mut reste = vec![arrivee.join("home")];
+        while let Some(ici) = reste.pop() {
+            for e in read_dir(ici).into_iter().flatten().flatten() {
+                match e.metadata() {
+                    Ok(m) if m.is_dir() => reste.push(e.path()),
+                    Ok(m) => {
+                        bilan.fichiers = bilan.fichiers.saturating_add(1);
+                        bilan.octets = bilan.octets.saturating_add(m.len());
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+        if bilan.fichiers == 0 { Err("rate-rien") } else { Ok(Reponse::Copie(bilan)) }
+    }
+
+    fn precedente(&self) -> Issue<()> {
+        let m = self.malade()?;
+        let boot = m.boot()?;
+        let _ecriture = Ecriture::ouvrir(&[&m.volume.disque, &boot.noyau])?;
+        let montage = Montage::nouveau(&dev(&boot.noyau).ok_or("rate")?, "boot", "rw,nosuid,nodev,noexec")
+            .ok_or("rate-boot")?;
+        demarrage::precedente(&montage.0)
+    }
+
+    fn reparer(&self) -> Issue<()> {
+        let m = self.malade()?;
+        let systeme = m.systeme().ok_or("rate-reserve")?;
+        let (boot, esp) = (m.boot()?, m.esp()?);
+        let _ecriture = Ecriture::ouvrir(&[&m.volume.disque, &esp.noyau])?;
+        let programme = {
+            let montage = Montage::nouveau(&dev(&esp.noyau).ok_or("rate")?, "esp", "rw,nosuid,nodev,noexec")
+                .ok_or("rate-esp")?;
+            demarrage::esp(&systeme, &montage.0, &boot.uuid)?
+        };
+        let disque = dev(&m.volume.disque).ok_or("rate")?;
+        demarrage::micrologiciel(&disque, esp.numero, &esp.partuuid, &programme)
+    }
+
+    /// Efface les clés : sans elles, le contenu chiffré n'est plus que du bruit. Une seconde, tout le disque.
+    fn effacer(&mut self, secret: &str, recopie: &str) -> Issue<()> {
+        let m = self.malade()?;
+        if !nom_pareil(recopie, &m.volume.nom) {
+            return Err("refus-recopie");
+        }
+        if !m.prouver(secret) {
+            return Err("rate-phrase");
+        }
+        let (disque, noyau) = (m.volume.disque.clone(), m.volume.noyau.clone());
+        self.fermer();
+        let _ecriture = Ecriture::ouvrir(&[&disque, &noyau])?;
+        let partition = dev(&noyau).ok_or("rate")?;
+        journal(&format!("effacement demandé de {partition}"));
+        faire(Command::new("/usr/sbin/cryptsetup"), &["erase", "--batch-mode", &partition])
+            .and_then(|_| faire(Command::new("/usr/sbin/wipefs"), &["--all", &partition]))
+            .and_then(|_| faire(Command::new("/usr/bin/sync"), &[]))
+            .map(drop)
+            .map_err(|_| "rate-ecriture")
+    }
+
+    fn rapport(&self, vers: &str, constats: &[Constat]) -> Issue<()> {
+        let m = self.malade()?;
+        let (_ecriture, montage, date) = Self::sortie(vers)?;
+        // Ni nom, ni compte, ni numéro de série, ni chemin de fichier (SEC-007).
+        let boot = m.lire_boot().map(|b| demarrage::versions(&b.0)).unwrap_or_default();
+        let versions: Vec<String> = boot.iter().map(|e| demarrage::numero(&e.titre)).collect();
+        let memoire = read_to_string("/proc/meminfo").unwrap_or_default();
+        let noyau =
+            faire(Command::new("/usr/bin/dmesg"), &["--level", "err,crit,alert,emerg"]).unwrap_or_default();
+        let erreurs: Vec<&str> =
+            noyau.lines().filter(|l| l.contains("I/O error, dev") || l.contains("critical medium")).collect();
+        let texte = format!(
+            "ABIB {date}\nDisque : {} ({} octets)\nVersions : {}\nConstats : {constats:?}\n{}\n\n{}\n",
+            m.volume.nom,
+            m.volume.taille,
+            versions.join(", "),
+            memoire.lines().next().unwrap_or_default(),
+            erreurs.join("\n")
+        );
+        demarrage::poser(&montage.0.join(format!("ABIB, rapport du {date}.txt")), texte.as_bytes())
+            .map_err(|_| "rate-sortie")
+    }
+
+    /// Un système neuf autour des mêmes documents. Les anciens sous-volumes partent en dernier.
+    fn reinstaller(&mut self, secret: &str, langue: &str, clavier: &str) -> Issue<()> {
+        if !Path::new(SUPPORT_SAIN).exists() {
+            return Err("refus-cle");
+        }
+        let m = self.malade()?;
+        if !m.prouver(secret) {
+            return Err("rate-phrase");
+        }
+        if m.abime {
+            return Err("refus-abime");
+        }
+        let (boot, esp) = (m.boot()?, m.esp()?);
+        let texte = kickstart::reinstaller(&m.volume.disque, &esp.noyau, &boot.noyau, langue, clavier)
+            .ok_or("rate")?;
+        let ancien = m.systeme().ok_or("refus-abime")?;
+        let lire = |f: &str| read_to_string(ancien.join("etc").join(f)).unwrap_or_default();
+        let comptes = m.comptes();
+        let anciens = [lire("passwd"), lire("shadow"), lire("group")];
+        let mut dernier = Instant::now();
+        let mut compter = |n: u64| {
+            if dernier.elapsed() > Duration::from_millis(250) {
+                dernier = Instant::now();
+                dire(&Reponse::Avance(n, 0));
+            }
+        };
+        let illisible = |e: std::io::Error| {
+            journal(&format!("empreintes : {e}"));
+            "refus-abime"
+        };
+        dire(&Reponse::Etape("garder-avant".into(), None));
+        let avant = garder::prouver(&m.homes().ok_or("refus-abime")?, &mut compter).map_err(illisible)?;
+        journal(&format!("{} fichiers personnels à garder", avant.fichiers));
+
+        let (disque, noyau) = (m.volume.disque.clone(), m.volume.noyau.clone());
+        self.fermer();
+        let _ecriture = Ecriture::ouvrir(&[&disque, &boot.noyau, &esp.noyau, &noyau])?;
+        let partition = dev(&noyau).ok_or("rate")?;
+        let bon = if ouvrir_luks(&partition, secret, None).is_ok() { Some(secret.to_owned()) } else { None };
+        let cle = cle_tapee(secret).filter(|c| {
+            lancer(
+                Command::new("/usr/sbin/cryptsetup"),
+                &["open", "--test-passphrase", "--key-file", "-", &partition],
+                c,
+            )
+            .is_ok()
+        });
+        let bon = cle.or(bon).ok_or("rate-phrase")?;
+        lancer(Command::new("/usr/sbin/cryptsetup"), &["open", "--key-file", "-", &partition, CLAIR], &bon)
+            .map_err(|_| "rate-ecriture")?;
+        let issue = Self::remplacer(&texte, avant, &comptes, &anciens);
+        let _ = faire(Command::new("/usr/sbin/cryptsetup"), &["close", CLAIR]);
+        issue
+    }
+
+    fn remplacer(texte: &str, avant: garder::Preuve, comptes: &[String], anciens: &[String; 3]) -> Issue<()> {
+        let source = format!("/dev/mapper/{CLAIR}");
+        let ouvrir = || {
+            Montage::nouveau(&source, "systeme", "rw,nosuid,nodev,noexec,subvolid=5").ok_or("rate-ecriture")
+        };
+        let paires = [("racine", "racine-avant"), ("var", "var-avant")];
+        let bouger = |m: &Montage, sens: bool| {
+            for (ici, la) in paires {
+                let (de, vers) = if sens { (ici, la) } else { (la, ici) };
+                if let Err(e) = std::fs::rename(m.0.join(de), m.0.join(vers)) {
+                    journal(&format!("{de} : {e}"));
+                    return Err("rate-ecriture");
+                }
+            }
+            Ok(())
+        };
+        bouger(&ouvrir()?, true)?;
+        let pose = installation::poser_systeme(texte, None, &mut |cle, part| {
+            #[allow(clippy::cast_possible_truncation, reason = "une barre d'avancement")]
+            dire(&Reponse::Etape(cle.into(), part.map(|p| p as f32)));
+        });
+        let m = ouvrir()?;
+        if pose.is_err() {
+            // L'ancien système reprend sa place. Les documents n'ont pas été touchés.
+            for (ici, _) in paires {
+                jeter(&m.0.join(ici));
+            }
+            let _ = bouger(&m, false);
+            return Err("rate-reinstaller");
+        }
+        dire(&Reponse::Etape("garder-apres".into(), None));
+        let apres = garder::prouver(&m.0.join("home"), &mut |_| {}).map_err(|e| {
+            journal(&format!("empreintes : {e}"));
+            "rate-preuve"
+        })?;
+        journal(&format!("{} fichiers personnels gardés, identiques : {}", apres.fichiers, apres == avant));
+        if apres != avant {
+            return Err("rate-preuve");
+        }
+        let neuf = deploiement(&m.0.join("racine")).ok_or("rate-comptes")?;
+        remettre(&neuf, comptes, anciens).map_err(|e| {
+            journal(&format!("comptes : {e}"));
+            "rate-comptes"
+        })?;
+        for (_, ancien) in paires {
+            jeter(&m.0.join(ancien));
+        }
+        Ok(())
+    }
+}
+
+fn jeter(sous_volume: &Path) {
+    if let Some(chemin) = sous_volume.to_str().filter(|_| sous_volume.is_dir()) {
+        let _ = faire(Command::new("/usr/sbin/btrfs"), &["subvolume", "delete", "--recursive", chemin]);
+    }
+}
+
+/// Les comptes reviennent avec leur numéro et leur mot de passe : chacun retrouve ses fichiers, et eux seuls.
+fn remettre(
+    systeme: &Path,
+    comptes: &[String],
+    [passwd, shadow, group]: &[String; 3],
+) -> std::io::Result<()> {
+    let etc = systeme.join("etc");
+    for (nom, ancien) in [("passwd", passwd), ("shadow", shadow)] {
+        let chemin = etc.join(nom);
+        let ici = read_to_string(&chemin)?;
+        // Le même fichier, pas un nouveau : ses droits et son contexte SELinux restent.
+        std::fs::write(&chemin, format!("{ici}{}", garder::personnes(ancien, &ici, comptes)))?;
+    }
+    let chemin = etc.join("group");
+    let ici = read_to_string(&chemin)?;
+    let ici = format!("{ici}{}", garder::personnes(group, &ici, comptes));
+    std::fs::write(&chemin, garder::groupes(group, &ici, comptes))?;
+    File::open(&etc)?.sync_all()
+}
+
+impl Drop for Secours {
+    fn drop(&mut self) {
+        self.fermer();
+    }
+}
+
+pub(crate) fn repondre() {
+    if let Err(e) = DirBuilder::new().recursive(true).mode(0o700).create(LIEU) {
+        return journal(&format!("{LIEU} : {e}"));
+    }
+    let mut secours = Secours::default();
+    let mut constats = Vec::new();
+    let mut entree = BufReader::new(std::io::stdin());
+    loop {
+        let mut ligne = String::new();
+        // Une demande tient en 64 Kio. La connexion fermée, tout se démonte.
+        match entree.by_ref().take(65_536).read_line(&mut ligne) {
+            Ok(n) if n > 0 => {}
+            _ => return,
+        }
+        let Ok(demande) = serde_json::from_str::<Demande>(&ligne) else {
+            dire(&Reponse::Erreur("rate".into()));
+            continue;
+        };
+        journal(&format!("demande : {demande:?}"));
+        let fait = |i: Issue<()>| i.map(|()| Reponse::Fait);
+        let issue = match demande {
+            Demande::Regarder => Secours::regarder().map(Reponse::Vue),
+            Demande::Ouvrir { volume, secret } => secours.ouvrir(&volume, &secret).map(Reponse::Ouvert),
+            Demande::Verifier => secours.verifier().map(|c| {
+                constats.clone_from(&c);
+                Reponse::Constats(c)
+            }),
+            Demande::Copier { comptes, vers } => secours.copier(&comptes, &vers),
+            Demande::Precedente => fait(secours.precedente()),
+            Demande::Reparer => fait(secours.reparer()),
+            Demande::Reinstaller { secret, langue, clavier } => {
+                fait(secours.reinstaller(&secret, &langue, &clavier))
+            }
+            Demande::Effacer { secret, recopie } => fait(secours.effacer(&secret, &recopie)),
+            Demande::Rapport { vers } => fait(secours.rapport(&vers, &constats)),
+            // Un terminal d'administration, sur l'écran texte : seulement après la phrase du disque (SEC-008).
+            Demande::Terminal => fait(secours.malade().and_then(|_| {
+                let ordre = ["start", "--no-block", "abib-secours-terminal.service"];
+                faire(Command::new("/usr/bin/systemctl"), &ordre).map(drop).map_err(|_| "rate")
+            })),
+            Demande::Redemarrer => {
+                secours.fermer();
+                fait(faire(Command::new("/usr/bin/systemctl"), &["reboot"]).map(drop).map_err(|_| "rate"))
+            }
+        };
+        if !dire(&issue.unwrap_or_else(|cle| Reponse::Erreur(cle.into()))) {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn les_partitions_se_lisent() {
+        let json = r#"{"blockdevices":[{"name":"vda","partn":null,"parttype":null,"partuuid":null,"fstype":null,"uuid":null,"label":null,"children":[
+          {"name":"vda1","partn":1,"parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"a-1","fstype":"vfat","uuid":"AB","label":null},
+          {"name":"vda2","partn":2,"parttype":"x","partuuid":"a-2","fstype":"ext4","uuid":"u-2","label":"boot"}]}]}"#;
+        let lues = parts(json).unwrap();
+        assert_eq!((lues[0].numero, lues[0].genre.as_str()), (1, ESP));
+        assert_eq!(lues[1].etiquette, "boot");
+    }
+
+    #[test]
+    fn sec_005_rien_ne_se_fait_sans_avoir_ouvert_le_disque() {
+        let mut s = Secours::default();
+        assert_eq!(s.verifier().err(), Some("rate-ferme"));
+        assert_eq!(s.effacer("phrase", "nom").err(), Some("rate-ferme"));
+        assert_eq!(s.reparer().err(), Some("rate-ferme"));
+        assert_eq!(s.precedente().err(), Some("rate-ferme"));
+        assert_eq!(s.copier(&[], "sdb1").err(), Some("rate-ferme"));
+    }
+
+    #[test]
+    fn un_nom_de_disque_ne_devient_jamais_un_ordre() {
+        for faux in ["", "../etc", "sda;reboot", "-rf", "sda b", ".x"] {
+            assert_eq!(dev(faux), None, "{faux}");
+        }
+        assert_eq!(dev("nvme0n1p3").as_deref(), Some("/dev/nvme0n1p3"));
+    }
+}

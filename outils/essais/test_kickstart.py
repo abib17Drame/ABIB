@@ -32,8 +32,13 @@ class Kickstart(unittest.TestCase):
         self.assertEqual((esp.onPart, esp.format), ("nvme0n1p1", False))
         self.assertEqual(lu.clearpart.type, CLEARPART_TYPE_NONE)
 
+    def test_reinstaller_garde_home_et_l_esp(self):
+        lu = self.lire("garder")
+        self.assertEqual([(p.onPart, p.format) for p in lu.partition.partitions], [("nvme0n1p1", False), ("nvme0n1p2", True)])
+        self.assertEqual({b.name: b.preexist for b in lu.btrfs.btrfsList if b.subvol}, {"racine": False, "var": False, "home": True})
+
     def test_un_seul_disque(self):
-        for nom in ("entier", "a-cote"):
+        for nom in ("entier", "a-cote", "garder"):
             self.assertEqual(self.lire(nom).ignoredisk.onlyuse, ["nvme0n1"])
 
 

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Inscrit la version qui vient de réussir comme Secours
+# SEC-006 : seulement après un démarrage jugé bon. Le Secours reste donc celui de la dernière version saine.
+Requires=boot-complete.target
+After=boot-complete.target
+ConditionKernelCommandLine=!abib.secours
+ConditionPathExists=/run/ostree-booted
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-entree-secours
+Restart=no
+# Le montage inscriptible reste invisible du reste du système.
+PrivateMounts=yes
+PrivateTmp=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ProtectHome=yes
+MemoryHigh=100M
+TimeoutStartSec=60
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

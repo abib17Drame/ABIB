@@ -1,5 +1,11 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # L'installateur d'abord. Fermé par « Essayer ABIB », il laisse la place au bureau, sans rien écrire sur les disques.
-systemd-cat -t abib-installateur cosmic-comp /usr/libexec/abib-reglages installer
+marque="$XDG_RUNTIME_DIR/abib-secours"
+rm -f "$marque"
+while systemd-cat -t abib-installateur cosmic-comp /usr/libexec/abib-reglages installer; [ -e "$marque" ]; do
+  langue=$(cat "$marque")
+  rm -f "$marque"
+  LANG="$langue" systemd-cat -t abib-secours cosmic-comp /usr/libexec/abib-reglages secours
+done
 exec /usr/libexec/abib-session

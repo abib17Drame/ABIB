@@ -3,6 +3,7 @@
 mod choix;
 mod disque;
 mod phrase;
+pub mod secours;
 
 pub use choix::{Choix, Mode, Refus};
 pub use disque::{Contenu, Disque, PLACE_MIN, lire};

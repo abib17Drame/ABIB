@@ -20,3 +20,5 @@ disable cups.service
 enable abib-majd.service
 enable abib-temoind.service
 enable abib-accueil.socket
+enable abib-secours.socket
+enable abib-entree-secours.service
