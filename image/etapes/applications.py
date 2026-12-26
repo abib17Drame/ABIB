@@ -1,0 +1,63 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Les applications du bureau portent leur nom d'usage et l'icône d'ABIB.
+
+COSMIC est une marque de System76 : l'interface n'en porte pas le nom (specs/06-projet/licences-droit.md). Les
+licences et l'origine restent dites dans l'inventaire et la page de crédits.
+"""
+import re
+import sys
+from pathlib import Path
+
+DOSSIER = Path("/usr/share/applications")
+ICONE = "io.github.abib17drame.Abib."
+# Fichier : anglais, français, ce que cela fait dans les deux langues, icône.
+APPLICATIONS = {
+    "com.system76.CosmicFiles": ("Files", "Fichiers", "Browse folders and documents", "Parcourir les dossiers et les documents", "Fichiers"),
+    "com.system76.CosmicTerm": ("Terminal", "Terminal", "Type commands", "Taper des commandes", "Terminal"),
+    "com.system76.CosmicSettings": ("Settings", "Réglages", "Change how this computer works", "Changer le fonctionnement de l'ordinateur", "Reglages"),
+    "com.system76.CosmicStore": ("Applications", "Applications", "Find, install and remove applications", "Trouver, installer et retirer des applications", "Applications"),
+    "com.system76.CosmicEdit": ("Text", "Texte", "Write plain text", "Écrire du texte simple", "Texte"),
+    "com.system76.CosmicScreenshot": ("Screenshot", "Capture", "Take a picture of the screen", "Prendre une image de l'écran", None),
+}
+
+
+def couper(texte):
+    """Avant l'entrée principale, son contenu, puis les groupes suivants."""
+    tete, apres = re.split(r"(?m)^\[Desktop Entry\][^\n]*\n", texte, maxsplit=1)
+    groupe = re.search(r"(?m)^\[", apres)
+    return (tete, apres[:groupe.start()], apres[groupe.start():]) if groupe else (tete, apres, "")
+
+
+def habiller(texte, en, fr, dit_en, dit_fr, icone):
+    """Remplace nom, description et icône de l'entrée principale. Les actions et le reste ne changent pas."""
+    tete, principale, suite = couper(texte)
+    refait = "Name|GenericName|Comment" + ("|Icon" if icone else "")
+    garde = [ligne for ligne in principale.splitlines() if not re.match(rf"({refait})(\[[^]]*\])?\s*=", ligne)]
+    neuf = [f"Name={en}", f"Name[fr]={fr}", f"Comment={dit_en}", f"Comment[fr]={dit_fr}"]
+    if icone:
+        neuf.append(f"Icon={ICONE}{icone}")
+    return tete + "\n".join(["[Desktop Entry]", *neuf, *garde]).rstrip() + "\n" + (f"\n{suite}" if suite else "")
+
+
+def visibles_nommees(dossier):
+    """Les applications encore montrées à la personne sous le nom de COSMIC."""
+    restes = []
+    for fichier in sorted(dossier.glob("*.desktop")):
+        principale = couper(fichier.read_text(encoding="utf-8"))[1]
+        if not re.search(r"(?mi)^(NoDisplay|Hidden)\s*=\s*true", principale) and re.search(r"(?mi)^Name(\[(fr|en)[^]]*\])?\s*=.*cosmic", principale):
+            restes.append(fichier.name)
+    return restes
+
+
+def main(dossier=DOSSIER):
+    for nom, valeurs in APPLICATIONS.items():
+        fichier = dossier / f"{nom}.desktop"
+        if fichier.exists():
+            fichier.write_text(habiller(fichier.read_text(encoding="utf-8"), *valeurs), encoding="utf-8")
+    if restes := visibles_nommees(dossier):
+        sys.exit(f"applications encore nommées COSMIC : {', '.join(restes)}")
+
+
+if __name__ == "__main__":
+    main()
