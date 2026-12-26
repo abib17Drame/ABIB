@@ -14,17 +14,14 @@ import time
 
 from image import RACINE
 from machine import Echec, Machine, exiger_jetable
+import registre
+from registre import lancer
 
 ICI = RACINE / "sortie" / "f2"
 JOURNAL = "/home/essai/barre.log"
 SESSION = "runuser -u essai -- env XDG_RUNTIME_DIR=/run/user/$(id -u essai) WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=COSMIC LANG=fr_FR.UTF-8 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u essai)/bus"
 OUVERTURES, BRANCHEMENTS = 200, 50
 MESURES = {}
-
-
-def lancer(*args):
-    print("+", *args, flush=True)
-    subprocess.run([str(a) for a in args], check=True)
 
 
 def etape(nom, valeur):
@@ -34,14 +31,11 @@ def etape(nom, valeur):
 
 
 def installer(version):
+    registre.ouvrir()
     lancer("podman", "build", "-q", "--build-arg", f"ORIGINE=localhost/abib:{version}", "-t", "localhost/essai:f2",
            "-f", RACINE / "essais/epreuves/f2/Containerfile", RACINE)
-    disque = ICI / "disque.raw"
-    lancer("truncate", "-s", "20G", disque)
-    lancer("podman", "run", "--rm", "--privileged", "--pid=host", "--security-opt", "label=type:unconfined_t", "-v", "/dev:/dev",
-           "-v", "/var/lib/containers:/var/lib/containers", "-v", f"{ICI}:/essai", "localhost/essai:f2", "bootc", "install", "to-disk",
-           "--via-loopback", "--generic-image", "--skip-fetch-check", "--karg", "console=ttyS0", "/essai/disque.raw")
-    return disque
+    registre.publier("localhost/essai:f2")
+    return registre.installer("localhost/essai:f2", ICI / "disque.raw")
 
 
 def journal(m, commande=f"cat {JOURNAL}"):

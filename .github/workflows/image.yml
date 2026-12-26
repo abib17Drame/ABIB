@@ -4,7 +4,7 @@ name: image
 on:
   workflow_dispatch:
   push:
-    paths: ["image/**", "essais/machine/**", outils/image.py, outils/machine.py, outils/epreuve_image.py, .github/workflows/image.yml]
+    paths: ["image/**", "essais/machine/**", outils/image.py, outils/machine.py, outils/registre.py, outils/epreuve_image.py, .github/workflows/image.yml]
 permissions:
   contents: read
 concurrency:

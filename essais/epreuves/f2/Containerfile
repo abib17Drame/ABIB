@@ -4,5 +4,6 @@ ARG ORIGINE
 FROM ${ORIGINE}
 COPY essais/machine/racine/ /
 COPY essais/epreuves/f2/racine/ /
+COPY sortie/essai/confiance/ /
 COPY sortie/f2/epreuve-f2 /usr/bin/epreuve-f2
 RUN chmod 0755 /usr/libexec/abib-essai /usr/bin/epreuve-f2 && systemctl enable abib-essai.service
