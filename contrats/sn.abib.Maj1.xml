@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<node>
+  <interface name="sn.abib.Maj1">
+    <method name="Verifier">
+      <arg type="s" direction="out"/>
+    </method>
+    <method name="Preparer">
+      <arg type="u" direction="out"/>
+    </method>
+    <method name="Annuler">
+      <arg name="op" type="u" direction="in"/>
+    </method>
+    <method name="ChoisirDemarrage">
+      <arg name="version" type="s" direction="in"/>
+    </method>
+    <method name="Etat">
+      <arg type="(sssssxs)" direction="out"/>
+    </method>
+    <signal name="Progression">
+      <arg name="op" type="u"/>
+      <arg name="etape" type="s"/>
+      <arg name="valeur" type="y"/>
+    </signal>
+  </interface>
+</node>

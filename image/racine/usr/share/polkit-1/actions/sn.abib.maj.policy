@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>ABIB</vendor>
+  <action id="sn.abib.maj.verifier">
+    <description>Look for a new version of the system</description>
+    <description xml:lang="fr">Chercher une nouvelle version du système</description>
+    <message>Looking for a new version contacts the server that publishes ABIB</message>
+    <message xml:lang="fr">Chercher une version contacte le serveur qui publie ABIB</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>yes</allow_active></defaults>
+  </action>
+  <action id="sn.abib.maj.preparer">
+    <description>Download and prepare a new version</description>
+    <description xml:lang="fr">Télécharger et préparer une nouvelle version</description>
+    <message>Preparing a version changes the system at the next restart</message>
+    <message xml:lang="fr">Préparer une version change le système au prochain redémarrage</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>yes</allow_active></defaults>
+  </action>
+  <action id="sn.abib.maj.revenir">
+    <description>Go back to the previous version</description>
+    <description xml:lang="fr">Revenir à la version précédente</description>
+    <message>Going back needs an administrator. Documents do not change</message>
+    <message xml:lang="fr">Revenir en arrière demande un administrateur. Les documents ne changent pas</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  </action>
+</policyconfig>

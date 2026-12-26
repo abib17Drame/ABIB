@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Le cycle d'une version. Ni bootc, ni disque, ni D-Bus.
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Sans cette place, on ne commence pas (MAJ-011).
+pub(crate) const PLACE: u64 = 10_000_000_000;
+pub(crate) const JOUR: i64 = 86_400;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Version {
+    /// Ce que l'on montre : « 2027.06.1 ».
+    pub(crate) nom: String,
+    /// Ce qui l'identifie vraiment.
+    pub(crate) empreinte: String,
+}
+
+/// Ce que bootc dit de la machine.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Machine {
+    pub(crate) courante: Version,
+    pub(crate) prete: Option<Version>,
+    pub(crate) precedente: Option<Version>,
+    /// Ce que le registre propose.
+    pub(crate) proposee: Option<Version>,
+    pub(crate) retour_choisi: bool,
+}
+
+/// Ce que l'on garde d'un démarrage à l'autre, dans `/var` : le retour arrière ne le ramène pas.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Memoire {
+    pub(crate) schema: u32,
+    /// La version préparée, pas encore vue démarrée.
+    pub(crate) attendue: Option<Version>,
+    /// Quand elle a été prête, pour l'avis hebdomadaire (MAJ-S4).
+    pub(crate) prete_depuis: i64,
+    /// Celles qui n'ont pas démarré ici. Jamais reproposées (MAJ-004).
+    #[serde(default)]
+    pub(crate) refusees: Vec<Version>,
+    /// À lire par la personne, une fois.
+    pub(crate) a_dire: Option<Version>,
+    #[serde(flatten)]
+    pub(crate) autres: Map<String, Value>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Bilan {
+    /// La version attendue tourne.
+    Confirmee,
+    /// Elle a démarré trois fois sans se confirmer, et la précédente est revenue.
+    Refusee,
+    /// Rien de neuf, ou l'extinction n'a pas laissé le temps de la poser.
+    Rien,
+}
+
+impl Memoire {
+    /// Au démarrage : que s'est-il passé depuis l'extinction ?
+    pub(crate) fn constater(&mut self, machine: &Machine) -> Bilan {
+        let Some(attendue) = self.attendue.clone() else { return Bilan::Rien };
+        if machine.courante.empreinte == attendue.empreinte {
+            self.attendue = None;
+            // Une version refusée puis choisie à la main et qui démarre n'est plus fautive.
+            self.refusees.retain(|v| v.empreinte != attendue.empreinte);
+            return Bilan::Confirmee;
+        }
+        // Après un retour automatique, la version fautive occupe la place de la « précédente ». Si elle est encore
+        // « prête », ou nulle part, elle n'a jamais été posée : une coupure à l'extinction n'est pas sa faute.
+        if machine.precedente.as_ref().is_some_and(|p| p.empreinte == attendue.empreinte) {
+            self.attendue = None;
+            if !self.refusees.contains(&attendue) {
+                self.refusees.push(attendue.clone());
+            }
+            self.a_dire = Some(attendue);
+            return Bilan::Refusee;
+        }
+        if machine.prete.is_none() {
+            self.attendue = None;
+        }
+        Bilan::Rien
+    }
+
+    /// La version à proposer, s'il y en a une.
+    pub(crate) fn proposition<'a>(&self, machine: &'a Machine) -> Option<&'a Version> {
+        let connue = |v: &Version| {
+            v.empreinte == machine.courante.empreinte
+                || machine.prete.as_ref().is_some_and(|p| p.empreinte == v.empreinte)
+                || self.refusees.iter().any(|r| r.empreinte == v.empreinte)
+        };
+        machine.proposee.as_ref().filter(|v| !v.empreinte.is_empty() && !connue(v))
+    }
+
+    pub(crate) fn noter_prete(&mut self, version: Version, maintenant: i64) {
+        self.attendue = Some(version);
+        self.prete_depuis = maintenant;
+    }
+
+    /// Semaines entières d'attente : un avis par semaine, pas plus (MAJ-S4).
+    pub(crate) fn semaines(&self, maintenant: i64) -> i64 {
+        if self.attendue.is_some() { (maintenant - self.prete_depuis).max(0) / (7 * JOUR) } else { 0 }
+    }
+}
+
+fn version(entree: &Value) -> Option<Version> {
+    let image = entree.get("image").filter(|i| !i.is_null())?;
+    let texte = |cle: &str| image.get(cle).and_then(Value::as_str).unwrap_or_default().to_owned();
+    Some(Version { nom: texte("version"), empreinte: texte("imageDigest") })
+}
+
+/// `bootc status --format=json`. `None` si la forme n'est pas celle que l'on connaît : on ne devine pas.
+pub(crate) fn lire_statut(texte: &str) -> Option<Machine> {
+    let json: Value = serde_json::from_str(texte).ok()?;
+    let statut = json.get("status")?;
+    let place = |cle: &str| statut.get(cle).filter(|v| !v.is_null());
+    let cours = place("booted")?;
+    let cache = cours.get("cachedUpdate").filter(|c| !c.is_null());
+    let texte = |c: &Value, cle: &str| c.get(cle).and_then(Value::as_str).unwrap_or_default().to_owned();
+    Some(Machine {
+        courante: version(cours)?,
+        prete: place("staged").and_then(version),
+        precedente: place("rollback").and_then(version),
+        proposee: cache.map(|c| Version { nom: texte(c, "version"), empreinte: texte(c, "imageDigest") }),
+        retour_choisi: statut.get("rollbackQueued").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+/// Une ligne de `--progress-fd`. Rend l'étape et sa part, de 0 à 100.
+pub(crate) fn lire_progression(ligne: &str) -> Option<(String, u8)> {
+    let json: Value = serde_json::from_str(ligne).ok()?;
+    let nombre = |cle: &str| json.get(cle).and_then(Value::as_u64);
+    let (faits, total) = match json.get("type")?.as_str()? {
+        "ProgressBytes" => (nombre("bytes")?, nombre("bytesTotal")?),
+        "ProgressSteps" => (nombre("steps")?, nombre("stepsTotal")?),
+        _ => return None,
+    };
+    let part = faits.saturating_mul(100).checked_div(total).unwrap_or(0).min(100);
+    Some((json.get("task")?.as_str()?.to_owned(), u8::try_from(part).unwrap_or(100)))
+}
+
+/// La clé du contrat d'erreur, d'après ce que bootc a répondu.
+pub(crate) fn traduire(erreur: &str) -> &'static str {
+    let bas = erreur.to_lowercase();
+    let contient = |mots: &[&str]| mots.iter().any(|m| bas.contains(m));
+    if contient(&["signature"]) {
+        "erreur-maj-signature"
+    } else if contient(&["no space left", "not enough free space"]) {
+        "erreur-maj-place"
+    } else if contient(&[
+        "dial tcp",
+        "network",
+        "timeout",
+        "no such host",
+        "connection refused",
+        "unreachable",
+    ]) {
+        "erreur-maj-reseau"
+    } else {
+        "erreur-maj-inconnue"
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "essai")]
+mod essais {
+    use super::*;
+
+    fn v(nom: &str) -> Version {
+        Version { nom: nom.into(), empreinte: format!("sha256:{nom}") }
+    }
+
+    fn machine(courante: &str, prete: Option<&str>, precedente: Option<&str>) -> Machine {
+        Machine {
+            courante: v(courante),
+            prete: prete.map(v),
+            precedente: precedente.map(v),
+            proposee: None,
+            retour_choisi: false,
+        }
+    }
+
+    #[test]
+    fn maj_s3_version_cassee() {
+        let mut m = Memoire::default();
+        m.noter_prete(v("E"), 0);
+        assert_eq!(m.constater(&machine("C", None, Some("E"))), Bilan::Refusee);
+        assert_eq!(m.a_dire, Some(v("E")));
+        let mut suite = machine("C", None, Some("E"));
+        suite.proposee = Some(v("E"));
+        assert_eq!(m.proposition(&suite), None, "la version fautive n'est plus proposée");
+        suite.proposee = Some(v("F"));
+        assert_eq!(m.proposition(&suite), Some(&v("F")));
+        assert_eq!(m.constater(&suite), Bilan::Rien, "dit une seule fois");
+    }
+
+    #[test]
+    fn une_coupure_a_l_extinction_n_accuse_personne() {
+        let mut m = Memoire::default();
+        m.noter_prete(v("D"), 0);
+        assert_eq!(m.constater(&machine("C", None, Some("B"))), Bilan::Rien);
+        assert!(m.refusees.is_empty() && m.attendue.is_none());
+        m.noter_prete(v("D"), 0);
+        assert_eq!(m.constater(&machine("D", None, Some("C"))), Bilan::Confirmee);
+    }
+
+    #[test]
+    fn maj_s4_longue_attente() {
+        let mut m = Memoire::default();
+        m.noter_prete(v("D"), 1000);
+        let semaines = |jours: i64| m.semaines(1000 + jours * JOUR);
+        assert_eq!((semaines(6), semaines(7), semaines(20)), (0, 1, 2));
+    }
+
+    #[test]
+    fn le_statut_de_bootc_se_lit() {
+        let texte = r#"{"apiVersion":"org.containers.bootc/v1","status":{"staged":null,"rollbackQueued":false,
+          "booted":{"image":{"version":"2027.06.1","imageDigest":"sha256:a"},"cachedUpdate":{"version":"2027.06.2","imageDigest":"sha256:b"}},
+          "rollback":{"image":{"version":"2027.05.9","imageDigest":"sha256:z"},"cachedUpdate":null}}}"#;
+        let m = lire_statut(texte).unwrap();
+        assert_eq!((m.courante.nom.as_str(), m.precedente.unwrap().nom.as_str()), ("2027.06.1", "2027.05.9"));
+        assert_eq!(m.proposee.unwrap().empreinte, "sha256:b");
+        assert!(lire_statut("{}").is_none() && lire_statut("pas du json").is_none());
+    }
+
+    #[test]
+    fn la_progression_et_les_erreurs() {
+        let ligne = r#"{"type":"ProgressBytes","task":"pulling","bytes":50,"bytesTotal":200,"subtasks":[]}"#;
+        assert_eq!(lire_progression(ligne), Some(("pulling".into(), 25)));
+        assert_eq!(
+            lire_progression(r#"{"type":"ProgressBytes","task":"x","bytes":0,"bytesTotal":0}"#).unwrap().1,
+            0
+        );
+        // Mots relevés dans l'épreuve F1.
+        let refus = "error: Upgrading: Preparing import: A signature was required, but no signature exists";
+        assert_eq!(traduire(refus), "erreur-maj-signature");
+        assert_eq!(traduire("dial tcp: lookup x: no such host"), "erreur-maj-reseau");
+    }
+}
