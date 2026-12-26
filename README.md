@@ -91,3 +91,17 @@ python3 tools/spec_check.py
 ```
 
 Le script contrôle les liens, l'unicité des identifiants et le rattachement de chaque exigence à une vérification.
+
+## Licences
+
+Chaque fichier de code dit sa licence dans ses premières lignes (`SPDX-License-Identifier`). Les textes complets sont dans [LICENSES](LICENSES), et le choix est expliqué dans [Licences et droit](specs/06-projet/licences-droit.md).
+
+| Partie | Licence |
+|---|---|
+| Composants, outils, image | GPL-3.0-or-later |
+| `bibliotheques/` | MPL-2.0 |
+| `specs/`, `plans/`, textes, icônes | CC-BY-SA-4.0 |
+| Programme noyau de l'épreuve F5 | GPL-2.0-only |
+| Polices Noto Sans et Mona Sans | OFL-1.1, texte joint à côté de chaque police |
+
+Le nom ABIB n'est pas couvert par ces licences.
