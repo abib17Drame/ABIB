@@ -48,6 +48,33 @@ const REGLAGES: &[(Trouve, &str)] = &[
     (Trouve::Verrou, "verrouiller verrou bloquer partir lock leave"),
 ];
 
+/// Le nom que la même chose porte sur un autre système (MIG-004). Sans accent, dans les deux langues.
+const AILLEURS: &[(&str, &str)] = &[
+    (
+        "com.system76.cosmicfiles",
+        "finder explorateur de fichiers windows file explorer ce pc mon ordinateur this pc my computer",
+    ),
+    ("com.system76.cosmicedit", "bloc-notes bloc notes notepad textedit"),
+    ("com.system76.cosmicterm", "invite de commandes command prompt cmd powershell"),
+    ("org.mozilla.firefox", "edge chrome safari internet explorer navigateur browser"),
+    ("org.libreoffice.libreoffice", "microsoft office"),
+    ("org.libreoffice.libreoffice.writer", "microsoft word pages"),
+    ("org.libreoffice.libreoffice.calc", "microsoft excel numbers tableur spreadsheet"),
+    ("org.libreoffice.libreoffice.impress", "microsoft powerpoint keynote diaporama slides"),
+    ("org.mozilla.thunderbird", "outlook mail courrier apple mail"),
+    ("org.gnome.papers", "acrobat reader pdf apercu preview"),
+    ("org.gnome.loupe", "photos visionneuse apercu preview"),
+    ("org.gnome.showtime", "windows media player quicktime film video"),
+    ("org.gnome.decibels", "windows media player itunes musique music"),
+    ("org.gnome.snapshot", "photo booth webcam camera"),
+    ("org.gnome.simplescan", "scanner numeriser telecopie image capture"),
+];
+
+pub fn noms_d_ailleurs(id: &str) -> &'static str {
+    let id = id.to_lowercase();
+    AILLEURS.iter().find(|(nom, _)| *nom == id).map_or("", |(_, mots)| *mots)
+}
+
 /// Une page des Réglages : ses mots d'ouverture, son nom, puis ce que l'on tape pour elle, noms d'ailleurs compris (MIG-004).
 /// Sans accent, dans les deux langues. La phrase entière se cherche aussi : « desinstaller un programme ».
 pub const PAGES: &[(&[&str], &str, &str)] = &[
@@ -273,6 +300,20 @@ pub fn nature(quoi: Trouve, tiroir: &Tiroir) -> String {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// Les raccourcis d'ailleurs, lus dans le fichier livré (MIG-005).
+    #[test]
+    fn mig_s2_les_vieux_raccourcis_sont_livres() {
+        let livres = include_str!("../../../image/etapes/raccourcis.ron");
+        for attendu in [
+            r#"(modifiers: [Ctrl, Shift], key: "Escape"): Spawn("/usr/libexec/abib-reglages applications")"#,
+            r#"(modifiers: [Ctrl, Alt], key: "Delete"): System(LogOut)"#,
+            r#"(modifiers: [Alt], key: "F4"): Close"#,
+            r#"(modifiers: [Alt], key: "Tab"): System(WindowSwitcher)"#,
+        ] {
+            assert!(livres.contains(attendu), "{attendu}");
+        }
+    }
     use crate::systeme::Systeme;
 
     fn tiroir() -> Tiroir {

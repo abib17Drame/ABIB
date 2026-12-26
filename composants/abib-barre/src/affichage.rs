@@ -622,7 +622,12 @@ impl cosmic::Application for Bureau {
             .map(|e| Application {
                 id: e.id.clone(),
                 nom: e.name.clone(),
-                cherche: plier(&format!("{} {}", e.id, e.categories.join(" "))),
+                cherche: plier(&format!(
+                    "{} {} {}",
+                    e.id,
+                    e.categories.join(" "),
+                    crate::trouve::noms_d_ailleurs(&e.id)
+                )),
             })
             .collect::<Vec<_>>();
         let choisies = systeme::preference(PLACES);

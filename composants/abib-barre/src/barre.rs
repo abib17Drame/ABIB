@@ -439,16 +439,21 @@ impl Barre {
         let mut trouves: Vec<(u8, Trouve)> = if mots.is_empty() {
             self.places.iter().map(|p| (1, Trouve::Application(p.application))).take(LIGNES).collect()
         } else {
+            // Ce que l'on tape se découpe comme les noms : « bloc-notes » trouve Bloc-notes.
+            let pliee = plier(&self.requete);
+            let nets: Vec<&str> =
+                pliee.split(|c: char| !c.is_alphanumeric()).filter(|m| !m.is_empty()).collect();
             let debute = |texte: &str, mot: &str| {
                 texte.split(|c: char| !c.is_alphanumeric()).any(|m| m.starts_with(mot))
             };
+            let tous = |vrai: &dyn Fn(&str) -> bool| !nets.is_empty() && nets.iter().all(|m| vrai(m));
             let note = |a: &Application| {
                 let nom = plier(&a.nom);
                 if nom.starts_with(&mots.join(" ")) {
                     4
-                } else if mots.iter().all(|m| debute(&nom, m)) {
+                } else if tous(&|m| debute(&nom, m)) {
                     3
-                } else if mots.iter().all(|m| debute(&nom, m) || debute(&a.cherche, m)) {
+                } else if tous(&|m| debute(&nom, m) || debute(&a.cherche, m)) {
                     2
                 } else {
                     u8::from(mots.iter().all(|m| nom.split(' ').any(|n| trouve::presque(m, n))))
@@ -463,7 +468,7 @@ impl Barre {
             let calcul = self.resultat.iter().map(|_| (5, Trouve::Calcul));
             let fenetres = self.titres.iter().enumerate().filter_map(|(i, (_, titre))| {
                 let titre = plier(titre);
-                mots.iter().all(|m| debute(&titre, m)).then_some((2, Trouve::Fenetre(i)))
+                tous(&|m| debute(&titre, m)).then_some((2, Trouve::Fenetre(i)))
             });
             let fichiers = self.index.chercher(&mots, 3).into_iter().map(|(n, i)| (n, Trouve::Fichier(i)));
             calcul
@@ -754,6 +759,46 @@ mod essais {
         b.taper("e");
         let bas = b.lignes.iter().map(|l| l.y.cible()).fold(0.0, f64::max);
         assert_eq!(b.lignes[0].y.cible(), bas);
+    }
+
+    /// Les noms de Windows et de macOS mènent à l'application d'ici, vers son vrai identifiant (MIG-004).
+    #[test]
+    fn mig_s2_les_noms_d_ailleurs_menent_a_l_application_d_ici() {
+        let origine = include_str!("../../../image/racine/usr/share/abib/applications-origine");
+        let flatpaks = origine.lines().filter(|l| !l.starts_with('#') && !l.is_empty());
+        let ids: Vec<&str> =
+            ["com.system76.CosmicFiles", "com.system76.CosmicEdit", "com.system76.CosmicTerm"]
+                .into_iter()
+                .chain(["org.libreoffice.LibreOffice.writer", "org.libreoffice.LibreOffice.calc"])
+                .chain(flatpaks)
+                .collect();
+        let applications = ids
+            .iter()
+            .map(|id| Application {
+                id: (*id).into(),
+                nom: "x".into(),
+                cherche: plier(trouve::noms_d_ailleurs(id)),
+            })
+            .collect();
+        let mut b = Barre::nouvelle(applications, &[], |_| 8.0);
+        b.basculer();
+        for (tape, id) in [
+            ("Finder", "com.system76.CosmicFiles"),
+            ("Explorateur", "com.system76.CosmicFiles"),
+            ("ce pc", "com.system76.CosmicFiles"),
+            ("Bloc-notes", "com.system76.CosmicEdit"),
+            ("PowerShell", "com.system76.CosmicTerm"),
+            ("Chrome", "org.mozilla.firefox"),
+            ("Word", "org.libreoffice.LibreOffice.writer"),
+            ("Excel", "org.libreoffice.LibreOffice.calc"),
+            ("Outlook", "org.mozilla.thunderbird"),
+            ("Acrobat", "org.gnome.Papers"),
+        ] {
+            b.requete.clear();
+            b.taper(tape);
+            let Some(Trouve::Application(i)) = b.choisie() else { panic!("{tape} ne trouve rien") };
+            assert_eq!(ids[i], id, "{tape}");
+        }
     }
 
     /// REC-S2 et ASS-012 : la proposition s'ajoute à la suite, et ne répond qu'à la phrase encore tapée.
