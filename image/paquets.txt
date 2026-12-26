@@ -102,6 +102,12 @@ xdg-desktop-portal-gtk
 xdg-user-dirs
 xorg-x11-server-Xwayland
 
+# --- Saisie : clavier à l'écran, japonais et chinois (SAI-007, SAI-008)
+cosmic-osk
+fcitx5
+fcitx5-chinese-addons
+fcitx5-mozc
+
 # --- Accessibilité
 at-spi2-core
 brltty

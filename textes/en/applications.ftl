@@ -264,6 +264,21 @@ avis-attend = { $nom } asks for more access
 # Texte d'un avis. 120.
 avis-attend-dit = The new version waits for your say in Settings, Applications.
 
+# Titre de section. 40.
+reponses = Your answers to its questions
+
+# Sous le titre. 160.
+reponses-dit = Camera, location, picture of the screen: you may have answered already. Forgetting makes each question come back.
+
+# Bouton. 24.
+reponses-oublier = Forget my answers
+
+# Après l'oubli. 80.
+reponses-oubliees = Forgotten. It will ask again.
+
+# Échec. 80.
+reponses-rate = The answers could not be forgotten.
+
 # Fiche d'une application X11 (AFF-006). 160.
 floue = This app uses an older display method. When the screen is at 125, 150 or 175%, it may look blurry.
 

@@ -14,7 +14,7 @@ use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
 use crate::feuille::{Demande, Feuille, Onglet, RANGEE, Rangee, TOUCHE};
 use crate::menu::Geste;
 use crate::services::{Recu, textes};
-use crate::systeme::{Bascule, Curseur, Ordre};
+use crate::systeme::{Bascule, Curseur, Fin, Ordre};
 use crate::tiroir::MARGE;
 use crate::volets::{centre, dessin, poser, tenir};
 
@@ -68,6 +68,7 @@ pub fn nom_onglet(onglet: Onglet) -> String {
         Onglet::Sort => "sort-titre",
         Onglet::Avis => "avis-titre",
         Onglet::Raccourcis => "raccourcis-titre",
+        Onglet::Copies => "copies-titre",
         Onglet::Carte => "carte-titre",
     };
     textes().dire(cle, &[])
@@ -126,6 +127,14 @@ impl Bureau {
             "avis" => self.ouvrir_feuille(Onglet::Avis, Demande::Montrer(Onglet::Avis)),
             "sort" => self.ouvrir_feuille(Onglet::Sort, Demande::Montrer(Onglet::Sort)),
             "raccourcis" => self.ouvrir_feuille(Onglet::Carte, Demande::Montrer(Onglet::Carte)),
+            "copies" => self.ouvrir_feuille(Onglet::Copies, Demande::Montrer(Onglet::Copies)),
+            "copies-relire" => {
+                self.demander(Demande::RelireCopies);
+                Task::none()
+            }
+            "capture" => self.capturer(),
+            // La batterie est vide : « Échéances » prévient, la Barre ferme les fenêtres.
+            "batterie-vide" => self.finir(Fin::Eteindre, true),
             "couper-tout" => {
                 self.demander(Demande::ToutCouper);
                 Task::none()
@@ -143,7 +152,15 @@ impl Bureau {
     pub fn recevoir(&mut self, recu: Recu) -> Task<Message> {
         let feuille = &mut self.barre.tiroir.feuille;
         match recu {
-            Recu::Feuille(neuve) => {
+            Recu::Feuille(mut neuve) => {
+                // Un partage arrive avec l'identifiant de son application.
+                for r in neuve.rangees.iter_mut().filter(|r| neuve.onglet == Onglet::Sort && r.sort) {
+                    if let Some(a) =
+                        self.barre.applications.iter().find(|a| a.id.eq_ignore_ascii_case(&r.gauche))
+                    {
+                        r.gauche.clone_from(&a.nom);
+                    }
+                }
                 self.barre.feuille(neuve);
                 self.demander_apercu();
             }
@@ -174,6 +191,9 @@ impl Bureau {
                 }
             }
             Recu::Signes(signes) => {
+                if signes.ecran_partage != self.barre.signes.ecran_partage {
+                    crate::captures::prevenir(signes.ecran_partage);
+                }
                 self.barre.signaler(signes);
                 if let Some((idee, application)) = crate::expliquer::selon(&self.barre.signes)
                     && let Some(tache) = self.expliquer(idee, application)
@@ -225,7 +245,7 @@ impl Bureau {
         annonce.map(|a| self.annoncer(a))
     }
 
-    fn annoncer(&mut self, annonce: crate::feuille::Annonce) -> Task<Message> {
+    pub fn annoncer(&mut self, annonce: crate::feuille::Annonce) -> Task<Message> {
         // Une surface ouverte est sous les doigts : l'avis attend dans la liste (AVI-001).
         if self.barre.mode != Mode::Applications {
             return Task::none();
@@ -273,12 +293,24 @@ impl Bureau {
                 if self.barre.mode == Mode::Tiroir && onglet == self.barre.tiroir.feuille.onglet => {}
             Zone::Onglet(Onglet::Fil) => return self.ordonner("fil"),
             Zone::Onglet(onglet) => return self.ouvrir_feuille(onglet, Demande::Montrer(onglet)),
+            Zone::Annonce if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE) => {
+                return self.toucher_volet(Zone::Arret);
+            }
+            Zone::Annonce if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::prise::RANGEE) => {
+                self.montrer_la_prise();
+                self.barre.annoncer(None);
+            }
             Zone::Annonce => {
                 let id = self.barre.annonce.take().map_or(0, |a| a.id);
                 if id != 0 {
                     self.demander(Demande::Repondre(id, "default".into()));
                 }
                 self.barre.annoncer(None);
+            }
+            Zone::FermerAnnonce
+                if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE) =>
+            {
+                return self.renoncer();
             }
             Zone::FermerAnnonce => self.barre.annoncer(None),
             _ => {}
@@ -384,7 +416,7 @@ impl Bureau {
 }
 
 /// Quatre traits en biais dans la marge : c'est provisoire.
-fn hachures(cadre: &mut Frame, ou: Rectangle, encre: Color) {
+pub fn hachures(cadre: &mut Frame, ou: Rectangle, encre: Color) {
     let trait_ = Stroke::default().with_width(2.0).with_color(encre);
     let mut y = ou.y + 6.0;
     while y + 8.0 < ou.y + ou.height {

@@ -104,21 +104,24 @@ impl Bureau {
         match zone {
             Zone::Etats => self.barre.aller(Mode::Reglages),
             Zone::Heure => self.barre.aller(Mode::Agenda),
+            // Déjà demandé : le choix vient tout de suite, sans attendre la fin du délai.
+            Zone::Arret if self.arret.quoi().is_some() => {
+                let suite = self.arret.presser();
+                return self.suivre_l_arret(suite);
+            }
             Zone::Arret => self.barre.aller(Mode::Arret),
             Zone::Bascule(quoi) => self.commander(Ordre::Basculer(quoi)),
             Zone::Menu(i) => return self.choisir_menu(i),
             Zone::Rangee(_) | Zone::Acte(_) | Zone::Onglet(_) | Zone::Annonce | Zone::FermerAnnonce => {
                 return self.toucher_feuille(zone);
             }
+            Zone::Film => return self.arreter_le_film(),
             Zone::Mois(sens) => self.barre.tiroir.decalage += sens,
             Zone::TousLesReglages => {
                 self.barre.refermer();
                 return Task::batch([self.accorder(), self.ouvrir_reglages()]);
             }
-            Zone::Fin(quoi) => {
-                self.barre.refermer();
-                self.commander(Ordre::Finir(quoi));
-            }
+            Zone::Fin(quoi) => return self.finir(quoi, false),
             _ => {}
         }
         self.accorder()
@@ -158,7 +161,7 @@ impl Bureau {
 
 /// Ce que porte un élément : son dessin, puis ses mots.
 pub fn nom(zone: Zone) -> &'static str {
-    let t = *TEXTES;
+    let t = &*TEXTES;
     match zone {
         Zone::Curseur(Curseur::Lumiere) => t.lumiere,
         Zone::Curseur(Curseur::Son) => t.son,
@@ -320,7 +323,7 @@ impl Peinture<'_> {
     }
 
     pub fn energie_en_mots(&self) -> String {
-        let t = *TEXTES;
+        let t = &*TEXTES;
         match self.etats.batterie {
             None => t.secteur.to_owned(),
             Some((n, charge)) => {

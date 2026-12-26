@@ -183,6 +183,9 @@ montrer-rate = No password to show.
 # Au-dessus du carré. 90.
 carre-dit = Point a phone's camera at this square.
 
+# À la place du carré et du mot de passe, tant que l'écran est filmé ou partagé. 90.
+carre-masque = Your screen is recorded or shared. The password is hidden.
+
 # Le carré, dit au lecteur d'écran. 80.
 carre = Square to scan to join { $nom }
 

@@ -179,7 +179,7 @@ fn refus(e: &Refus) -> String {
             eprintln!("copie : {e}");
             dire("refus-cle")
         }
-        Refus::SourceOuverteEnEcriture => dire("refus-cle"),
+        Refus::SourceOuverteEnEcriture | Refus::SourcePartie => dire("refus-cle"),
     }
 }
 

@@ -9,9 +9,11 @@ use accesskit::{
 };
 use accesskit_unix::Adapter;
 
+use abib_textes::FluentValue;
 use chrono::Datelike;
 
 use crate::barre::{Barre, Mode, Zone};
+use crate::dessin::INVITE;
 use crate::systeme::Bascule;
 use crate::textes::TEXTES;
 use crate::volets;
@@ -29,6 +31,10 @@ const VOLET: u64 = 100;
 const PLACES: u64 = 1_000;
 const LIGNES: u64 = 1_000_000;
 
+fn dire(cle: &str, valeurs: &[(&str, FluentValue<'_>)]) -> String {
+    crate::services::textes().dire(cle, valeurs)
+}
+
 fn numero(base: u64, application: usize) -> NodeId {
     NodeId(base + u64::try_from(application).unwrap_or(0))
 }
@@ -44,8 +50,8 @@ fn champ(requete: &str) -> [(NodeId, Node); 2] {
     let longueurs: Vec<u8> = requete.chars().map(|c| u8::try_from(c.len_utf8()).unwrap_or(4)).collect();
     let fin = TextPosition { node: FRAPPE, character_index: longueurs.len() };
     let mut champ = Node::new(Role::SearchInput);
-    champ.set_label("Recherche");
-    champ.set_placeholder("Que cherches-tu\u{a0}?");
+    champ.set_label(dire("voix-recherche", &[]));
+    champ.set_placeholder(TEXTES.question);
     champ.set_text_selection(TextSelection { anchor: fin, focus: fin });
     champ.set_children([FRAPPE]);
     champ.set_controls([LISTE]);
@@ -63,18 +69,14 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
     let mut racine = Node::new(Role::Window);
     let focus = match barre.mode {
         Mode::Applications => {
-            racine.set_label("Barre");
+            racine.set_label(if *INVITE { dire("voix-invite", &[]) } else { TEXTES.barre.to_owned() });
             let mut enfants = vec![CRAN];
-            noeuds.push((CRAN, bouton("Ouvrir la Recherche")));
+            noeuds.push((CRAN, bouton(&dire("voix-ouvrir-recherche", &[]))));
             for place in &barre.places {
                 let mut noeud = bouton(nom(place.application));
-                let fenetres = match place.fenetres {
-                    0 => String::from("fermée"),
-                    1 => String::from("ouverte"),
-                    n => format!("{n} fenêtres"),
-                };
+                let fenetres = dire("voix-fenetres", &[("n", place.fenetres.into())]);
                 noeud.set_description(if barre.active == Some(place.application) {
-                    format!("{fenetres}, au premier plan")
+                    dire("voix-devant", &[("etat", fenetres.into())])
                 } else {
                     fenetres
                 });
@@ -83,7 +85,7 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
             }
             if barre.reste > 0 {
                 enfants.push(SUITE);
-                noeuds.push((SUITE, bouton(&format!("{} applications de plus", barre.reste))));
+                noeuds.push((SUITE, bouton(&dire("voix-suite", &[("n", barre.reste.into())]))));
             }
             let mut noeud = bouton(etat);
             noeud.set_description(TEXTES.rapides);
@@ -96,11 +98,11 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
             volet(barre, &mut racine, &mut noeuds)
         }
         Mode::Recherche => {
-            racine.set_label("Recherche");
+            racine.set_label(dire("voix-recherche", &[]));
             racine.set_children([CHAMP, LISTE, ANNONCE]);
             noeuds.extend(champ(&barre.requete));
             let mut liste = Node::new(Role::ListBox);
-            liste.set_label("Résultats");
+            liste.set_label(dire("voix-resultats", &[]));
             liste.set_size_of_set(barre.lignes.len());
             liste.set_children(
                 barre.lignes.iter().map(|l| numero(LIGNES, l.quoi.numero())).collect::<Vec<_>>(),
@@ -117,10 +119,12 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
             }
             let mut annonce = Node::new(Role::Status);
             annonce.set_live(Live::Polite);
-            annonce.set_label(match (barre.choisie(), barre.lignes.len()) {
-                (None, _) => String::from("Aucun résultat"),
-                (Some(premier), 1) => format!("Un résultat, {}", barre.nom(premier)),
-                (Some(_), n) => format!("{n} résultats, {} en premier", barre.nom(barre.lignes[0].quoi)),
+            annonce.set_label(match barre.lignes.first() {
+                None => dire("voix-aucun", &[]),
+                Some(premier) => dire(
+                    "voix-compte",
+                    &[("n", barre.lignes.len().into()), ("premier", barre.nom(premier.quoi).into())],
+                ),
             });
             noeuds.push((ANNONCE, annonce));
             barre.choisie().filter(|_| parcouru).map_or(CHAMP, |q| numero(LIGNES, q.numero()))
@@ -296,6 +300,11 @@ mod essais {
         assert_eq!(zone(&b, arbre(&b, "14:02", true).focus), Some(Zone::Ligne(0)));
         b.requete.clear();
         b.taper("2+3");
-        assert_eq!(trouver(&arbre(&b, "14:02", false), ANNONCE).label(), Some("Un résultat, = 5"));
+        let dit = arbre(&b, "14:02", false);
+        assert!(
+            trouver(&dit, ANNONCE)
+                .label()
+                .is_some_and(|l| l.ends_with("result, = 5") || l == "Un résultat, = 5")
+        );
     }
 }

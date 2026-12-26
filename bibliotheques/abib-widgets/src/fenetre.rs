@@ -2,6 +2,7 @@
 //! La fenêtre vivante : elle reçoit la souris, le clavier et le lecteur d'écran, et anime la page décrite.
 use std::fmt::Debug;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use abib_jetons::{Ambiance, Contraste, Duree, Palette, Ressort, palette};
@@ -9,6 +10,12 @@ use abib_mouvement::{Coulee, Mobile, Mouvements};
 use cosmic::app::{Core, Settings, Task};
 use cosmic::iced::futures::channel::mpsc;
 use cosmic::iced::keyboard::{self, Key, Modifiers, key::Named};
+use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
+    IcedOutput, SctkLayerSurfaceSettings,
+};
+use cosmic::iced::platform_specific::shell::commands::layer_surface::{
+    Anchor, KeyboardInteractivity, Layer, get_layer_surface,
+};
 use cosmic::iced::widget::canvas::{Cache, Canvas};
 use cosmic::iced::{Color, Event, Length, Limits, Size, Subscription, event, window};
 use cosmic::{Application, Element, iced::clipboard};
@@ -19,9 +26,14 @@ use crate::dessin::{charger_polices, mesurer};
 use crate::page::{BANDEAU, Cadre, Forme, MARGE, Page, Piece, RUBRIQUE, Rubrique, TETE};
 use crate::peinture::{Mur, Peinture, Plan};
 
+/// La page montrée tient un secret, à masquer dès que l'écran est regardé.
+pub(crate) static SURVEILLE: AtomicBool = AtomicBool::new(false);
+
 pub(crate) const COTE: f64 = 226.0;
 /// Largeur du panneau d'une fenêtre plein écran.
 pub(crate) const PANNEAU: f64 = 500.0;
+/// ISO-008.
+const CLIC_VOLE: Duration = Duration::from_millis(500);
 const LARGE_COTE: f64 = 206.0;
 /// En dessous, les rubriques passent dans un menu en haut de la page.
 const SERREE: f64 = 640.0;
@@ -149,6 +161,9 @@ pub trait Fenetre: Sized + 'static {
     }
     /// Une étape qu'on ne quitte pas : le premier démarrage.
     const PLEINE: bool = false;
+    /// Une question de confiance, avec `PLEINE` : posée par-dessus tout, le reste assombri (ISO-009). Elle n'accepte
+    /// aucun geste à son apparition (ISO-008).
+    const VOILE: bool = false;
     /// Le ciel, de 0 l'aube à 3 la nuit. Sans valeur : celui de l'heure.
     fn ciel(&self) -> Option<f64> {
         None
@@ -181,6 +196,8 @@ pub enum Interne<M> {
     Fermeture(window::Id),
     Colle(Option<String>),
     AccesPret,
+    /// L'écran commence ou finit d'être filmé.
+    Regard,
     Acces(DuLecteur),
 }
 
@@ -288,6 +305,7 @@ pub(crate) struct Vue<F: Fenetre> {
     /// Ce que la souris vient d'éclairer ou de quitter, et sa lumière de 0 à 1.
     lueurs: Vec<(Endroit, f32)>,
     teintes: Teintes,
+    regarde: bool,
     pub toiles: Toiles,
     tire: Option<F::Quoi>,
     /// Rang du curseur de texte, en lettres, dans le champ tenu.
@@ -299,6 +317,8 @@ pub(crate) struct Vue<F: Fenetre> {
     /// Hauteur du panneau d'une fenêtre plein écran.
     pub panneau: Mobile,
     avant: Option<Instant>,
+    /// La première image montrée. Rien n'est accepté avant, ni juste après.
+    vue_depuis: Option<Instant>,
     lecteur: Option<accesskit_unix::Adapter>,
 }
 
@@ -411,6 +431,7 @@ impl<F: Fenetre> Vue<F> {
 
     /// Relit l'application et garde ce qui bouge en mouvement.
     fn rafraichir(&mut self) {
+        SURVEILLE.store(false, Ordering::Relaxed);
         self.apparence = self.app.apparence();
         let ambiance = self.ambiance();
         self.teintes.viser(*palette(ambiance, self.apparence.contraste), self.apparence.mouvements);
@@ -693,6 +714,9 @@ impl<F: Fenetre> Vue<F> {
             self.rafraichir();
             return Task::none();
         }
+        if F::VOILE {
+            return cosmic::iced::exit();
+        }
         self.core.main_window_id().map_or_else(cosmic::iced::exit, window::close)
     }
 
@@ -875,6 +899,9 @@ impl<F: Fenetre> Vue<F> {
     }
 
     fn touche(&mut self, touche: &Key, texte: Option<&str>, avec: Modifiers) -> Task<Interne<F::Message>> {
+        if F::VOILE && *touche == Key::Named(Named::Escape) {
+            return self.quitter();
+        }
         if self.menu.is_some() {
             return self.touche_menu(touche, texte);
         }
@@ -1065,13 +1092,27 @@ impl<F: Fenetre> Vue<F> {
         }
     }
 
+    /// Un geste parti vers une autre fenêtre ne doit pas tomber sur cette question (ISO-008).
+    fn trop_tot(&self) -> bool {
+        F::VOILE && self.vue_depuis.is_none_or(|t| t.elapsed() < CLIC_VOLE)
+    }
+
     fn traiter(&mut self, message: Interne<F::Message>) -> Task<Interne<F::Message>> {
         match message {
+            Interne::Appui(..)
+            | Interne::Lache(..)
+            | Interne::Second(..)
+            | Interne::Touche(..)
+            | Interne::Acces(DuLecteur::Toucher(_))
+                if self.trop_tot() => {}
             Interne::App(message) => {
                 let suite = self.app.recevoir(message);
                 return self.suivre(suite);
             }
-            Interne::Image(t) => self.avancer(t),
+            Interne::Image(t) => {
+                self.vue_depuis.get_or_insert_with(Instant::now);
+                self.avancer(t);
+            }
             Interne::Survol(x, _) if self.tire.is_some() => return self.tirer(x),
             Interne::Survol(x, y) => {
                 let ou = self.endroit(x, y);
@@ -1118,9 +1159,13 @@ impl<F: Fenetre> Vue<F> {
                 self.rafraichir();
             }
             Interne::Taille(..) => {}
+            Interne::Regard => {
+                self.regarde = !self.regarde;
+                self.rafraichir();
+            }
             Interne::Tenue(oui) => {
                 // Demandé avant que la fenêtre existe, le plein écran se perd chez certains compositeurs.
-                let entrer = F::PLEINE && oui && !self.active;
+                let entrer = F::PLEINE && !F::VOILE && oui && !self.active;
                 self.active = oui;
                 if let Some(id) = self.core.main_window_id().filter(|_| entrer) {
                     return window::set_mode(id, window::Mode::Fullscreen);
@@ -1218,6 +1263,7 @@ impl<F: Fenetre> Application for Vue<F> {
             enfonce: Mobile::pose(0.0, Ressort::Net),
             lueurs: Vec::new(),
             teintes: Teintes::pose(*palette(Ambiance::Jour, Contraste::Normal)),
+            regarde: false,
             toiles: Toiles::default(),
             tire: None,
             curseur: 0,
@@ -1227,18 +1273,23 @@ impl<F: Fenetre> Application for Vue<F> {
             decor: Decor::pose(0, Ambiance::Jour),
             panneau: Mobile::pose(0.0, Ressort::Souple),
             avant: None,
+            vue_depuis: None,
             lecteur: None,
         };
+        if F::VOILE {
+            vue.core.set_main_window_id(Some(window::Id::unique()));
+        }
         vue.apparence = vue.app.apparence();
         vue.decor = Decor::pose(vue.lieu, vue.apparence.ambiance);
         vue.decor.poser_ciel(vue.app.ciel());
         vue.teintes = Teintes::pose(*palette(vue.ambiance(), vue.apparence.contraste));
         vue.rafraichir();
         let titre = match vue.core.main_window_id() {
-            Some(id) => vue.core.set_title(Some(id), vue.nom.clone()),
-            None => Task::none(),
+            Some(id) if !F::VOILE => vue.core.set_title(Some(id), vue.nom.clone()),
+            _ => Task::none(),
         };
         let pleine = match vue.core.main_window_id() {
+            Some(id) if F::VOILE => poser_devant(id),
             Some(id) if F::PLEINE => window::set_mode(id, window::Mode::Fullscreen),
             _ => Task::none(),
         };
@@ -1247,6 +1298,9 @@ impl<F: Fenetre> Application for Vue<F> {
     }
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
+        if matches!(message, Interne::Regard) && self.regarde == crate::regarde() {
+            return Task::none();
+        }
         let voix = !matches!(message, Interne::Image(_) | Interne::Survol(..) | Interne::Sortie);
         // Un curseur que l'on tire change la page.
         let change = voix || self.tire.is_some();
@@ -1276,6 +1330,10 @@ impl<F: Fenetre> Application for Vue<F> {
             }
             _ => None,
         })];
+        if SURVEILLE.load(Ordering::Relaxed) {
+            // Dix fois par seconde : la Barre laisse 250 ms avant de prendre une image.
+            tout.push(cosmic::iced::time::every(Duration::from_millis(100)).map(|_| Interne::Regard));
+        }
         if self.avant.is_some() {
             tout.push(window::frames().map(|(_, instant)| Interne::Image(instant)));
         }
@@ -1301,6 +1359,22 @@ impl<F: Fenetre> Application for Vue<F> {
     }
 }
 
+/// Par-dessus les fenêtres et la Barre. Une application isolée n'a pas accès à cette couche.
+fn poser_devant<M: Send + 'static>(id: window::Id) -> Task<M> {
+    get_layer_surface(SctkLayerSurfaceSettings {
+        id,
+        layer: Layer::Overlay,
+        keyboard_interactivity: KeyboardInteractivity::Exclusive,
+        anchor: Anchor::all(),
+        output: IcedOutput::Active,
+        namespace: "abib-accord".into(),
+        size: Some((None, None)),
+        exclusive_zone: -1,
+        size_limits: Limits::NONE,
+        ..Default::default()
+    })
+}
+
 /// Ouvre la fenêtre et rend la main quand elle se ferme.
 pub fn lancer<F: Fenetre>() -> cosmic::iced::Result {
     crate::rendu::choisir();
@@ -1312,6 +1386,7 @@ pub fn lancer<F: Fenetre>() -> cosmic::iced::Result {
         .client_decorations(!F::PLEINE)
         .size(taille)
         .size_limits(Limits::NONE.min_width(320.0).min_height(320.0))
+        .no_main_window(F::VOILE)
         .transparent(true);
     cosmic::app::run::<Vue<F>>(reglages, ())
 }

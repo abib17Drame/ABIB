@@ -12,7 +12,7 @@ Coche une tâche dans le commit qui la termine. Une tâche finie a son code, ses
   - Réussie : l'ISO se télécharge en bas de la page, sous le nom `abib-iso-essai`. Donne le lien au fondateur et rappelle que l'image n'est pas signée.
   - Ratée : le robot lit l'écran et arrive jusqu'à Anaconda. L'essai 7 s'est arrêté là, car `--liveinst` faisait ignorer nos ordres (ADR-047). L'essai 8 est lancé avec la correction. Trouve la cause suivante, corrige, change la dernière ligne de `essais/lancements/installation.txt`.
 - [ ] **A2. Le Secours.** `outils/epreuve_secours.py` n'a jamais tourné. Le lancer par `essais/lancements/disque.txt`.
-- [ ] **A3. Installateur, restes.** Santé du disque par SMART avant d'écrire, taille exacte des fichiers NTFS, écrans qui suivent l'affichage de la clé de récupération (INS).
+- [x] **A3. Installateur, restes.** Santé du disque par SMART avant d'écrire, taille exacte des fichiers NTFS, écrans qui suivent l'affichage de la clé de récupération (INS).
 - [ ] **A4. Refaire `image` et `bureau`** avec tout ce qui a été ajouté : batterie, USB, impression, son, écrans, famille.
 
 ## B. L'Assistant (ASS, lot 5)
@@ -63,7 +63,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 ## F. Périphériques (PER)
 
 - [x] **F1.** Un appareil sans pilote ou sans micrologiciel est nommé : modèle exact, raison, ce qui existe (PER-S1). Lire le journal du noyau et `hwdata`.
-- [ ] **F2.** Bluetooth : code à comparer, visibilité de 3 min.
+- [x] **F2.** Bluetooth : code à comparer, visibilité de 3 min.
 - [x] **F3.** Téléphones : fichiers Android et photos d'iPhone après accord. `gvfs` et `mtp` sont à contrôler dans `image/paquets.txt`.
 - [x] **F4.** Thunderbolt bloqué quand la session est verrouillée, comme l'USB (`usb.rs`).
 - [x] **F5.** Une page d'aide dit la limite de `noexec` (PER-005).
@@ -71,14 +71,14 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 ## G. Le quotidien, restes
 
 - [ ] **G1. Fichiers.** Copie vérifiée et reprise, conflit de nom avec les deux aperçus, noms refusés par exFAT, partage local fermé d'origine (FIC-001, 002, 010, 011).
-- [ ] **G2. Écrans.** Lumière chaude le soir avec échéance (AFF-007), mention du flou X11 (AFF-006), nouvelle détection si aucun écran ne répond (AFF-009, SES-003).
+- [x] **G2. Écrans.** Lumière chaude le soir avec échéance (AFF-007), mention du flou X11 (AFF-006), nouvelle détection si aucun écran ne répond (AFF-009, SES-003).
 - [x] **G3. Réseau.** Compléter le diagnostic (RES-005).
-- [ ] **G4. Énergie.** Consommation par application, annoncée comme estimation (ENE-008).
+- [x] **G4. Énergie.** Consommation par application, annoncée comme estimation (ENE-008).
 - [ ] **G5. Applications.** Ouvrir un fichier sans application propose trois choix libres (APP-007). Aucun changement d'application par défaut par une mise à jour (APP-005).
 - [ ] **G6. Migration.** Conduire vers l'import des navigateurs, sans déchiffrer de mot de passe (MIG-003).
 - [ ] **G7. Impression.** Aperçu recto verso (IMP-006). Imprimantes à application (IMP-002).
 - [ ] **G8. Accueil.** Chaque explication en situation une fois au plus, coupée en bloc (ACC-006).
-- [ ] **G9. Session.** Priorités sous manque de mémoire (SES-005). À la fermeture, nommer l'application qui bloque (SES-007).
+- [x] **G9. Session.** Priorités sous manque de mémoire (SES-005). À la fermeture, nommer l'application qui bloque (SES-007).
 - [x] **G10. Entretien.** Vérification Btrfs chaque mois, sur secteur, fichier nommé (STO-004). Rien n'existe encore.
 - [x] **G11. Micrologiciels.** `fwupd` est dans l'image. Il manque la page, le secteur et les 30 % exigés (MAJ-012), et le certificat de 2023 (CHI-008).
 - [x] **G12. Chiffrement.** Changer la phrase (CHI-009), TPM2 avec code (CHI-007), effacement avant revente (CHI-010).
@@ -87,20 +87,20 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 - [ ] **H1. Mémoire : 122 Mio mesurés, 60 visés** (BUR-009). C'est le plus grand écart de performance connu.
 - [ ] **H2.** Hachures de la session Invité. Entrées « prêter », « éjecter » et « VPN » dans la Recherche.
-- [ ] **H3.** Passer les textes de `textes.rs` en Fluent.
-- [ ] **H4.** Nos icônes dans les fenêtres COSMIC réutilisées. C'est promis au fondateur.
+- [x] **H3.** Passer les textes de `textes.rs` en Fluent.
+- [x] **H4.** Nos icônes dans les fenêtres COSMIC réutilisées. C'est promis au fondateur.
 - [x] **H5.** `ecran.rs` montre le premier écran : préférer l'écran interne.
 
 ## I. Sécurité et publication
 
 - [ ] **I1.** Miniatures et aperçus dans un bac sans réseau (MEN-002).
-- [ ] **I2.** Portail : aucune réponse avant 500 ms (ISO-008), reste de l'écran assombri (ISO-009).
+- [x] **I2.** Portail : aucune réponse avant 500 ms (ISO-008), reste de l'écran assombri (ISO-009).
 - [ ] **I3.** Liste de confiance et état des versions, signés et datés (PUB-004, 011, 012). Avec des clés d'essai seulement.
 - [ ] **I4.** Contrôle des dépendances et vulnérabilités à chaque construction (PUB-009, VUL-002).
 
 ## J. Écrits
 
-- [ ] **J1.** `plans/rapport-f1.md`, mise à jour de `rapport-f2.md`, ADR des listes de mots et du ciel.
+- [x] **J1.** `plans/rapport-f1.md`, mise à jour de `rapport-f2.md`, ADR des listes de mots et du ciel.
 - [ ] **J2.** Relecture par une IA au contexte vierge, spec par spec. Aucune n'a encore eu lieu sur les lots 2 à 4.
 
 ## Attend une personne

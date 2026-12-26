@@ -42,7 +42,8 @@ pub(crate) struct Etat {
     pub(crate) place: Option<(u64, u64)>,
     pub(crate) entretien: crate::entretien::Etat,
     pub(crate) batterie: Option<u8>,
-    pub(crate) fil: Option<u64>,
+    /// Octets de l'historique, et part du disque qui lui est laissée.
+    pub(crate) fil: Option<(Option<u64>, u32)>,
     /// Les destinations de sauvegarde. `None` : le service ne répond pas.
     pub(crate) copies: Option<Vec<Copie>>,
     pub(crate) fiche: machine::Lignes,
@@ -63,6 +64,7 @@ pub(crate) enum Ordre {
     OublierReseau(String),
     Couper(String, bool),
     OublierTemoin,
+    PartDuFil(u32),
     Avis(String, &'static str),
     Verifier,
     Preparer,
@@ -134,7 +136,7 @@ impl Etat {
             Rubrique::Stockage => {
                 self.place = machine::place("/var");
                 self.entretien = crate::entretien::lire();
-                self.fil = services.poids_du_fil();
+                self.fil = services.fil();
                 self.copies = services.copies();
             }
             Rubrique::Machine => self.fiche = machine::fiche(textes()),
@@ -269,6 +271,7 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
                 }
                 Ok(Ordre::Couper(cle, oui)) => fait(services.couper(&cle, oui), "", "temoin-arrete"),
                 Ok(Ordre::OublierTemoin) => fait(services.oublier_temoin(), "temoin-oublie", "temoin-arrete"),
+                Ok(Ordre::PartDuFil(part)) => fait(services.laisser_au_fil(part), "", "fil-arrete"),
                 Ok(Ordre::Avis(id, etat)) => fait(services.regler_avis(&id, etat), "", "rate-avis"),
                 Ok(Ordre::Verifier) => fait(services.verifier(), "maj-cherchee", "erreur-maj-reseau"),
                 Ok(Ordre::Preparer) => fait(services.preparer(), "", "erreur-maj-inconnue"),

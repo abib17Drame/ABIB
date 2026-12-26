@@ -189,6 +189,42 @@ r-repetition = Répétition des touches
 # Mots de recherche, jamais montrés.
 m-repetition = vitesse délai touche
 
+# Nom d'un réglage. Il apparaît quand un champ attend du texte. 40.
+r-clavier-ecran = Clavier à l'écran
+
+# Mots de recherche, jamais montrés.
+m-clavier-ecran = tactile virtuel toucher osk tablette
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-tactile = Si l'écran se touche
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-toujours = Toujours
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-jamais = Jamais
+
+# Nom d'un réglage : composer des signes que le clavier n'a pas. Ctrl+Espace bascule. 40.
+r-saisie-complexe = Japonais ou chinois
+
+# Mots de recherche, jamais montrés.
+m-saisie-complexe = fcitx méthode saisie mozc pinyin kana ime
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-aucune = Non
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-japonais = Japonais
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-chinois = Chinois
+
+# Nom d'un réglage. Super+V l'ouvre. Éteint d'origine. 40.
+r-copies = Historique du presse-papiers
+
+# Mots de recherche, jamais montrés.
+m-copies = copier coller copies super v mot de passe
+
 # Nom d'un réglage. 40.
 r-tapoter = Toucher pour cliquer
 
@@ -643,7 +679,7 @@ compte-ouvrir = Mot de passe et photo
 stockage-place = { $libre } libres sur { $total }
 
 # Taille de l'historique. 90.
-stockage-fil = Dont { $taille } au plus pour les anciens états de tes fichiers. Le Fil en rend dès que la place manque.
+stockage-fil = Ils prennent { $taille } au plus. Au-delà de la part choisie, les états les plus anciens partent.
 
 # L'historique ne répond pas. 70.
 fil-arrete = L'historique est arrêté. Rien n'est gardé en ce moment.
@@ -809,3 +845,18 @@ m-clavier-second = deuxième disposition super espace changer
 
 # Valeur de Second clavier. 24.
 v-clavier-aucun = Aucun
+
+# Section du stockage. 40.
+fil-titre = Anciens états de tes fichiers
+
+# Choix. $part : nombre. 40.
+fil-part = { $part } % du disque au plus
+
+# Sous le choix. $taille : la même part en octets. 40.
+fil-part-vaut = Soit { $taille }
+
+# Avant une part trop petite. $taille : la part. 200.
+fil-part-perd = Des états anciens vont partir dans l'heure, jusqu'à tenir dans { $taille }. Ils ne reviendront pas.
+
+# Bouton irréversible. 40.
+fil-part-oui = Effacer ces états anciens

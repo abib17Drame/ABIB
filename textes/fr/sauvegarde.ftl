@@ -385,3 +385,42 @@ copie-laisse-autre-disque = Un autre disque est branché ici
 
 # Raison, sous un chemin. 70.
 copie-laisse-illisible = Fichier que le système n'a pas pu lire
+
+# Titre d'avis : la liste des destinations est perdue. 60.
+sauvegarde-avis-registre = La liste de tes sauvegardes était abîmée
+
+# Corps du même avis. 120.
+sauvegarde-avis-registre-suite = Tes copies sont intactes. Rouvre-les avec leur clé dans Réglages, Stockage et Fil.
+
+# « Remplacer » toucherait une machine virtuelle allumée. 120.
+erreur-sauvegarde-machine = Une machine virtuelle est allumée. Éteins-la d'abord, ou restaure à côté. Rien n'a été écrasé.
+
+# « Remplacer » toucherait un fichier qui n'a pas pu être copié avant. 120.
+erreur-sauvegarde-ecraserait = Un des fichiers à remplacer ne peut pas être copié avant. Restaure à côté. Rien n'a été écrasé.
+
+# Une sauvegarde existe déjà à cet endroit. 120.
+erreur-sauvegarde-deja-la = Une sauvegarde est déjà ici. Rouvre-la avec sa clé, ou commences-en une neuve à côté.
+
+# Troisième date quand des fichiers sont abîmés depuis. $complete : date. 80.
+copie-date-saine = Dernière relecture sans défaut : { $complete }
+
+# Alerte sous une destination dont des fichiers sont abîmés. 120.
+copie-abimee = Des fichiers de cette copie sont abîmés. Commence une copie sur un autre disque.
+
+# Bouton. 40.
+copie-abimes = Voir les fichiers abîmés
+
+# Titre. 40.
+copie-abimes-titre = Fichiers abîmés
+
+# Sous le titre. 160.
+copie-abimes-dit = Ces fichiers ne se relisent pas dans la copie. Ceux de ton dossier personnel ne sont pas touchés.
+
+# Un contrôle partiel a trouvé un dommage. 160.
+copie-abimes-inconnus = Le contrôle rapide a trouvé un dommage. Relis tout pour savoir quels fichiers sont touchés.
+
+# Bouton : une sauvegarde neuve près d'une ancienne. 40.
+copie-neuve-a-cote = Commencer à côté
+
+# Sous les deux boutons. 120.
+copie-neuve-a-cote-dit = L'ancienne sauvegarde reste intacte dans son dossier. La neuve aura sa propre clé.

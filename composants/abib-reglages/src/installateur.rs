@@ -3,7 +3,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 
-use abib_disques::{Choix, Contenu, Disque, Mode, PHRASE_MIN};
+use abib_disques::{Choix, Contenu, Disque, Examen, Mode, PHRASE_MIN};
 use abib_textes::{Langue, Textes};
 use abib_widgets::page::Bouton;
 use abib_widgets::{Dire, Fenetre, Geste, Page, Suite};
@@ -21,6 +21,8 @@ enum Etape {
     Quoi,
     Avant,
     Disque,
+    /// Le disque choisi annonce sa panne.
+    Mourant,
     Place,
     BitLocker,
     Phrase,
@@ -52,6 +54,7 @@ pub(crate) enum Quoi {
     Secours,
     Disque(usize),
     Mode(Mode),
+    Insister,
     Phrase,
     AutrePhrase,
     Retapee,
@@ -68,6 +71,7 @@ pub(crate) enum Quoi {
 pub(crate) enum Message {
     #[serde(skip)]
     Disques(Vec<Disque>),
+    Examens(Vec<Examen>),
     /// La clé d'un texte `copie-…`, et la part faite quand elle est connue.
     Etape(String, Option<f32>),
     Fini,
@@ -82,7 +86,9 @@ pub(crate) struct Installateur {
     clavier: String,
     essai: String,
     disques: Option<Vec<Disque>>,
+    examens: Vec<Examen>,
     choisi: Option<Disque>,
+    malgre_panne: bool,
     mode: Mode,
     phrase: String,
     cle: String,
@@ -124,7 +130,22 @@ fn installer(choix: &Choix, dire: &Dire<Message>) {
     }
 }
 
+/// Demande la santé des disques au programme privilégié. Sans réponse, la liste reste comme elle est.
+fn examiner() -> Option<Vec<Examen>> {
+    let mut voie = UnixStream::connect(PRISE).ok()?;
+    writeln!(voie, "\"examiner\"").ok()?;
+    let ligne = BufReader::new(voie).lines().next()?.ok()?;
+    match serde_json::from_str(&ligne).ok()? {
+        Message::Examens(examens) => Some(examens),
+        _ => None,
+    }
+}
+
 impl Installateur {
+    fn examen(&self, disque: &Disque) -> Option<&Examen> {
+        self.examens.iter().find(|e| e.noyau == disque.noyau)
+    }
+
     fn t(&self, cle: &str) -> String {
         self.t.dire(cle, &[])
     }
@@ -152,7 +173,8 @@ impl Installateur {
                 self.t.dire("et", &[("debut", noms.join(", ").into()), ("fin", fin.into())])
             }
         };
-        let occupe = self.t.taille(disque.occupe);
+        let creux = self.examen(disque).map_or(0, |e| e.creux);
+        let occupe = self.t.taille(disque.occupe.saturating_sub(creux));
         self.t.dire(
             "disque-plein",
             &[("taille", taille.into()), ("contenus", contenus.into()), ("occupe", occupe.into())],
@@ -170,10 +192,12 @@ impl Installateur {
             Etape::Disque => {
                 self.disques = None;
                 self.choisi = None;
+                self.malgre_panne = false;
                 self.recopie.clear();
                 let dire = self.dire.clone();
                 std::thread::spawn(move || {
-                    dire.dire(Message::Disques(abib_disques::lire().unwrap_or_default()))
+                    dire.dire(Message::Disques(abib_disques::lire().unwrap_or_default()));
+                    dire.dire(Message::Examens(examiner().unwrap_or_default()));
                 });
             }
             Etape::Phrase => {
@@ -218,7 +242,7 @@ impl Installateur {
             Etape::Avant => Etape::Quoi,
             Etape::Disque => Etape::Avant,
             Etape::Phrase if a_cote => Etape::Place,
-            Etape::Place | Etape::BitLocker | Etape::Phrase => Etape::Disque,
+            Etape::Mourant | Etape::Place | Etape::BitLocker | Etape::Phrase => Etape::Disque,
             Etape::Cle => Etape::Phrase,
             Etape::Retape => Etape::Cle,
             Etape::Resume => Etape::Phrase,
@@ -269,6 +293,7 @@ impl Installateur {
             cle_retapee: self.retapee.clone(),
             langue: self.langue.to_owned(),
             clavier: self.clavier.clone(),
+            malgre_panne: self.malgre_panne,
         };
         if let Err(refus) = choix.verifier(std::slice::from_ref(&disque)) {
             return self.refuser(refus.cle());
@@ -284,8 +309,12 @@ impl Installateur {
         self.mode = Mode::Entier;
         let a_cote = disque.accueille_a_cote();
         let chiffre = disque.contient(Contenu::BitLocker);
+        let mourant = self.examen(&disque).is_some_and(|e| e.mourant);
         self.choisi = Some(disque);
-        if a_cote {
+        if mourant && !self.malgre_panne {
+            let _ = self.aller(Etape::Mourant);
+            Suite::Tenir(Quoi::Retour)
+        } else if a_cote {
             self.aller(Etape::Place)
         } else if chiffre {
             self.aller(Etape::BitLocker)
@@ -306,7 +335,11 @@ impl Installateur {
                 externes = true;
                 page.section(&self.t("disque-externes"));
             }
-            page.option(disque.nom_a_recopier(), &self.detail(disque), false, Quoi::Disque(i));
+            let mut detail = self.detail(disque);
+            if self.examen(disque).is_some_and(|e| e.mourant) {
+                detail = self.t.dire("disque-mourant", &[("detail", detail.into())]);
+            }
+            page.option(disque.nom_a_recopier(), &detail, false, Quoi::Disque(i));
             if let (Err(refus), Err(_)) = (disque.convient(Mode::Entier), disque.convient(Mode::ACote)) {
                 page.eteindre(&self.t(refus.cle()));
             }
@@ -354,7 +387,9 @@ impl Fenetre for Installateur {
             clavier: "fr-oss".into(),
             essai: String::new(),
             disques: None,
+            examens: Vec::new(),
             choisi: None,
+            malgre_panne: false,
             mode: Mode::Entier,
             phrase: String::new(),
             cle: String::new(),
@@ -378,7 +413,7 @@ impl Fenetre for Installateur {
             Etape::Clavier => 1,
             Etape::Quoi | Etape::Fin => 2,
             Etape::Avant => 7,
-            Etape::Disque | Etape::Place | Etape::BitLocker => 3,
+            Etape::Disque | Etape::Mourant | Etape::Place | Etape::BitLocker => 3,
             Etape::Phrase => 4,
             Etape::Cle | Etape::Retape => 5,
             Etape::Resume => 6,
@@ -433,6 +468,14 @@ impl Fenetre for Installateur {
             Etape::Disque => {
                 self.page_disques(page);
                 page.boutons([(self.t("retour"), Bouton::Lien, Quoi::Retour)]);
+            }
+            Etape::Mourant => {
+                page.titre(&self.t("mourant-titre"));
+                page.texte(&self.t("mourant"));
+                page.boutons([
+                    (self.t("mourant-autre"), Bouton::Principal, Quoi::Retour),
+                    (self.t("mourant-insister"), Bouton::Irreversible, Quoi::Insister),
+                ]);
             }
             Etape::Place => {
                 page.titre(&self.t("place-titre"));
@@ -523,6 +566,7 @@ impl Fenetre for Installateur {
     fn recevoir(&mut self, message: Message) -> Suite<Quoi> {
         match message {
             Message::Disques(disques) => self.disques = Some(disques),
+            Message::Examens(examens) => self.examens = examens,
             Message::Etape(cle, part) => self.avance = (cle, part),
             Message::Fini => {
                 // Plus besoin des secrets : ils quittent la mémoire de l'écran.
@@ -589,6 +633,12 @@ impl Installateur {
             }
             Quoi::Disque(i) => {
                 if let Some(disque) = self.disques.as_ref().and_then(|d| d.get(i)).cloned() {
+                    return self.choisir(disque);
+                }
+            }
+            Quoi::Insister => {
+                self.malgre_panne = true;
+                if let Some(disque) = self.choisi.clone() {
                     return self.choisir(disque);
                 }
             }

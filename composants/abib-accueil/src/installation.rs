@@ -66,6 +66,9 @@ const ORDRE: [&str; 6] =
     ["--", "/usr/bin/anaconda", "--cmdline", "--nosave=all", "--kickstart", "/run/abib-installation/ks"];
 /// Le premier dossier porte le `systemctl` qui refuse à Anaconda de redémarrer la machine.
 const CHEMINS: &str = "/usr/libexec/abib-anaconda:/usr/sbin:/usr/bin";
+/// `LANG` est lue sans défaut par `write_vc_configuration` : absente, Anaconda tombe avant de toucher au disque.
+const MILIEU: [(&str, &str); 5] =
+    [("PATH", CHEMINS), ("HOME", "/root"), ("LANG", "en_US.UTF-8"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")];
 
 fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str> {
     let attendus: u64 =
@@ -74,7 +77,7 @@ fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str
     let lance = Command::new("/usr/bin/dbus-run-session")
         .args(ORDRE)
         .env_clear()
-        .envs([("PATH", CHEMINS), ("HOME", "/root"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")])
+        .envs(MILIEU)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -129,6 +132,15 @@ pub(crate) fn poser_systeme(
     issue
 }
 
+/// La santé des disques et la place de leurs fichiers. Lire les disques demande root, l'écran ne l'a pas.
+fn examiner() {
+    let examens = abib_disques::examiner().unwrap_or_else(|e| {
+        journal(&format!("examen : {e}"));
+        Vec::new()
+    });
+    dire(&json!({ "examens": examens }));
+}
+
 fn installer(ligne: &str) -> Result<(), &'static str> {
     // Le contenu n'est pas répété : il porte la phrase du disque.
     let choix: Choix = serde_json::from_str(ligne).map_err(|_| "rate")?;
@@ -140,6 +152,10 @@ fn installer(ligne: &str) -> Result<(), &'static str> {
         "refus-change"
     })?;
     choix.verifier(&presents).map_err(abib_disques::Refus::cle)?;
+    // Relu ici : l'écran a pu ne pas attendre la réponse du disque.
+    if !choix.malgre_panne && abib_disques::mourant(&choix.disque.noyau) {
+        return Err(abib_disques::Refus::Mourant.cle());
+    }
     journal(&format!("installation : {choix:?}"));
     let texte = kickstart(&choix).ok_or("rate")?;
     poser_systeme(&texte, Some((&choix.phrase, &choix.cle)), &mut |cle, part| {
@@ -150,6 +166,9 @@ fn installer(ligne: &str) -> Result<(), &'static str> {
 pub(crate) fn repondre() {
     let mut ligne = String::new();
     let lue = BufReader::new(std::io::stdin().take(65_536)).read_line(&mut ligne);
+    if lue.is_ok() && ligne.trim() == "\"examiner\"" {
+        return examiner();
+    }
     let issue = if lue.is_ok() { installer(&ligne) } else { Err("rate") };
     dire(&match issue {
         Ok(()) => json!("fini"),
@@ -172,6 +191,7 @@ mod essais {
     fn anaconda_lit_nos_ordres_et_ne_redemarre_pas_la_machine() {
         assert!(!ORDRE.contains(&"--liveinst"), "avec lui, --kickstart est ignoré");
         assert_eq!(ORDRE.last(), Some(&format!("{DOSSIER}/ks").as_str()));
+        assert!(MILIEU.iter().any(|(nom, _)| *nom == "LANG"), "sans elle, Anaconda s'arrête");
         let premier = CHEMINS.split(':').next().unwrap();
         let faux = format!("{}/../../image/cle/racine{premier}/systemctl", env!("CARGO_MANIFEST_DIR"));
         let rendu = Command::new(&faux).args(["--no-wall", "reboot"]).output().unwrap();

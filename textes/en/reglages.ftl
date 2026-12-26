@@ -189,6 +189,42 @@ r-repetition = Key repeat
 # Search words, never shown.
 m-repetition = speed delay key
 
+# Nom d'un réglage. Il apparaît quand un champ attend du texte. 40.
+r-clavier-ecran = On-screen keyboard
+
+# Mots de recherche, jamais montrés.
+m-clavier-ecran = touch virtual osk tablet
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-tactile = If the screen is touch
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-toujours = Always
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-jamais = Never
+
+# Nom d'un réglage : composer des signes que le clavier n'a pas. Ctrl+Espace bascule. 40.
+r-saisie-complexe = Japanese or Chinese
+
+# Mots de recherche, jamais montrés.
+m-saisie-complexe = fcitx input method mozc pinyin kana ime
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-aucune = No
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-japonais = Japanese
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-chinois = Chinese
+
+# Nom d'un réglage. Super+V l'ouvre. Éteint d'origine. 40.
+r-copies = Clipboard history
+
+# Mots de recherche, jamais montrés.
+m-copies = copy paste copies super v password
+
 # Setting name. 40.
 r-tapoter = Tap to click
 
@@ -643,7 +679,7 @@ compte-ouvrir = Password and picture
 stockage-place = { $libre } free of { $total }
 
 # Size of the history. 90.
-stockage-fil = Including { $taille } at most for past states of your files. The Thread gives it back when space runs low.
+stockage-fil = They take { $taille } at most. Beyond the share you choose, the oldest states go.
 
 # The history does not answer. 70.
 fil-arrete = History is stopped. Nothing is being kept now.
@@ -809,3 +845,18 @@ m-clavier-second = second layout super space switch
 
 # Valeur de Second clavier. 24.
 v-clavier-aucun = None
+
+# Section du stockage. 40.
+fil-titre = Earlier states of your files
+
+# Choix. $part : nombre. 40.
+fil-part = At most { $part }% of the disk
+
+# Sous le choix. $taille : la même part en octets. 40.
+fil-part-vaut = That is { $taille }
+
+# Avant une part trop petite. $taille : la part. 200.
+fil-part-perd = Older states will go within the hour, until they fit in { $taille }. They will not come back.
+
+# Bouton irréversible. 40.
+fil-part-oui = Delete these older states

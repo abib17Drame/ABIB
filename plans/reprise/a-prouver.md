@@ -112,5 +112,12 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | [tests](../../specs/05-qualite/tests.md) | 3 | TST-006 | TST-004, 005, 007, 008 |
 | [versions](../../specs/05-qualite/versions.md) | 0 |  | VER-001, 002, 003, 004 |
 | [licences-droit](../../specs/06-projet/licences-droit.md) | 1 |  | LIC-002, 003, 004 |
+| Installateur, disque mourant | Un disque dont SMART annonce la panne est nommé, refusé d'office, permis à qui insiste | Vrai disque usé |
+| Installateur, taille des fichiers Windows | La taille montrée est celle que Windows affiche, à quelques Mo près. Le format n'a été lu que sur une image fabriquée par le test | Vrai disque Windows |
+| Micrologiciels et chargeur | La page liste les mises à jour et le chargeur attend le certificat de 2023 | Vrai ordinateur |
+| Icônes d'ABIB dans Fichiers, Terminal et Applications | Les boutons des fenêtres portent nos dessins, en clair et en sombre. Les dossiers et les types de fichiers gardent ceux de COSMIC | Épreuve `bureau` |
+| Question du portail | Firefox demande la caméra : la question d'ABIB s'affiche par-dessus tout, au lecteur d'écran aussi. « Oublier mes réponses » la fait revenir | Épreuve `bureau`, avec un Flatpak qui demande la caméra |
+| Mémoire de 60 pages (MIG-S3) | Le même `.docx` garde ses pages et ses coupures dans Word et dans LibreOffice | Un ordinateur avec le vrai Word |
+| Applications sans réseau (INS-S1) | La spec demande Firefox et LibreOffice dès l'installation, ADR-032 les fait venir avec internet. L'épreuve note ce qui manque : au fondateur de trancher | Décision |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

@@ -278,3 +278,21 @@ avant-note = If this computer has been used, tick what is done. Nothing is touch
 
 # Bouton. 24.
 avant-suite = Choose the disk
+
+# Détail d'un disque qui annonce sa panne. $detail : taille et contenu. 160.
+disque-mourant = { $detail }. It reports a failure.
+
+# Titre. 30.
+mourant-titre = This disk is about to fail
+
+# Explication. 200.
+mourant = The disk itself reports that it is failing. ABIB could install, then lose everything overnight. Replace this disk first.
+
+# Bouton. 30.
+mourant-autre = Choose another disk
+
+# Bouton. 30.
+mourant-insister = Install on the failing disk
+
+# Refus au dernier moment. 140.
+refus-mourant = This disk reports a failure. Nothing was written. Choose it again to read why.

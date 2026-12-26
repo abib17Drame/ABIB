@@ -1,190 +1,126 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tous les mots montrés ou dits par la Barre, en français et en anglais (C7). Fluent les prendra au composant final.
+//! Les mots de la Barre qui ne changent pas, lus une seule fois dans `barre.ftl` (C7). Le dessin les relit à
+//! chaque image : il ne doit pas repasser par Fluent.
 use std::sync::LazyLock;
 
-pub struct Textes {
-    pub lumiere: &'static str,
-    pub son: &'static str,
-    pub muet: &'static str,
-    pub wifi: &'static str,
-    pub silence: &'static str,
-    pub nuit: &'static str,
-    pub energie: [&'static str; 3],
-    pub application: &'static str,
-    pub reglage: &'static str,
-    pub action: &'static str,
-    pub calcul: &'static str,
-    pub ouvrir: &'static str,
-    pub nouvelle: &'static str,
-    pub epingler: &'static str,
-    pub detacher: &'static str,
-    pub reduire: &'static str,
-    pub fermer: &'static str,
-    pub fermer_tout: &'static str,
-    pub barre: &'static str,
-    pub placer_en_haut: &'static str,
-    pub placer_en_bas: &'static str,
-    pub web: &'static str,
-    pub sort: &'static str,
-    pub fenetre: &'static str,
-    pub rien: &'static str,
-    pub question: &'static str,
-    pub virgule: bool,
-    pub energie_nom: &'static str,
-    pub calme: &'static str,
-    pub calme_etats: [&'static str; 2],
-    pub active: &'static str,
-    pub coupe: &'static str,
-    pub reglages: &'static str,
-    pub verrouiller: &'static str,
-    pub eteindre: &'static str,
-    pub veille: &'static str,
-    pub redemarrer: &'static str,
-    pub enregistre: &'static str,
-    pub rapides: &'static str,
-    pub agenda: &'static str,
-    pub arret: &'static str,
-    pub mois_avant: &'static str,
-    pub mois_apres: &'static str,
-    pub secteur: &'static str,
-    pub charge: &'static str,
-    pub batterie: &'static str,
-    pub jours: [&'static str; 7],
-    pub mois: [&'static str; 12],
+use abib_textes::Langue;
+
+use crate::services::textes;
+
+/// Un mot, ou une liste de mots séparés par une espace.
+trait Lu {
+    fn lire(texte: &'static str) -> Self;
 }
 
-const FR: Textes = Textes {
-    lumiere: "Lumière",
-    son: "Son",
-    muet: "coupé",
-    wifi: "Wi-Fi",
-    silence: "Silence",
-    nuit: "Nuit",
-    energie: ["Économie", "Équilibre", "Puissance"],
-    application: "Application",
-    reglage: "Réglage",
-    action: "Action",
-    calcul: "Calcul",
-    ouvrir: "Ouvrir",
-    nouvelle: "Nouvelle fenêtre",
-    epingler: "Garder dans la Barre",
-    detacher: "Retirer de la Barre",
-    reduire: "Réduire",
-    fermer: "Fermer",
-    fermer_tout: "Tout fermer",
-    barre: "Barre",
-    placer_en_haut: "Placer la Barre en haut",
-    placer_en_bas: "Placer la Barre en bas",
-    web: "Chercher sur le web",
-    sort: "Sort de l'ordinateur",
-    fenetre: "Fenêtre",
-    rien: "Rien pour",
-    question: "Que cherches-tu\u{a0}?",
-    virgule: true,
-    energie_nom: "Énergie",
-    calme: "Mouvement",
-    calme_etats: ["complet", "réduit"],
-    active: "marche",
-    coupe: "arrêt",
-    reglages: "Tous les réglages",
-    verrouiller: "Verrouiller",
-    eteindre: "Éteindre",
-    veille: "Veille",
-    redemarrer: "Redémarrer",
-    enregistre: "Enregistre tes documents avant d'éteindre.",
-    rapides: "Réglages rapides",
-    agenda: "Agenda",
-    arret: "Éteindre ou redémarrer",
-    mois_avant: "Mois d'avant",
-    mois_apres: "Mois d'après",
-    secteur: "Sur secteur",
-    charge: "en charge",
-    batterie: "Batterie",
-    jours: ["L", "M", "M", "J", "V", "S", "D"],
-    mois: [
-        "Janvier",
-        "Février",
-        "Mars",
-        "Avril",
-        "Mai",
-        "Juin",
-        "Juillet",
-        "Août",
-        "Septembre",
-        "Octobre",
-        "Novembre",
-        "Décembre",
-    ],
-};
+impl Lu for &'static str {
+    fn lire(texte: &'static str) -> Self {
+        texte
+    }
+}
 
-const EN: Textes = Textes {
-    lumiere: "Brightness",
-    son: "Sound",
-    muet: "muted",
-    wifi: "Wi-Fi",
-    silence: "Quiet",
-    nuit: "Night",
-    energie: ["Saver", "Balanced", "Performance"],
-    application: "Application",
-    reglage: "Setting",
-    action: "Action",
-    calcul: "Calculation",
-    ouvrir: "Open",
-    nouvelle: "New window",
-    epingler: "Keep in the Bar",
-    detacher: "Remove from the Bar",
-    reduire: "Minimize",
-    fermer: "Close",
-    fermer_tout: "Close all",
-    barre: "Bar",
-    placer_en_haut: "Move the Bar to the top",
-    placer_en_bas: "Move the Bar to the bottom",
-    web: "Search the web",
-    sort: "Leaves this computer",
-    fenetre: "Window",
-    rien: "Nothing for",
-    question: "What are you looking for?",
-    virgule: false,
-    energie_nom: "Power",
-    calme: "Motion",
-    calme_etats: ["full", "reduced"],
-    active: "on",
-    coupe: "off",
-    reglages: "All settings",
-    verrouiller: "Lock",
-    eteindre: "Shut down",
-    veille: "Sleep",
-    redemarrer: "Restart",
-    enregistre: "Save your documents before shutting down.",
-    rapides: "Quick settings",
-    agenda: "Calendar",
-    arret: "Shut down or restart",
-    mois_avant: "Previous month",
-    mois_apres: "Next month",
-    secteur: "Plugged in",
-    charge: "charging",
-    batterie: "Battery",
-    jours: ["M", "T", "W", "T", "F", "S", "S"],
-    mois: [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ],
-};
+impl<const N: usize> Lu for [&'static str; N] {
+    fn lire(texte: &'static str) -> Self {
+        let mut mots = texte.split_whitespace();
+        std::array::from_fn(|_| mots.next().unwrap_or_default())
+    }
+}
 
-pub static TEXTES: LazyLock<&'static Textes> = LazyLock::new(|| {
-    let langue = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|v| std::env::var(v).ok().filter(|v| !v.is_empty()))
-        .unwrap_or_default();
-    if langue.starts_with("fr") { &FR } else { &EN }
-});
+macro_rules! mots {
+    ($($champ:ident: $genre:ty,)*) => {
+        pub struct Textes {
+            /// La virgule sépare les décimales.
+            pub virgule: bool,
+            $(pub $champ: $genre,)*
+        }
+
+        impl Textes {
+            fn lire() -> Self {
+                Self {
+                    virgule: textes().langue == Langue::Francais,
+                    // Gardés jusqu'à la fin du programme : une fois, une soixantaine de mots.
+                    $($champ: Lu::lire(
+                        textes().dire(&format!("mot-{}", stringify!($champ).replace('_', "-")), &[]).leak(),
+                    ),)*
+                }
+            }
+        }
+    };
+}
+
+mots! {
+    lumiere: &'static str,
+    son: &'static str,
+    muet: &'static str,
+    wifi: &'static str,
+    silence: &'static str,
+    nuit: &'static str,
+    energie: [&'static str; 3],
+    application: &'static str,
+    reglage: &'static str,
+    action: &'static str,
+    calcul: &'static str,
+    ouvrir: &'static str,
+    nouvelle: &'static str,
+    epingler: &'static str,
+    detacher: &'static str,
+    reduire: &'static str,
+    fermer: &'static str,
+    fermer_tout: &'static str,
+    barre: &'static str,
+    placer_en_haut: &'static str,
+    placer_en_bas: &'static str,
+    web: &'static str,
+    sort: &'static str,
+    fenetre: &'static str,
+    rien: &'static str,
+    question: &'static str,
+    energie_nom: &'static str,
+    calme: &'static str,
+    calme_etats: [&'static str; 2],
+    active: &'static str,
+    coupe: &'static str,
+    reglages: &'static str,
+    verrouiller: &'static str,
+    eteindre: &'static str,
+    veille: &'static str,
+    redemarrer: &'static str,
+    enregistre: &'static str,
+    rapides: &'static str,
+    agenda: &'static str,
+    arret: &'static str,
+    mois_avant: &'static str,
+    mois_apres: &'static str,
+    secteur: &'static str,
+    charge: &'static str,
+    batterie: &'static str,
+    jours: [&'static str; 7],
+    mois: [&'static str; 12],
+}
+
+pub static TEXTES: LazyLock<Textes> = LazyLock::new(Textes::lire);
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn chaque_mot_existe_et_les_listes_sont_entieres() {
+        let t = &*TEXTES;
+        let listes = t.energie.iter().chain(&t.calme_etats).chain(&t.jours).chain(&t.mois);
+        assert!(listes.clone().all(|m| !m.is_empty()));
+        for (langue, contenu) in [
+            ("fr", include_str!("../../../textes/fr/barre.ftl")),
+            ("en", include_str!("../../../textes/en/barre.ftl")),
+        ] {
+            let compte = |cle: &str| {
+                let ligne = contenu.lines().find_map(|l| l.strip_prefix(cle)?.strip_prefix(" = "));
+                ligne.map_or(0, |l| l.split_whitespace().count())
+            };
+            let voulus = [("mot-energie", 3), ("mot-calme-etats", 2), ("mot-jours", 7), ("mot-mois", 12)];
+            for (cle, n) in voulus {
+                assert_eq!(compte(cle), n, "{langue} {cle}");
+            }
+        }
+        assert_eq!(t.question, textes().dire("mot-question", &[]));
+    }
+}

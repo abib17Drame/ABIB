@@ -40,6 +40,7 @@ pub(crate) enum Quoi {
     Fiche(String),
     Acces(String),
     Accepter,
+    Oublier,
     Fermer,
     FermerOui,
     Retirer,
@@ -273,6 +274,9 @@ impl Applis {
             return page.boutons([(dire("retour"), Bouton::Lien, Quoi::Retour)]);
         };
         acces(page, a);
+        page.section(&dire("reponses"));
+        page.note(&dire("reponses-dit"));
+        page.boutons([(dire("reponses-oublier"), Bouton::Simple, Quoi::Oublier)]);
         page.section(&dire("retirer-titre"));
         if self.attend {
             page.progres(None, &dire("en-cours"));
@@ -363,6 +367,12 @@ impl Applis {
                 travailler(voix, move || match flatpak::permettre(&a.id, &acces, rendre) {
                     Ok(()) => Reponse::Fait(if rendre { "acces-rendu" } else { "acces-retire" }, true),
                     Err(_) => Reponse::Fait("acces-rate", false),
+                });
+            }
+            (Quoi::Oublier, Some(a)) => {
+                travailler(voix, move || match flatpak::oublier_les_reponses(&a.id) {
+                    Ok(()) => Reponse::Fait("reponses-oubliees", true),
+                    Err(_) => Reponse::Fait("reponses-rate", false),
                 });
             }
             (Quoi::Accepter, Some(a)) => {

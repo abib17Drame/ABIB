@@ -264,6 +264,21 @@ avis-attend = { $nom } demande un accès en plus
 # Texte d'un avis. 120.
 avis-attend-dit = La nouvelle version attend ton accord dans Réglages, Applications.
 
+# Titre de section. 40.
+reponses = Tes réponses à ses questions
+
+# Sous le titre. 160.
+reponses-dit = Caméra, position, image de l'écran : tu as peut-être déjà répondu. L'oubli fait reposer chaque question.
+
+# Bouton. 24.
+reponses-oublier = Oublier mes réponses
+
+# Après l'oubli. 80.
+reponses-oubliees = Oublié. Elle redemandera.
+
+# Échec. 80.
+reponses-rate = Les réponses n'ont pas pu être oubliées.
+
 # Fiche d'une application X11 (AFF-006). 160.
 floue = Cette application utilise un affichage ancien. Quand l'écran est à 125, 150 ou 175 %, elle peut paraître floue.
 

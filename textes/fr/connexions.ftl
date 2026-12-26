@@ -183,6 +183,9 @@ montrer-rate = Aucun mot de passe à montrer.
 # Au-dessus du carré. 90.
 carre-dit = Vise ce carré avec l'appareil photo d'un téléphone.
 
+# À la place du carré et du mot de passe, tant que l'écran est filmé ou partagé. 90.
+carre-masque = Ton écran est filmé ou partagé. Le mot de passe est masqué.
+
 # Le carré, dit au lecteur d'écran. 80.
 carre = Carré à scanner pour rejoindre { $nom }
 

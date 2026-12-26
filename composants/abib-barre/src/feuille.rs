@@ -27,6 +27,7 @@ pub enum Onglet {
     Avis,
     Raccourcis,
     Carte,
+    Copies,
 }
 
 impl Onglet {
@@ -44,6 +45,10 @@ pub enum Demande {
     /// Point, mode du contrat, puis la date déjà écrite.
     Restaurer(String, &'static str, String),
     Oublier(String),
+    /// Ce que veut dire oublier ce document, avant de le faire (C4).
+    AvantOubli(PathBuf),
+    /// Vrai : il ne sera plus jamais suivi.
+    OublierFichier(PathBuf, bool),
     Garder(u32),
     Retablir(u32),
     Prolonger(u32),
@@ -51,12 +56,20 @@ pub enum Demande {
     /// Application, secondes. Zéro : jusqu'à nouvel ordre.
     Couper(String, u32),
     Rendre(String),
+    /// Le chemin de la session d'un partage d'écran (AUD-009).
+    FinirPartage(String),
     ToutCouper,
     Repondre(u32, String),
     RetirerAvis(u32),
     CouperAvis(String),
     Relancer(&'static str),
     OublierRappel(u32),
+    /// Remettre une copie dans le presse-papiers, par son numéro.
+    Reprendre(u32),
+    OublierCopie(u32),
+    OublierCopies,
+    /// Le réglage de l'historique vient de changer.
+    RelireCopies,
     /// Une phrase tapée dans la Recherche.
     Comprendre(String),
     /// Le numéro d'une proposition que la personne accepte.

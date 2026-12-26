@@ -72,7 +72,7 @@ fn commun(langue: &str, clavier: &str) -> Vec<String> {
         // CHI-005 : la phrase se tape avec le clavier choisi.
         format!("bootloader --append=\"rd.vconsole.keymap={clavier} quiet splash\""),
         format!(
-            "ostreecontainer --stateroot=default --transport=oci --url={SOURCE} --no-signature-verification"
+            "ostreecontainer --stateroot=default --transport=dir --url={SOURCE} --no-signature-verification"
         ),
     ]
 }
@@ -169,6 +169,7 @@ mod essais {
             cle_retapee: String::new(),
             langue: "fr_FR.UTF-8".into(),
             clavier: "us-intl".into(),
+            malgre_panne: false,
         }
     }
 

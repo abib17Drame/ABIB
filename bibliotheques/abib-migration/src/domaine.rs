@@ -65,6 +65,48 @@ pub(crate) const fn en_ligne(taille: u64, blocs: u64) -> bool {
     taille > 4096 && blocs == 0
 }
 
+/// Un nom tient sur 255 octets ici, contre 255 lettres sous Windows : « é » en prend deux.
+const NOM_MAX: usize = 255;
+
+/// Le nom d'arrivée de rang `numero`, à la bonne longueur. Le début et l'extension restent.
+pub(crate) fn nom_de_rang(nom: &str, numero: u32) -> String {
+    let entier = if numero == 1 { nom.to_owned() } else { numeroter(nom, numero) };
+    let trop = entier.len().saturating_sub(NOM_MAX);
+    if trop == 0 {
+        return entier;
+    }
+    let (base, extension) =
+        nom.rfind('.').filter(|i| *i > 0 && nom.len() - i <= 16).map_or((nom, ""), |i| nom.split_at(i));
+    let mut garde = base.len().saturating_sub(trop);
+    while !base.is_char_boundary(garde) {
+        garde -= 1;
+    }
+    let court = format!("{}{extension}", base.get(..garde).unwrap_or_default());
+    if numero == 1 { court } else { numeroter(&court, numero) }
+}
+
+/// Le périphérique `/dev/…` qui porte `chemin`, d'après `mountinfo`.
+pub(crate) fn peripherique(mountinfo: &str, chemin: &str) -> Option<String> {
+    let mut meilleur: Option<(usize, String)> = None;
+    for ligne in mountinfo.lines() {
+        let Some((gauche, droite)) = ligne.split_once(" - ") else { continue };
+        let Some(point) = gauche.split(' ').nth(4).map(sans_echappement) else { continue };
+        if porte(&point, chemin) && meilleur.as_ref().is_none_or(|(n, _)| point.len() >= *n) {
+            meilleur = Some((point.len(), droite.split(' ').nth(1).unwrap_or_default().to_owned()));
+        }
+    }
+    meilleur.map(|(_, source)| source).filter(|s| s.starts_with("/dev/"))
+}
+
+fn sans_echappement(point: &str) -> String {
+    point.replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\")
+}
+
+fn porte(point: &str, chemin: &str) -> bool {
+    let point = point.trim_end_matches('/');
+    chemin == point || chemin.strip_prefix(point).is_some_and(|r| r.starts_with('/'))
+}
+
 /// « mémoire.docx » devient « mémoire (2).docx ». L'extension garde l'application qui l'ouvre.
 pub(crate) fn numeroter(nom: &str, numero: u32) -> String {
     match nom.rfind('.').filter(|i| *i > 0).and_then(|i| nom.split_at_checked(i)) {
@@ -114,20 +156,16 @@ pub(crate) fn format_de(mountinfo: &str, chemin: &str) -> Option<String> {
 
 /// Le point de montage qui porte `chemin` refuse-t-il l'écriture ? `None` : point introuvable.
 pub(crate) fn lecture_seule(mountinfo: &str, chemin: &str) -> Option<bool> {
-    let porte = |point: &str| {
-        let point = point.trim_end_matches('/');
-        chemin == point || chemin.strip_prefix(point).is_some_and(|r| r.starts_with('/'))
-    };
     let mut meilleur: Option<(usize, bool)> = None;
     for ligne in mountinfo.lines() {
         // identifiant, parent, périphérique, racine, point, options… « - » type, source, options du volume
         let Some((gauche, droite)) = ligne.split_once(" - ") else { continue };
         let mut champs = gauche.split(' ').skip(4);
         let (Some(point), Some(options)) = (champs.next(), champs.next()) else { continue };
-        let point = point.replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\");
+        let point = sans_echappement(point);
         let ferme = |o: &str| o.split(',').any(|m| m == "ro");
         // Le dernier montage au même endroit cache les précédents.
-        if porte(&point) && meilleur.is_none_or(|(n, _)| point.len() >= n) {
+        if porte(&point, chemin) && meilleur.is_none_or(|(n, _)| point.len() >= n) {
             meilleur = Some((point.len(), ferme(options) || droite.rsplit(' ').next().is_some_and(ferme)));
         }
     }
@@ -152,6 +190,27 @@ mod essais {
         assert_eq!(numeroter("mémoire.docx", 2), "mémoire (2).docx");
         assert_eq!(numeroter("LISEZMOI", 3), "LISEZMOI (3)");
         assert_eq!(numeroter(".profil", 2), ".profil (2)");
+    }
+
+    #[test]
+    fn un_nom_trop_long_se_raccourcit_sans_perdre_son_extension() {
+        let long = format!("{}.docx", "é".repeat(200));
+        for numero in [1, 2, 11] {
+            let court = nom_de_rang(&long, numero);
+            assert!(court.len() <= NOM_MAX && court.len() > 245, "{}", court.len());
+            assert!(court.starts_with("ééé") && court.ends_with(".docx"));
+        }
+        assert_ne!(nom_de_rang(&long, 2), nom_de_rang(&long, 3));
+        assert_eq!(nom_de_rang("a.txt", 1), "a.txt");
+        assert_eq!(nom_de_rang(&"x".repeat(255), 2).len(), NOM_MAX);
+        assert!(nom_de_rang(&format!("a.{}", "b".repeat(300)), 1).len() <= NOM_MAX);
+    }
+
+    #[test]
+    fn le_peripherique_vient_du_montage() {
+        let t = "1 0 8:1 / / rw - btrfs /dev/a rw\n2 1 8:2 / /media/Mon\\040disque ro - ntfs3 /dev/b rw\n3 1 0:9 / /tmp rw - tmpfs tmpfs rw";
+        assert_eq!(peripherique(t, "/media/Mon disque/Users").as_deref(), Some("/dev/b"));
+        assert_eq!(peripherique(t, "/tmp/x"), None);
     }
 
     #[test]

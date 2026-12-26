@@ -22,6 +22,8 @@ const PLACE: f64 = 54.0;
 /// Largeur sous laquelle une icône ne se reconnaît plus.
 const PLACE_MIN: f64 = 32.0;
 const DEBUT: f64 = 64.0;
+/// L'épaisseur du bord qui fait revenir la Barre cachée.
+const BORD: f64 = 2.0;
 pub const ETATS: f64 = 146.0;
 const LARGEUR_RECHERCHE: f64 = 640.0;
 /// La plus petite largeur et la hauteur en plus quand un avis arrive.
@@ -71,6 +73,8 @@ pub enum Zone {
     Rangee(usize),
     Acte(usize),
     Onglet(Onglet),
+    /// Arrêter le film de l'écran.
+    Film,
     Annonce,
     FermerAnnonce,
     /// Dans un volet, entre ses éléments.
@@ -130,6 +134,10 @@ pub struct Barre {
     pub web: bool,
     pub tiroir: Tiroir,
     pub signes: Signes,
+    /// Rien ne se dessine : l'écran est en train d'être pris (AUD-008).
+    pub cachee: bool,
+    /// La personne filme son écran.
+    pub film: bool,
     pub annonce: Option<Annonce>,
     /// 0 cachée, 100 montrée.
     pub vue_annonce: Mobile,
@@ -215,6 +223,8 @@ impl Barre {
             web: false,
             tiroir: Tiroir::nouveau(chrono::Local::now().date_naive(), largeur_nom),
             signes: Signes::default(),
+            cachee: false,
+            film: false,
             annonce: None,
             vue_annonce: Mobile::pose(0.0, Ressort::Souple),
             soufre: Coulee::pose(DEBUT, DEBUT),
@@ -234,10 +244,17 @@ impl Barre {
     }
 
     /// Les marques à gauche du réseau : le mot, l'onglet qu'il ouvre, et si des données sortent.
-    pub fn marques(&self) -> Vec<(String, Onglet, bool)> {
+    pub fn marques(&self) -> Vec<(String, Zone, bool)> {
         let s = &self.signes;
         let textes = crate::services::textes();
-        let mut tout: Vec<_> = s.captures.iter().map(|c| (c.clone(), Onglet::Sort, true)).collect();
+        let mut tout = Vec::new();
+        let mut captures = s.captures.clone();
+        if self.film {
+            tout.push((textes.dire("prise-arreter", &[]), Zone::Film, true));
+            let deja = textes.dire("capture-ecran", &[]);
+            captures.retain(|c| *c != deja);
+        }
+        tout.extend(captures.into_iter().map(|c| (c, Zone::Onglet(Onglet::Sort), true)));
         for (nom, octets) in &s.envois {
             let nom = match nom.as_str() {
                 "systeme" => textes.dire("sort-systeme", &[]),
@@ -248,16 +265,16 @@ impl Barre {
                     .map_or(id, |a| &a.nom)
                     .to_owned(),
             };
-            tout.push((format!("↗ {nom} {}", textes.taille(*octets)), Onglet::Sort, true));
+            tout.push((format!("↗ {nom} {}", textes.taille(*octets)), Zone::Onglet(Onglet::Sort), true));
         }
         if s.temoin_arrete {
-            tout.push((textes.dire("sort-arrete-court", &[]), Onglet::Sort, false));
+            tout.push((textes.dire("sort-arrete-court", &[]), Zone::Onglet(Onglet::Sort), false));
         }
         if s.echeances > 0 {
-            tout.push((format!("╱╱ {}", s.echeances), Onglet::Echeances, false));
+            tout.push((format!("╱╱ {}", s.echeances), Zone::Onglet(Onglet::Echeances), false));
         }
         if s.avis > 0 {
-            tout.push((format!("● {}", s.avis), Onglet::Avis, false));
+            tout.push((format!("● {}", s.avis), Zone::Onglet(Onglet::Avis), false));
         }
         tout
     }
@@ -439,16 +456,21 @@ impl Barre {
         let mut trouves: Vec<(u8, Trouve)> = if mots.is_empty() {
             self.places.iter().map(|p| (1, Trouve::Application(p.application))).take(LIGNES).collect()
         } else {
+            // Ce que l'on tape se découpe comme les noms : « bloc-notes » trouve Bloc-notes.
+            let pliee = plier(&self.requete);
+            let nets: Vec<&str> =
+                pliee.split(|c: char| !c.is_alphanumeric()).filter(|m| !m.is_empty()).collect();
             let debute = |texte: &str, mot: &str| {
                 texte.split(|c: char| !c.is_alphanumeric()).any(|m| m.starts_with(mot))
             };
+            let tous = |vrai: &dyn Fn(&str) -> bool| !nets.is_empty() && nets.iter().all(|m| vrai(m));
             let note = |a: &Application| {
                 let nom = plier(&a.nom);
                 if nom.starts_with(&mots.join(" ")) {
                     4
-                } else if mots.iter().all(|m| debute(&nom, m)) {
+                } else if tous(&|m| debute(&nom, m)) {
                     3
-                } else if mots.iter().all(|m| debute(&nom, m) || debute(&a.cherche, m)) {
+                } else if tous(&|m| debute(&nom, m) || debute(&a.cherche, m)) {
                     2
                 } else {
                     u8::from(mots.iter().all(|m| nom.split(' ').any(|n| trouve::presque(m, n))))
@@ -463,7 +485,7 @@ impl Barre {
             let calcul = self.resultat.iter().map(|_| (5, Trouve::Calcul));
             let fenetres = self.titres.iter().enumerate().filter_map(|(i, (_, titre))| {
                 let titre = plier(titre);
-                mots.iter().all(|m| debute(&titre, m)).then_some((2, Trouve::Fenetre(i)))
+                tous(&|m| debute(&titre, m)).then_some((2, Trouve::Fenetre(i)))
             });
             let fichiers = self.index.chercher(&mots, 3).into_iter().map(|(n, i)| (n, Trouve::Fichier(i)));
             calcul
@@ -663,6 +685,15 @@ impl Barre {
         ((self.ecran - l) / 2.0, self.sommet(h), l, h)
     }
 
+    /// Ce qui reçoit la souris. Cachée, la Barre garde le bord de l'écran : le toucher la fait revenir.
+    pub fn sensible(&self) -> (f64, f64, f64, f64) {
+        if self.cachee {
+            let y = if self.en_haut { 0.0 } else { f64::from(HAUTEUR_SURFACE) - BORD };
+            return (0.0, y, self.ecran, BORD);
+        }
+        self.cadre_vise()
+    }
+
     pub fn zone(&self, x: f64, y: f64) -> Option<Zone> {
         let (gauche, haut, l, h) = self.cadre();
         let (x, y) = (x - gauche, y - haut);
@@ -699,10 +730,10 @@ impl Barre {
             return Some(Zone::Suite);
         }
         let mut marque = l - self.etats() + 8.0;
-        for (mot, onglet, _) in self.marques() {
+        for (mot, zone, _) in self.marques() {
             let suite = marque + self.largeur_marque(&mot);
             if (marque..suite).contains(&x) {
-                return Some(Zone::Onglet(onglet));
+                return Some(zone);
             }
             marque = suite;
         }
@@ -754,6 +785,46 @@ mod essais {
         b.taper("e");
         let bas = b.lignes.iter().map(|l| l.y.cible()).fold(0.0, f64::max);
         assert_eq!(b.lignes[0].y.cible(), bas);
+    }
+
+    /// Les noms de Windows et de macOS mènent à l'application d'ici, vers son vrai identifiant (MIG-004).
+    #[test]
+    fn mig_s2_les_noms_d_ailleurs_menent_a_l_application_d_ici() {
+        let origine = include_str!("../../../image/racine/usr/share/abib/applications-origine");
+        let flatpaks = origine.lines().filter(|l| !l.starts_with('#') && !l.is_empty());
+        let ids: Vec<&str> =
+            ["com.system76.CosmicFiles", "com.system76.CosmicEdit", "com.system76.CosmicTerm"]
+                .into_iter()
+                .chain(["org.libreoffice.LibreOffice.writer", "org.libreoffice.LibreOffice.calc"])
+                .chain(flatpaks)
+                .collect();
+        let applications = ids
+            .iter()
+            .map(|id| Application {
+                id: (*id).into(),
+                nom: "x".into(),
+                cherche: plier(trouve::noms_d_ailleurs(id)),
+            })
+            .collect();
+        let mut b = Barre::nouvelle(applications, &[], |_| 8.0);
+        b.basculer();
+        for (tape, id) in [
+            ("Finder", "com.system76.CosmicFiles"),
+            ("Explorateur", "com.system76.CosmicFiles"),
+            ("ce pc", "com.system76.CosmicFiles"),
+            ("Bloc-notes", "com.system76.CosmicEdit"),
+            ("PowerShell", "com.system76.CosmicTerm"),
+            ("Chrome", "org.mozilla.firefox"),
+            ("Word", "org.libreoffice.LibreOffice.writer"),
+            ("Excel", "org.libreoffice.LibreOffice.calc"),
+            ("Outlook", "org.mozilla.thunderbird"),
+            ("Acrobat", "org.gnome.Papers"),
+        ] {
+            b.requete.clear();
+            b.taper(tape);
+            let Some(Trouve::Application(i)) = b.choisie() else { panic!("{tape} ne trouve rien") };
+            assert_eq!(ids[i], id, "{tape}");
+        }
     }
 
     /// REC-S2 et ASS-012 : la proposition s'ajoute à la suite, et ne répond qu'à la phrase encore tapée.

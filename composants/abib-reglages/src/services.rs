@@ -285,12 +285,20 @@ impl Services {
         self.appeler(self.systeme.as_ref(), "Temoin1", "Oublier", &())
     }
 
-    /// Octets occupés par l'historique des fichiers.
-    pub(crate) fn poids_du_fil(&self) -> Option<u64> {
+    /// L'historique des fichiers : octets occupés, et part du disque qui lui est laissée, en pour cent.
+    /// Une mesure ratée n'est pas un service arrêté : les octets manquent, le reste se règle quand même.
+    pub(crate) fn fil(&self) -> Option<(Option<u64>, u32)> {
         let ou = ("sn.abib.Fil1", "/sn/abib/Fil1", PROPRIETES);
-        let lu: OwnedVariant =
-            self.demander(self.session.as_ref(), ou, "Get", &("sn.abib.Fil1", "Poids")).ok()?;
-        u64::try_from(i64::try_from(lu).ok()?).ok()
+        let lire = |nom: &str| -> Option<OwnedVariant> {
+            self.demander(self.session.as_ref(), ou, "Get", &("sn.abib.Fil1", nom)).ok()
+        };
+        let poids = u64::try_from(i64::try_from(lire("Poids")?).ok()?).ok();
+        Some((poids, u32::try_from(lire("Part")?).ok()?))
+    }
+
+    pub(crate) fn laisser_au_fil(&self, part: u32) -> Issue<()> {
+        let ou = ("sn.abib.Fil1", "/sn/abib/Fil1", PROPRIETES);
+        self.demander(self.session.as_ref(), ou, "Set", &("sn.abib.Fil1", "Part", Variant::from(part)))
     }
 
     /// Dit chaque `Progression` d'un service, sur son propre fil : opération, étape, part.
@@ -407,6 +415,10 @@ impl Services {
 
     pub(crate) fn laisses(&self) -> Issue<Vec<(String, String)>> {
         self.copie("NonSauvegarde", &())
+    }
+
+    pub(crate) fn abimes_de_copie(&self, id: &str) -> Issue<Vec<String>> {
+        self.copie("Abimes", &id)
     }
 
     pub(crate) fn procedure(&self, id: &str) -> Issue<String> {

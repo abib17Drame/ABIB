@@ -140,6 +140,27 @@ pub(crate) const CATALOGUE: &[Definition] = &[
         Source::Champ(CLAVIER, "repeat_delay", CLAVIER_ORIGINE),
     ),
     reglage(
+        "clavier-ecran",
+        Rubrique::Clavier,
+        Genre::Choix(&["tactile", "toujours", "jamais"]),
+        "tactile",
+        Source::Fichier("abib/clavier-ecran"),
+    ),
+    reglage(
+        "saisie-complexe",
+        Rubrique::Clavier,
+        Genre::Choix(&["aucune", "japonais", "chinois"]),
+        "aucune",
+        Source::Fichier("abib/saisie-complexe"),
+    ),
+    reglage(
+        "copies",
+        Rubrique::Clavier,
+        Genre::Bascule,
+        "false",
+        Source::Fichier("abib/historique-presse-papiers"),
+    ),
+    reglage(
         "tapoter",
         Rubrique::Clavier,
         Genre::Bascule,

@@ -17,6 +17,7 @@
 //!     abib-reglages installer   l'installateur, sur la clé
 //!     abib-reglages secours     quand plus rien ne démarre, sur la clé ou au menu de démarrage
 //!     abib-reglages poser       pose les choix de l'accueil dans la session neuve
+mod accord;
 mod accueil;
 mod aide;
 mod apercu;
@@ -65,6 +66,14 @@ fn main() -> abib_widgets::Resultat {
     match std::env::args().nth(1).as_deref() {
         Some("accueil") => abib_widgets::lancer::<accueil::Accueil>(),
         Some("installer") => abib_widgets::lancer::<installateur::Installateur>(),
+        Some("accord-question") => abib_widgets::lancer::<accord::Accord>(),
+        Some("accord") => {
+            if let Err(e) = accord::servir() {
+                eprintln!("portail : {e}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         Some("secours") => abib_widgets::lancer::<secours::Secours>(),
         Some("mettre-a-jour-applications") => {
             applis::passer();

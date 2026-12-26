@@ -5,6 +5,8 @@ import re
 import shutil
 from pathlib import Path
 
+import icones
+
 MINIATURES = Path("/usr/share/thumbnailers")
 COSMIC = Path("/usr/share/cosmic")
 BARRE = "/usr/libexec/abib-barre"
@@ -13,6 +15,9 @@ ORDRES = {"Launcher": f"{BARRE} basculer", "AppLibrary": f"{BARRE} basculer", "P
 ORIGINE = {
     "com.system76.CosmicTheme.Mode/v1/is_dark": "false",
     "com.system76.CosmicTheme.Mode/v1/auto_switch": "false",
+    # Nos icônes, claires ou sombres comme le texte voisin.
+    "com.system76.CosmicTheme.Light/v1/icon_theme": '"ABIB"',
+    "com.system76.CosmicTheme.Dark/v1/icon_theme": '"ABIB"',
     "com.system76.CosmicBackground/v1/same-on-all": "true",
     "com.system76.CosmicBackground/v1/all": '(output: "all", source: Path("/usr/share/backgrounds/abib/jour.jpg"), filter_by_theme: false, '
         "rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)",
@@ -48,6 +53,7 @@ def main():
         chemin = COSMIC / nom
         chemin.parent.mkdir(parents=True, exist_ok=True)
         chemin.write_text(valeur, encoding="utf-8")
+    icones.ecrire()
     # Une seule session proposée. Celle de COSMIC n'a pas la Barre et n'en dirait rien.
     for session in Path("/usr/share/wayland-sessions").glob("cosmic*.desktop"):
         session.unlink()

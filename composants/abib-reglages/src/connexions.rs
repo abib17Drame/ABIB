@@ -452,11 +452,15 @@ impl Connexions {
         page.section(&dire("point"));
         match &self.point {
             Some(carte) => {
-                page.texte(&t.dire(
-                    "point-ouvert",
-                    &[("nom", carte.nom.clone().into()), ("passe", carte.passe.clone().into())],
-                ));
-                montrer_le_carre(page, carte);
+                if abib_widgets::regarde() {
+                    page.texte(&dire("carre-masque"));
+                } else {
+                    page.texte(&t.dire(
+                        "point-ouvert",
+                        &[("nom", carte.nom.clone().into()), ("passe", carte.passe.clone().into())],
+                    ));
+                    montrer_le_carre(page, carte);
+                }
                 page.boutons([(dire("point-arreter"), Bouton::Simple, Quoi::Arreter)]);
             }
             None => {
@@ -474,7 +478,9 @@ impl Connexions {
                 let Some(l) = self.lien() else { return };
                 page.tete(&l.nom, &dire("relie"));
                 self.mot(page);
-                if let Some(carte) = &self.carte {
+                if self.carte.is_some() && abib_widgets::regarde() {
+                    page.texte(&dire("carre-masque"));
+                } else if let Some(carte) = &self.carte {
                     page.texte(&dire("carre-dit"));
                     montrer_le_carre(page, carte);
                     if !carte.passe.is_empty() {

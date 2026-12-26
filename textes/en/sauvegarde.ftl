@@ -385,3 +385,42 @@ copie-laisse-autre-disque = Another drive is mounted here
 
 # Raison, sous un chemin. 70.
 copie-laisse-illisible = File the system could not read
+
+# Titre d'avis : la liste des destinations est perdue. 60.
+sauvegarde-avis-registre = The list of your backups was damaged
+
+# Corps du même avis. 120.
+sauvegarde-avis-registre-suite = Your copies are intact. Reopen them with their key in Settings, Storage and Thread.
+
+# « Remplacer » toucherait une machine virtuelle allumée. 120.
+erreur-sauvegarde-machine = A virtual machine is running. Shut it down first, or restore alongside. Nothing was overwritten.
+
+# « Remplacer » toucherait un fichier qui n'a pas pu être copié avant. 120.
+erreur-sauvegarde-ecraserait = One of the files to replace cannot be copied first. Restore alongside. Nothing was overwritten.
+
+# Une sauvegarde existe déjà à cet endroit. 120.
+erreur-sauvegarde-deja-la = A backup is already here. Reopen it with its key, or start a new one beside it.
+
+# Troisième date quand des fichiers sont abîmés depuis. $complete : date. 80.
+copie-date-saine = Last full read without a fault: { $complete }
+
+# Alerte sous une destination dont des fichiers sont abîmés. 120.
+copie-abimee = Some files in this copy are damaged. Start a copy on another disk.
+
+# Bouton. 40.
+copie-abimes = See the damaged files
+
+# Titre. 40.
+copie-abimes-titre = Damaged files
+
+# Sous le titre. 160.
+copie-abimes-dit = These files cannot be read back from the copy. Those in your home folder are not affected.
+
+# Un contrôle partiel a trouvé un dommage. 160.
+copie-abimes-inconnus = The quick check found damage. Read everything back to know which files are affected.
+
+# Bouton : une sauvegarde neuve près d'une ancienne. 40.
+copie-neuve-a-cote = Start beside it
+
+# Sous les deux boutons. 120.
+copie-neuve-a-cote-dit = The old backup stays intact in its folder. The new one will have its own key.

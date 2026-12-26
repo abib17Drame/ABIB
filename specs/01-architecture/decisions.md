@@ -446,6 +446,55 @@ CHI-S5 interdit de préparer une version dont le shim n'est signé que par le ce
 
 Écarté : refuser toute la version, ce qui priverait la machine de ses correctifs de sécurité. Coût accepté : une révocation de l'ancien shim par le fabricant arrêterait le démarrage. Le Secours reste alors la sortie.
 
+## ADR-050 : qui part quand la mémoire manque, et comment la machine s'éteint
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+**Mémoire (SES-005).** `systemd-oomd` était allumé sans rien surveiller. Il surveille maintenant `app.slice` du compte, à 60 % de pression. Le compositeur et la Barre sont dans `session.slice`, donc jamais candidats. La Barre pose `ManagedOOMPreference=avoid` sur l'unité de l'application de devant, et `none` sur l'ancienne. D'après `man systemd.resource-control`, oomd ne suit ce souhait que si l'unité et son ancêtre surveillé ont le même propriétaire. C'est le cas ici, et c'est pourquoi la tranche surveillée est celle du compte. Le souhait n'est pas suivi quand oomd agit parce que l'espace d'échange est plein.
+
+**Arrêt (SES-007).** Éteindre ou redémarrer prie chaque fenêtre de se fermer. La machine finit dès qu'il n'en reste aucune. Après 10 s, la Barre nomme ce qui reste : montrer, éteindre sans enregistrer, ne pas éteindre. Fermer le menu, ou prendre une autre fenêtre, vaut « ne pas éteindre ». La demande est alors oubliée, et une phrase le dit.
+
+- **Batterie vide.** « Échéances » demande à la Barre de fermer les fenêtres, puis éteint 10 s plus tard sans rien demander.
+- **Après la décision.** Une application a 10 s pour finir, la session entière 15 s. Systemd en laissait 90 et 120.
+
+Écarté : attendre sans fin la fenêtre qui demande d'enregistrer. Une machine rangée dans un sac doit s'éteindre, ou dire pourquoi elle ne le fait pas. Coût accepté : une demande abandonnée se refait. On change d'avis si une application courante met plus de 10 s à écrire un document sain.
+
+## ADR-051 : la Barre prend l'écran, le portail le lit, GStreamer l'écrit
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+`Impr` ouvre un menu de la Barre : écran, zone, fenêtre, image ou film. L'outil de COSMIC ne convenait pas. Il fige l'écran avant d'ouvrir son dialogue, donc avec la Barre et les avis dedans (AUD-008). Sa zone ne se règle pas au clavier, et il ne filme pas (AUD-007).
+
+**Lecture.** La Barre demande la source au portail de COSMIC, par l'interface `org.freedesktop.impl.portal.ScreenCast`. Elle lui rend un choix déjà fait, donc sans dialogue. Le geste de la personne est `Impr`, puis Entrée. Une application isolée n'a pas cette voie : elle passe par le portail public, qui demande.
+
+**Écriture.** `gst-launch-1.0` range une image PNG, ou un film VP8 dans WebM (AUD-012). Le film tourne dans son unité, `abib-film.service`, avec sa propre limite de mémoire. Il est muet.
+
+**La Barre se cache** 250 ms avant, et pendant tout un film de l'écran ou d'une zone. `Impr` arrête le film. La souris au bord de l'écran fait revenir la Barre, qui porte « Arrêter le film » : c'est la demande que prévoit AUD-008. Pour une fenêtre filmée, la Barre reste et porte la marque.
+
+**Partages.** L'onglet « Ce qui sort » lit les sessions ouvertes chez le portail et nomme l'application. « Arrêter » ferme la session. Le portail oublie alors la session, mais son flux continue : vu le 26 décembre 2026, 156 images de plus en sept secondes. La Barre retire donc le flux de PipeWire, puis vérifie qu'il est parti avant de dire « Ton écran n'est plus montré ». Rien ne relie un flux à sa session. Si deux partages tournent et que le portail en laisse un de trop, « Arrêter » les arrête tous les deux.
+
+**Secrets (AUD-010).** Un fichier de `$XDG_RUNTIME_DIR` existe tant que l'écran est pris, filmé ou partagé. Les Réglages retirent alors le mot de passe du Wi-Fi et son carré, en 100 ms au plus. Limite : quand une autre application commence un partage, les premières images peuvent encore les contenir. Une image prise par une application, avec l'accord de la personne, aussi.
+
+Écarté : écrire un outil de capture entier (C5, C11). Coût accepté : la Barre dépend du format privé de `restore_data`, « COSMIC » version 1. S'il change, le dialogue du portail s'ouvre à la place. On change d'avis si COSMIC sait cacher ses surfaces au moment de prendre l'écran.
+
+## ADR-052 : le clavier à l'écran est celui de COSMIC, avec ses limites
+
+**Choix.** `cosmic-osk` 1.12 est installé (SAI-008). Une unité le lance si la machine a un écran tactile, ou si la personne le demande dans les Réglages. Un seul réglage d'origine change : il apparaît quand un champ attend du texte.
+
+**Limites connues.** Il apparaît à l'arrivée dans un champ, que ce soit au doigt, à la souris ou au clavier. Il ne connaît pas l'appui long : les accents viennent des touches de l'agencement choisi, d'AltGr et des touches mortes. Une touche tenue ne se répète pas. La partie « accents par appui long » de SAI-008 n'est donc pas tenue.
+
+Écarté : écrire un clavier à l'écran (C5, C11). On change d'avis si l'amont refuse l'appui long, ou si un essai sur une vraie tablette montre que l'on ne peut pas écrire le français.
+
+## ADR-053 : l'historique des copies vit dans la Barre, et la saisie complexe dans Fcitx
+
+**Historique (SAI-010).** Il est éteint d'origine. Allumé, la Barre garde les vingt derniers textes copiés, en mémoire seulement. `wl-paste --watch` les lui donne. Ce qu'un gestionnaire de mots de passe marque comme secret, par `x-kde-passwordManagerHint` ou l'état `sensitive` de `wl-paste`, n'entre jamais. Tout s'efface au verrouillage, à l'extinction du réglage et à la fin de la session.
+
+**Limite.** Un gestionnaire qui ne marque pas ses copies n'est pas reconnu : son mot de passe entre dans la liste. « Oublier » le retire.
+
+**Saisie complexe (SAI-007).** Fcitx 5 avec Mozc et Pinyin entre dans l'image, éteint d'origine. Il parle au compositeur, qui parle aux applications par `text-input-v3`. Une application Flatpak n'a donc rien à régler. Une application qui ignore ce protocole, comme beaucoup d'applications X11, ne reçoit pas les signes composés.
+
+**Dépendances.** `fcitx5`, `fcitx5-chinese-addons` et `fcitx5-mozc`, de Fedora. Écarté : IBus, que COSMIC ne pilote pas par `input-method-v2` (non vérifié sur l'image).
+
 ## ADR-055 : la lumière chaude attend l'amont, et le soir s'assombrit
 
 Date : 26 décembre 2026. Statut : décidé par délégation.
@@ -523,3 +572,51 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 **Limite dite.** Un avis de Fedora naît avec son correctif. Une faille connue mais pas encore corrigée par Fedora ne se voit pas ici. Les applications Flatpak et la clé d'installation ne sont pas dans cette comparaison. Le premier verrou des éditeurs accepte tout le monde : il sert de point de départ, pas de preuve.
 
 **Trouvé au premier passage.** SQLite 3.50 inclus dans le Fil et le Témoin avait une faille ouverte (CVE-2026-119375) : `rusqlite` passe en 0.41. Cette montée amène `hashlink` 0.12, publiée par un autre éditeur que la 0.10 : la marque est posée et attend le fondateur. `chrono` n'est plus suivi, sans faille connue : ADR-020 prévoyait `jiff`, le remplacement est à faire avant la version stable.
+
+## ADR-060 : ABIB pose lui-même la question des portails
+
+**Date.** 26 décembre 2026.
+
+**Problème.** ISO-008 refuse toute réponse dans les 500 ms après l'apparition d'une question, ISO-009 exige un écran assombri et un cadre. Le portail de COSMIC 1.12 n'a ni délai ni voile (`src/access.rs`). Le corriger demanderait un fork, que C5 refuse.
+
+**Choix.** `portals.conf` choisit un programme par interface. ABIB prend la seule interface `Access` : caméra, position, image de l'écran, fond d'écran, activité sans fenêtre. Le programme est un mode de `abib-reglages`, pas un composant de plus. Il s'arrête une minute après la dernière question. La question vit sur la couche `overlay`, que `cosmic-comp` n'offre pas aux applications isolées. Le refus est tenu d'avance. Une question fermée, ratée ou retirée vaut un refus.
+
+**Coût accepté.** Le partage d'écran et le choix de fichier gardent la fenêtre de COSMIC, sans délai ni voile. Partager y demande déjà deux gestes : choisir, puis partager. La question de mot de passe d'administration reste aussi celle de COSMIC : un clic volé n'y suffit pas. Seul l'écran actif est assombri. Un programme hors du bac pourrait imiter la question, comme il peut déjà tout lire.
+
+## ADR-061 : les mots de la phrase du disque
+
+**Date.** 26 décembre 2026. Décidé par délégation.
+
+**Choix.** Les mots proposés viennent des listes française et anglaise de BIP 39 (paquet `bip39` 3.1.2, licence ISC). On garde les mots de quatre à huit lettres sans accent : 1 682 en français, 1 945 en anglais. Une phrase proposée a cinq mots tirés par le hasard du noyau, soit environ 53 bits en français et 54 en anglais.
+
+**Raison.** La phrase se tape au démarrage, parfois sur le mauvais clavier : un accent y serait un piège. Ces listes évitent les mots trop proches, et beaucoup de gens les ont lues.
+
+**Écarté.** Une liste écrite par nous, sans relecture. Une liste différente par langue et par auteur : deux relectures au lieu d'une. Quatre mots : environ 43 bits, trop peu si le disque est volé.
+
+**Coût accepté.** La liste est moins longue que l'originale : un quart de bit perdu par mot en français. Aucune personne du projet ne l'a relue (CHI-002).
+
+**On change d'avis si** cette relecture trouve des mots blessants ou ambigus au Sénégal ou ailleurs.
+
+## ADR-062 : le ciel du bureau
+
+**Date.** 26 décembre 2026. Décidé par délégation.
+
+**Choix.** Le fond d'écran est une des quatre images livrées : aube, jour, soir, nuit. Le thème commande, l'heure nuance. Thème clair : aube de 5 à 9 heures, puis jour. Thème sombre : soir de 17 à 21 heures, puis nuit. `abib-ciel` s'éveille à ces heures et au changement de thème, puis s'arrête.
+
+**Raison.** Un fond sombre derrière une Barre claire mélange deux thèmes, ce que l'ADR-044 refuse. Quatre réveils par jour ne coûtent rien. Un programme qui dessinerait le ciel en continu empêcherait le processeur de dormir.
+
+**Écarté.** Suivre le lever du soleil : il faudrait la position. Un fond animé : énergie, et gêne pour qui réduit les mouvements.
+
+**Coût accepté.** À Dakar ou à Montréal, les heures sont les mêmes toute l'année. Le changement est franc, sans fondu. Un fond choisi par la personne n'est jamais remplacé.
+
+## ADR-063 : la clé d'installation porte la signature
+
+**Date.** 26 décembre 2026. Décidé par délégation.
+
+**Problème.** L'essai d'installation n° 9 s'est arrêté sur notre propre politique : l'image de la clé, au format `oci`, est refusée. Ce format ne sait pas porter de signature.
+
+**Choix.** L'image est rangée au format `dir`, avec sa signature au nom du dépôt. La politique accepte ce dossier seulement signé par la clé d'ABIB. Une clé USB altérée est donc refusée par la machine elle-même (PUB-001). `iso.py` refuse de fabriquer une clé sans signature.
+
+**Écarté.** Accepter tout ce qui est sur la clé : la politique du système installé serait la même, donc affaiblie pour toujours.
+
+**Coût accepté.** La règle vise le chemin réel `/run/initramfs/live/abib`, car la politique ne suit pas les liens. Une vraie clé ne peut être fabriquée qu'après la signature humaine de la version. Aujourd'hui, seule la politique d'essai (`outils/registre.py`) porte cette règle : l'image refuse tout tant que la clé publique d'ABIB n'y est pas.

@@ -278,3 +278,21 @@ avant-note = Si cet ordinateur a déjà servi, coche ce qui est fait. Rien n'est
 
 # Bouton. 24.
 avant-suite = Choisir le disque
+
+# Détail d'un disque qui annonce sa panne. $detail : taille et contenu. 160.
+disque-mourant = { $detail }. Il annonce sa panne.
+
+# Titre. 30.
+mourant-titre = Ce disque va lâcher
+
+# Explication. 200.
+mourant = Le disque annonce lui-même sa panne. ABIB pourrait s'installer, puis tout perdre du jour au lendemain. Change ce disque avant.
+
+# Bouton. 30.
+mourant-autre = Choisir un autre disque
+
+# Bouton. 30.
+mourant-insister = Installer malgré la panne
+
+# Refus au dernier moment. 140.
+refus-mourant = Ce disque annonce sa panne. Rien n'a été écrit. Choisis-le de nouveau pour lire pourquoi.

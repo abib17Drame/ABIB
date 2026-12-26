@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Écrire en japonais ou en chinois (SAI-007)
+PartOf=graphical-session.target
+After=abib-compositeur.service
+ConditionPathExists=/usr/bin/fcitx5
+
+[Service]
+# Sans demande, il s'arrête aussitôt et ne coûte rien.
+ExecStart=/usr/libexec/abib-saisie-complexe
+Slice=session.slice
+Restart=on-failure
+RestartSec=1
+MemoryHigh=300M
+LockPersonality=yes
+SystemCallArchitectures=native

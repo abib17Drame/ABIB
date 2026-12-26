@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Pose les questions des applications isolées (ISO-004, ISO-008)
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.abib
+ExecStart=/usr/libexec/abib-reglages accord
+Restart=on-failure
+RestartSec=2
+# La question elle-même vit ici, le temps d'une réponse.
+MemoryHigh=250M
+NoNewPrivileges=yes
+LockPersonality=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native

@@ -30,7 +30,7 @@ gif = "=0.13.3"
 url = "2.5"
 serde_json.workspace = true
 zbus = { workspace = true, features = ["service"] }
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["io-util", "macros", "process", "sync", "time"] }
 futures-util.workspace = true
 
 [lints]

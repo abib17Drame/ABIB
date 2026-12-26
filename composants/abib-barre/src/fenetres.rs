@@ -23,6 +23,9 @@ pub struct Fenetre {
     pub titre: String,
     pub active: bool,
     pub reduite: bool,
+    /// Le nom du protocole des captures, et les écrans où elle est.
+    pub identifiant: String,
+    pub ecrans: Vec<String>,
     poignee: Option<ZcosmicToplevelHandleV1>,
 }
 
@@ -142,6 +145,8 @@ impl Etat {
                 titre: t.title.clone(),
                 active: t.state.contains(&State::Activated),
                 reduite: t.state.contains(&State::Minimized),
+                identifiant: t.identifier.clone(),
+                ecrans: t.output.iter().filter_map(|e| self.ecrans.info(e)?.name).collect(),
                 poignee: t.cosmic_toplevel.clone(),
             })
             .collect()
