@@ -210,7 +210,8 @@ def scenarios(b):
 def main():
     with tempfile.TemporaryDirectory() as lieu:
         for c in ("ip netns add abibt", "ip link add abibt0 type veth peer name abibt1 netns abibt", "ip addr add 10.78.0.1/24 dev abibt0",
-                  "ip link set abibt0 up", "ip netns exec abibt ip addr add 10.78.0.2/24 dev abibt1", "ip netns exec abibt ip link set abibt1 up"):
+                  # Sans adresse IPv6, le noyau ne demande pas de routeur : ces octets ne viennent d’aucune application.
+                  "ip link set abibt0 addrgenmode none", "ip link set abibt0 up", "ip netns exec abibt ip addr add 10.78.0.2/24 dev abibt1", "ip netns exec abibt ip link set abibt1 up"):
             faire(*c.split())
         serveur = subprocess.Popen(["ip", "netns", "exec", "abibt", sys.executable, "-c", RECEVOIR])
         banc = None
