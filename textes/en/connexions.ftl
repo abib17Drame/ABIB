@@ -156,6 +156,9 @@ dns-cloudflare = Cloudflare (United States)
 # Un choix. 40.
 dns-dns4eu = DNS4EU (European Union)
 
+# Un choix. 40.
+dns-famille = Family, no adult sites
+
 # Réussite. 60.
 lien-regle = Setting applied.
 

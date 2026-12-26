@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>ABIB</vendor>
+  <action id="sn.abib.famille.gerer">
+    <description>Set limits for a child, or give more time</description>
+    <description xml:lang="fr">Poser le cadre d'un enfant, ou accorder du temps</description>
+    <message>Setting limits or giving more time needs a parent's password.</message>
+    <message xml:lang="fr">Poser un cadre ou accorder du temps demande le mot de passe d'un parent.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/abib-accueil</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">famille</annotate>
+  </action>
+</policyconfig>

@@ -4,6 +4,7 @@
 //!     abib-accueil              crée le premier compte (ACC-007, CPT-002)
 //!     abib-accueil installer    installe ABIB, sur la clé seulement (INS)
 //!     abib-accueil comptes      ajoute ou retire un compte, avec l'accord de polkit (CPT)
+//!     abib-accueil famille      pose un cadre avec un enfant, `famille-garde` le tient (FAM)
 //!     abib-accueil usb          retient les appareils neufs, écran verrouillé (PER-003)
 //!     abib-accueil secours      répare, depuis la clé ou le menu de démarrage (SEC)
 //!
@@ -11,6 +12,7 @@
 //! refusée.
 mod comptes;
 mod domaine;
+mod famille;
 mod installation;
 mod kickstart;
 mod secours;
@@ -147,6 +149,8 @@ fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("installer") => return installation::repondre(),
         Some("comptes") => return comptes::repondre(),
+        Some("famille") => return famille::repondre(),
+        Some("famille-garde") => return famille::tenir(),
         Some("usb") => std::process::exit(i32::from(usb::garder() != std::process::ExitCode::SUCCESS)),
         Some("usb-rouvrir") => return usb::rouvrir(),
         Some("secours") => return secours::repondre(),

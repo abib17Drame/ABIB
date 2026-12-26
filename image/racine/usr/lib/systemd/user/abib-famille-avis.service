@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Dit à l'enfant combien de temps il reste (FAM-003)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages famille-avis
+MemoryHigh=60M
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native

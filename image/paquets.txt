@@ -121,6 +121,9 @@ google-noto-sans-vf-fonts
 
 # --- Applications et développement
 flatpak
+# L'âge des applications, que Flatpak lit lui-même (FAM-004)
+malcontent
+malcontent-tools
 toolbox
 
 # Langues : sans elles, le français et l'anglais n'ont ni dates, ni tri, ni synthèse vocale (C7)

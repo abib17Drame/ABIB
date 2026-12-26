@@ -36,10 +36,10 @@ pub(crate) enum Quoi {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Personne {
     numero: u32,
-    compte: String,
-    nom: String,
-    administre: bool,
-    ici: bool,
+    pub(crate) compte: String,
+    pub(crate) nom: String,
+    pub(crate) administre: bool,
+    pub(crate) ici: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -117,10 +117,10 @@ fn relever() -> Reponse {
 }
 
 /// Une demande au programme d'administration. polkit demande un administrateur avant qu'il démarre.
-fn administrer(demande: &Value) -> Result<Value, String> {
+pub(crate) fn administrer(mode: &str, demande: &Value) -> Result<Value, String> {
     let rate = |_| "rate".to_owned();
     let mut enfant = Command::new("/usr/bin/pkexec")
-        .args(["/usr/libexec/abib-accueil", "comptes"])
+        .args(["/usr/libexec/abib-accueil", mode])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -153,6 +153,10 @@ impl Comptes {
     pub(crate) fn lire(voix: &Dire<Message>) {
         let voix = voix.clone();
         std::thread::spawn(move || voix.dire(Message::Comptes(relever())));
+    }
+
+    pub(crate) fn personnes(&self) -> &[Personne] {
+        &self.personnes
     }
 
     pub(crate) fn occupe(&self) -> bool {
@@ -264,7 +268,7 @@ impl Comptes {
         self.attend = true;
         let voix = voix.clone();
         std::thread::spawn(move || {
-            let reponse = administrer(&demande).map_or_else(Reponse::Rate, |v| lire(&v));
+            let reponse = administrer("comptes", &demande).map_or_else(Reponse::Rate, |v| lire(&v));
             voix.dire(Message::Comptes(reponse));
             voix.dire(Message::Comptes(relever()));
         });

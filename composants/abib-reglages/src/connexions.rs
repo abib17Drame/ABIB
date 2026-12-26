@@ -13,11 +13,13 @@ use crate::services::{Services, champs};
 abib_textes::textes!("connexions");
 
 /// Le nom, puis les adresses avec le nom que le certificat doit porter (RES-008).
-const NOMS: [(&str, &str); 4] = [
+const NOMS: [(&str, &str); 5] = [
     ("dns-reseau", ""),
     ("dns-quad9", "9.9.9.9#dns.quad9.net 2620:fe::fe#dns.quad9.net"),
     ("dns-cloudflare", "1.1.1.1#cloudflare-dns.com 2606:4700:4700::1111#cloudflare-dns.com"),
     ("dns-dns4eu", "86.54.11.1#protective.joindns4.eu 2a13:1001::86:54:11:1#protective.joindns4.eu"),
+    // FAM-005 : écarte aussi les sites pour adultes.
+    ("dns-famille", "1.1.1.3#family.cloudflare-dns.com 2606:4700:4700::1113#family.cloudflare-dns.com"),
 ];
 const CONFIANCE: &str = "abib-confiance";
 const TUNNEL: &str = "abib-tunnel";

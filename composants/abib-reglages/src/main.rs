@@ -22,6 +22,7 @@ mod copies;
 mod ecran;
 mod ecrans;
 mod energie;
+mod famille;
 mod flatpak;
 mod greetd;
 mod impression;
@@ -50,6 +51,10 @@ fn main() -> abib_widgets::Resultat {
         }
         Some("verifier-imprimante") => {
             impression::verifier();
+            Ok(())
+        }
+        Some("famille-avis") => {
+            famille::avertir();
             Ok(())
         }
         Some("examiner-cles") => {

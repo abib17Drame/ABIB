@@ -307,6 +307,16 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 - **Toujours un écran allumé** : une disposition allume avant d'éteindre, et revient seule après 15 s (AFF-004). Fermer les Réglages pendant l'essai garde la disposition.
 - **Limite dite** : la lumière chaude (AFF-007) attend un réglage de couleur dans `cosmic-comp`. Non vérifié dans la version livrée.
 
+## ADR-038 : la famille, sans surveillance et sans service de plus
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+- **Un mode d'un programme existant** : `abib-accueil famille-garde` ne tourne que si une règle existe. Un accord passe par polkit, avec le mot de passe d'un parent à chaque fois.
+- **Le temps ne recule pas** (FAM-002) : la dernière heure vue est gardée sur le disque. Une avance brusque n'est crue que si le réseau la confirme.
+- **L'écran se ferme à clé, rien d'autre** (FAM-003). Rouvert, il laisse une minute toutes les cinq minutes pour demander du temps.
+- **L'âge des applications** (FAM-004) vient de `malcontent`, que Flatpak lit lui-même. Notre table d'âges est prudente, ce n'est pas une norme.
+- **Limites dites** : machine éteinte et sans réseau, avancer l'horloge dans le menu du fabricant change de jour. Un mot de passe sur ce menu l'empêche. Le verrou dépend de `LockedHint`, à prouver avec l'écran verrouillé réel.
+
 ## Gabarit
 
 ```text
