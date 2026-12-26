@@ -112,6 +112,12 @@ cause-pas-de-wifi-non-choisi = { $wifi-reseaux } networks are in range, but none
 cause-sans-internet-portail = This network waits for you to accept its sign-in page: state { $connectivite }.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
+cause-sans-internet-signal = The Wi-Fi signal is at { $wifi-signal }. Internet is lost before the access point. Move closer.
+
+# Conclusion du diagnostic. Les variables sont les mesures citées. 140.
+cause-sans-internet-passe = The network refused the password of the last try: refused { $wifi-refus }. Type it again.
+
+# Conclusion du diagnostic. Les variables sont les mesures citées. 140.
 cause-sans-internet-adresse = The computer is linked ({ $reseau-etat }), but the network gave it no address.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
@@ -356,6 +362,9 @@ mesure-wifi-reseaux = Networks in range
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-wifi-signal = Signal
+
+# Nom d'une mesure dans la liste des contrôles. 40.
+mesure-wifi-refus = Password refused
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-wifi-bande = Wi-Fi frequency

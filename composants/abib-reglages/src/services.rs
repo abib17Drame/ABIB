@@ -456,6 +456,19 @@ impl Services {
 
     /// Entre dans un réseau et attend la fin. L'erreur est la clé d'un texte (RES-005).
     pub(crate) fn rejoindre(&self, reseau: &Reseau, secret: Option<&Secret>) -> Issue<()> {
+        let issue = self.entrer(reseau, secret);
+        // Le diagnostic lit ici à quelle étape le dernier essai s'est arrêté. Ni nom de réseau, ni mot de passe.
+        if let Some(marque) = std::env::var_os("XDG_RUNTIME_DIR") {
+            let marque = std::path::PathBuf::from(marque).join("abib-wifi-rate");
+            match &issue {
+                Ok(()) => drop(std::fs::remove_file(marque)),
+                Err(cle) => drop(std::fs::write(marque, cle)),
+            }
+        }
+        issue
+    }
+
+    fn entrer(&self, reseau: &Reseau, secret: Option<&Secret>) -> Issue<()> {
         let bus = self.systeme.as_ref();
         let ou = (NM, "/org/freedesktop/NetworkManager", NM);
         let appareils: Vec<OwnedObjectPath> = self.demander(bus, ou, "GetDevices", &()).unwrap_or_default();

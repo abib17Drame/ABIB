@@ -340,6 +340,9 @@ impl<'a, M: Monde> Releve<'a, M> {
         let Some(materiel) = materiel else { return };
         let carte = materiel.lines().any(|l| l.starts_with("wifi:"));
         self.oui("wifi-carte", Some(carte));
+        // Laissé par les Réglages au dernier essai raté, retiré dès qu'une connexion réussit.
+        let refus = self.monde.fichier(&format!("{}/abib-wifi-rate", self.monde.session().passage));
+        self.oui("wifi-refus", refus.map(|r| r.trim() == "wifi-rate-passe"));
         let relie = materiel.lines().any(|l| l.ends_with(":connected"));
         self.dire("reseau-etat", Some(if relie { "connected" } else { "disconnected" }.into()));
         let actives =

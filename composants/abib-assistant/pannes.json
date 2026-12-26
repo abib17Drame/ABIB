@@ -336,7 +336,7 @@
   {
    "id": "sans-internet",
    "mots": ["internet", "pas de connexion", "page ne s ouvre pas", "site", "dns", "offline", "no internet", "website"],
-   "controles": ["reseau-etat", "adresse", "passerelle", "noms", "connectivite", "wifi-signal"],
+   "controles": ["wifi-signal", "wifi-refus", "reseau-etat", "adresse", "passerelle", "noms", "connectivite"],
    "regles": [
     {
      "id": "portail",
@@ -345,6 +345,26 @@
      ],
      "action": "ouvrir",
      "cible": "portail",
+     "annulable": true
+    },
+    {
+     "id": "signal",
+     "si": [
+      ["wifi-signal", "<", 20],
+      ["connectivite", "!=", "full"]
+     ],
+     "action": "aide",
+     "cible": "pas-de-wifi",
+     "annulable": true
+    },
+    {
+     "id": "passe",
+     "si": [
+      ["wifi-refus", "=", "oui"],
+      ["reseau-etat", "=", "disconnected"]
+     ],
+     "action": "ouvrir",
+     "cible": "reseau",
      "annulable": true
     },
     {

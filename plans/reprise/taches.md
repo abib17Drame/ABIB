@@ -72,7 +72,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 - [ ] **G1. Fichiers.** Copie vérifiée et reprise, conflit de nom avec les deux aperçus, noms refusés par exFAT, partage local fermé d'origine (FIC-001, 002, 010, 011).
 - [ ] **G2. Écrans.** Lumière chaude le soir avec échéance (AFF-007), mention du flou X11 (AFF-006), nouvelle détection si aucun écran ne répond (AFF-009, SES-003).
-- [ ] **G3. Réseau.** Compléter le diagnostic (RES-005).
+- [x] **G3. Réseau.** Compléter le diagnostic (RES-005).
 - [ ] **G4. Énergie.** Consommation par application, annoncée comme estimation (ENE-008).
 - [ ] **G5. Applications.** Ouvrir un fichier sans application propose trois choix libres (APP-007). Aucun changement d'application par défaut par une mise à jour (APP-005).
 - [ ] **G6. Migration.** Conduire vers l'import des navigateurs, sans déchiffrer de mot de passe (MIG-003).

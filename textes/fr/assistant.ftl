@@ -112,6 +112,12 @@ cause-pas-de-wifi-non-choisi = { $wifi-reseaux } réseaux sont à portée, mais 
 cause-sans-internet-portail = Ce réseau attend que tu acceptes sa page de connexion : état { $connectivite }.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
+cause-sans-internet-signal = Le signal du Wi-Fi est à { $wifi-signal }. Internet se perd avant la borne. Approche-toi.
+
+# Conclusion du diagnostic. Les variables sont les mesures citées. 140.
+cause-sans-internet-passe = Le réseau a refusé le mot de passe du dernier essai : refus { $wifi-refus }. Retape-le.
+
+# Conclusion du diagnostic. Les variables sont les mesures citées. 140.
 cause-sans-internet-adresse = La machine est reliée ({ $reseau-etat }), mais le réseau ne lui a donné aucune adresse.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
@@ -356,6 +362,9 @@ mesure-wifi-reseaux = Réseaux à portée
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-wifi-signal = Signal
+
+# Nom d'une mesure dans la liste des contrôles. 40.
+mesure-wifi-refus = Mot de passe refusé
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-wifi-bande = Fréquence du Wi-Fi
