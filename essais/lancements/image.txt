@@ -1,2 +1,3 @@
 Épreuve « image ». Changer la ligne suivante la lance.
 1 : écran de connexion contrôlé, attente périmée réécrite, trois démarrages
+2 : captures, saisie, impression, miniatures, versions signées et polices d'Office
