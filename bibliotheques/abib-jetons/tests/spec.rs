@@ -235,3 +235,11 @@ fn ressorts_identiques_a_la_spec_et_depassement_exact() {
         assert_eq!(&l[..4], attendu);
     }
 }
+
+#[test]
+fn rvba_garde_la_teinte_et_borne_l_opacite() {
+    let encre = abib_jetons::palette(Ambiance::Jour, Contraste::Normal).ici;
+    let [r, v, b, a] = encre.rvba(2.0);
+    assert_eq!([r, v, b].map(|c| (c * 255.0).round() as u8), encre.rvb());
+    assert_eq!(a, 1.0);
+}

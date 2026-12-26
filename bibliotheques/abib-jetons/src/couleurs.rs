@@ -14,6 +14,13 @@ impl Couleur {
         Self { r, v, b }
     }
 
+    /// Rouge, vert, bleu et opacité, de 0 à 1 : la forme que lisent les moteurs graphiques.
+    #[must_use]
+    pub fn rvba(self, opacite: f32) -> [f32; 4] {
+        let [r, v, b] = self.rvb().map(|c| f32::from(c) / 255.0);
+        [r, v, b, opacite.clamp(0.0, 1.0)]
+    }
+
     /// Composantes sRVB, pour les remettre à la bibliothèque graphique.
     #[must_use]
     pub const fn rvb(self) -> [u8; 3] {

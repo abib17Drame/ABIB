@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! La Barre peinte. Toute valeur visuelle vient des jetons.
+use std::path::PathBuf;
+
+use abib_jetons::{Ambiance, Contraste, Couleur, Palette, Rayon, Style, palette};
+use cosmic::iced::advanced::svg;
+use cosmic::iced::core::image;
+use cosmic::iced::font::{Family, Stretch, Weight};
+use cosmic::iced::widget::canvas::gradient::Linear;
+use cosmic::iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Text};
+use cosmic::iced::{Color, Font, Point, Rectangle, Size, Vector, mouse};
+
+use crate::affichage::Message;
+use crate::barre::{Barre, CHAMP, LIGNE, Mode, TUILE, Zone};
+
+const POLICES: [&[u8]; 4] = [
+    include_bytes!("../polices/MonaSans-Regular.ttf"),
+    include_bytes!("../polices/MonaSans-SemiBold.ttf"),
+    include_bytes!("../polices/MonaSansCondensed-Bold.ttf"),
+    include_bytes!("../polices/MonaSansSemiCondensed-Medium.ttf"),
+];
+/// Avant toute surface : la tâche `font::load` se perd tant que le moteur n'existe pas.
+pub fn charger_polices() {
+    let mut moteur = cosmic::iced::advanced::graphics::text::font_system()
+        .write()
+        .expect("aucun fil n'a paniqué en l'écrivant");
+    for octets in POLICES {
+        moteur.load_font(octets.into());
+    }
+}
+
+fn police(style: Style) -> Font {
+    let valeurs = style.valeurs();
+    Font {
+        family: Family::Name(match valeurs.largeur_millieme {
+            750 => "Mona Sans Condensed",
+            875 => "Mona Sans SemiCondensed",
+            _ => "Mona Sans",
+        }),
+        weight: match valeurs.graisse {
+            500 => Weight::Medium,
+            600 => Weight::Semibold,
+            700 => Weight::Bold,
+            _ => Weight::Normal,
+        },
+        stretch: match valeurs.largeur_millieme {
+            750 => Stretch::Condensed,
+            875 => Stretch::SemiCondensed,
+            _ => Stretch::Normal,
+        },
+        style: cosmic::iced::font::Style::Normal,
+    }
+}
+
+fn corps(style: Style) -> f32 {
+    f32::from(style.valeurs().taille_px)
+}
+
+fn teinte(couleur: Couleur, opacite: f32) -> Color {
+    couleur.rvba(opacite).into()
+}
+
+#[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran tiennent dans un f32")]
+const fn px(valeur: f64) -> f32 {
+    valeur as f32
+}
+
+#[derive(Clone, Debug)]
+pub enum Icone {
+    Vecteur(svg::Handle),
+    Image(image::Handle),
+}
+
+impl Icone {
+    pub fn lire(chemin: PathBuf) -> Self {
+        if chemin.extension().is_some_and(|e| e == "svg") {
+            Self::Vecteur(svg::Handle::from_path(chemin))
+        } else {
+            Self::Image(image::Handle::from_path(chemin))
+        }
+    }
+}
+
+/// Largeur d'un texte, mesurée par le moteur qui le peindra.
+fn mesurer(texte: &str, style: Style) -> f64 {
+    use cosmic::iced::advanced::graphics::text::Paragraph;
+    use cosmic::iced::advanced::text::{self, Paragraph as _};
+    let texte = text::Text {
+        content: texte,
+        bounds: Size::INFINITE,
+        size: corps(style).into(),
+        line_height: text::LineHeight::default(),
+        font: police(style),
+        align_x: text::Alignment::Left,
+        align_y: cosmic::iced::alignment::Vertical::Top,
+        shaping: text::Shaping::Advanced,
+        wrapping: text::Wrapping::None,
+        ellipsize: text::Ellipsize::None,
+    };
+    f64::from(Paragraph::with_text(texte).min_width()).ceil()
+}
+
+pub fn largeur_nom(nom: &str) -> f64 {
+    mesurer(nom, Style::Barre).min(220.0)
+}
+
+pub struct Peinture<'a> {
+    pub barre: &'a Barre,
+    pub icones: &'a [Option<Icone>],
+    pub heure: &'a str,
+}
+
+fn ecrit(cadre: &mut Frame, texte: &str, position: Point, style: Style, couleur: Color) {
+    cadre.fill_text(Text {
+        content: texte.to_owned(),
+        position,
+        color: couleur,
+        size: corps(style).into(),
+        font: police(style),
+        align_y: cosmic::iced::alignment::Vertical::Center,
+        shaping: cosmic::iced::advanced::text::Shaping::Advanced,
+        ..Text::default()
+    });
+}
+
+fn arrondi(x: f32, y: f32, l: f32, h: f32, rayon: f32) -> Path {
+    Path::rounded_rectangle(
+        Point::new(x, y),
+        Size::new(l.max(0.0), h.max(0.0)),
+        rayon.min(l / 2.0).min(h / 2.0).max(0.0).into(),
+    )
+}
+
+/// Le Cran : deux demi-cercles autour d'un trait, la pièce de droite descendue.
+fn cran(cadre: &mut Frame, x: f32, y: f32, p: &Palette, opacite: f32) {
+    let blanc = teinte(p.barre_texte, opacite);
+    let u = 28.0 / 24.0;
+    let demi = |cx: f32, cy: f32, gauche: bool| {
+        Path::new(|b| {
+            let (a, z) = if gauche { (90.0_f32, 270.0_f32) } else { (-90.0, 90.0) };
+            b.arc(canvas::path::Arc {
+                center: Point::new(x + cx * u, y + cy * u),
+                radius: 7.0 * u,
+                start_angle: a.to_radians().into(),
+                end_angle: z.to_radians().into(),
+            });
+            b.close();
+        })
+    };
+    cadre.fill(&demi(8.0, 8.0, true), blanc);
+    cadre.fill_rectangle(Point::new(x + 10.0 * u, y + u), Size::new(4.0 * u, 22.0 * u), blanc);
+    cadre.fill(&demi(16.0, 16.0, false), teinte(p.ici, opacite));
+}
+
+impl Peinture<'_> {
+    fn icone(&self, cadre: &mut Frame, application: usize, centre: Point, cote: f32, opacite: f32) {
+        let ou =
+            Rectangle::new(Point::new(centre.x - cote / 2.0, centre.y - cote / 2.0), Size::new(cote, cote));
+        match self.icones.get(application).and_then(Option::as_ref) {
+            Some(Icone::Vecteur(v)) => cadre.draw_svg(ou, svg::Svg::new(v.clone()).opacity(opacite)),
+            Some(Icone::Image(i)) => cadre.draw_image(ou, image::Image::new(i.clone()).opacity(opacite)),
+            None => {
+                let p = palette(Ambiance::Jour, Contraste::Normal);
+                cadre.fill(
+                    &arrondi(ou.x, ou.y, cote, cote, f32::from(Rayon::Controle.px())),
+                    teinte(p.barre_texte, 0.16 * opacite),
+                );
+                let lettre: String = self.barre.applications[application].nom.chars().take(1).collect();
+                ecrit(
+                    cadre,
+                    &lettre,
+                    Point::new(ou.x + cote * 0.34, centre.y),
+                    Style::TexteFort,
+                    teinte(p.barre_texte, opacite),
+                );
+            }
+        }
+    }
+
+    /// Rend les noms, rognés chacun dans sa place.
+    fn applications(
+        &self,
+        cadre: &mut Frame,
+        rendu: &cosmic::Renderer,
+        coupe: Rectangle,
+        p: &Palette,
+        opacite: f32,
+    ) -> Vec<Geometry> {
+        let (l, h) = (coupe.width, coupe.height);
+        let mut noms = Vec::new();
+        let bas = h - 64.0;
+        cran(cadre, 18.0, bas + 18.0, p, opacite);
+        let (debut, fin) = self.barre.soufre.bords();
+        if fin - debut > 1.0 {
+            let (x, large) = (px(debut), px(fin - debut));
+            cadre.fill(&arrondi(x, bas + 8.0, large, 48.0, 17.0), teinte(p.ici, opacite));
+        }
+        let mut x = Barre::DEBUT;
+        for place in &self.barre.places {
+            let large = place.largeur.valeur();
+            let taille = px(TUILE * place.appui.valeur() / 100.0 * (large / 54.0).min(1.0));
+            let centre = Point::new(px(x) + 24.0, bas + 32.0 - px(place.leve.valeur()));
+            self.icone(cadre, place.application, centre, taille, opacite);
+            if large > 70.0 {
+                let nom = &self.barre.applications[place.application].nom;
+                let place_nom = Rectangle::new(
+                    Point::new(coupe.x + px(x) + 50.0, coupe.y + bas),
+                    Size::new(px(large) - 60.0, 64.0),
+                );
+                let mut c = Frame::with_bounds(rendu, place_nom);
+                ecrit(
+                    &mut c,
+                    nom,
+                    Point::new(place_nom.x + 2.0, place_nom.y + 32.0),
+                    Style::Barre,
+                    teinte(p.sur_ici, opacite),
+                );
+                noms.push(c.into_geometry());
+            } else if place.fenetres > 0 {
+                cadre.fill(
+                    &arrondi(px(x) + 21.0, bas + 57.0, 6.0, 3.0, 1.5),
+                    teinte(p.barre_texte, 0.7 * opacite),
+                );
+            }
+            x += large;
+        }
+        ecrit(
+            cadre,
+            self.heure,
+            Point::new(l - 64.0, bas + 32.0),
+            Style::Barre,
+            teinte(p.barre_texte, opacite),
+        );
+        noms
+    }
+
+    fn recherche(&self, cadre: &mut Frame, l: f32, h: f32, p: &Palette, opacite: f32) {
+        let champ = h - px(CHAMP);
+        let base = champ - px(LIGNE) * f32::from(u8::try_from(self.barre.lignes.len()).unwrap_or(u8::MAX));
+        if !self.barre.lignes.is_empty() {
+            let (a, b) = self.barre.soufre_lignes.bords();
+            cadre.fill(&arrondi(10.0, base + px(a), l - 20.0, px(b - a), 16.0), teinte(p.ici, opacite));
+        }
+        for (i, ligne) in self.barre.lignes.iter().enumerate() {
+            let y = base + px(ligne.y.valeur() + LIGNE / 2.0);
+            if y < 0.0 {
+                continue;
+            }
+            let arrivee = 1.0 - px((ligne.y.valeur() - ligne.y.cible()).abs() / 46.0).min(1.0);
+            let o = opacite * arrivee;
+            self.icone(cadre, ligne.application, Point::new(46.0, y), px(TUILE), o);
+            let encre = if i == self.barre.choix { p.sur_ici } else { p.barre_texte };
+            ecrit(
+                cadre,
+                &self.barre.applications[ligne.application].nom,
+                Point::new(82.0, y),
+                Style::Texte,
+                teinte(encre, o),
+            );
+        }
+        let y = champ + 36.0;
+        let trait_ = canvas::Stroke::default()
+            .with_width(3.0)
+            .with_color(teinte(p.ici, opacite))
+            .with_line_cap(canvas::LineCap::Round);
+        cadre.stroke(&Path::circle(Point::new(37.0, y - 2.0), 8.0), trait_);
+        cadre.stroke(&Path::line(Point::new(43.5, y + 4.5), Point::new(49.0, y + 10.0)), trait_);
+        let vide = self.barre.requete.is_empty();
+        let montre = if vide { "Que cherches-tu\u{a0}?" } else { &self.barre.requete };
+        ecrit(
+            cadre,
+            montre,
+            Point::new(if vide { 74.0 } else { 68.0 }, y),
+            Style::Titre,
+            teinte(p.barre_texte, opacite * if vide { 0.45 } else { 1.0 }),
+        );
+        let fin = if vide { 0.0 } else { px(mesurer(&self.barre.requete, Style::Titre)) };
+        cadre.fill(&arrondi(67.0 + fin, y - 16.0, 3.0, 32.0, 1.5), teinte(p.ici, opacite));
+    }
+}
+
+impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> {
+    type State = ();
+
+    fn update(
+        &self,
+        (): &mut (),
+        evenement: &Event,
+        bords: Rectangle,
+        curseur: mouse::Cursor,
+    ) -> Option<Action<Message>> {
+        let zone = curseur.position_in(bords).and_then(|p| self.barre.zone(p.x.into(), p.y.into()));
+        let message = match evenement {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => Message::Survol(zone),
+            Event::Mouse(mouse::Event::CursorLeft) => Message::Survol(None),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Message::Appui(zone?),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Message::Clic(zone),
+            _ => return None,
+        };
+        Some(Action::publish(message))
+    }
+
+    fn draw(
+        &self,
+        (): &(),
+        rendu: &cosmic::Renderer,
+        _: &cosmic::Theme,
+        bords: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let p = palette(Ambiance::Jour, Contraste::Normal);
+        let mut cadre = Frame::new(rendu, bords.size());
+        let (x, y, l, h) = self.barre.cadre();
+        let (x, y, l, h) = (px(x), px(y), px(l), px(h));
+        let rayon = f32::from(Rayon::Barre.px());
+        // L'ombre : des contours de plus en plus larges et de plus en plus pâles.
+        for i in 0..11_u8 {
+            let e = f32::from(i);
+            cadre.fill(
+                &arrondi(x - e, y - e + 5.0, l + e * 2.0, h + e * 2.0, rayon + e),
+                teinte(p.sur_ici, 0.026),
+            );
+        }
+        let laque = Linear::new(Point::new(0.0, y), Point::new(0.0, y + h))
+            .add_stop(0.0, teinte(p.barre_forme, 1.0))
+            .add_stop(1.0, teinte(p.barre, 1.0));
+        cadre.fill(&arrondi(x, y, l, h, rayon), canvas::Fill::from(laque));
+        let reflet = canvas::Stroke::default().with_width(1.0).with_color(teinte(p.barre_texte, 0.1));
+        cadre.stroke(&arrondi(x + 0.5, y + 0.5, l - 1.0, h - 1.0, rayon), reflet);
+        let volet = px(self.barre.volet.valeur() / 100.0).clamp(0.0, 1.0);
+        // Des couches séparées : une zone rognée collée dans un cadre passe sous ses formes.
+        let mut couches = vec![cadre.into_geometry()];
+        let coupe = Rectangle::new(Point::new(x, y), Size::new(l, h));
+        let origine = Vector::new(x, y);
+        if volet < 0.6 {
+            let mut c = Frame::with_bounds(rendu, coupe);
+            c.translate(origine);
+            let noms = self.applications(&mut c, rendu, coupe, p, 1.0 - volet / 0.6);
+            couches.push(c.into_geometry());
+            couches.extend(noms);
+        }
+        if volet > 0.4 {
+            let mut c = Frame::with_bounds(rendu, coupe);
+            c.translate(origine + Vector::new(0.0, (1.0 - volet) * 14.0));
+            self.recherche(&mut c, l, h, p, (volet - 0.4) / 0.6);
+            couches.push(c.into_geometry());
+        }
+        couches
+    }
+
+    fn mouse_interaction(&self, (): &(), bords: Rectangle, curseur: mouse::Cursor) -> mouse::Interaction {
+        match curseur.position_in(bords).and_then(|p| self.barre.zone(p.x.into(), p.y.into())) {
+            Some(Zone::Champ) if self.barre.mode == Mode::Recherche => mouse::Interaction::Text,
+            _ => mouse::Interaction::default(),
+        }
+    }
+}
