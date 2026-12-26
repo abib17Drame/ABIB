@@ -101,3 +101,38 @@ pub const fn hauteur_controle(pointage: Pointage) -> u16 {
 pub fn hauteur_barre(echelle: EchelleTexte) -> u16 {
     40_u16.max(echelle.appliquer(40))
 }
+
+/// La matière d'un mouvement (ADR-015).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Ressort {
+    /// Bord avant du soufre, valeur, appui.
+    Net,
+    /// Tiroir, menu, avis, ligne, bord arrière du soufre.
+    Souple,
+    /// Fenêtre, pièce du Cran, objet lancé.
+    Vif,
+}
+
+impl Ressort {
+    pub const TOUS: &[Self] = &[Self::Net, Self::Souple, Self::Vif];
+
+    /// Période du ressort sans frottement.
+    #[must_use]
+    pub const fn reponse(self) -> Duration {
+        Duration::from_millis(match self {
+            Self::Net => 200,
+            Self::Souple => 340,
+            Self::Vif => 440,
+        })
+    }
+
+    /// 1 se pose sans dépasser. Moins de 1 dépasse un peu.
+    #[must_use]
+    pub const fn amortissement(self) -> f64 {
+        match self {
+            Self::Net => 1.0,
+            Self::Souple => 0.86,
+            Self::Vif => 0.68,
+        }
+    }
+}

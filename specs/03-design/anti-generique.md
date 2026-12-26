@@ -90,7 +90,7 @@ Un signe n'est pas une preuve. Une carte est légitime si elle délimite un obje
 | Soufre | un seul élément porte le focus | test d'arbre |
 | États | captures vide, chargement, erreur, long, normal présentes | test d'image |
 | Longueur | textes allongés de 40 % avec des majuscules accentuées (`ÉÀÇÊ`) | test d'image |
-| Animation | durée issue des jetons, aucune boucle hors progression | lint |
+| Animation | durée ou ressort issu des jetons, aucune boucle hors progression | lint |
 | Clavier | parcours complet, focus visible, aucun piège | test d'arbre |
 | Dérive | écart avec la capture approuvée | test d'image, accord humain |
 

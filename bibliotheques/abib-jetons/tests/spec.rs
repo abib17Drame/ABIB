@@ -205,3 +205,22 @@ fn barre_suit_le_texte_au_dessus_de_cent() {
         assert_eq!(hauteur_barre(EchelleTexte::pour_cent(echelle)), attendu, "{echelle} %");
     }
 }
+
+#[test]
+fn ressorts_identiques_a_la_spec_et_depassement_exact() {
+    let lignes = tableau("### Ressorts");
+    assert_eq!(lignes.len(), Ressort::TOUS.len());
+    for ((l, ressort), nom) in lignes.iter().zip(Ressort::TOUS).zip(["net", "souple", "vif"]) {
+        let z = ressort.amortissement();
+        let depassement =
+            if z < 1.0 { 100.0 * (-std::f64::consts::PI * z / (1.0 - z * z).sqrt()).exp() } else { 0.0 };
+        let depassement = if z < 1.0 { format!("{depassement:.1} %") } else { "0 %".to_owned() };
+        let attendu = [
+            nom.to_owned(),
+            format!("{} ms", ressort.reponse().as_millis()),
+            format!("{z:.2}").replace('.', ","),
+            depassement.replace('.', ","),
+        ];
+        assert_eq!(&l[..4], attendu);
+    }
+}

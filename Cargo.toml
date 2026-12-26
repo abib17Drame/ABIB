@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [workspace]
 resolver = "3"
-members = ["bibliotheques/abib-jetons"]
+members = ["bibliotheques/abib-jetons", "bibliotheques/abib-mouvement"]
 
 [workspace.package]
 version = "0.0.0"
@@ -33,3 +33,6 @@ print_stderr = "warn"
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+
+[workspace.dependencies]
+abib-jetons = { path = "bibliotheques/abib-jetons" }

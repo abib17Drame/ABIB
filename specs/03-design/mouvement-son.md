@@ -4,64 +4,81 @@ Statut : Validée
 
 ## Mouvement
 
-Un mouvement explique une relation : d'où vient cette surface, où est partie cette fenêtre, quel état a changé. Sinon, il disparaît.
+ABIB est vivant (ADR-015). Une surface a une masse, un élan et un point d'attache. On la pousse, elle répond. On change d'avis, elle repart d'où elle est.
 
-| Durée | Usage | Courbe |
+Le mouvement reste une explication : d'où vient cette surface, où est partie cette fenêtre, quel état a changé. Il la donne avec du plaisir.
+
+| Mouvement | Usage | Valeur |
 |---|---|---|
-| 0 | frappe, sélection, défilement clavier, Recherche | aucune |
-| 90 ms | survol, appui, changement de valeur | linéaire |
-| 160 ms | tiroir, menu, avis | sortie douce `(0.2, 0, 0, 1)` |
-| 220 ms | fenêtre qui se range ou se réduit, espace | sortie douce |
+| aucun | frappe, texte, action irréversible | 0 |
+| fondu de couleur | survol, appui, changement de sens d'une couleur | 90 ms, linéaire |
+| [ressort](jetons.md#ressorts) `net` | bord avant du soufre, valeur, appui | jeton |
+| ressort `souple` | tiroir, menu, avis, ligne, bord arrière du soufre | jeton |
+| ressort `vif` | fenêtre, pièce du Cran, objet lancé | jeton |
 
-- **MOU-001** : toute animation DOIT pouvoir être interrompue et inversée depuis sa position actuelle. → revue
+- **MOU-001** : toute animation DOIT pouvoir être interrompue et inversée depuis sa position **et sa vitesse** actuelles. → lint
 - **MOU-002** : une entrée au clavier NE DOIT jamais attendre une animation. → mesure
 - **MOU-003** : « Réduire les mouvements » DOIT remplacer tout déplacement par un changement direct. → lint
-- **MOU-004** : aucune boucle au repos. Le filet de progression s'arrête quand le travail s'arrête. → lint
+- **MOU-004** : aucune boucle au repos. Un ressort posé s'arrête, et plus aucune image n'est calculée. → lint
 - **MOU-005** : sur la machine Plancher, une animation DOIT perdre moins de 5 % de ses images, sinon elle est désactivée sur ce matériel. → mesure
+- **MOU-010** : le mouvement DOIT être le même à 30, 60 ou 144 images par seconde. → lint
+- **MOU-011** : tout objet que l'on déplace DOIT suivre le doigt ou le pointeur sans retard, puis garder son élan une fois lâché. → revue
 
-### Une seule idée : le cran
+### Trois idées qui n'appartiennent qu'à ABIB
 
-Dans la vie courante, une pièce glisse le long d'un bord fixe et s'arrête net à sa place. Pas de rebond, pas de zoom, pas de fondu décoratif. La pièce fixe ne bouge jamais : c'est elle qui donne le repère. Le logo, les icônes et les surfaces bougent de la même façon.
+**Le soufre coule.** Il n'y a qu'un soufre par surface, et il ne saute jamais. Son bord avant part vite, son bord arrière suit : il s'étire vers sa nouvelle place, puis se rassemble. On voit d'où l'on vient et où l'on va.
+
+**Le Cran respire.** Les trois pièces du logo sont des objets. Elles s'emboîtent au démarrage, s'ouvrent comme des portes au déverrouillage, balaient l'écran quand le jour devient nuit. La barre centrale ne bouge jamais : c'est elle qui donne le repère. Derrière les fenêtres, les pièces du fond s'écartent très légèrement au passage du pointeur ou d'une fenêtre, et se reposent.
+
+**Le temps se parcourt.** Dans le Fil, descendre d'une ligne transforme le document sous les yeux : les paragraphes disparus se rouvrent, les ajouts se replient. On ne compare pas deux images, on voyage entre deux états.
 
 ### Séquences
 
-Les temps partent du geste. « Sortie douce » désigne la courbe du tableau.
+Les temps partent du geste. Un ressort n'a pas de fin exacte : la table donne l'ordre des événements.
 
-**Démarrage** (440 ms, une fois, muet)
+**Démarrage** (900 ms au plus, une fois, muet)
 
 | Temps | Ce qu'on voit |
 |---|---|
-| 0 à 200 | les trois pièces, déjà en place horizontalement, demi-disques à la même hauteur |
-| 200 à 360 | celui de gauche monte de 3, celui de droite descend de 3, sortie douce |
-| 360 à 440 | celui de droite devient soufre |
+| 0 | la barre est là, immobile |
+| 0 | les deux demi-disques arrivent des bords de l'écran, `vif` |
+| au contact | ils s'emboîtent à la même hauteur, puis glissent d'un cran : gauche en haut, droite en bas |
+| au repos | celui de droite devient soufre |
 
-Ensuite, l'image est fixe. Si le démarrage dure plus de 5 s, une phrase dit ce qui se passe. Mouvements réduits : l'image finale, directement.
+Si le démarrage dure plus de 5 s, une phrase dit ce qui se passe. Mouvements réduits : l'image finale, directement.
 
-**Restaurer avec Le Fil** (réservé à cette action, document fermé)
+**Verrou** : à la première touche, la pièce soufre file se couler autour du champ. Mot de passe juste : les deux demi-disques s'écartent comme des portes et le bureau est derrière, déjà utilisable. Mot de passe refusé : le champ recule de 8 px et revient, une fois, avec la phrase d'erreur.
+
+**Fenêtre** : elle naît de son nom dans la Barre et prend sa place, `vif`. Réduite, elle y retourne. Lancée, elle glisse. Près d'un bord, sa place se dessine, puis ses angles deviennent droits en le touchant. La fenêtre reçoit la frappe dès le geste, avant la fin du mouvement.
+
+**Recherche** : le champ est là en 0 ms, on y tape déjà. Les résultats montent en cascade, 18 ms entre deux lignes, six lignes au plus. Un résultat déjà affiché ne change pas de place (REC-003).
+
+**Tiroir** : il monte depuis la Barre, `souple`. `Échap` l'inverse depuis sa position et sa vitesse. Il se tire aussi au doigt.
+
+**Restaurer avec Le Fil** (document fermé)
 
 | Moment | Ce qu'on voit |
 |---|---|
 | au geste | le bouton devient « Retour à 11:20… », sans délai. Rien d'autre ne bouge |
-| au retour du service | la durée de 220 ms commence ici, jamais avant |
-| 0 à 160 | une ligne « Maintenant, repris de 11:20 » glisse en tête. L'ancien « Maintenant » prend son heure et descend d'un rang |
-| 160 à 220 | le soufre passe à la nouvelle ligne |
+| au retour du service | le mouvement commence ici, jamais avant |
+| ensuite | une ligne « Maintenant, repris de 11:20 » s'ouvre en tête, `souple`. Les autres descendent en cascade |
+| au repos | le soufre coule vers la nouvelle ligne |
 
-La ligne de 11:20 reste à sa place : revenir n'efface rien. En cas d'échec, la phrase d'erreur remplace le bouton et rien n'a bougé. Pour un réglage d'ABIB, le nombre passe directement à l'ancienne valeur.
+La ligne de 11:20 reste dans la liste : revenir n'efface rien. En cas d'échec, la phrase d'erreur remplace le bouton et rien n'a bougé.
 
-**Le Témoin** : au premier octet, la flèche de l'icône monte de 2 px en 90 ms et passe au cobalt, le nom apparaît sans glisser. Elle reste sortie tant que cela envoie, sans clignoter. Deux secondes après la fin, elle rentre en 160 ms. Un envoi très court reste donc visible.
+**Le Témoin** : au premier octet, la flèche jaillit de l'icône, `vif`, et passe au cobalt. La quantité compte sans sauter. Elle reste sortie tant que cela envoie, sans clignoter. Deux secondes après la fin, elle rentre. Coupé : un trait traverse le nom de gauche à droite.
 
-**Échéance** : à la création, les hachures descendent dans la marge de la ligne en 160 ms, puis ne bougent plus. Au retour, elles remontent en 160 ms et la valeur d'origine est affichée.
+**Échéance** : à la création, les hachures descendent dans la marge comme un store, `souple`. Au retour, elles remontent et la valeur glisse vers celle d'origine.
 
-**Tiroir** : il monte depuis la Barre en 160 ms, de sa hauteur entière, sans fondu. `Échap` l'inverse depuis sa position actuelle. La Recherche, elle, apparaît en 0 ms : on y tape déjà.
+**Jour et nuit** : le demi-disque « maintenant » traverse l'écran depuis la Barre. Derrière lui, tout a changé.
 
-**Fenêtre** : elle s'ouvre à sa place, en 0 ms. Réduite, elle glisse vers son nom dans la Barre en 220 ms. Rangée sur une moitié d'écran, elle suit le bord le plus proche et ses angles deviennent droits en touchant ce bord.
-
-**Action irréversible** : aucune animation. La fenêtre est là, immobile. L'absence de mouvement fait partie de l'avertissement.
+**Action irréversible** : aucune animation. La fenêtre est là, immobile. Dans un système vivant, l'immobilité avertit.
 
 - **MOU-006** : le démarrage animé NE DOIT PAS allonger le démarrage. Si le bureau est prêt avant, il s'affiche. → mesure
 - **MOU-007** : l'affichage d'un état restauré, coupé ou envoyé NE DOIT PAS précéder la confirmation du service. → revue
-- **MOU-008** : aucune surface NE DOIT utiliser rebond, zoom, flou animé, brillance qui passe ni texte qui s'écrit lettre à lettre. → lint
-- **MOU-009** : chaque séquence ci-dessus DOIT être comparée image par image à sa table, à vitesse réduite dix fois. → revue
+- **MOU-008** : aucune surface NE DOIT utiliser flou animé, brillance qui passe, clignotement ni texte qui s'écrit lettre à lettre. Un dépassement ne vient que d'un ressort des jetons. → lint
+- **MOU-009** : chaque séquence ci-dessus DOIT être comparée à sa table, à vitesse réduite dix fois. → revue
+- **MOU-012** : un mouvement déclenché par le pointeur sur le fond NE DOIT PAS dépasser 12 px ni toucher un texte. → lint
 
 ## Son
 

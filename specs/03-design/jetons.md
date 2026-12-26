@@ -84,4 +84,14 @@ Tailles en pixels logiques, multipliées par le réglage de texte de 80 % à 200
 | Hachures | bandes de 4, pas de 8, à 45°, couleur `trait` ; jamais sous un texte |
 | Durées | 0, 90, 160, 220 ms |
 
+### Ressorts
+
+`réponse` : période du ressort sans frottement. `amortissement` : 1 se pose sans dépasser, moins de 1 dépasse un peu. Le dépassement est calculé, pas réglé à la main.
+
+| Ressort | Réponse | Amortissement | Dépassement | Usage |
+|---|---|---|---|---|
+| `net` | 200 ms | 1,00 | 0 % | bord avant du soufre, valeur, appui |
+| `souple` | 340 ms | 0,86 | 0,5 % | tiroir, menu, avis, ligne, bord arrière du soufre |
+| `vif` | 440 ms | 0,68 | 5,4 % | fenêtre, pièce du Cran, objet lancé |
+
 Une densité « compacte » retire 4 px aux contrôles à la souris. Elle ne descend jamais sous 28 px.

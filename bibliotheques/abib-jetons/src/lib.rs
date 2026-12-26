@@ -17,5 +17,7 @@ mod mesures;
 mod typographie;
 
 pub use couleurs::{Ambiance, Contraste, Couleur, Palette, palette};
-pub use mesures::{Duree, Espace, Filet, Hachures, Pointage, Rayon, hauteur_barre, hauteur_controle};
+pub use mesures::{
+    Duree, Espace, Filet, Hachures, Pointage, Rayon, Ressort, hauteur_barre, hauteur_controle,
+};
 pub use typographie::{EchelleTexte, Famille, Style, StyleTexte};

@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "abib-jetons"
 version = "0.0.0"
+
+[[package]]
+name = "abib-mouvement"
+version = "0.0.0"
+dependencies = [
+ "abib-jetons",
+]

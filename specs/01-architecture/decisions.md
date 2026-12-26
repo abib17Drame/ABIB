@@ -83,6 +83,14 @@ Une décision se remplace, elle ne s'efface pas. ADR-001 à ADR-012 sont **déci
 **Raison.** Décision explicite du fondateur, le 26 décembre 2026. Celui qui publie est responsable du code, quel que soit l'outil. **Coût accepté.** Un lecteur du seul historique ne voit pas quel commit a été assisté.
 **On change d'avis si** une licence, une loi ou un projet amont demande cette mention commit par commit.
 
+## ADR-015 : une interface vivante
+
+**Choix.** L'interface bouge comme une matière. Toute surface suit un ressort : elle garde son élan, se retourne en plein vol, s'étire puis se pose. Les durées fixes ne servent plus qu'aux couleurs. Remplace « pas de rebond » et l'ouverture des fenêtres en 0 ms.
+**Raison.** Décision explicite du fondateur, le 26 décembre 2026 : « une interface vivante, des animations de malade, fluides ». Un ressort s'interrompt mieux qu'une courbe : l'exigence MOU-001 devient naturelle.
+**Ce qui ne bouge pas.** Le clavier n'attend jamais. Rien ne s'anime au repos. L'action irréversible reste immobile. L'affichage ne devance pas le service. « Réduire les mouvements » supprime tout déplacement.
+**Coût accepté.** Plus d'images à calculer sur la machine Plancher. MOU-005 mesure et coupe si besoin.
+**On change d'avis si** les tests montrent une gêne, une lenteur ressentie, ou plus de 5 % d'images perdues.
+
 ## Gabarit
 
 ```text
