@@ -12,7 +12,7 @@ import sys
 import time
 
 from epreuve_installation import ICI as INSTALLATION
-from epreuve_installation import attendre_ecran, ecouter, taper
+from epreuve_installation import attendre_ecran, ecouter
 from image import RACINE
 from machine import Echec, Machine, exiger_jetable
 from registre import lancer
@@ -81,7 +81,7 @@ def allumer(m, phrase=None, menu=False):
     if phrase:
         time.sleep(15 if menu else 35)
         m.photo(ICI / f"ecran-phrase-{'menu' if menu else 'normal'}.png")
-        taper(m, phrase)
+        m.taper(phrase)
         m.touches("ret")
     m.attendre(400)
 

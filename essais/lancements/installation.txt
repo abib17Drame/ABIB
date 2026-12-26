@@ -2,3 +2,4 @@
 4 : le robot active l'accessibilité avant de lire l'installateur
 5 : le robot ne demande plus qu'IsEnabled, seule propriété publiée depuis at-spi 2.61
 6 : un champ sans clavier donne son texte, la phrase du disque se lit
+7 : Anaconda reçoit un bus de session, et son journal est montré en entier

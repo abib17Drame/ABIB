@@ -64,8 +64,17 @@ fn part(poses: u64, attendus: u64) -> f64 {
 fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str> {
     let attendus: u64 =
         read_to_string(format!("{SOURCE}.octets")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
-    let lance = Command::new("/usr/bin/anaconda")
-        .args(["--liveinst", "--cmdline", "--nosave=all", "--kickstart", "/run/abib-installation/ks"])
+    // Anaconda cherche un bus de session pour empêcher la veille. Sans bus, il s'arrête net : on lui en donne un, vide.
+    let lance = Command::new("/usr/bin/dbus-run-session")
+        .args([
+            "--",
+            "/usr/bin/anaconda",
+            "--liveinst",
+            "--cmdline",
+            "--nosave=all",
+            "--kickstart",
+            "/run/abib-installation/ks",
+        ])
         .env_clear()
         .envs([("PATH", "/usr/sbin:/usr/bin"), ("HOME", "/root"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")])
         .stdin(Stdio::null())

@@ -265,7 +265,7 @@ refus-cle = This is not the same key.
 refus-support-abime = This USB key is damaged. Nothing was written. Make it again.
 
 # L'installation s'est arrêtée. 160.
-rate-installation = The installation stopped. The chosen disk is not usable. You can start again from here.
+rate-installation = The installation stopped. The chosen disk does not start yet. You can start again from here.
 
 # Titre. 40.
 avant-titre = Save these first

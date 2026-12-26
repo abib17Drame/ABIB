@@ -13,6 +13,10 @@ MARQUE = Path("/etc/abib-machine-jetable")
 OVMF = Path("/usr/share/OVMF")
 
 
+# La touche à enfoncer pour obtenir ce signe sur un clavier AZERTY. QEMU nomme les touches par leur place en QWERTY.
+AZERTY = {"a": "q", "q": "a", "z": "w", "w": "z", "m": "semicolon", " ": "spc", "-": "6"}
+
+
 class Echec(Exception):
     pass
 
@@ -137,9 +141,10 @@ class Machine:
         self.qmp("send-key", keys=[{"type": "qcode", "data": n} for n in noms], **{"hold-time": 40})
 
     def taper(self, texte):
+        """Sur un clavier AZERTY, celui que l'accueil et l'installateur choisissent en français."""
         for lettre in texte:
-            self.touches(lettre)
-            time.sleep(0.07)
+            self.touches(AZERTY.get(lettre, lettre))
+            time.sleep(0.08)
 
     def photo(self, chemin):
         self.qmp("screendump", filename=str(Path(chemin).resolve()), format="png")

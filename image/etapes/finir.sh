@@ -3,6 +3,11 @@
 # Dernière étape de l'image : services, initramfs, inventaire, nettoyage.
 set -euo pipefail
 
+# Les outils de l'amont appelés par leur chemin. Un absent ne doit pas se découvrir chez quelqu'un.
+for outil in bwrap curl pdftotext systemd-run; do
+  [ -x "/usr/bin/$outil" ] || { echo "outil absent : $outil" >&2; exit 1; }
+done
+
 systemctl set-default graphical.target
 systemctl preset-all
 systemctl --global preset-all

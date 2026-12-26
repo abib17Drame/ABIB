@@ -265,7 +265,7 @@ refus-cle = Ce n'est pas la même clé.
 refus-support-abime = Cette clé USB est abîmée. Rien n'a été écrit. Recrée-la.
 
 # L'installation s'est arrêtée. 160.
-rate-installation = L'installation s'est arrêtée. Le disque choisi n'est pas utilisable. Tu peux recommencer d'ici.
+rate-installation = L'installation s'est arrêtée. Le disque choisi ne démarre pas encore. Tu peux recommencer d'ici.
 
 # Titre. 40.
 avant-titre = À mettre à l'abri d'abord

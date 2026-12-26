@@ -18,8 +18,6 @@ import registre
 from registre import lancer
 
 ICI = RACINE / "sortie" / "installation"
-# La touche à enfoncer pour obtenir ce signe sur un clavier AZERTY. QEMU nomme les touches par leur place en QWERTY.
-AZERTY = {"a": "q", "q": "a", "z": "w", "w": "z", "m": "semicolon", " ": "spc", "-": "6"}
 SESSION = ("runuser -u abib -- env HOME=/var/home/abib XDG_RUNTIME_DIR=/run/user/$(id -u abib) "
            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u abib)/bus")
 MESURES = {}
@@ -29,12 +27,6 @@ def etape(nom, valeur):
     MESURES[nom] = valeur
     print(f"=== {nom} : {valeur}", flush=True)
     (ICI / "mesures.json").write_text(json.dumps(MESURES, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-def taper(m, texte):
-    for lettre in texte:
-        m.touches(AZERTY.get(lettre, lettre))
-        time.sleep(0.08)
 
 
 def touches(m, *noms):
@@ -95,7 +87,7 @@ def installer(m):
             raise Echec(f"phrase ou clé illisible :\n{lu}\n{lu_cle}")
         touches(m, "ret")
         attendre_ecran(m, "Recopie la clé", 10)
-        taper(m, cle.lower())
+        m.taper(cle.lower())
         touches(m, "ret")
         attendre_ecran(m, "Tout est prêt", 10)
         m.photo(ICI / "ecran-4-resume.png")
@@ -112,7 +104,8 @@ def installer(m):
         return phrase[1], cle.lower()
     except Echec:
         m.photo(ICI / "ecran-rate.png")
-        print(m.executer("journalctl -b --no-pager -u 'abib-installation*' -u abib-support -t abib-installateur -t greetd | tail -80; "
+        print(m.executer(# `-u` et `-t` ensemble ne gardent que ce qui répond aux deux : une demande chacun.
+                         "journalctl -b --no-pager -u 'abib-installation*' | tail -80; journalctl -b --no-pager -t greetd | tail -10; "
                          "tail -n 60 /tmp/anaconda.log /tmp/storage.log; findmnt; lsblk -f", 60)[1])
         raise
 
@@ -123,7 +116,7 @@ def premier_demarrage(m, phrase):
     m.demarrer()
     time.sleep(35)
     m.photo(ICI / "ecran-7-phrase.png")
-    taper(m, phrase)
+    m.taper(phrase)
     m.photo(ICI / "ecran-7-tapee.png")
     m.touches("ret")
     try:

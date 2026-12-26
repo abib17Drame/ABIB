@@ -6,3 +6,4 @@ bureau : relance 11:05, le compte vient de l'accueil
 bureau : relance 13:15, l'échec de création du premier compte dit sa raison
 bureau : relance 13:35, l'accueil a le droit de demander le premier compte (SELinux)
 bureau : relance 16:30, le robot attend l'écran peint avant de taper
+bureau : relance 17:10, le compte se crée, le robot tape en AZERTY
