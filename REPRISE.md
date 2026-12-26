@@ -2,15 +2,15 @@
 
 Ce fichier suffit à une IA ou à une personne qui n'a jamais vu le projet. Lis-le en entier, puis [AGENTS.md](AGENTS.md) et [la constitution](specs/constitution.md).
 
-**Le code est sur la branche `claude/charming-goldberg-gi5k9e`.** La branche `main` ne contient presque rien.
+**Tout est sur la branche `main`.** Elle a reçu le travail entier le 26 décembre 2026. La branche `claude/charming-goldberg-gi5k9e` est l'atelier de la première IA : si elle a de l'avance sur `main`, commence par la fusionner.
 
 ```bash
-git clone https://github.com/abib17Drame/ABIB && cd ABIB && git checkout claude/charming-goldberg-gi5k9e
+git clone https://github.com/abib17Drame/ABIB && cd ABIB
 ```
 
 ## Message à donner à la nouvelle IA
 
-> Tu reprends ABIB, un système d'exploitation de bureau. Va sur la branche `claude/charming-goldberg-gi5k9e`. Lis `REPRISE.md`, `AGENTS.md` et `specs/constitution.md`. Prends la première tâche non cochée de `plans/reprise/taches.md`, code-la entièrement, essaie-la, pousse, coche-la, puis passe à la suivante sans me poser de question.
+> Tu reprends ABIB, un système d'exploitation de bureau. Lis `REPRISE.md`, `AGENTS.md` et `specs/constitution.md`. Prends la première tâche non cochée de `plans/reprise/taches.md`, code-la entièrement, essaie-la, pousse, coche-la, puis passe à la suivante sans me poser de question.
 
 ## Où on en est
 
@@ -63,9 +63,8 @@ Certaines sont contrôlées par `just controler`. **Les hooks de `.claude/` ne p
 - Aucune couleur, taille, durée ou phrase visible en dur : jetons et fichiers Fluent.
 - N'annonce jamais un essai réussi sans l'avoir lancé et lu. Un essai non fait s'écrit dans [ce qui reste à prouver](plans/reprise/a-prouver.md).
 
-## Refusé, ou en attente de son oui
+## En attente de son oui
 
-- Fusionner tout le travail dans `main` : demandé, sans réponse.
 - Un son à la phrase du disque pour les personnes aveugles (`alsa-utils` dans le démarrage) : un contrôle l'a refusé. Il faut son accord explicite.
 
 ## La boucle de travail
