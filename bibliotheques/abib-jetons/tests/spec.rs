@@ -4,7 +4,7 @@
 
 use abib_jetons::{
     Ambiance, Contraste, Couleur, Duree, EchelleTexte, Espace, Filet, Hachures, Palette, Pointage, Rayon,
-    Style, hauteur_barre, hauteur_controle, palette,
+    Ressort, Style, hauteur_barre, hauteur_controle, palette,
 };
 
 const SPEC: &str = include_str!("../../../specs/03-design/jetons.md");
@@ -211,7 +211,7 @@ fn ressorts_identiques_a_la_spec_et_depassement_exact() {
     let lignes = tableau("### Ressorts");
     assert_eq!(lignes.len(), Ressort::TOUS.len());
     for ((l, ressort), nom) in lignes.iter().zip(Ressort::TOUS).zip(["net", "souple", "vif"]) {
-        let z = ressort.amortissement();
+        let z: f64 = ressort.amortissement();
         let depassement =
             if z < 1.0 { 100.0 * (-std::f64::consts::PI * z / (1.0 - z * z).sqrt()).exp() } else { 0.0 };
         let depassement = if z < 1.0 { format!("{depassement:.1} %") } else { "0 %".to_owned() };
