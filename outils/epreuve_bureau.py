@@ -185,6 +185,33 @@ def ecrans(m):
     m.touches("esc")
 
 
+def volets(m):
+    """Le tiroir agit sur la vraie machine : le son change au clavier, et le système le confirme."""
+    son = f"{SESSION} wpctl get-volume @DEFAULT_AUDIO_SINK@"
+    m.executer(f"{SESSION} wpctl set-volume @DEFAULT_AUDIO_SINK@ 40%")
+    for nom, mode in (("reglages", "Reglages"), ("agenda", "Agenda"), ("arret", "Arret")):
+        m.executer(f"{SESSION} epreuve-f2 {nom}")
+        time.sleep(2)
+        seuil(f"volet {nom}", etat(m)[0], etat(m)[0] == mode)
+        m.photo(ICI / f"ecran-7-{nom}.png")
+        if nom == "reglages":
+            code, avant = m.executer(son)
+            if code == 0:
+                for touche in ("tab", "right", "right"):
+                    m.touches(touche)
+                    time.sleep(0.3)
+                time.sleep(1.5)
+                apres = m.executer(son)[1]
+                seuil("son réglé au clavier", f"{avant} puis {apres}", avant != apres)
+            else:
+                etape("son réglé au clavier", f"non mesuré, pas de sortie son : {avant}")
+            m.photo(ICI / "ecran-7-reglages-2.png")
+        for _ in range(2):
+            m.touches("esc")
+            time.sleep(0.4)
+    exiger(m, "Applications")
+
+
 def repos(m):
     """BUR-009 : processeur au repos, et mémoire telle que systemd la compte pour l'unité de la Barre."""
     time.sleep(3)
@@ -207,6 +234,7 @@ def main(version):
         parcours(m)
         lecteur(m)
         ouvertures(m)
+        volets(m)
         repos(m)
         ecrans(m)
         if FAUTES:

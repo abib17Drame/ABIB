@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Réglages rapides, agenda et arrêt : ce qu'on y touche et ce qu'on y voit.
+use abib_jetons::{Ambiance, Contraste, Palette, Rayon, Style, palette};
+use cosmic::app::Task;
+use cosmic::iced::advanced::svg;
+use cosmic::iced::widget::canvas::{self, Frame, Path};
+use cosmic::iced::{Point, Rectangle, Size};
+
+use crate::affichage::{Bureau, Message};
+use crate::barre::{Mode, Zone};
+use crate::clavier::Frappe;
+use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
+use crate::systeme::{Bascule, Curseur, Fin, Ordre};
+use crate::textes::TEXTES;
+use crate::tiroir::{Cadre, MARGE};
+
+/// Gauche, haut, largeur, hauteur, prêts à peindre.
+type Place = (f32, f32, f32, f32);
+
+impl Bureau {
+    /// Le curseur tenu suit la souris, même sortie de la Barre.
+    pub fn tirer(&mut self, x: f64) {
+        let Some(quoi) = self.tenu else { return };
+        let Some(ou) = self.cadre_de(Zone::Curseur(quoi)) else { return };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "borné entre 0 et 100")]
+        let valeur = ((x - ou.0) / ou.2 * 100.0).round().clamp(0.0, 100.0) as u8;
+        self.regler(quoi, valeur);
+    }
+
+    fn regler(&mut self, quoi: Curseur, valeur: u8) {
+        let valeur = valeur.max(if quoi == Curseur::Lumiere { 5 } else { 0 });
+        if self.barre.tiroir.valeur(quoi) != Some(valeur) {
+            self.barre.tiroir.tirer(quoi, valeur, self.barre.mouvements);
+            self.commander(Ordre::Regler(quoi, valeur));
+            self.reveiller();
+        }
+    }
+
+    fn cadre_de(&self, zone: Zone) -> Option<Cadre> {
+        self.barre.tiroir.disposition(self.barre.mode).into_iter().find(|(z, _)| *z == zone).map(|(_, c)| c)
+    }
+
+    pub fn toucher_volet(&mut self, zone: Zone) -> Task<Message> {
+        match zone {
+            Zone::Etats => self.barre.aller(Mode::Reglages),
+            Zone::Heure => self.barre.aller(Mode::Agenda),
+            Zone::Arret => self.barre.aller(Mode::Arret),
+            Zone::Bascule(quoi) => self.commander(Ordre::Basculer(quoi)),
+            Zone::Mois(sens) => self.barre.tiroir.decalage += sens,
+            Zone::TousLesReglages => {
+                self.barre.refermer();
+                return Task::batch([self.accorder(), self.ouvrir_reglages()]);
+            }
+            Zone::Fin(quoi) => {
+                self.barre.refermer();
+                self.commander(Ordre::Finir(quoi));
+            }
+            _ => {}
+        }
+        self.accorder()
+    }
+
+    pub fn frapper_volet(&mut self, frappe: &Frappe) -> Task<Message> {
+        let tout = self.barre.tiroir.disposition(self.barre.mode);
+        let vise = self.barre.tiroir.vise;
+        let zone = vise.and_then(|i| tout.get(i)).map(|(z, _)| *z);
+        let avance = |pas: usize| Some(vise.map_or(0, |i| (i + pas) % tout.len().max(1)));
+        let recule = tout.len().saturating_sub(1);
+        match (frappe, zone) {
+            (Frappe::Echap, _) if self.barre.mode == Mode::Arret => self.barre.aller(Mode::Reglages),
+            (Frappe::Echap, _) => self.barre.refermer(),
+            (Frappe::Gauche | Frappe::Droite, Some(Zone::Curseur(quoi))) => {
+                let valeur = self.barre.tiroir.valeur(quoi).unwrap_or(0);
+                let droite = *frappe == Frappe::Droite;
+                self.regler(
+                    quoi,
+                    if droite { valeur.saturating_add(5).min(100) } else { valeur.saturating_sub(5) },
+                );
+            }
+            (Frappe::Gauche | Frappe::Droite, _) if self.barre.mode == Mode::Agenda => {
+                self.barre.tiroir.decalage += if *frappe == Frappe::Droite { 1 } else { -1 };
+            }
+            (Frappe::Droite | Frappe::Bas | Frappe::Suivant, _) => self.barre.tiroir.vise = avance(1),
+            (Frappe::Gauche | Frappe::Haut | Frappe::Precedent, _) => self.barre.tiroir.vise = avance(recule),
+            (Frappe::Valider, Some(zone)) => return self.toucher_volet(zone),
+            (Frappe::Texte(texte), Some(zone)) if texte == " " => return self.toucher_volet(zone),
+            _ => {}
+        }
+        self.reveiller();
+        self.accorder()
+    }
+}
+
+/// Ce que porte un élément : son dessin, puis ses mots.
+pub fn nom(zone: Zone) -> &'static str {
+    let t = *TEXTES;
+    match zone {
+        Zone::Curseur(Curseur::Lumiere) => t.lumiere,
+        Zone::Curseur(Curseur::Son) => t.son,
+        Zone::TousLesReglages => t.reglages,
+        Zone::Fin(Fin::Verrou) => t.verrouiller,
+        Zone::Fin(Fin::Veille) => t.veille,
+        Zone::Fin(Fin::Redemarrer) => t.redemarrer,
+        Zone::Arret | Zone::Fin(Fin::Eteindre) => t.eteindre,
+        Zone::Mois(sens) if sens < 0 => t.mois_avant,
+        Zone::Mois(_) => t.mois_apres,
+        _ => "",
+    }
+}
+
+fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
+    macro_rules! icone {
+        ($nom:literal) => {
+            Some(include_bytes!(concat!("../../../../design/icones/", $nom, ".svg")).as_slice())
+        };
+    }
+    match zone {
+        Zone::Curseur(Curseur::Lumiere) => icone!("lumiere"),
+        Zone::Curseur(Curseur::Son) if allumee => icone!("son"),
+        Zone::Curseur(Curseur::Son) => icone!("son-coupe"),
+        Zone::Bascule(Bascule::Wifi) if allumee => icone!("wifi"),
+        Zone::Bascule(Bascule::Wifi) => icone!("wifi-coupe"),
+        Zone::Bascule(Bascule::Bluetooth) => icone!("casque"),
+        Zone::Bascule(Bascule::Silence) => icone!("avis-coupe"),
+        Zone::Bascule(Bascule::Nuit) => icone!("nuit"),
+        Zone::Bascule(Bascule::Energie) => icone!("batterie"),
+        Zone::Bascule(Bascule::Calme) => icone!("pause"),
+        Zone::TousLesReglages => icone!("reglages"),
+        Zone::Fin(Fin::Verrou) => icone!("verrou"),
+        Zone::Fin(Fin::Veille) => icone!("veille"),
+        Zone::Fin(Fin::Redemarrer) => icone!("redemarrer"),
+        Zone::Arret | Zone::Fin(Fin::Eteindre) => icone!("eteindre"),
+        _ => None,
+    }
+}
+
+fn poser(cadre: &mut Frame, quoi: Option<&'static [u8]>, ou: Rectangle, couleur: cosmic::iced::Color) {
+    if let Some(octets) = quoi {
+        let opaque = cosmic::iced::Color { a: 1.0, ..couleur };
+        let image = svg::Svg::new(svg::Handle::from_memory(octets)).color(opaque).opacity(couleur.a);
+        cadre.draw_svg(ou, image);
+    }
+}
+
+fn centre(cadre: &mut Frame, texte: &str, milieu: Point, style: Style, couleur: cosmic::iced::Color) {
+    let gauche = milieu.x - px(mesurer(texte, style)) / 2.0;
+    ecrit(cadre, texte, Point::new(gauche, milieu.y), style, couleur);
+}
+
+impl Peinture<'_> {
+    /// `dans` : la taille de la Barre pendant qu'elle se transforme. Le volet reste centré dedans.
+    pub fn volet(&self, cadre: &mut Frame, dans: Size, mode: Mode, opacite: f32) {
+        let p = palette(Ambiance::Jour, Contraste::Normal);
+        let tiroir = &self.barre.tiroir;
+        let (large, haut) = tiroir.taille(mode);
+        let glisse = (dans.width - px(large)) / 2.0;
+        let monte = dans.height - px(haut);
+        cadre.translate(cosmic::iced::Vector::new(glisse, monte));
+        for (i, (zone, ou)) in tiroir.disposition(mode).into_iter().enumerate() {
+            let (x, y, l, h) = (px(ou.0), px(ou.1), px(ou.2), px(ou.3));
+            let blanc = teinte(p.barre_texte, opacite);
+            match zone {
+                Zone::Curseur(quoi) => self.curseur(cadre, (x, y, l, h), quoi, p, opacite),
+                Zone::Bascule(quoi) => self.bascule(cadre, (x, y, l, h), quoi, p, opacite),
+                Zone::Fin(_) if mode == Mode::Arret => {
+                    cadre.fill(&arrondi(x, y, l, h, 24.0), teinte(p.barre_texte, 0.08 * opacite));
+                    let ou = Rectangle::new(Point::new(x + l / 2.0 - 14.0, y + 22.0), Size::new(28.0, 28.0));
+                    poser(cadre, dessin(zone, true), ou, blanc);
+                    centre(cadre, nom(zone), Point::new(x + l / 2.0, y + 78.0), Style::Note, blanc);
+                }
+                Zone::Mois(sens) => {
+                    let fleche = if sens < 0 { "‹" } else { "›" };
+                    centre(cadre, fleche, Point::new(x + l / 2.0, y + h / 2.0), Style::Titre, blanc);
+                }
+                _ => {
+                    cadre.fill(
+                        &Path::circle(Point::new(x + l / 2.0, y + h / 2.0), l / 2.0),
+                        teinte(p.barre_texte, 0.08 * opacite),
+                    );
+                    let ou = Rectangle::new(
+                        Point::new(x + l / 2.0 - 10.0, y + h / 2.0 - 10.0),
+                        Size::new(20.0, 20.0),
+                    );
+                    poser(cadre, dessin(zone, true), ou, blanc);
+                }
+            }
+            if tiroir.vise == Some(i) {
+                let anneau = canvas::Stroke::default().with_width(3.0).with_color(teinte(p.ici, opacite));
+                let rayon = if matches!(zone, Zone::Curseur(_) | Zone::Bascule(_)) { 22.0 } else { h / 2.0 };
+                cadre.stroke(&arrondi(x + 1.5, y + 1.5, l - 3.0, h - 3.0, rayon.min(24.0)), anneau);
+            }
+        }
+        let discret = teinte(p.barre_texte, 0.65 * opacite);
+        match mode {
+            Mode::Reglages => {
+                let texte = self.energie_en_mots();
+                ecrit(cadre, &texte, Point::new(px(MARGE) + 8.0, px(haut) - 34.0), Style::Note, discret);
+            }
+            Mode::Arret => {
+                centre(
+                    cadre,
+                    TEXTES.enregistre,
+                    Point::new(px(large) / 2.0, px(haut) - 20.0),
+                    Style::Note,
+                    discret,
+                );
+            }
+            Mode::Agenda => self.agenda(cadre, p, opacite),
+            Mode::Applications | Mode::Recherche => {}
+        }
+    }
+
+    pub fn energie_en_mots(&self) -> String {
+        let t = *TEXTES;
+        match self.etats.batterie {
+            None => t.secteur.to_owned(),
+            Some((n, charge)) => {
+                let suite = if charge { format!(", {}", t.charge) } else { String::new() };
+                format!("{} {n}\u{a0}%{suite}", t.batterie)
+            }
+        }
+    }
+
+    fn curseur(&self, cadre: &mut Frame, (x, y, l, h): Place, quoi: Curseur, p: &Palette, opacite: f32) {
+        let tiroir = &self.barre.tiroir;
+        let part = px(tiroir.curseurs[usize::from(quoi == Curseur::Son)].valeur() / 100.0).clamp(0.0, 1.0);
+        cadre.fill(&arrondi(x, y, l, h, 22.0), teinte(p.barre_texte, 0.08 * opacite));
+        let plein = l * part;
+        if plein > 1.0 {
+            cadre.fill(&arrondi(x, y, plein, h, 22.0), teinte(p.barre_texte, opacite));
+        }
+        // Chaque mot prend l'encre qui se lit là où il se trouve.
+        let encre = |milieu: f32| teinte(if milieu < plein { p.barre } else { p.barre_texte }, opacite);
+        let valeur = tiroir.valeur(quoi).unwrap_or(0);
+        let muet = quoi == Curseur::Son && valeur == 0;
+        let mots = if muet { TEXTES.muet.to_owned() } else { format!("{valeur}\u{a0}%") };
+        let zone = Zone::Curseur(quoi);
+        let milieu = y + h / 2.0;
+        let ou = Rectangle::new(Point::new(x + 20.0, milieu - 11.0), Size::new(22.0, 22.0));
+        poser(cadre, dessin(zone, !muet), ou, encre(31.0));
+        let large = px(mesurer(nom(zone), Style::TexteFort));
+        ecrit(cadre, nom(zone), Point::new(x + 56.0, milieu), Style::TexteFort, encre(56.0 + large / 2.0));
+        let large = px(mesurer(&mots, Style::TexteFort));
+        let gauche = l - 22.0 - large;
+        ecrit(cadre, &mots, Point::new(x + gauche, milieu), Style::TexteFort, encre(gauche + large / 2.0));
+    }
+
+    fn bascule(&self, cadre: &mut Frame, (x, y, l, h): Place, quoi: Bascule, p: &Palette, opacite: f32) {
+        let tiroir = &self.barre.tiroir;
+        let part = px(tiroir.allumees[quoi as usize].valeur() / 100.0).clamp(0.0, 1.0);
+        cadre.fill(&arrondi(x, y, l, h, 22.0), teinte(p.barre_texte, (0.08 + 0.92 * part) * opacite));
+        let encre = teinte(if part > 0.5 { p.barre } else { p.barre_texte }, opacite);
+        let zone = Zone::Bascule(quoi);
+        let ou = Rectangle::new(Point::new(x + 15.0, y + 13.0), Size::new(22.0, 22.0));
+        poser(cadre, dessin(zone, tiroir.allumee(quoi)), ou, encre);
+        let (nom, etat) = tiroir.mots(quoi);
+        ecrit(cadre, &tenir(&nom, f64::from(l) - 26.0), Point::new(x + 15.0, y + 54.0), Style::Barre, encre);
+        ecrit(
+            cadre,
+            etat,
+            Point::new(x + 15.0, y + 73.0),
+            Style::Note,
+            cosmic::iced::Color { a: encre.a * 0.75, ..encre },
+        );
+    }
+
+    fn agenda(&self, cadre: &mut Frame, p: &Palette, opacite: f32) {
+        use chrono::Datelike;
+        let tiroir = &self.barre.tiroir;
+        let mois = tiroir.mois();
+        let nom = TEXTES.mois[usize::try_from(mois.month0()).unwrap_or(0)];
+        let blanc = teinte(p.barre_texte, opacite);
+        ecrit(
+            cadre,
+            &format!("{nom} {}", mois.year()),
+            Point::new(px(MARGE) + 8.0, 34.0),
+            Style::TexteFort,
+            blanc,
+        );
+        let jours = tiroir.jours();
+        let Some((_, (_, haut, cote, _))) = jours.first() else { return };
+        let (cote, haut) = (px(*cote), px(*haut));
+        for (i, lettre) in (0_i16..).zip(TEXTES.jours) {
+            let milieu = Point::new(px(MARGE) + (f32::from(i) + 0.5) * cote, haut - cote / 2.0);
+            centre(cadre, lettre, milieu, Style::Note, teinte(p.barre_texte, 0.65 * opacite));
+        }
+        for (jour, (x, y, l, h)) in &jours {
+            let (x, y, l, h) = (px(*x), px(*y), px(*l), px(*h));
+            let ici = tiroir.decalage == 0 && *jour == tiroir.aujourdhui.day();
+            if ici {
+                cadre.fill(
+                    &arrondi(x + 2.0, y + 2.0, l - 4.0, h - 4.0, f32::from(Rayon::Controle.px()) + 4.0),
+                    teinte(p.ici, opacite),
+                );
+            }
+            let encre = if ici { teinte(p.sur_ici, opacite) } else { blanc };
+            centre(
+                cadre,
+                &jour.to_string(),
+                Point::new(x + l / 2.0, y + h / 2.0),
+                if ici { Style::TexteFort } else { Style::Texte },
+                encre,
+            );
+        }
+    }
+}
+
+/// Raccourcit un nom trop long, avec des points de suspension.
+fn tenir(texte: &str, large: f64) -> String {
+    if mesurer(texte, Style::Barre) <= large {
+        return texte.to_owned();
+    }
+    let mut court: Vec<char> = texte.chars().collect();
+    while court.len() > 1 {
+        court.pop();
+        let essai = format!("{}…", court.iter().collect::<String>().trim_end());
+        if mesurer(&essai, Style::Barre) <= large {
+            return essai;
+        }
+    }
+    String::from("…")
+}

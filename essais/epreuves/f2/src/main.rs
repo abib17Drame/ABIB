@@ -11,6 +11,10 @@ mod dessin;
 mod etats;
 mod fenetres;
 mod signal;
+mod systeme;
+mod textes;
+mod tiroir;
+mod volets;
 
 use std::os::unix::process::CommandExt;
 

@@ -57,12 +57,12 @@ fn corps(style: Style) -> f32 {
     f32::from(style.valeurs().taille_px)
 }
 
-fn teinte(couleur: Couleur, opacite: f32) -> Color {
+pub fn teinte(couleur: Couleur, opacite: f32) -> Color {
     couleur.rvba(opacite).into()
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran tiennent dans un f32")]
-const fn px(valeur: f64) -> f32 {
+pub const fn px(valeur: f64) -> f32 {
     valeur as f32
 }
 
@@ -83,7 +83,7 @@ impl Icone {
 }
 
 /// Largeur d'un texte, mesurée par le moteur qui le peindra.
-fn mesurer(texte: &str, style: Style) -> f64 {
+pub fn mesurer(texte: &str, style: Style) -> f64 {
     use cosmic::iced::advanced::graphics::text::Paragraph;
     use cosmic::iced::advanced::text::{self, Paragraph as _};
     let texte = text::Text {
@@ -112,7 +112,7 @@ pub struct Peinture<'a> {
     pub etats: &'a Etats,
 }
 
-fn ecrit(cadre: &mut Frame, texte: &str, position: Point, style: Style, couleur: Color) {
+pub fn ecrit(cadre: &mut Frame, texte: &str, position: Point, style: Style, couleur: Color) {
     cadre.fill_text(Text {
         content: texte.to_owned(),
         position,
@@ -125,7 +125,7 @@ fn ecrit(cadre: &mut Frame, texte: &str, position: Point, style: Style, couleur:
     });
 }
 
-fn arrondi(x: f32, y: f32, l: f32, h: f32, rayon: f32) -> Path {
+pub fn arrondi(x: f32, y: f32, l: f32, h: f32, rayon: f32) -> Path {
     Path::rounded_rectangle(
         Point::new(x, y),
         Size::new(l.max(0.0), h.max(0.0)),
@@ -330,10 +330,12 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         curseur: mouse::Cursor,
     ) -> Option<Action<Message>> {
         let zone = curseur.position_in(bords).and_then(|p| self.barre.zone(p.x.into(), p.y.into()));
+        // Un curseur tenu continue hors de la Barre : la position compte même sans zone.
+        let x = curseur.position().map_or(0.0, |p| f64::from(p.x - bords.x) - self.barre.cadre().0);
         let message = match evenement {
-            Event::Mouse(mouse::Event::CursorMoved { .. }) => Message::Survol(zone),
-            Event::Mouse(mouse::Event::CursorLeft) => Message::Survol(None),
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Message::Appui(zone?),
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => Message::Survol(zone, x),
+            Event::Mouse(mouse::Event::CursorLeft) => Message::Survol(None, x),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Message::Appui(zone?, x),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Message::Clic(zone),
             _ => return None,
         };
@@ -378,7 +380,8 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         cadre.fill(&arrondi(x, y, l, h, rayon), canvas::Fill::from(laque));
         let reflet = canvas::Stroke::default().with_width(1.0).with_color(teinte(p.barre_texte, 0.1));
         cadre.stroke(&arrondi(x + 0.5, y + 0.5, l - 1.0, h - 1.0, rayon), reflet);
-        let volet = px(self.barre.volet.valeur() / 100.0).clamp(0.0, 1.0);
+        let vues = self.barre.volets.each_ref().map(|v| px(v.valeur() / 100.0).clamp(0.0, 1.0));
+        let volet = vues.into_iter().fold(0.0, f32::max);
         // Des couches séparées : une zone rognée collée dans un cadre passe sous ses formes.
         let mut couches = vec![cadre.into_geometry()];
         let coupe = Rectangle::new(Point::new(x, y), Size::new(l, h));
@@ -390,10 +393,15 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
             couches.push(c.into_geometry());
             couches.extend(noms);
         }
-        if volet > 0.4 {
+        for (mode, vue) in Mode::VOLETS.into_iter().zip(vues).filter(|(_, vue)| *vue > 0.4) {
             let mut c = Frame::with_bounds(rendu, coupe);
-            c.translate(origine + Vector::new(0.0, (1.0 - volet) * 14.0));
-            self.recherche(&mut c, l, h, p, (volet - 0.4) / 0.6);
+            c.translate(origine + Vector::new(0.0, (1.0 - vue) * 14.0));
+            let opacite = (vue - 0.4) / 0.6;
+            if mode == Mode::Recherche {
+                self.recherche(&mut c, l, h, p, opacite);
+            } else {
+                self.volet(&mut c, coupe.size(), mode, opacite);
+            }
             couches.push(c.into_geometry());
         }
         couches

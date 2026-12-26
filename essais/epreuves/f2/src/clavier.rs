@@ -32,6 +32,10 @@ pub enum Frappe {
     Valider,
     Haut,
     Bas,
+    Gauche,
+    Droite,
+    Suivant,
+    Precedent,
     Effacer,
     Texte(String),
 }
@@ -49,6 +53,8 @@ pub enum Nouvelle {
     Frappe(Frappe),
     Tenu(bool),
 }
+
+pub const ORDRES_QUI_OUVRENT: [&str; 4] = ["basculer", "reglages", "agenda", "arret"];
 
 struct Clavier {
     registre: RegistryState,
@@ -73,6 +79,10 @@ fn frappe(touche: Keysym, texte: Option<String>) -> Option<Frappe> {
         Keysym::Return | Keysym::KP_Enter => Frappe::Valider,
         Keysym::Up | Keysym::KP_Up => Frappe::Haut,
         Keysym::Down | Keysym::KP_Down => Frappe::Bas,
+        Keysym::Left | Keysym::KP_Left => Frappe::Gauche,
+        Keysym::Right | Keysym::KP_Right => Frappe::Droite,
+        Keysym::Tab => Frappe::Suivant,
+        Keysym::ISO_Left_Tab => Frappe::Precedent,
         Keysym::BackSpace => Frappe::Effacer,
         _ => Frappe::Texte(texte.filter(|t| !t.chars().all(char::is_control))?),
     })
@@ -106,7 +116,7 @@ impl Clavier {
     fn recevoir(&mut self, commande: Commande) {
         match commande {
             Commande::Ordre(ordre) => {
-                if ordre == "basculer" {
+                if ORDRES_QUI_OUVRENT.contains(&ordre.as_str()) {
                     self.prendre();
                 }
                 (self.dire)(Nouvelle::Ordre(ordre));
@@ -313,7 +323,8 @@ mod essais {
     #[test]
     fn une_touche_muette_n_ecrit_rien_et_un_accent_compose_passe() {
         assert_eq!(frappe(Keysym::Shift_L, None), None);
-        assert_eq!(frappe(Keysym::Tab, Some("\t".into())), None);
+        assert_eq!(frappe(Keysym::Tab, Some("\t".into())), Some(Frappe::Suivant));
+        assert_eq!(frappe(Keysym::Delete, Some("\u{7f}".into())), None);
         assert_eq!(frappe(Keysym::ecircumflex, Some("ê".into())), Some(Frappe::Texte("ê".into())));
         assert_eq!(frappe(Keysym::KP_Enter, Some("\r".into())), Some(Frappe::Valider));
     }

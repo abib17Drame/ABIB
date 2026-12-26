@@ -9,7 +9,12 @@ use accesskit::{
 };
 use accesskit_unix::Adapter;
 
+use chrono::Datelike;
+
 use crate::barre::{Barre, Mode, Zone};
+use crate::systeme::Bascule;
+use crate::textes::TEXTES;
+use crate::volets;
 
 const RACINE: NodeId = NodeId(1);
 const CRAN: NodeId = NodeId(2);
@@ -19,6 +24,8 @@ const LISTE: NodeId = NodeId(5);
 const ANNONCE: NodeId = NodeId(6);
 const SUITE: NodeId = NodeId(7);
 const ETAT: NodeId = NodeId(8);
+/// Sous les places : un volet a une dizaine d'éléments.
+const VOLET: u64 = 100;
 const PLACES: u64 = 1_000;
 const LIGNES: u64 = 1_000_000;
 
@@ -78,13 +85,14 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
                 enfants.push(SUITE);
                 noeuds.push((SUITE, bouton(&format!("{} applications de plus", barre.reste))));
             }
-            let mut noeud = Node::new(Role::Status);
-            noeud.set_label(etat);
+            let mut noeud = bouton(etat);
+            noeud.set_description(TEXTES.rapides);
             enfants.push(ETAT);
             noeuds.push((ETAT, noeud));
             racine.set_children(enfants);
             RACINE
         }
+        Mode::Reglages | Mode::Agenda | Mode::Arret => volet(barre, &mut racine, &mut noeuds),
         Mode::Recherche => {
             racine.set_label("Recherche");
             racine.set_children([CHAMP, LISTE, ANNONCE]);
@@ -118,6 +126,49 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
     TreeUpdate { nodes: noeuds, tree: Some(TreeInfo::new(RACINE)), tree_id: TreeId::ROOT, focus }
 }
 
+/// Les volets : un élément par zone, dans l'ordre du clavier. Rend celui qui est tenu.
+fn volet(barre: &Barre, racine: &mut Node, noeuds: &mut Vec<(NodeId, Node)>) -> NodeId {
+    let tiroir = &barre.tiroir;
+    racine.set_label(match barre.mode {
+        Mode::Agenda => format!(
+            "{}, {} {}",
+            TEXTES.agenda,
+            TEXTES.mois[usize::try_from(tiroir.mois().month0()).unwrap_or(0)],
+            tiroir.mois().year()
+        ),
+        Mode::Arret => format!("{}. {}", TEXTES.arret, TEXTES.enregistre),
+        _ => TEXTES.rapides.to_owned(),
+    });
+    let mut enfants = Vec::new();
+    for (i, (zone, _)) in tiroir.disposition(barre.mode).into_iter().enumerate() {
+        let noeud = match zone {
+            Zone::Curseur(quoi) => {
+                let mut noeud = Node::new(Role::Slider);
+                noeud.set_label(volets::nom(zone));
+                noeud.set_numeric_value(f64::from(tiroir.valeur(quoi).unwrap_or(0)));
+                noeud.set_min_numeric_value(0.0);
+                noeud.set_max_numeric_value(100.0);
+                noeud
+            }
+            Zone::Bascule(quoi) => {
+                let (nom, etat) = tiroir.mots(quoi);
+                let mut noeud = bouton(&nom);
+                noeud.set_description(etat);
+                if quoi != Bascule::Energie {
+                    noeud.set_toggled(tiroir.allumee(quoi).into());
+                }
+                noeud
+            }
+            _ => bouton(volets::nom(zone)),
+        };
+        enfants.push(numero(VOLET, i));
+        noeuds.push((numero(VOLET, i), noeud));
+    }
+    let tenu = tiroir.vise.filter(|i| *i < enfants.len()).map_or(RACINE, |i| enfants[i]);
+    racine.set_children(enfants);
+    tenu
+}
+
 /// La zone visée par une action du lecteur d'écran.
 pub fn zone(barre: &Barre, cible: NodeId) -> Option<Zone> {
     if cible == CRAN {
@@ -125,6 +176,13 @@ pub fn zone(barre: &Barre, cible: NodeId) -> Option<Zone> {
     }
     if cible == SUITE {
         return Some(Zone::Suite);
+    }
+    if cible == ETAT {
+        return Some(Zone::Etats);
+    }
+    let volet = barre.tiroir.disposition(barre.mode);
+    if let Some(i) = (0..volet.len()).find(|i| numero(VOLET, *i) == cible) {
+        return Some(volet[i].0);
     }
     barre
         .places

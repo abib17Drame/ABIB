@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Les réglages rapides de la vraie machine : lire, changer, relire. Rien n'est affiché avant d'avoir été relu.
+//!
+//! Aucun privilège : logind, NetworkManager, BlueZ et tuned décident eux-mêmes si la session a le droit (ARC-006).
+use std::fs::{create_dir_all, read_to_string, rename, write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Curseur {
+    Lumiere,
+    Son,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bascule {
+    Wifi,
+    Bluetooth,
+    Silence,
+    Nuit,
+    Energie,
+    Calme,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fin {
+    Veille,
+    Verrou,
+    Redemarrer,
+    Eteindre,
+}
+
+#[derive(Debug)]
+pub enum Ordre {
+    /// Tiroir ouvert : les changements venus d'ailleurs se voient en une seconde (REG-007).
+    Suivre(bool),
+    Regler(Curseur, u8),
+    Basculer(Bascule),
+    Finir(Fin),
+}
+
+/// `None` : la machine n'a pas ce réglage, il ne s'affiche pas.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Systeme {
+    pub lumiere: Option<u8>,
+    pub son: Option<(u8, bool)>,
+    /// Allumé, et nom du réseau.
+    pub wifi: Option<(bool, Option<String>)>,
+    pub bluetooth: Option<bool>,
+    pub silence: bool,
+    pub nuit: bool,
+    /// 0 économie, 1 équilibre, 2 puissance.
+    pub energie: Option<usize>,
+    pub calme: bool,
+}
+
+const PROFILS: [&str; 3] = ["power-saver", "balanced", "performance"];
+const ENERGIE: [&str; 3] =
+    ["net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles"];
+const RADIO: [&str; 3] = ["org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1"];
+
+/// Les seuls programmes que la Barre sait appeler.
+#[derive(Clone, Copy, Debug)]
+enum Outil {
+    Busctl,
+    Loginctl,
+    Nmcli,
+    Systemctl,
+    Wpctl,
+}
+
+impl Outil {
+    fn commande(self) -> Command {
+        match self {
+            Self::Busctl => Command::new("/usr/bin/busctl"),
+            Self::Loginctl => Command::new("/usr/bin/loginctl"),
+            Self::Nmcli => Command::new("/usr/bin/nmcli"),
+            Self::Systemctl => Command::new("/usr/bin/systemctl"),
+            Self::Wpctl => Command::new("/usr/bin/wpctl"),
+        }
+    }
+}
+
+fn sortie(outil: Outil, arguments: &[&str]) -> Option<String> {
+    let issue = outil.commande().args(arguments).env("LC_ALL", "C").output().ok()?;
+    issue.status.success().then(|| String::from_utf8_lossy(&issue.stdout).trim().to_owned())
+}
+
+fn faire(outil: Outil, arguments: &[&str]) {
+    if sortie(outil, arguments).is_none() {
+        eprintln!("réglage refusé : {outil:?} {arguments:?}");
+    }
+}
+
+fn propriete(chemin: [&str; 3], nom: &str) -> Option<String> {
+    sortie(Outil::Busctl, &["--system", "get-property", chemin[0], chemin[1], chemin[2], nom])
+}
+
+fn ecran(racine: &Path) -> Option<(String, u32, u32)> {
+    let dossier = std::fs::read_dir(racine).ok()?.flatten().next()?;
+    let nombre = |nom: &str| read_to_string(dossier.path().join(nom)).ok()?.trim().parse().ok();
+    Some((
+        dossier.file_name().to_string_lossy().into_owned(),
+        nombre("brightness")?,
+        nombre("max_brightness").filter(|m| *m > 0)?,
+    ))
+}
+
+fn pour_cent(valeur: u32, max: u32) -> u8 {
+    u8::try_from((u64::from(valeur) * 100 + u64::from(max) / 2) / u64::from(max.max(1)))
+        .unwrap_or(100)
+        .min(100)
+}
+
+/// « Volume: 0.45 [MUTED] ». Au-delà de 100 %, on montre 100 : le tiroir ne pousse pas le son plus haut.
+fn volume(texte: &str) -> Option<(u8, bool)> {
+    let part: f64 = texte.split_whitespace().nth(1)?.parse().ok()?;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "borné entre 0 et 100")]
+    Some(((part * 100.0).round().clamp(0.0, 100.0) as u8, texte.contains("MUTED")))
+}
+
+fn reseau(texte: &str) -> Option<String> {
+    // nmcli écrit « yes:Nom », et « \: » pour un deux-points dans le nom.
+    let nom = texte.lines().find_map(|l| l.strip_prefix("yes:"))?.replace("\\:", ":").replace("\\\\", "\\");
+    (!nom.is_empty()).then_some(nom)
+}
+
+fn configuration() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME").map_or_else(
+        || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"),
+        PathBuf::from,
+    )
+}
+
+const SILENCE: &str = "cosmic/com.system76.CosmicNotifications/v1/do_not_disturb";
+const NUIT: &str = "cosmic/com.system76.CosmicTheme.Mode/v1/is_dark";
+const CALME: &str = "abib/moins-de-mouvement";
+
+fn vrai(chemin: &str) -> bool {
+    read_to_string(configuration().join(chemin)).is_ok_and(|t| t.trim() == "true")
+}
+
+/// Écrit à côté puis renomme : une coupure ne laisse pas un réglage à moitié écrit (REG-008).
+fn poser(chemin: &str, valeur: bool) {
+    let chemin = configuration().join(chemin);
+    let neuf = chemin.with_extension("neuf");
+    let issue = chemin
+        .parent()
+        .map_or(Ok(()), create_dir_all)
+        .and_then(|()| write(&neuf, valeur.to_string()))
+        .and_then(|()| rename(&neuf, &chemin));
+    if let Err(erreur) = issue {
+        eprintln!("réglage non écrit : {erreur}");
+    }
+}
+
+impl Systeme {
+    /// Lu avant la première image : la Barre ne doit pas bouger chez qui l'a refusé.
+    pub fn calme() -> bool {
+        vrai(CALME)
+    }
+
+    pub fn lire() -> Self {
+        let wifi = sortie(Outil::Nmcli, &["-t", "-f", "TYPE", "device"])
+            .is_some_and(|t| t.lines().any(|l| l == "wifi"))
+            .then(|| sortie(Outil::Nmcli, &["radio", "wifi"]).is_some_and(|t| t == "enabled"));
+        Self {
+            lumiere: ecran(Path::new("/sys/class/backlight")).map(|(_, v, max)| pour_cent(v, max)),
+            son: sortie(Outil::Wpctl, &["get-volume", "@DEFAULT_AUDIO_SINK@"]).as_deref().and_then(volume),
+            wifi: wifi.map(|allume| {
+                let nom = allume.then(|| {
+                    sortie(
+                        Outil::Nmcli,
+                        &["-t", "-f", "ACTIVE,SSID", "device", "wifi", "list", "--rescan", "no"],
+                    )
+                });
+                (allume, nom.flatten().as_deref().and_then(reseau))
+            }),
+            bluetooth: propriete(RADIO, "Powered").map(|t| t == "b true"),
+            silence: vrai(SILENCE),
+            nuit: vrai(NUIT),
+            energie: propriete(ENERGIE, "ActiveProfile")
+                .and_then(|t| PROFILS.iter().position(|p| t.contains(p))),
+            calme: Self::calme(),
+        }
+    }
+
+    fn basculer(&self, quoi: Bascule) {
+        let radio = |allumee: bool| if allumee { "off" } else { "on" };
+        match quoi {
+            Bascule::Wifi => {
+                faire(Outil::Nmcli, &["radio", "wifi", radio(self.wifi.as_ref().is_some_and(|w| w.0))]);
+            }
+            Bascule::Bluetooth => {
+                let voulu = if self.bluetooth == Some(true) { "false" } else { "true" };
+                let [service, objet, type_] = RADIO;
+                faire(
+                    Outil::Busctl,
+                    &["--system", "set-property", service, objet, type_, "Powered", "b", voulu],
+                );
+            }
+            Bascule::Silence => poser(SILENCE, !self.silence),
+            Bascule::Nuit => poser(NUIT, !self.nuit),
+            Bascule::Calme => poser(CALME, !self.calme),
+            Bascule::Energie => {
+                let voulu = PROFILS[(self.energie.unwrap_or(0) + 1) % PROFILS.len()];
+                let [service, objet, type_] = ENERGIE;
+                faire(
+                    Outil::Busctl,
+                    &["--system", "set-property", service, objet, type_, "ActiveProfile", "s", voulu],
+                );
+            }
+        }
+    }
+}
+
+fn regler(quoi: Curseur, valeur: u8) {
+    match quoi {
+        Curseur::Son => {
+            faire(Outil::Wpctl, &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{valeur}%")]);
+            faire(Outil::Wpctl, &["set-mute", "@DEFAULT_AUDIO_SINK@", if valeur == 0 { "1" } else { "0" }]);
+        }
+        Curseur::Lumiere => {
+            if let Some((nom, _, max)) = ecran(Path::new("/sys/class/backlight")) {
+                // Jamais tout à fait noir : on ne retrouverait plus le réglage (REG-004).
+                let brut = (max * u32::from(valeur.max(5)) / 100).max(1).to_string();
+                let but = ["org.freedesktop.login1", "/org/freedesktop/login1/session/auto"];
+                let appel = ["org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight"];
+                faire(Outil::Busctl, &[&["--system", "call"], &but[..], &appel[..], &[&nom, &brut]].concat());
+            }
+        }
+    }
+}
+
+fn finir(quoi: Fin) {
+    match quoi {
+        Fin::Veille => faire(Outil::Systemctl, &["suspend"]),
+        Fin::Verrou => faire(Outil::Loginctl, &["lock-session"]),
+        Fin::Redemarrer => faire(Outil::Systemctl, &["reboot"]),
+        Fin::Eteindre => faire(Outil::Systemctl, &["poweroff"]),
+    }
+}
+
+/// Bloque son fil. Dort tant que le tiroir est fermé.
+pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
+    let mut suivre = false;
+    // Lu une fois d'avance : le tiroir a sa bonne taille dès la première ouverture.
+    let mut dernier = Systeme::lire();
+    dire(dernier.clone());
+    loop {
+        let premier = if suivre {
+            match ordres.recv_timeout(Duration::from_millis(900)) {
+                Ok(ordre) => Some(ordre),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        } else {
+            let Ok(ordre) = ordres.recv() else { return };
+            Some(ordre)
+        };
+        // Un curseur tiré vite envoie cent valeurs : seule la dernière compte.
+        let mut curseurs = [None, None];
+        let mut suivant = premier;
+        while let Some(ordre) = suivant {
+            match ordre {
+                Ordre::Suivre(oui) => suivre = oui,
+                Ordre::Regler(quoi, valeur) => curseurs[usize::from(quoi == Curseur::Son)] = Some(valeur),
+                Ordre::Basculer(quoi) => dernier.basculer(quoi),
+                Ordre::Finir(quoi) => finir(quoi),
+            }
+            suivant = ordres.try_recv().ok();
+        }
+        for (quoi, valeur) in [Curseur::Lumiere, Curseur::Son].into_iter().zip(curseurs) {
+            if let Some(valeur) = valeur {
+                regler(quoi, valeur);
+            }
+        }
+        if !suivre {
+            continue;
+        }
+        let lu = Systeme::lire();
+        if lu != dernier {
+            dernier = lu.clone();
+            dire(lu);
+        }
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn les_reponses_du_systeme_se_lisent() {
+        assert_eq!(volume("Volume: 0.45"), Some((45, false)));
+        assert_eq!(volume("Volume: 1.30 [MUTED]"), Some((100, true)));
+        assert_eq!(volume("Error"), None);
+        assert_eq!(reseau("no:Voisin\nyes:UCAD\\: salle 2"), Some("UCAD: salle 2".into()));
+        assert_eq!(reseau("no:Voisin"), None);
+        assert_eq!(pour_cent(1, 3), 33);
+        assert_eq!(pour_cent(96_000, 96_000), 100);
+    }
+}

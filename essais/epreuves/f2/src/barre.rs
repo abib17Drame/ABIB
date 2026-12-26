@@ -5,6 +5,9 @@ use std::time::Duration;
 use abib_jetons::{MARGE_BARRE, Ressort};
 use abib_mouvement::{Coulee, Mobile, Mouvements, cascade};
 
+use crate::systeme::{Bascule, Curseur, Fin};
+use crate::tiroir::Tiroir;
+
 /// Avant que le compositeur ait dit la largeur de l'écran.
 pub const LARGEUR_PREVUE: f64 = 1366.0;
 pub const HAUTEUR_SURFACE: f32 = 460.0;
@@ -30,6 +33,13 @@ pub struct Application {
 pub enum Mode {
     Applications,
     Recherche,
+    Reglages,
+    Agenda,
+    Arret,
+}
+
+impl Mode {
+    pub const VOLETS: [Self; 4] = [Self::Recherche, Self::Reglages, Self::Agenda, Self::Arret];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +50,16 @@ pub enum Zone {
     Champ,
     /// Les applications qui ne tiennent pas : ouvre la Recherche.
     Suite,
+    Etats,
+    Heure,
+    Curseur(Curseur),
+    Bascule(Bascule),
+    TousLesReglages,
+    Arret,
+    Fin(Fin),
+    Mois(i32),
+    /// Dans un volet, entre ses éléments.
+    Vide,
 }
 
 #[derive(Debug)]
@@ -69,8 +89,9 @@ pub struct Barre {
     pub active: Option<usize>,
     pub largeur: Mobile,
     pub hauteur: Mobile,
-    /// 0 : applications, 100 : recherche.
-    pub volet: Mobile,
+    /// Un par entrée de `Mode::VOLETS` : 0 caché, 100 montré.
+    pub volets: [Mobile; 4],
+    pub tiroir: Tiroir,
     pub soufre: Coulee,
     pub soufre_lignes: Coulee,
     pub mouvements: Mouvements,
@@ -132,7 +153,8 @@ impl Barre {
             active: None,
             largeur: Mobile::pose(0.0, Ressort::Vif),
             hauteur: Mobile::pose(64.0, Ressort::Vif),
-            volet: Mobile::pose(0.0, Ressort::Souple),
+            volets: std::array::from_fn(|_| Mobile::pose(0.0, Ressort::Souple)),
+            tiroir: Tiroir::nouveau(chrono::Local::now().date_naive()),
             soufre: Coulee::pose(DEBUT, DEBUT),
             soufre_lignes: Coulee::pose(0.0, LIGNE),
             mouvements: Mouvements::Vivants,
@@ -199,21 +221,38 @@ impl Barre {
                 let lignes = f64::from(u8::try_from(self.lignes.len()).unwrap_or(u8::MAX));
                 (LARGEUR_RECHERCHE, CHAMP + if self.lignes.is_empty() { 0.0 } else { lignes * LIGNE + 10.0 })
             }
+            autre => self.tiroir.taille(autre),
         };
         self.largeur.viser(largeur, self.mouvements);
         self.hauteur.viser(hauteur, self.mouvements);
-        self.volet.viser(if self.mode == Mode::Recherche { 100.0 } else { 0.0 }, self.mouvements);
+        for (volet, mode) in self.volets.iter_mut().zip(Mode::VOLETS) {
+            volet.viser(if self.mode == mode { 100.0 } else { 0.0 }, self.mouvements);
+        }
     }
 
     pub fn basculer(&mut self) {
         match self.mode {
-            Mode::Applications => {
+            Mode::Recherche => self.refermer(),
+            _ => {
                 self.mode = Mode::Recherche;
                 self.requete.clear();
                 self.chercher();
             }
-            Mode::Recherche => self.refermer(),
         }
+    }
+
+    /// Ouvre un volet, ou le referme s'il est déjà là.
+    pub fn aller(&mut self, mode: Mode) {
+        self.mode = if self.mode == mode { Mode::Applications } else { mode };
+        self.tiroir.vise = None;
+        self.tiroir.decalage = 0;
+        self.viser();
+    }
+
+    pub fn recevoir(&mut self, systeme: crate::systeme::Systeme) {
+        self.mouvements = if systeme.calme { Mouvements::Reduits } else { Mouvements::Vivants };
+        self.tiroir.recevoir(systeme, self.mouvements);
+        self.viser();
     }
 
     pub fn refermer(&mut self) {
@@ -333,7 +372,8 @@ impl Barre {
     }
 
     pub fn avancer(&mut self, ecoule: Duration) {
-        for m in [&mut self.largeur, &mut self.hauteur, &mut self.volet] {
+        self.tiroir.avancer(ecoule);
+        for m in [&mut self.largeur, &mut self.hauteur].into_iter().chain(&mut self.volets) {
             m.avancer(ecoule);
         }
         self.soufre.avancer(ecoule);
@@ -354,7 +394,8 @@ impl Barre {
     pub fn au_repos(&self) -> bool {
         self.largeur.au_repos()
             && self.hauteur.au_repos()
-            && self.volet.au_repos()
+            && self.volets.iter().all(Mobile::au_repos)
+            && self.tiroir.au_repos()
             && self.soufre.au_repos()
             && self.soufre_lignes.au_repos()
             && self.places.iter().all(|p| p.largeur.au_repos() && p.appui.au_repos() && p.leve.au_repos())
@@ -387,6 +428,11 @@ impl Barre {
                 .map(Zone::Ligne)
                 .or(Some(Zone::Champ));
         }
+        if self.mode != Mode::Applications {
+            let dedans = |c: &crate::tiroir::Cadre| x >= c.0 && x < c.0 + c.2 && y >= c.1 && y < c.1 + c.3;
+            let touchee = self.tiroir.disposition(self.mode).into_iter().find(|(_, c)| dedans(c));
+            return Some(touchee.map_or(Zone::Vide, |(zone, _)| zone));
+        }
         if x < DEBUT - 4.0 {
             return Some(Zone::Cran);
         }
@@ -397,7 +443,10 @@ impl Barre {
                 return Some(Zone::Place(i));
             }
         }
-        (self.reste > 0 && x < debut + PLACE).then_some(Zone::Suite)
+        if self.reste > 0 && x < debut + PLACE {
+            return Some(Zone::Suite);
+        }
+        (x > l - ETATS).then_some(if x > l - 70.0 { Zone::Heure } else { Zone::Etats })
     }
 
     pub const DEBUT: f64 = DEBUT;

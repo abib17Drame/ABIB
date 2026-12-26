@@ -25,6 +25,7 @@ use crate::dessin::{Icone, Peinture, charger_polices, largeur_nom};
 use crate::etats::Etats;
 use crate::fenetres::{Fenetre, Gestes, suivre};
 use crate::signal;
+use crate::systeme::{self, Curseur, Ordre, Systeme};
 
 /// Dans l'ordre voulu par la spec de la Barre. Une application absente ne laisse pas de trou.
 const EPINGLEES: &[&str] = &[
@@ -42,11 +43,14 @@ const PERTE_QUI_DURE: Duration = Duration::from_millis(120);
 #[derive(Clone, Debug)]
 pub enum Message {
     Image(Instant),
-    Survol(Option<Zone>),
-    Appui(Zone),
+    /// La zone, et la position dans la Barre.
+    Survol(Option<Zone>, f64),
+    Appui(Zone, f64),
     Clic(Option<Zone>),
     Clavier(Nouvelle),
     Voie(Sender<Commande>),
+    Systeme(Systeme),
+    VoieSysteme(std::sync::mpsc::Sender<Ordre>),
     Fenetres(Vec<Fenetre>, Gestes),
     Seconde,
     Largeur(window::Id, f32),
@@ -55,13 +59,18 @@ pub enum Message {
     FocusPerdu(u32),
 }
 
-struct Bureau {
+pub struct Bureau {
     core: Core,
     id: window::Id,
     /// Pour demander et rendre le clavier.
     voie: Option<Sender<Commande>>,
-    cherchait: bool,
-    barre: Barre,
+    ouverte: bool,
+    /// Le volet des réglages est ouvert, le système se relit chaque seconde.
+    suivi: bool,
+    systeme: Option<std::sync::mpsc::Sender<Ordre>>,
+    /// Le curseur tenu à la souris.
+    pub tenu: Option<Curseur>,
+    pub barre: Barre,
     entrees: Vec<DesktopEntryData>,
     icones: Vec<Option<Icone>>,
     fenetres: Vec<Fenetre>,
@@ -122,6 +131,16 @@ impl Bureau {
         })
     }
 
+    pub fn commander(&self, ordre: Ordre) {
+        if let Some(systeme) = &self.systeme {
+            let _ = systeme.send(ordre);
+        }
+    }
+
+    pub fn ouvrir_reglages(&self) -> Task<Message> {
+        self.trouver("com.system76.CosmicSettings").map_or_else(Task::none, |i| self.toucher_ou_ouvrir(i))
+    }
+
     fn lancer_application(&self, i: usize) -> Task<Message> {
         let entree = self.entrees[i].clone();
         Task::perform(
@@ -150,20 +169,28 @@ impl Bureau {
         Task::none()
     }
 
+    pub fn reveiller(&mut self) {
+        self.avant.get_or_insert_with(Instant::now);
+    }
+
     /// Après chaque changement de forme : la souris traverse tout ce qui n'est pas la Barre.
-    fn accorder(&mut self) -> Task<Message> {
+    pub fn accorder(&mut self) -> Task<Message> {
         if !self.barre.au_repos() {
             self.avant.get_or_insert_with(Instant::now);
         }
         let (x, y, l, h) = self.barre.cadre_vise();
         #[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran")]
         let zone = Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 };
-        let cherche = self.barre.mode == Mode::Recherche;
+        let ouverte = self.barre.mode != Mode::Applications;
         // Seulement au changement : rendre deux fois lâcherait un clavier que le fil vient de prendre.
-        if std::mem::replace(&mut self.cherchait, cherche) != cherche
+        if std::mem::replace(&mut self.ouverte, ouverte) != ouverte
             && let Some(voie) = &self.voie
         {
-            let _ = voie.send(if cherche { Commande::Prendre } else { Commande::Rendre });
+            let _ = voie.send(if ouverte { Commande::Prendre } else { Commande::Rendre });
+        }
+        let suivi = self.barre.mode == Mode::Reglages;
+        if std::mem::replace(&mut self.suivi, suivi) != suivi {
+            self.commander(Ordre::Suivre(suivi));
         }
         set_input_zone(self.id, Some(vec![zone]))
     }
@@ -200,16 +227,22 @@ impl Bureau {
                     println!("repos_apres_images {}", std::mem::take(&mut self.images));
                 }
             }
-            Message::Survol(zone) => {
+            Message::Survol(_, x) if self.tenu.is_some() => self.tirer(x),
+            Message::Survol(zone, _) => {
                 self.barre.survoler(zone);
                 if !self.barre.au_repos() {
                     self.avant.get_or_insert_with(Instant::now);
                 }
             }
-            Message::Appui(zone) => {
+            Message::Appui(Zone::Curseur(quoi), x) => {
+                self.tenu = Some(quoi);
+                self.tirer(x);
+            }
+            Message::Appui(zone, _) => {
                 self.barre.appuyer(if let Zone::Place(i) = zone { Some(i) } else { None });
                 self.avant.get_or_insert_with(Instant::now);
             }
+            Message::Clic(_) if self.tenu.take().is_some() => {}
             Message::Clic(zone) => {
                 self.barre.appuyer(None);
                 self.avant.get_or_insert_with(Instant::now);
@@ -223,10 +256,16 @@ impl Bureau {
                         self.barre.choix = i;
                         return self.agir();
                     }
-                    Some(Zone::Champ) | None => {}
+                    Some(zone) => return self.toucher_volet(zone),
+                    None => {}
                 }
             }
             Message::Voie(voie) => self.voie = Some(voie),
+            Message::VoieSysteme(voie) => self.systeme = Some(voie),
+            Message::Systeme(systeme) => {
+                self.barre.recevoir(systeme);
+                return self.accorder();
+            }
             Message::Clavier(Nouvelle::Frappe(frappe)) if self.barre.mode == Mode::Recherche => {
                 self.parcouru = matches!(frappe, Frappe::Haut | Frappe::Bas);
                 match frappe {
@@ -236,9 +275,11 @@ impl Bureau {
                     Frappe::Bas => self.barre.deplacer(true),
                     Frappe::Effacer => self.barre.effacer(),
                     Frappe::Texte(texte) => self.barre.taper(&texte),
+                    Frappe::Gauche | Frappe::Droite | Frappe::Suivant | Frappe::Precedent => {}
                 }
                 return self.accorder();
             }
+            Message::Clavier(Nouvelle::Frappe(frappe)) if self.ouverte => return self.frapper_volet(&frappe),
             Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "basculer" => {
                 self.demande = Some(Instant::now());
                 self.barre.basculer();
@@ -247,18 +288,27 @@ impl Bureau {
             Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "etat" => {
                 println!("etat {:?} {:?} {}", self.barre.mode, self.barre.requete, self.fenetres.len());
             }
+            Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "reglages" => {
+                return self.toucher_volet(Zone::Etats);
+            }
+            Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "agenda" => {
+                return self.toucher_volet(Zone::Heure);
+            }
+            Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "arret" => {
+                return self.toucher_volet(Zone::Arret);
+            }
             Message::Clavier(Nouvelle::Ordre(ordre)) => eprintln!("ordre inconnu : {ordre}"),
             Message::Clavier(Nouvelle::Tenu(pris)) => {
                 self.focus = self.focus.wrapping_add(1);
                 let instant = self.focus;
-                if !pris && self.barre.mode == Mode::Recherche {
+                if !pris && self.ouverte {
                     // Brancher un clavier retire puis rend le focus : on attend qu'une perte dure.
                     return Task::perform(tokio::time::sleep(PERTE_QUI_DURE), move |()| {
                         cosmic::Action::App(Message::FocusPerdu(instant))
                     });
                 }
             }
-            Message::FocusPerdu(instant) if instant == self.focus && self.barre.mode == Mode::Recherche => {
+            Message::FocusPerdu(instant) if instant == self.focus && self.ouverte => {
                 println!("focus_perdu");
                 self.barre.refermer();
                 return self.accorder();
@@ -282,6 +332,7 @@ impl Bureau {
             Message::Seconde => {
                 self.heure = heure();
                 self.etats = Etats::lire();
+                self.barre.tiroir.aujourdhui = chrono::Local::now().date_naive();
             }
             // Le compositeur répète la taille à chaque réglage de la surface : y répondre ferait une boucle.
             Message::Largeur(id, _) if id != self.id => {}
@@ -311,7 +362,7 @@ impl Bureau {
         if let Some(lecteur) = &mut self.lecteur {
             let etat = format!("{}, {}", self.heure, self.etats.en_mots());
             lecteur.update_if_active(|| acces::arbre(barre, &etat, parcouru));
-            lecteur.update_window_focus_state(barre.mode == Mode::Recherche);
+            lecteur.update_window_focus_state(barre.mode != Mode::Applications);
         }
     }
 }
@@ -367,6 +418,14 @@ fn flux_heure() -> impl Stream<Item = Message> {
     })
 }
 
+fn flux_systeme() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        let (voie, ordres) = std::sync::mpsc::channel();
+        dire(&mut sortie, Message::VoieSysteme(voie));
+        systeme::servir(&ordres, |lu| dire(&mut sortie, Message::Systeme(lu)));
+    })
+}
+
 /// Garde ouverte la voie par laquelle le lecteur d'écran parle à la Barre.
 fn flux_acces() -> impl Stream<Item = Message> {
     stream::channel(32, |mut sortie: mpsc::Sender<Message>| async move {
@@ -406,12 +465,19 @@ impl cosmic::Application for Bureau {
             EPINGLEES.iter().filter_map(|id| applications.iter().position(|a| a.id == *id)).collect();
         let icones = entrees.iter().map(icone).collect();
         let id = window::Id::unique();
+        let mut barre = Barre::nouvelle(applications, &epinglees, largeur_nom);
+        if Systeme::calme() {
+            barre.mouvements = abib_mouvement::Mouvements::Reduits;
+        }
         let bureau = Self {
             core,
             id,
             voie: None,
-            cherchait: false,
-            barre: Barre::nouvelle(applications, &epinglees, largeur_nom),
+            ouverte: false,
+            suivi: false,
+            systeme: None,
+            tenu: None,
+            barre,
             entrees,
             icones,
             fenetres: Vec::new(),
@@ -447,7 +513,7 @@ impl cosmic::Application for Bureau {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
-        let change = !matches!(message, Message::Image(_) | Message::Survol(_) | Message::Seconde);
+        let change = !matches!(message, Message::Image(_) | Message::Survol(..) | Message::Seconde);
         let suite = self.traiter(message);
         if change {
             self.dire_a_voix();
@@ -468,6 +534,7 @@ impl cosmic::Application for Bureau {
             Subscription::run(flux_fenetres),
             Subscription::run(flux_heure),
             Subscription::run(flux_acces),
+            Subscription::run(flux_systeme),
         ];
         if self.avant.is_some() {
             tout.push(window::frames().map(|(_, instant)| Message::Image(instant)));
