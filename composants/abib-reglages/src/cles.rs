@@ -158,7 +158,7 @@ pub(crate) fn examiner() {
     }
     // La clé d'une copie arrêtée revient : la personne ne l'a peut-être pas vue s'arrêter (FIC-S1).
     if let Some(copie) = crate::copier::arretee()
-        .filter(|c| cles.iter().any(|k| k.nom() == c.ou() && !deja.lines().any(|l| l == k.source)))
+        .filter(|c| cles.iter().any(|k| c.vers(&k.lieu) && !deja.lines().any(|l| l == k.source)))
     {
         let mots = [("nom", copie.ou().into())];
         if let Err(e) = aviser(&t.dire("copie-arretee", &mots), &dire("copie-arretee-dit")) {

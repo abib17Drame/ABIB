@@ -59,6 +59,10 @@ pub(crate) fn arretee() -> Option<Attente> {
 }
 
 impl Attente {
+    pub(crate) fn vers(&self, lieu: &Path) -> bool {
+        self.destination.starts_with(lieu)
+    }
+
     pub(crate) fn ou(&self) -> String {
         nom(&self.destination)
     }
@@ -179,7 +183,7 @@ fn refus(e: &Refus) -> String {
             eprintln!("copie : {e}");
             dire("refus-cle")
         }
-        Refus::SourceOuverteEnEcriture | Refus::SourcePartie => dire("refus-cle"),
+        Refus::SourceOuverteEnEcriture | Refus::SourcePartie => dire("refus-source"),
     }
 }
 
@@ -207,7 +211,8 @@ fn copier(
     for dossier in &examen.dossiers {
         std::fs::create_dir_all(ou.join(dossier)).map_err(Refus::Ecriture)?;
     }
-    let mut bilan = Bilan { deja: examen.deja, ..Bilan::default() };
+    let renommes = examen.dossiers_renommes.clone();
+    let mut bilan = Bilan { deja: examen.deja, renommes, ..Bilan::default() };
     let (mut octets, mut dernier) = (0_u64, Instant::now());
     for fiche in &examen.fichiers {
         let faits = bilan.copies.saturating_add(bilan.passes);
@@ -311,11 +316,7 @@ impl Copier {
 
     /// Les fichiers d'attente partent avec le carnet : rien d'incomplet ne reste sur la clé.
     fn abandonner(&self) {
-        for fiche in &self.examen.fichiers {
-            if let Some(partiel) = surs::attente(&self.attente.destination.join(&fiche.relatif)) {
-                let _ = std::fs::remove_file(partiel);
-            }
-        }
+        surs::balayer(&self.attente.sources, &self.attente.destination);
         let _ = std::fs::remove_file(carnet());
     }
 
@@ -360,10 +361,17 @@ impl Copier {
         page.note(&dire("remplacer-dit"));
     }
 
+    /// « Tout » ne se dit que si rien ne manque.
+    fn titre_de_fin(&self) -> &'static str {
+        let e = &self.examen;
+        let tout = self.bilan.illisibles.is_empty() && e.trop_gros.is_empty() && e.laisses.is_empty();
+        if tout { "fin-titre" } else { "fin-titre-manque" }
+    }
+
     fn page_fin(&self, page: &mut Page<Quoi>) {
         let t = textes();
         let b = &self.bilan;
-        page.tete(&dire("fin-titre"), &t.dire("fin-sous", &[("ou", self.attente.ou().into())]));
+        page.tete(&dire(self.titre_de_fin()), &t.dire("fin-sous", &[("ou", self.attente.ou().into())]));
         page.texte(&t.dire("fin-dit", &[("n", b.copies.into())]));
         if b.deja > 0 {
             page.note(&t.dire("fin-deja", &[("n", b.deja.into())]));
@@ -653,7 +661,7 @@ impl Fenetre for Copier {
                 let _ = std::fs::remove_file(carnet());
                 self.bilan = bilan;
                 self.vue = Vue::Fin;
-                self.mot = dire("fin-titre");
+                self.mot = dire(self.titre_de_fin());
                 return Suite::Tenir(Quoi::Fermer);
             }
             Message::Arret(mot) => {

@@ -150,8 +150,14 @@ refus-arret = Tu l'as arrêtée.
 # Raison. 90.
 refus-cle = La clé ne répond plus. Rebranche-la, puis reprends.
 
+# Raison. 90.
+refus-source = L'original ne répond plus. Rebranche la clé où il se trouve, puis reprends.
+
 # Titre. 40.
 fin-titre = Tout est copié
+
+# Titre, quand un fichier n'a pas pu être copié. La liste suit. 50.
+fin-titre-manque = La copie est finie, mais il en manque
 
 # Sous le titre. 60.
 fin-sous = Dans { $ou }

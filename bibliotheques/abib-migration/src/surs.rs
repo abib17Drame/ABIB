@@ -3,7 +3,7 @@
 //!
 //! Tout se regarde avant la première écriture : la place, les noms refusés, les conflits. Un fichier en cours porte un
 //! nom d'attente. Il y reste si la clé est retirée, et la reprise repart de ce qui s'y relit identique.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions, Permissions, symlink_metadata};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::fs::{Advice, CWD, OFlags, RenameFlags};
 
-use crate::{Raison, Refus, Trouve, domaine, identiques, lire_seulement, parcourir};
+use crate::{Raison, Refus, Source, Trouve, domaine, identiques, lire_seulement, parcourir};
 
 /// Quand un autre fichier porte déjà le nom.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,6 +41,8 @@ pub struct Examen {
     pub conflits: Vec<usize>,
     /// Chaque nom refusé, et celui qu'il prendrait.
     pub noms: Vec<(String, String)>,
+    /// Des dossiers dont le nom est pris là-bas par un fichier : le nom qu'ils prennent.
+    pub dossiers_renommes: Vec<String>,
     /// Plus de 4 Go, sur une clé qui n'en veut pas.
     pub trop_gros: Vec<PathBuf>,
     pub laisses: Vec<(Raison, PathBuf)>,
@@ -71,6 +73,25 @@ pub fn libre(dossier: &Path) -> Option<u64> {
     Some(place.f_bavail.saturating_mul(place.f_frsize))
 }
 
+/// Le nom que prend un dossier dont un fichier porte déjà le nom à l'arrivée. Rien si la place est libre ou un dossier.
+fn autre_nom(parent: &Path, nom: &str) -> Option<String> {
+    let pris = |n: &str| symlink_metadata(parent.join(n)).is_ok() && !parent.join(n).is_dir();
+    if !pris(nom) {
+        return None;
+    }
+    (2..).map(|n| domaine::nom_de_rang(nom, n)).find(|n| !pris(n))
+}
+
+/// Une clé retirée n'est pas un fichier illisible : la copie s'arrête, et se reprend.
+fn garder(source: &Path) -> Result<Source<'_>, Refus> {
+    let garde = Source::nouvelle(source.parent().unwrap_or(source))?;
+    symlink_metadata(source).map_or_else(
+        |e| if e.kind() == io::ErrorKind::PermissionDenied { Ok(()) } else { Err(Refus::SourcePartie) },
+        |_| Ok(()),
+    )?;
+    Ok(garde)
+}
+
 /// Regarde tout, n'écrit rien. `suivi` reçoit le nombre de fichiers vus et rend faux pour arrêter.
 pub fn examiner(
     sources: &[PathBuf],
@@ -81,16 +102,27 @@ pub fn examiner(
     let mut e = Examen::default();
     let mut noms = BTreeSet::new();
     let mut pris = BTreeSet::new();
+    let mut deplaces: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
     for source in sources {
+        let garde = garder(source)?;
         let racine = source.parent().unwrap_or(source);
         let mut voir = |t: Trouve| {
-            let arriver = |chemin: &Path| {
+            let mut arriver = |chemin: &Path, dossier: bool| {
                 let relatif = chemin.strip_prefix(racine).unwrap_or(chemin);
                 let mut bon = PathBuf::new();
                 let mut change = Vec::new();
-                for nom in relatif.iter().map(|n| n.to_string_lossy().into_owned()) {
+                let profondeur = relatif.iter().count();
+                for (i, nom) in relatif.iter().map(|n| n.to_string_lossy().into_owned()).enumerate() {
                     let corrige = domaine::nom_accepte(&format, &nom);
+                    let parent = destination.join(&bon);
                     bon.push(&corrige);
+                    if dossier || i + 1 < profondeur {
+                        let autre =
+                            deplaces.entry(bon.clone()).or_insert_with(|| autre_nom(&parent, &corrige));
+                        if let Some(autre) = autre {
+                            bon.set_file_name(autre);
+                        }
+                    }
                     if corrige != nom {
                         change.push((nom, corrige));
                     }
@@ -99,13 +131,13 @@ pub fn examiner(
             };
             match t {
                 Trouve::Dossier(d) => {
-                    let (relatif, change) = arriver(&d);
+                    let (relatif, change) = arriver(&d, true);
                     noms.extend(change);
                     e.dossiers.push(relatif);
                 }
                 Trouve::Laisse(raison, chemin) => e.laisses.push((raison, chemin)),
                 Trouve::Fichier(chemin, infos) => {
-                    let (relatif, change) = arriver(&chemin);
+                    let (relatif, change) = arriver(&chemin, false);
                     if domaine::trop_gros(&format, infos.len()) {
                         e.trop_gros.push(chemin);
                         return Ok(());
@@ -144,7 +176,9 @@ pub fn examiner(
             Ok(_) => voir(Trouve::Laisse(Raison::Lien, source.clone()))?,
             Err(_) => voir(Trouve::Laisse(Raison::Illisible, source.clone()))?,
         }
+        garde.verifier()?;
     }
+    e.dossiers_renommes = deplaces.into_values().flatten().collect();
     e.noms = noms.into_iter().collect();
     // Un vingtième de marge, comme pour une reprise d'ancien disque.
     let voulu = e.octets.saturating_add(e.octets / 20);
@@ -170,6 +204,32 @@ pub fn attente(arrivee: &Path) -> Option<PathBuf> {
     Some(arrivee.with_file_name(format!(".{court}.abib-partiel")))
 }
 
+/// Ôte ce qu'une copie abandonnée a laissé en attente, là où elle écrivait, même si sa source n'est plus là.
+pub fn balayer(sources: &[PathBuf], destination: &Path) {
+    let format = format(destination);
+    let partiel = |chemin: &Path| {
+        let nom = chemin.file_name().unwrap_or_default().to_string_lossy();
+        nom.starts_with('.') && nom.ends_with(".abib-partiel")
+    };
+    for nom in sources.iter().filter_map(|s| s.file_name()) {
+        let nom = domaine::nom_accepte(&format, &nom.to_string_lossy());
+        let mut restes: Vec<PathBuf> = attente(&destination.join(&nom)).into_iter().collect();
+        let dossier = destination.join(autre_nom(destination, &nom).unwrap_or(nom));
+        let vu = parcourir(&dossier, |t| {
+            restes.extend(match t {
+                Trouve::Fichier(c, _) | Trouve::Laisse(_, c) if partiel(&c) => Some(c),
+                _ => None,
+            });
+            Ok(())
+        });
+        if vu.is_ok() {
+            for reste in restes {
+                let _ = std::fs::remove_file(reste);
+            }
+        }
+    }
+}
+
 /// Copie un fichier, le relit, puis lui donne son nom. `avance` reçoit les octets faits et rend faux pour arrêter.
 /// `ranger` met de côté l'ancien fichier d'un remplacement, une fois la copie prouvée.
 pub fn transporter(
@@ -183,9 +243,10 @@ pub fn transporter(
     let (Some(attente), Some(nom)) = (attente(&arrivee), arrivee.file_name()) else {
         return Ok(Arrivee::Illisible);
     };
+    let garde = garder(&fiche.source)?;
     let nom = nom.to_string_lossy();
     let numerotee = |n: u32| {
-        if n == 1 { arrivee.clone() } else { arrivee.with_file_name(domaine::numeroter(&nom, n)) }
+        if n == 1 { arrivee.clone() } else { arrivee.with_file_name(domaine::nom_de_rang(&nom, n)) }
     };
     // Une reprise : cette copie a pu finir juste avant l'arrêt, sous son nom ou numérotée.
     let ici = (1..).map(numerotee).take_while(|c| symlink_metadata(c).is_ok());
@@ -203,6 +264,9 @@ pub fn transporter(
         std::fs::create_dir_all(dossier).map_err(Refus::Ecriture)?;
     }
     if !transvaser(&fiche.source, &attente, avance)? {
+        // Clé retirée : ce qui est déjà copié attend la reprise.
+        garde.verifier()?;
+        symlink_metadata(&fiche.source).map_err(|_| Refus::SourcePartie)?;
         let _ = std::fs::remove_file(&attente);
         return Ok(Arrivee::Illisible);
     }
@@ -217,7 +281,10 @@ pub fn transporter(
             let _ = std::fs::remove_file(&attente);
             return Err(Refus::CopieDifferente(arrivee));
         }
-        Err(e) => return Err(Refus::Ecriture(e)),
+        Err(e) => {
+            garde.verifier()?;
+            return Err(Refus::Ecriture(e));
+        }
     }
     // Date et droits sont des repères : une clé en FAT n'en garde pas tout, et ce n'est pas un échec.
     if let (Ok(infos), Ok(copie)) = (fiche.source.metadata(), OpenOptions::new().write(true).open(&attente)) {
@@ -382,6 +449,55 @@ mod essais {
         let remplace = transporter(f, &cle, Choix::Remplacer, &a_cote, &mut |_| true).unwrap();
         assert_eq!(remplace, Arrivee::Copie(cle.join("Facture.pdf")));
         assert_eq!(std::fs::read_to_string(l.join("corbeille")).unwrap(), "novembre");
+        std::fs::remove_dir_all(l).unwrap();
+    }
+
+    #[test]
+    fn fic_s1_la_source_retiree_arrete_sans_rien_perdre() {
+        let l = lieu("retiree");
+        let (source, cle) = (l.join("depuis/film.mp4"), l.join("cle"));
+        std::fs::create_dir_all(l.join("depuis")).unwrap();
+        std::fs::write(&source, vec![7; 3 << 20]).unwrap();
+        let f = fiche(source.clone());
+        assert!(matches!(transporter(&f, &cle, Choix::LesDeux, &rien, &mut |_| false), Err(Refus::Annule)));
+        std::fs::rename(l.join("depuis"), l.join("ailleurs")).unwrap();
+        let parti = transporter(&f, &cle, Choix::LesDeux, &rien, &mut |_| true);
+        assert!(matches!(parti, Err(Refus::SourcePartie)), "{parti:?}");
+        assert!(cle.join(".film.mp4.abib-partiel").exists(), "la reprise garde ce qui est fait");
+        let revu = examiner(std::slice::from_ref(&source), &cle, &mut |_| true);
+        assert!(matches!(revu, Err(Refus::SourcePartie)), "{revu:?}");
+        balayer(&[source], &cle);
+        assert_eq!(std::fs::read_dir(&cle).unwrap().count(), 0);
+        std::fs::remove_dir_all(l).unwrap();
+    }
+
+    #[test]
+    fn fic_s2_un_nom_tres_long_se_numerote_aussi() {
+        let l = lieu("long");
+        let nom = format!("{}.pdf", "a".repeat(248));
+        let (source, cle) = (l.join(&nom), l.join("cle"));
+        std::fs::write(&source, "décembre").unwrap();
+        std::fs::write(cle.join(&nom), "novembre").unwrap();
+        let Arrivee::Copie(ou) =
+            transporter(&fiche(source), &cle, Choix::LesDeux, &rien, &mut |_| true).unwrap()
+        else {
+            panic!("copié sous un autre nom")
+        };
+        assert!(ou.to_string_lossy().ends_with(" (2).pdf"), "{}", ou.display());
+        assert_eq!(std::fs::read_to_string(cle.join(&nom)).unwrap(), "novembre");
+        std::fs::remove_dir_all(l).unwrap();
+    }
+
+    #[test]
+    fn fic_s2_un_dossier_laisse_sa_place_au_fichier_qui_porte_son_nom() {
+        let l = lieu("nom-pris");
+        std::fs::create_dir_all(l.join("Cours/td")).unwrap();
+        std::fs::write(l.join("Cours/td/a.txt"), "a").unwrap();
+        std::fs::write(l.join("cle/Cours"), "mes notes").unwrap();
+        let e = examiner(&[l.join("Cours")], &l.join("cle"), &mut |_| true).unwrap();
+        assert_eq!(e.dossiers, [Path::new("Cours (2)"), Path::new("Cours (2)/td")]);
+        assert_eq!(e.fichiers[0].relatif, Path::new("Cours (2)/td/a.txt"));
+        assert_eq!(e.dossiers_renommes, ["Cours (2)"]);
         std::fs::remove_dir_all(l).unwrap();
     }
 

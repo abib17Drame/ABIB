@@ -150,8 +150,14 @@ refus-arret = You stopped it.
 # Raison. 90.
 refus-cle = The drive no longer answers. Connect it again, then resume.
 
+# Raison. 90.
+refus-source = The original no longer answers. Connect its drive again, then resume.
+
 # Titre. 40.
 fin-titre = Everything is copied
+
+# Titre, quand un fichier n'a pas pu être copié. La liste suit. 50.
+fin-titre-manque = The copy is done, but some files are missing
 
 # Sous le titre. 60.
 fin-sous = In { $ou }
