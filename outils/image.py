@@ -115,12 +115,17 @@ def verrouiller():
         corps = "".join(f"{e}  {n}\n" for n, e in sorted(trouves.items()))
         (VERROUS / f"{nom}.txt").write_text(f"# Écrit par outils/image.py verrouiller. Ne pas éditer.\n{corps}", encoding="utf-8")
         print(f"{nom} : {len(trouves)} paquets verrouillés")
+    resoudre_cle()
 
 
 def verrouiller_cle():
     """Par-dessus le système verrouillé : la clé et le disque installé portent les mêmes versions."""
     telecharger()
     construire_identite("2000.01.0")
+    resoudre_cle()
+
+
+def resoudre_cle():
     dossier = RPMS / "cle"
     preparer(dossier)
     paquets = " ".join(lignes_utiles((IMAGE / "paquets-cle.txt").read_text(encoding="utf-8")))

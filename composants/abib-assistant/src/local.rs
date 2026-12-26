@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Cette machine. Lecture seule, par les fichiers du noyau et les outils du système.
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use abib_machine::Outil;
+use abib_textes::Langue;
+
+use crate::releve::{Monde, Session};
+
+pub(crate) struct Local;
+
+fn maison() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+}
+
+fn lieu(chemin: &str) -> PathBuf {
+    chemin.strip_prefix("~/").map_or_else(|| PathBuf::from(chemin), |reste| maison().join(reste))
+}
+
+/// Le nom d'un fichier `.desktop`, dans la langue de la session.
+fn nom_montre(texte: &str, francais: bool) -> Option<String> {
+    let entete = texte.split("\n[").next()?;
+    let lire =
+        |cle: &str| entete.lines().find_map(|l| l.strip_prefix(cle)?.strip_prefix('=')).map(str::to_owned);
+    francais.then(|| lire("Name[fr]")).flatten().or_else(|| lire("Name"))
+}
+
+impl Monde for Local {
+    fn fichier(&self, chemin: &str) -> Option<String> {
+        std::fs::read_to_string(lieu(chemin)).ok()
+    }
+
+    fn dossier(&self, chemin: &str) -> Vec<String> {
+        let entrees = std::fs::read_dir(lieu(chemin)).into_iter().flatten().flatten();
+        let mut noms: Vec<String> = entrees.map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        noms.sort();
+        noms
+    }
+
+    fn outil(&self, nom: Outil, arguments: &[&str]) -> Option<String> {
+        nom.lire(arguments)
+    }
+
+    #[allow(clippy::cast_precision_loss, reason = "un disque de 2^53 octets n'existe pas encore")]
+    fn place(&self) -> Option<(f64, f64)> {
+        let v = rustix::fs::statvfs(maison()).ok()?;
+        let octets = |blocs: u64| blocs.saturating_mul(v.f_frsize) as f64;
+        (v.f_blocks > 0).then(|| (octets(v.f_bavail), octets(v.f_blocks)))
+    }
+
+    #[allow(clippy::cast_precision_loss, reason = "un disque de 2^53 octets n'existe pas encore")]
+    fn poids(&self, relatif: &str) -> Option<f64> {
+        use std::os::unix::fs::MetadataExt;
+        let depart = maison().join(relatif);
+        if !depart.exists() {
+            return Some(0.0);
+        }
+        let fin = Instant::now() + Duration::from_secs(3);
+        let (mut a_voir, mut total) = (vec![depart], 0_u64);
+        while let Some(dossier) = a_voir.pop() {
+            // Compter à moitié ferait un chiffre faux : mieux vaut aucun chiffre (C12).
+            if Instant::now() > fin {
+                return None;
+            }
+            for entree in std::fs::read_dir(dossier).into_iter().flatten().flatten() {
+                let Ok(infos) = entree.metadata() else { continue };
+                total = total.saturating_add(infos.blocks().saturating_mul(512));
+                if infos.is_dir() {
+                    a_voir.push(entree.path());
+                }
+            }
+        }
+        Some(total as f64)
+    }
+
+    fn existe(&self, chemin: &str) -> bool {
+        lieu(chemin).exists()
+    }
+
+    fn patienter(&self) {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+
+    fn nom(&self, application: &str) -> String {
+        let francais = Langue::du_systeme() == Langue::Francais;
+        let lieux = [
+            maison().join(".local/share/applications"),
+            maison().join(".local/share/flatpak/exports/share/applications"),
+            Path::new("/var/lib/flatpak/exports/share/applications").to_owned(),
+            Path::new("/usr/share/applications").to_owned(),
+        ];
+        let fichiers = lieux.iter().map(|l| l.join(format!("{application}.desktop")));
+        let montre =
+            fichiers.filter_map(|f| std::fs::read_to_string(f).ok()).find_map(|t| nom_montre(&t, francais));
+        montre.unwrap_or_else(|| application.rsplit('.').next().unwrap_or(application).to_owned())
+    }
+
+    fn session(&self) -> Session {
+        let groupe = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+        let chemin = groupe.lines().find_map(|l| l.strip_prefix("0::")).unwrap_or_default();
+        // « /user.slice/user-1000.slice/user@1000.service/session.slice/… »
+        let racine =
+            chemin.split_once(".service/").map_or(chemin.to_owned(), |(debut, _)| format!("{debut}.service"));
+        Session {
+            applications: format!("{}/app.slice", racine.trim_end_matches('/')),
+            passage: std::env::var("XDG_RUNTIME_DIR").unwrap_or_default(),
+            langue: if Langue::du_systeme() == Langue::Francais { "fr" } else { "en" }.into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::nom_montre;
+
+    #[test]
+    fn le_nom_suit_la_langue_et_ignore_les_actions() {
+        let t = "[Desktop Entry]\nName=Files\nName[fr]=Fichiers\n[Desktop Action neuf]\nName=New\n";
+        assert_eq!(nom_montre(t, true).as_deref(), Some("Fichiers"));
+        assert_eq!(nom_montre(t, false).as_deref(), Some("Files"));
+        assert_eq!(nom_montre("[Desktop Entry]\nType=Link\n[X]\nName=Y", false), None);
+    }
+}

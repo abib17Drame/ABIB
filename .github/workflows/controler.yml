@@ -29,3 +29,11 @@ jobs:
       - run: just controler
       - name: Le Témoin sur le vrai noyau, réseau fermé
         run: cargo build --release --locked -p abib-temoind && sudo python3 outils/epreuve_temoin.py
+      - name: L'import d'un ancien disque
+        run: cargo build --release --locked -p abib-migration --example importer && sudo python3 outils/epreuve_migration.py
+      - name: La sauvegarde avec le vrai restic
+        run: |
+          curl -sSLfO https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_amd64.bz2
+          echo "680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d  restic_0.18.1_linux_amd64.bz2" | sha256sum -c
+          bunzip2 restic_0.18.1_linux_amd64.bz2 && sudo install -m 755 restic_0.18.1_linux_amd64 /usr/bin/restic
+          python3 outils/epreuve_sauvegarde.py

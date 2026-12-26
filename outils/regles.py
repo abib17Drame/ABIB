@@ -107,6 +107,9 @@ def script(chemin, texte):
 
 def unite(chemin, texte):
     """SES-001 : mémoire bornée, durcissement et relance déclarés dans chaque unité à nous."""
+    # Un nom de service pour D-Bus n'est pas une unité : il renvoie vers l'unité, qui porte les limites.
+    if "[D-BUS Service]" in texte and "SystemdService=" in texte:
+        return
     if chemin.parent.name.endswith(".d") or "essais" in chemin.parts:
         return
     for voulu, motif in (("limite de mémoire", r"^Memory(High|Max)="), ("durcissement", r"^(SystemCallArchitectures|NoNewPrivileges)="),

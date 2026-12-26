@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+//!     abib-fil               le Fil
+//!     abib-fil sauvegarde    la copie ailleurs
+//!
 //! `sn.abib.Fil1` : garde les états passés des documents, et les rend.
 mod apercu;
 mod base;
@@ -6,6 +9,7 @@ mod depot;
 mod domaine;
 mod essais;
 mod guet;
+mod sauvegarde;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -16,6 +20,8 @@ use depot::{Depot, Echec};
 use domaine::{Horodatage, SECONDE};
 use guet::{Guet, Nouvelle};
 use zbus::object_server::SignalEmitter;
+
+abib_textes::textes!("sauvegarde");
 
 #[derive(Debug, zbus::DBusError)]
 #[zbus(prefix = "sn.abib.Erreur.Fil")]
@@ -239,6 +245,10 @@ fn racine(commun: &Path) -> PathBuf {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Deux services, deux processus, un composant : garder les états passés, ici ou ailleurs (ADR-025).
+    if std::env::args().nth(1).is_some_and(|a| a == "sauvegarde") {
+        return sauvegarde::servir();
+    }
     let commun =
         std::env::var_os("ABIB_FIL").map_or_else(|| PathBuf::from("/var/lib/abib/fil"), PathBuf::from);
     let depot = Depot::ouvrir(racine(&commun), depot::cloner, horloge)

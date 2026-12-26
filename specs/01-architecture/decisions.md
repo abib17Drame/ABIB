@@ -192,6 +192,46 @@ Deux surfaces portent la lumière du bureau dans la fenêtre. La colonne des rub
 **Écarté.** Les composants de libcosmic : ils portent le dessin de COSMIC et n'envoient rien au lecteur d'écran (ADR-017).
 **Coût accepté.** La saisie de texte est à nous : pas encore de méthode d'entrée pour les écritures composées comme le chinois.
 **On change d'avis si** libcosmic envoie son arbre et accepte nos jetons.
+## ADR-025 : restic, conduit par une seconde entrée de `abib-fil`
+
+**Choix.** Le moteur de sauvegarde est restic (BSD-2-Clause), paquet de Fedora, 0.17 au moins. `abib-fil sauvegarde` le conduit dans son propre processus et sert `sn.abib.Sauvegarde1`. Aucun douzième composant (C11).
+**Raison.** SAU demandait de confirmer le moteur. Essayé le 26 décembre 2026 avec restic 0.18.1 (`outils/epreuve_sauvegarde.py`) : 1 000 fichiers identiques sur une seconde machine, reprise après un retrait à 40 %, altération trouvée et fichier nommé. Garder les états passés, ici ou ailleurs, est le même métier que le Fil. Deux processus : une copie lente ou tuée n'arrête pas le Fil.
+**Clé.** Trente signes tirés par le noyau, sans lettre ambiguë, montrés une fois. La personne les retape avant la première copie. Une copie de la clé reste dans le compte, en 0600, pour que la sauvegarde parte seule. Elle est exclue de la sauvegarde.
+**Écarté.** Borg : pas de S3. Écrire notre format : contraire à C5 et SAU-002. Le trousseau de session : absent à l'ouverture automatique, et une sauvegarde bloquée par une fenêtre ne se fait pas.
+**Coût accepté.** Qui lit le compte lit la clé, mais il lit déjà les documents. restic demande plusieurs centaines de Mo pour un très gros dépôt : non mesuré.
+**On change d'avis si** une version de restic perd des données, ou si la mesure sur 200 Go dépasse la mémoire de la machine Plancher.
+
+## ADR-026 : le diagnostic est un fichier de règles, servi par `abib-assistant`
+
+**Choix.** `abib-assistant` sert `sn.abib.Assistant1`. Les vingt pannes sont dans `pannes.json` : mesures, seuils, action, réversibilité. Les conclusions et l'aide sont incluses dans le programme. D-Bus le démarre à la première question.
+**Raison.** Un seuil se relit et se corrige sans lire du Rust. Une mesure impossible à prendre reste absente et ne prouve rien (DIA-002). `Interpreter` et le signal `Proposition` arrivent avec le lot 5, sans changer les méthodes d'ici.
+**Actions.** Cinq verbes, liste fermée : ouvrir une page, lire l'aide, régler, relancer, fermer. Aucun texte ne devient une commande (C6).
+**Vérification du réseau.** Le seul nom demandé est celui que NetworkManager interroge déjà. Aucune destination de plus (C3).
+**Écarté.** Lancer le diagnostic à chaque session : de la mémoire pour rien. Scripts par panne : non testables ensemble.
+**On change d'avis si** le banc cite la mauvaise cause dans plus de deux pannes sur vingt (DIA-S1).
+
+## ADR-027 : l'import est une bibliothèque, et le noyau garde la source
+
+**Choix.** `bibliotheques/abib-migration` lit l'ancien disque. L'Accueil et les Réglages l'appellent. Pas de service, pas de composant de plus (C11). Elle refuse de commencer si `/proc/self/mountinfo` ne dit pas la source en lecture seule.
+**Raison.** MIG-002 : une promesse dans notre code peut avoir un défaut, un montage `ro` non. udisks2 monte et ouvre BitLocker avec les droits de la personne, sans programme privilégié à nous.
+**Preuve.** Chaque copie est synchronisée, retirée de la mémoire, relue et comparée octet par octet avant de prendre son nom. Rien n'est écrasé : un nom pris donne « nom (2) ».
+**Nuage.** Un fichier OneDrive resté en ligne a une taille et aucun bloc. Il est nommé dans le bilan, jamais copié en zéros.
+**Écarté.** `rsync` : ne voit pas ces fichiers vides, et son bilan ne nomme pas les raisons. Lire les mots de passe des navigateurs : interdit par MIG-003.
+**On change d'avis si** ntfs3 abîme ou lit mal un disque du banc.
+
+## ADR-028 : la porte avant le premier compte
+
+**Choix.** Tant qu'aucune personne n'a de compte, l'écran de connexion laisse sa place à l'accueil. L'accueil tourne sous le compte de service de l'écran de connexion. Un seul programme en root, `abib-accueil`, crée le compte ou installe le système. systemd l'ouvre par une prise réservée à cet écran, et il refuse toute demande dès qu'un compte existe. L'accueil ouvre ensuite la session par `greetd`, avec le mot de passe : le trousseau s'ouvre comme à chaque connexion.
+**Raison.** Le compte est entier ou absent (ACC-007) : une marque sur le disque précède sa création et part après la dernière synchronisation. Aucune connexion sans mot de passe n'existe, même une seule fois.
+**Écarté.** L'assistant de COSMIC : il propose une visite et ne reprend pas après une coupure. `accountsservice` : le compte et son mot de passe s'y créent en deux ordres, une coupure entre les deux laisse un compte ouvert à tous.
+**Coût accepté.** Un programme en root de plus, court, dont chaque entrée est vérifiée et testée.
+
+## ADR-029 : nos écrans, le moteur d'Anaconda
+
+**Choix.** Complète l'ADR-010. L'installateur est une fenêtre d'ABIB. Il montre les disques, demande, vérifie, puis écrit un fichier de réponses. Anaconda partitionne, chiffre et copie. Le programme en root relit les disques et refuse si le disque visé n'est plus exactement celui du résumé.
+**Raison.** Le code neuf ne touche jamais une table de partitions. La personne ne voit pas une interface d'administration au premier contact, et le fondateur demande l'aspect du prototype partout. L'analyseur de Fedora vérifie nos réponses à chaque contrôle.
+**Écarté.** L'interface d'Anaconda habillée : elle ne nomme pas le contenu du disque (INS-003) et ne demande pas de recopier son nom (INS-004). Notre propre partitionnement : c'est l'endroit où un défaut détruit des données.
+**Coût accepté.** La clé tourne avec SELinux en mode permissif, comme l'installateur de Fedora. Le système installé l'applique.
 
 ## Gabarit
 

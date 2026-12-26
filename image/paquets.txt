@@ -91,7 +91,15 @@ orca
 speech-dispatcher
 speech-dispatcher-espeak-ng
 
-# --- Écritures
+# --- Sauvegarde et disques externes
+gvfs-udisks2
+restic
+udisks2
+
+# --- Écritures. Les trois premières ont l'encombrement de Calibri, Cambria, Arial et Times (MIG-006)
+google-carlito-fonts
+google-crosextra-caladea-fonts
+liberation-fonts-all
 google-noto-color-emoji-fonts
 google-noto-naskh-arabic-vf-fonts
 google-noto-sans-arabic-vf-fonts

@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
-SERVICES = {"Echeance1": "abib-echeance", "Fil1": "abib-fil", "Maj1": "abib-majd", "Avis1": "abib-avis"}
+SERVICES = {"Echeance1": "abib-echeance", "Fil1": "abib-fil", "Maj1": "abib-majd", "Avis1": "abib-avis", "Sauvegarde1": "abib-fil sauvegarde", "Assistant1": "abib-assistant"}
 
 
 def lire(nom, composant):

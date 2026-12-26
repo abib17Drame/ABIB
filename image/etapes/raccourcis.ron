@@ -11,6 +11,7 @@
     (modifiers: [Super], key: "space"): System(InputSourceSwitch),
     (modifiers: [Super, Alt], key: "s"): System(ScreenReader),
     (modifiers: [Super, Shift], key: "Escape"): System(LogOut),
+    (modifiers: [Ctrl, Alt], key: "Delete"): System(LogOut),
     (modifiers: [Super], key: "q"): Close,
     (modifiers: [Alt], key: "F4"): Close,
     (modifiers: [Super], key: "m"): Maximize,

@@ -40,6 +40,7 @@ abib-jetons = { path = "bibliotheques/abib-jetons" }
 abib-disques = { path = "bibliotheques/abib-disques" }
 abib-droits = { path = "bibliotheques/abib-droits" }
 abib-etat = { path = "bibliotheques/abib-etat" }
+abib-textes = { path = "bibliotheques/abib-textes" }
 abib-machine = { path = "bibliotheques/abib-machine" }
 # ADR-020
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }

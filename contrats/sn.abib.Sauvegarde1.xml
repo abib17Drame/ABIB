@@ -1,0 +1,81 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<node>
+  <interface name="sn.abib.Sauvegarde1">
+    <method name="Etat">
+      <arg type="a(sssssxxxu)" direction="out"/>
+    </method>
+    <method name="Disques">
+      <arg type="a(sst)" direction="out"/>
+    </method>
+    <method name="Ajouter">
+      <arg name="genre" type="s" direction="in"/>
+      <arg name="nom" type="s" direction="in"/>
+      <arg name="lieu" type="s" direction="in"/>
+      <arg name="acces" type="a{ss}" direction="in"/>
+      <arg type="s" direction="out"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <method name="Rouvrir">
+      <arg name="genre" type="s" direction="in"/>
+      <arg name="nom" type="s" direction="in"/>
+      <arg name="lieu" type="s" direction="in"/>
+      <arg name="acces" type="a{ss}" direction="in"/>
+      <arg name="cle" type="s" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <method name="ConfirmerCle">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="cle" type="s" direction="in"/>
+    </method>
+    <method name="Retirer">
+      <arg name="id" type="s" direction="in"/>
+    </method>
+    <method name="Sauvegarder">
+      <arg name="id" type="s" direction="in"/>
+      <arg type="u" direction="out"/>
+    </method>
+    <method name="Verifier">
+      <arg name="id" type="s" direction="in"/>
+      <arg type="u" direction="out"/>
+    </method>
+    <method name="Abimes">
+      <arg name="id" type="s" direction="in"/>
+      <arg type="as" direction="out"/>
+    </method>
+    <method name="Annuler">
+      <arg name="op" type="u" direction="in"/>
+    </method>
+    <method name="Versions">
+      <arg name="id" type="s" direction="in"/>
+      <arg type="a(sxtt)" direction="out"/>
+    </method>
+    <method name="Contenu">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="version" type="s" direction="in"/>
+      <arg name="dossier" type="s" direction="in"/>
+      <arg type="a(sstx)" direction="out"/>
+    </method>
+    <method name="Restaurer">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="version" type="s" direction="in"/>
+      <arg name="chemins" type="as" direction="in"/>
+      <arg name="facon" type="s" direction="in"/>
+      <arg type="u" direction="out"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <method name="NonSauvegarde">
+      <arg type="a(ss)" direction="out"/>
+    </method>
+    <method name="Procedure">
+      <arg name="id" type="s" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <signal name="Progression">
+      <arg name="op" type="u"/>
+      <arg name="etape" type="s"/>
+      <arg name="valeur" type="y"/>
+    </signal>
+    <signal name="EtatChange">
+    </signal>
+  </interface>
+</node>

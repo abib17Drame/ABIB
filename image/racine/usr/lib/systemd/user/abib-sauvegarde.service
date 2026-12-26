@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Sauvegarde : une copie chiffrée des documents, ailleurs
+PartOf=graphical-session.target
+After=graphical-session-pre.target abib-avis.service
+
+[Service]
+Type=dbus
+BusName=sn.abib.Sauvegarde1
+ExecStart=/usr/libexec/abib-fil sauvegarde
+Restart=on-failure
+RestartSec=5
+# Derrière tout ce que la personne fait. restic garde le catalogue du dépôt en mémoire pendant la copie.
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=20
+MemoryHigh=600M
+NoNewPrivileges=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# Le réseau sert au stockage S3, seulement si la personne en a choisi un (C3).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native

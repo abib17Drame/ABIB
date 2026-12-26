@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "abib-assistant"
+description = "Diagnostic par règles, sans modèle ni réseau"
+license = "GPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+abib-machine.workspace = true
+abib-textes.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rustix.workspace = true
+zbus.workspace = true
