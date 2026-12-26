@@ -142,6 +142,15 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Coût accepté.** Une place invisible à expliquer dans les réglages du stockage. Sa taille sur un vrai disque reste à fixer au lot 1.
 **On change d'avis si** le banc physique montre une réserve rendue sans que la session s'ouvre.
 
+## ADR-019 : le prototype fait référence pour l'interface
+
+**Choix.** Pour la forme, la matière et le mouvement, le [prototype](../../design/prototype/README.md) l'emporte sur les descriptions plus anciennes de l'interface. Les réglages rapides sont donc des curseurs et des bascules en grille, dans la Barre transformée. Ce que le prototype ne montre pas suit les specs, avec la même matière.
+**Raison.** Décision explicite du fondateur, le 26 décembre 2026 : « respecter le prototype pour l'interface et mettre bien ce qui n'était pas dans le prototype ».
+**Ce qu'il remplace.** « Des lignes de réglage, pas une grille de tuiles » (BUR) et « carré encre » pour les tuiles d'applications (ICO). Les exigences numérotées ne changent pas.
+**Noms.** Les applications venues de COSMIC portent leur nom d'usage et une icône d'ABIB : Fichiers, Terminal, Réglages, Applications. Leur origine est dite dans les crédits. Leurs fenêtres gardent des mentions internes de COSMIC tant que l'amont ne permet pas de les changer.
+**Coût accepté.** Une bascule s'explique moins bien qu'une ligne : chacune porte donc son état en toutes lettres.
+**On change d'avis si** l'épreuve « Grammaire » échoue ou si REG-009 n'est pas tenue.
+
 ## Gabarit
 
 ```text
