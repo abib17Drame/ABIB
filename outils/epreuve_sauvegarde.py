@@ -164,10 +164,12 @@ def interruption(a, ident, disque):
     a.lire("Sauvegarder", "s", ident)
     while poids() - depart < 240_000_000:
         time.sleep(0.02)
+    date = a.etat()["terminee"]
     parti = disque.with_name("parti")
     disque.rename(parti)
     e = a.attendre()
-    seuil("SAU-S4 : la cause est nommée", e["cause"], e["cause"] == "erreur-sauvegarde-debranchee" and e["presence"] == "absente")
+    seuil("SAU-S4 : la cause est nommée", e["cause"], e["cause"] == "erreur-sauvegarde-debranchee")
+    seuil("SAU-S3 : l'échec garde la date du dernier succès", e["echecs"], e["terminee"] == date and e["echecs"] == 1)
     if disque.exists():
         shutil.rmtree(disque)
     parti.rename(disque)

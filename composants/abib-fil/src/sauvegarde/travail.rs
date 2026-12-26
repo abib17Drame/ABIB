@@ -83,7 +83,12 @@ fn mots<'a>(textes: &[&'a str]) -> Vec<&'a OsStr> {
 
 /// Débranché pendant le travail : c'est la cause, quoi que restic en dise.
 fn cause(d: &Destination, dite: &'static str) -> &'static str {
-    if lieux::depot(d).is_none() { "erreur-sauvegarde-debranchee" } else { dite }
+    if en_place(d, "config") { dite } else { "erreur-sauvegarde-debranchee" }
+}
+
+/// Une pièce du dépôt est-elle là où elle doit être ? Un service en ligne répond lui-même de ses pièces.
+fn en_place(d: &Destination, piece: &str) -> bool {
+    d.genre == super::Genre::S3 || lieux::dossier(d).is_some_and(|p| p.join("depot").join(piece).is_file())
 }
 
 /// Rend les fichiers que l'on n'a pas pu lire, et l'identifiant de la version.
@@ -128,6 +133,11 @@ pub(crate) fn sauvegarder(
     // 3 : la version existe, mais des fichiers n'ont pas pu être lus.
     if !matches!(issue.code, 0 | 3) || version.is_empty() {
         return Err(cause(d, issue.cause()));
+    }
+    // Quand le disque part, restic peut recréer ses dossiers à la place vide et finir sans erreur. Une version ne
+    // compte que si elle est dans le dépôt d'origine, à côté de sa configuration.
+    if !en_place(d, "config") || !en_place(d, &format!("snapshots/{version}")) {
+        return Err("erreur-sauvegarde-debranchee");
     }
     Ok((illisibles, version.to_owned()))
 }
