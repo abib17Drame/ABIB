@@ -154,10 +154,18 @@ def sans_abib(disque, cle, lieu):
     return sortie
 
 
+def remplir(fichier, graine):
+    """600 Mo par morceaux : Python 3.12 refuse un tirage de plus de 256 Mo."""
+    tirage = random.Random(graine)
+    with fichier.open("wb") as f:
+        for _ in range(6):
+            f.write(tirage.randbytes(100_000_000))
+
+
 def interruption(a, ident, disque):
     """SAU-S4 : le disque part en plein travail."""
     gros = a.maison / "Documents/film.bin"
-    gros.write_bytes(random.Random(1).randbytes(600_000_000))
+    remplir(gros, 1)
     paquets = disque / "Sauvegarde ABIB/depot/data"
     poids = lambda: sum(p.stat().st_size for p in paquets.rglob("*") if p.is_file())
     depart = poids()
@@ -181,7 +189,7 @@ def interruption(a, ident, disque):
     seuil("SAU-S4 : la suivante reprend, s", round(time.monotonic() - t, 1), e["terminee"] > avant and e["echecs"] == 0)
     seuil("SAU-S4 : octets en trop après reprise, Mo", round((poids() - depart - 600e6) / 1e6), poids() - depart < 700e6)
     seuil("SAU-006 : versions d'avant présentes", n, n >= 1 and len(a.lire("Versions", "s", ident)[0]) >= n)
-    gros.write_bytes(random.Random(2).randbytes(600_000_000))
+    remplir(gros, 2)
     (op,) = a.lire("Sauvegarder", "s", ident)
     time.sleep(0.6)
     t = time.monotonic()
