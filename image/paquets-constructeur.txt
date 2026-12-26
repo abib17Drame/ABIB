@@ -1,0 +1,3 @@
+# Outils de l'étape « identité ». Absents de l'image finale.
+rpm-build
+systemd-rpm-macros

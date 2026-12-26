@@ -1,0 +1,2 @@
+# quay.io/fedora/fedora-bootc:45, version 45.20261225.0
+quay.io/fedora/fedora-bootc@sha256:338050e7ee6a4bbe6d04814b09e8f9f66f08e213213eb4a35eea9bf759f4c9a7

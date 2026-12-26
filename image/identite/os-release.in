@@ -1,0 +1,14 @@
+NAME="ABIB"
+ID=abib
+ID_LIKE="fedora"
+VERSION="@VERSION@"
+VERSION_ID=@BASE@
+PRETTY_NAME="ABIB @VERSION@"
+IMAGE_ID=abib
+IMAGE_VERSION=@VERSION@
+PLATFORM_ID="platform:f@BASE@"
+ANSI_COLOR="0;38;2;245;196;0"
+LOGO=abib
+DEFAULT_HOSTNAME="abib"
+HOME_URL="https://github.com/abib17Drame/ABIB"
+BUG_REPORT_URL="https://github.com/abib17Drame/ABIB/issues"

@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Propose de nouveaux verrous. Une personne ou un agent les relit, puis les commite : rien n'est poussé d'ici.
+name: verrouiller
+on:
+  workflow_dispatch:
+  push:
+    paths: [image/paquets.txt, image/paquets-constructeur.txt, image/verrous/base.txt]
+permissions:
+  contents: read
+jobs:
+  verrouiller:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo python3 outils/image.py verrouiller
+      - run: |
+          for f in constructeur systeme; do echo "=== $f"; cat image/verrous/$f.txt; done
+          sudo du -sh sortie/rpms/*
+      - uses: actions/upload-artifact@v4
+        with: {name: verrous, path: image/verrous/, retention-days: 7}

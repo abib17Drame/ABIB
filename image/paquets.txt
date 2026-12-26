@@ -1,0 +1,104 @@
+# Un paquet par ligne. Les dépendances faibles sont désactivées : ce qui est voulu est écrit ici.
+# Après modification : python3 outils/image.py verrouiller
+
+# --- Démarrage, disque, retour arrière
+btrfs-progs
+cryptsetup
+greenboot
+greenboot-default-health-checks
+plymouth
+plymouth-plugin-two-step
+plymouth-system-theme
+tpm2-tss
+zram-generator
+
+# --- Matériel
+alsa-sof-firmware
+alsa-ucm
+amd-gpu-firmware
+atheros-firmware
+bluez
+brcmfmac-firmware
+fwupd
+intel-audio-firmware
+intel-gpu-firmware
+iwlwifi-dvm-firmware
+iwlwifi-mvm-firmware
+libinput
+mesa-dri-drivers
+mesa-va-drivers
+mesa-vulkan-drivers
+mt7xxx-firmware
+nvidia-gpu-firmware
+realtek-firmware
+tuned-ppd
+upower
+wireless-regdb
+
+# --- Réseau
+ModemManager
+NetworkManager-bluetooth
+NetworkManager-wifi
+NetworkManager-wwan
+wpa_supplicant
+
+# --- Son et image
+pipewire
+pipewire-alsa
+pipewire-pulseaudio
+wireplumber
+
+# --- Impression et numérisation
+cups
+cups-filters
+ipp-usb
+nss-mdns
+sane-airscan
+sane-backends
+
+# --- Bureau
+cosmic-applets
+cosmic-app-library
+cosmic-bg
+cosmic-comp
+cosmic-files
+cosmic-greeter
+cosmic-icon-theme
+cosmic-idle
+cosmic-launcher
+cosmic-notifications
+cosmic-osd
+cosmic-panel
+cosmic-randr
+cosmic-screenshot
+cosmic-session
+cosmic-settings
+cosmic-settings-daemon
+cosmic-store
+cosmic-term
+cosmic-workspaces
+gnome-keyring
+xdg-desktop-portal-cosmic
+xdg-desktop-portal-gtk
+xdg-user-dirs
+xorg-x11-server-Xwayland
+
+# --- Accessibilité
+at-spi2-core
+brltty
+espeak-ng
+orca
+speech-dispatcher
+speech-dispatcher-espeak-ng
+
+# --- Écritures
+google-noto-color-emoji-fonts
+google-noto-naskh-arabic-vf-fonts
+google-noto-sans-arabic-vf-fonts
+google-noto-sans-cjk-vf-fonts
+google-noto-sans-mono-vf-fonts
+google-noto-sans-vf-fonts
+
+# --- Applications et développement
+flatpak
+toolbox

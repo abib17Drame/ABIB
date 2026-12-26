@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Verrouille, télécharge et construit l'image ABIB (IMG-001, IMG-002).
+
+    image.py verrouiller          résout les paquets et réécrit image/verrous/
+    image.py telecharger          remplit sortie/rpms/ et contrôle chaque empreinte
+    image.py construire VERSION   construit sans réseau
+"""
+import hashlib
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+IMAGE = RACINE / "image"
+VERROUS = IMAGE / "verrous"
+RPMS = RACINE / "sortie" / "rpms"
+IDENTITE = RACINE / "sortie" / "identite"
+ENSEMBLES = {"constructeur": "paquets-constructeur.txt", "systeme": "paquets.txt"}
+DNF = "dnf -y --setopt=install_weak_deps=False --setopt=keepcache=False"
+VERSION = re.compile(r"20\d\d\.(0[1-9]|1[0-2])\.\d+")
+FORMAT_NEVRA = r"%{NAME}-%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}.%{ARCH}"
+
+
+class Echec(Exception):
+    pass
+
+
+def lignes_utiles(texte):
+    return [l.strip() for l in texte.splitlines() if l.strip() and not l.startswith("#")]
+
+
+def base():
+    (reference,) = lignes_utiles((VERROUS / "base.txt").read_text(encoding="utf-8"))
+    if not re.fullmatch(r"[\w./-]+@sha256:[0-9a-f]{64}", reference):
+        raise Echec(f"base non figée par empreinte : {reference}")
+    return reference
+
+
+def lire_verrou(texte):
+    """Rend {nevra: empreinte}. Refuse une ligne mal formée ou un doublon."""
+    verrou = {}
+    for ligne in lignes_utiles(texte):
+        m = re.fullmatch(r"([0-9a-f]{64})  (\S+\.(?:x86_64|i686|noarch))", ligne)
+        if not m or m[2] in verrou:
+            raise Echec(f"verrou illisible ou en double : {ligne}")
+        verrou[m[2]] = m[1]
+    if not verrou:
+        raise Echec("verrou vide")
+    return verrou
+
+
+def ecarts(verrou, trouves):
+    """Compare le verrou aux paquets présents, tous deux {nevra: empreinte}."""
+    problemes = [f"absent : {n}" for n in sorted(verrou.keys() - trouves.keys())]
+    problemes += [f"non verrouillé : {n}" for n in sorted(trouves.keys() - verrou.keys())]
+    problemes += [f"empreinte différente : {n}" for n in sorted(verrou.keys() & trouves.keys()) if verrou[n] != trouves[n]]
+    return problemes
+
+
+def lancer(*args):
+    subprocess.run(args, check=True)
+
+
+def dans_la_base(script, *montages, reseau=True):
+    options = [o for source, cible in montages for o in ("-v", f"{source}:{cible}")]
+    lancer("podman", "run", "--rm", *options, *([] if reseau else ["--network=none"]), base(), "bash", "-euc", script)
+
+
+def inventorier(dossier):
+    sortie = subprocess.run(
+        ["podman", "run", "--rm", "--network=none", "-v", f"{dossier}:/rpms:ro", base(), "bash", "-euc",
+         f"rpm -qp --nosignature --qf '%{{NAME}}\\t{FORMAT_NEVRA}\\n' /rpms/*.rpm > /dev/null; "
+         f"for f in /rpms/*.rpm; do echo \"$(basename $f) $(rpm -qp --nosignature --qf '{FORMAT_NEVRA}' $f)\"; done"],
+        check=True, capture_output=True, text=True).stdout
+    trouves = {}
+    for ligne in lignes_utiles(sortie):
+        fichier, nevra = ligne.rsplit(" ", 1)
+        trouves[nevra] = hashlib.sha256((dossier / fichier).read_bytes()).hexdigest()
+    return trouves
+
+
+def preparer(dossier):
+    dossier.mkdir(parents=True, exist_ok=True)
+    for f in dossier.glob("*.rpm"):
+        f.unlink()
+
+
+def construire_identite(version):
+    preparer(IDENTITE)
+    dans_la_base(
+        f"dnf -y --disablerepo='*' install /rpms/*.rpm >/dev/null; "
+        f"ABIB_VERSION={version} SOURCE_DATE_EPOCH={date_source()} bash /source/image/etapes/identite.sh",
+        (RPMS / "constructeur", "/rpms:ro"), (RACINE, "/source:ro"), (IDENTITE, "/identite"), reseau=False)
+
+
+def verrouiller():
+    for nom, liste in ENSEMBLES.items():
+        paquets = " ".join(lignes_utiles((IMAGE / liste).read_text(encoding="utf-8")))
+        dossier = RPMS / nom
+        preparer(dossier)
+        montages, options, extra = [(dossier, "/rpms")], "", ""
+        if nom == "systeme":
+            construire_identite("2000.01.0")
+            montages.append((IDENTITE, "/identite:ro"))
+            options, extra = "--allowerasing", "/identite/*.rpm"
+        dans_la_base(
+            f"{DNF} {options} --store=/tmp/t install {paquets} {extra}; "
+            f"find /tmp/t -name '*.rpm' ! -name 'abib-*' -exec mv -t /rpms {{}} +", *montages)
+        trouves = inventorier(dossier)
+        corps = "".join(f"{e}  {n}\n" for n, e in sorted(trouves.items()))
+        (VERROUS / f"{nom}.txt").write_text(f"# Écrit par outils/image.py verrouiller. Ne pas éditer.\n{corps}", encoding="utf-8")
+        print(f"{nom} : {len(trouves)} paquets verrouillés")
+
+
+def telecharger():
+    for nom in ENSEMBLES:
+        verrou, dossier = lire_verrou((VERROUS / f"{nom}.txt").read_text(encoding="utf-8")), RPMS / nom
+        dossier.mkdir(parents=True, exist_ok=True)
+        if not any(dossier.glob("*.rpm")) or ecarts(verrou, inventorier(dossier)):
+            preparer(dossier)
+            (dossier / "liste").write_text("\n".join(verrou), encoding="utf-8")
+            dans_la_base("xargs -n 200 dnf -y download --enablerepo=updates-archive --destdir=/rpms < /rpms/liste", (dossier, "/rpms"))
+            (dossier / "liste").unlink()
+        problemes = ecarts(verrou, inventorier(dossier))
+        if problemes:
+            raise Echec(f"{nom} :\n" + "\n".join(problemes))
+        print(f"{nom} : {len(verrou)} paquets conformes au verrou")
+
+
+def date_source():
+    return subprocess.run(["git", "-C", str(RACINE), "log", "-1", "--format=%ct"], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def construire(version):
+    if not VERSION.fullmatch(version):
+        raise Echec(f"version attendue sous la forme 2027.06.1, reçu {version}")
+    revision = subprocess.run(["git", "-C", str(RACINE), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    construire_identite(version)
+    lancer(
+        "podman", "build", "--network=none", "--pull=missing", "--timestamp", date_source(),
+        "--build-arg", f"BASE={base()}", "--build-arg", f"ABIB_VERSION={version}", "--build-arg", f"SOURCE_DATE_EPOCH={date_source()}",
+        "--label", f"org.opencontainers.image.version={version}", "--label", f"org.opencontainers.image.revision={revision}",
+        "-v", f"{RPMS / 'systeme'}:/rpms:ro", "-v", f"{IDENTITE}:/identite:ro",
+        "-t", f"localhost/abib:{version}", "-f", str(IMAGE / "Containerfile"), str(RACINE))
+
+
+def main(args):
+    commandes = {"verrouiller": (verrouiller, 0), "telecharger": (telecharger, 0), "construire": (construire, 1)}
+    if not args or args[0] not in commandes or len(args) - 1 != commandes[args[0]][1]:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        commandes[args[0]][0](*args[1:])
+    except (Echec, subprocess.CalledProcessError) as e:
+        print(f"ÉCHEC {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    sys.exit(main(sys.argv[1:]))
