@@ -129,6 +129,12 @@ def premier_demarrage(m, phrase):
         raise
     etape("disques", m.executer("lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS; btrfs subvolume list /sysroot; findmnt -t btrfs")[1])
     etape("version", m.executer("bootc status --format yaml | grep -E 'image:|transport|signature|version' | head")[1])
+    etape("cartes réseau", m.executer("ls /sys/class/net")[1])
+    if MESURES["cartes réseau"] != "lo":
+        raise Echec("INS-S1 : cette machine a un réseau, l'épreuve ne prouve rien")
+    # ADR-032 : Firefox et LibreOffice viennent de Flathub avec internet. On note ce qui manque, sans le cacher.
+    etape("applications sans réseau", m.executer(
+        "flatpak list --app --columns=application; ls /usr/share/applications", 60)[1])
     luks = m.executer("p=$(blkid -t TYPE=crypto_LUKS -o device); cryptsetup luksDump $p | grep -E 'Version|PBKDF|Memory|Keyslots|^  [0-9]: luks2'")[1]
     etape("chiffrement", luks)
     if luks.count("argon2id") != 2:
@@ -150,7 +156,7 @@ def main(version):
     etape("taille de la clé, en Go", round(iso.stat().st_size / 1e9, 2))
     disque = ICI / "disque.raw"
     lancer("truncate", "-s", "60G", disque)
-    m = Machine(disque, ICI / "vm", memoire=6144, cle=iso)
+    m = Machine(disque, ICI / "vm", memoire=6144, cle=iso, reseau=False)
     try:
         phrase, _ = installer(m)
         m.couper()

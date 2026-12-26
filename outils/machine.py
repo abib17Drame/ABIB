@@ -28,11 +28,12 @@ def exiger_jetable():
 
 
 class Machine:
-    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None, usb=None):
+    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None, usb=None, reseau=True):
         exiger_jetable()
         self.disque, self.dossier, self.memoire, self.ecrans = Path(disque), Path(dossier), memoire, ecrans
         # Une clé USB à brancher au démarrage. La remettre à None la retire.
         self.cle = cle
+        self.reseau = reseau
         # Un disque externe où l'on peut écrire.
         self.usb = usb
         self.dossier.mkdir(parents=True, exist_ok=True)
@@ -56,7 +57,7 @@ class Machine:
             "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={OVMF / 'OVMF_CODE_4M.ms.fd'}",
             "-drive", f"if=pflash,format=raw,unit=1,file={self.variables}",
             "-drive", f"file={self.disque},format=raw,if=virtio,cache=none",
-            "-netdev", "user,id=r", "-device", "virtio-net-pci,netdev=r", "-device", "virtio-rng-pci",
+            *(["-netdev", "user,id=r", "-device", "virtio-net-pci,netdev=r"] if self.reseau else ["-nic", "none"]), "-device", "virtio-rng-pci",
             "-device", f"virtio-vga,xres=1366,yres=768,max_outputs={self.ecrans}", "-display", "none", "-device", "virtio-serial",
             "-chardev", f"socket,id=c,path={self.dossier / 'commande'},server=on,wait=off",
             "-device", "virtserialport,chardev=c,name=abib.essai",

@@ -519,4 +519,4 @@ AFF-007 demande une lumière chaude. `cosmic-comp` 1.12, lu dans son code, ne sa
 
 **Écarté.** Accepter tout ce qui est sur la clé : la politique du système installé serait la même, donc affaiblie pour toujours.
 
-**Coût accepté.** La règle vise le chemin réel `/run/initramfs/live/abib`, car la politique ne suit pas les liens. Une vraie clé ne peut être fabriquée qu'après la signature humaine de la version.
+**Coût accepté.** La règle vise le chemin réel `/run/initramfs/live/abib`, car la politique ne suit pas les liens. Une vraie clé ne peut être fabriquée qu'après la signature humaine de la version. Aujourd'hui, seule la politique d'essai (`outils/registre.py`) porte cette règle : l'image refuse tout tant que la clé publique d'ABIB n'y est pas.

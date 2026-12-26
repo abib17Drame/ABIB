@@ -6,3 +6,4 @@
 8 : Anaconda lit nos ordres (sans --liveinst) et ne redémarre plus la machine
 9 : Anaconda reçoit LANG et le profil d'ABIB, une erreur à l'écran arrête l'épreuve tout de suite
 10 : la clé porte l'image avec sa signature, et la politique d'ABIB la vérifie
+11 : /mnt est un vrai dossier sur la clé, l'installation se fait sans aucune carte réseau
