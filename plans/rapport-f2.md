@@ -16,7 +16,7 @@
 | Pertes de focus | 0 | **0** |
 | De l'ordre reçu à la première image | moins de 150 ms | médiane 14 puis 11 ms, 95 % sous 47 puis 27 ms, pire 84 puis 48 ms |
 | Branchements du second écran | 50, session gardée | **50, session gardée**, deux fois |
-| Processeur au repos pendant 20 s | aucun réveil inutile | 0 centième de seconde |
+| Temps de processeur au repos, sur 20 s | aucun travail visible | 0 centième de seconde. Les réveils ne sont pas comptés |
 | Mémoire de l'unité après 200 ouvertures (BUR-009) | 60 Mio, budget du produit | **121 Mio, deux fois trop** : 47 en propre, 39 d'images partagées, le reste en fichiers lus |
 
 ## Verdict
@@ -29,8 +29,13 @@
 - L'assistant de premier démarrage de COSMIC s'ouvre par-dessus le bureau. `abib-accueil` devra le remplacer, pas s'y ajouter.
 - La Barre du produit ne pourra pas reprendre ce dessin tel quel : 121 Mio contre 60 permis. Les images partagées de la surface sont la première piste.
 
+## Résultat défavorable
+
+Dans ces deux exécutions, le lecteur d'écran n'a rien lu de la Barre ni des applications de COSMIC. L'épreuve restait verte quand même. Elle échoue maintenant dans ce cas, et F3 le traite.
+
 ## Pas mesuré
 
+- Le placement des fenêtres par `Super+flèches` (BUR-S1).
 - Le temps entre la touche et l'ordre : le chiffre commence quand la Barre reçoit l'ordre. Une lettre tapée dans les toutes premières millisecondes va encore à la fenêtre d'avant.
 - Le retrait de l'écran qui porte la Barre : seul le second est débranché.
 - Carte graphique réelle, écran à haute densité, veille.
