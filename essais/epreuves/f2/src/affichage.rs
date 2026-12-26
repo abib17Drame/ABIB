@@ -17,7 +17,7 @@ use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedOutput, SctkLayerSurfaceSettings,
 };
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
-    Anchor, KeyboardInteractivity, Layer, get_layer_surface, set_input_zone, set_keyboard_interactivity,
+    Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface, set_input_zone,
 };
 use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
@@ -52,16 +52,18 @@ pub enum Message {
     Ordre(String),
     Fenetres(Vec<Fenetre>, Gestes),
     Seconde,
-    Largeur(f32),
+    Largeur(window::Id, f32),
     Acces(Demande),
     AccesPret(mpsc::Sender<Message>),
-    Focus(bool),
+    Focus(window::Id, bool),
     FocusPerdu(u32),
 }
 
 struct Bureau {
     core: Core,
     id: window::Id,
+    /// Surface d'un pixel qui tient le clavier tant que la Recherche est ouverte.
+    clavier: Option<window::Id>,
     barre: Barre,
     entrees: Vec<DesktopEntryData>,
     icones: Vec<Option<Icone>>,
@@ -115,6 +117,24 @@ async fn ouvrir(entree: &DesktopEntryData, chemins: &[&str]) -> Result<(), Strin
     issue.map_err(|erreur| format!("{erreur:?}"))
 }
 
+/// cosmic-comp 1.12 n'accorde pas le clavier à une surface qui le demande après coup si aucune fenêtre n'est ouverte
+/// (`refresh_focus` s'arrête quand la pile de focus est vide). Il l'accorde à une surface qui naît en le demandant.
+fn prendre_le_clavier(id: window::Id) -> Task<Message> {
+    get_layer_surface(SctkLayerSurfaceSettings {
+        id,
+        layer: Layer::Top,
+        keyboard_interactivity: KeyboardInteractivity::Exclusive,
+        input_zone: Some(Vec::new()),
+        anchor: Anchor::BOTTOM,
+        output: IcedOutput::Active,
+        namespace: "abib-clavier".into(),
+        size: Some((Some(1), Some(1))),
+        exclusive_zone: -1,
+        size_limits: Limits::NONE,
+        ..Default::default()
+    })
+}
+
 impl Bureau {
     fn trouver(&self, application: &str) -> Option<usize> {
         let voulue = application.to_lowercase();
@@ -159,11 +179,19 @@ impl Bureau {
         let (x, y, l, h) = self.barre.cadre_vise();
         #[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran")]
         let zone = Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 };
-        let clavier = match self.barre.mode {
-            Mode::Recherche => KeyboardInteractivity::Exclusive,
-            Mode::Applications => KeyboardInteractivity::None,
+        let clavier = match (self.barre.mode, self.clavier) {
+            (Mode::Recherche, None) => {
+                let id = window::Id::unique();
+                self.clavier = Some(id);
+                prendre_le_clavier(id)
+            }
+            (Mode::Applications, Some(id)) => {
+                self.clavier = None;
+                destroy_layer_surface(id)
+            }
+            _ => Task::none(),
         };
-        Task::batch([set_input_zone(self.id, Some(vec![zone])), set_keyboard_interactivity(self.id, clavier)])
+        Task::batch([set_input_zone(self.id, Some(vec![zone])), clavier])
     }
 
     fn agir(&mut self) -> Task<Message> {
@@ -245,7 +273,7 @@ impl Bureau {
                 println!("etat {:?} {:?} {}", self.barre.mode, self.barre.requete, self.fenetres.len());
             }
             Message::Ordre(ordre) => eprintln!("ordre inconnu : {ordre}"),
-            Message::Focus(pris) => {
+            Message::Focus(id, pris) if self.clavier == Some(id) => {
                 self.focus = self.focus.wrapping_add(1);
                 let instant = self.focus;
                 if !pris && self.barre.mode == Mode::Recherche {
@@ -281,8 +309,9 @@ impl Bureau {
                 self.etats = Etats::lire();
             }
             // Le compositeur répète la taille à chaque réglage de la surface : y répondre ferait une boucle.
-            Message::Largeur(largeur) if (f64::from(largeur) - self.barre.ecran).abs() < 0.5 => {}
-            Message::Largeur(largeur) => {
+            Message::Largeur(id, _) if id != self.id => {}
+            Message::Largeur(_, largeur) if (f64::from(largeur) - self.barre.ecran).abs() < 0.5 => {}
+            Message::Largeur(_, largeur) => {
                 self.barre.mesurer_ecran(largeur.into());
                 return self.accorder();
             }
@@ -296,7 +325,7 @@ impl Bureau {
                 let zone = acces::zone(&self.barre, cible);
                 return self.traiter(Message::Clic(zone));
             }
-            Message::Touche(..) | Message::FocusPerdu(_) => {}
+            Message::Touche(..) | Message::Focus(..) | Message::FocusPerdu(_) => {}
         }
         Task::none()
     }
@@ -395,6 +424,7 @@ impl cosmic::Application for Bureau {
         let bureau = Self {
             core,
             id,
+            clavier: None,
             barre: Barre::nouvelle(applications, &epinglees, largeur_nom),
             entrees,
             icones,
@@ -440,17 +470,17 @@ impl cosmic::Application for Bureau {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let clavier = event::listen_with(|evenement, _, _| match evenement {
+        let clavier = event::listen_with(|evenement, _, id| match evenement {
             Event::Keyboard(keyboard::Event::KeyPressed { key, text, .. }) => {
                 Some(Message::Touche(key, text.map(|t| t.to_string())))
             }
             Event::Window(window::Event::Opened { size, .. } | window::Event::Resized(size)) => {
-                Some(Message::Largeur(size.width))
+                Some(Message::Largeur(id, size.width))
             }
             Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Layer(quoi, ..))) => match quoi
             {
-                LayerEvent::Focused => Some(Message::Focus(true)),
-                LayerEvent::Unfocused => Some(Message::Focus(false)),
+                LayerEvent::Focused => Some(Message::Focus(id, true)),
+                LayerEvent::Unfocused => Some(Message::Focus(id, false)),
                 _ => None,
             },
             _ => None,
@@ -482,7 +512,10 @@ impl cosmic::Application for Bureau {
         self.view_window(self.id)
     }
 
-    fn view_window(&self, _: window::Id) -> Element<'_, Message> {
+    fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        if id != self.id {
+            return cosmic::iced::widget::Space::new().into();
+        }
         Canvas::new(Peinture {
             barre: &self.barre,
             icones: &self.icones,
