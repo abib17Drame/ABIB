@@ -92,7 +92,9 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
             racine.set_children(enfants);
             RACINE
         }
-        Mode::Reglages | Mode::Agenda | Mode::Arret | Mode::Menu => volet(barre, &mut racine, &mut noeuds),
+        Mode::Reglages | Mode::Agenda | Mode::Arret | Mode::Menu | Mode::Tiroir => {
+            volet(barre, &mut racine, &mut noeuds)
+        }
         Mode::Recherche => {
             racine.set_label("Recherche");
             racine.set_children([CHAMP, LISTE, ANNONCE]);
@@ -139,6 +141,10 @@ fn volet(barre: &Barre, racine: &mut Node, noeuds: &mut Vec<(NodeId, Node)>) -> 
             tiroir.mois().year()
         ),
         Mode::Menu => tiroir.menu_nom.clone(),
+        Mode::Tiroir => {
+            let f = &tiroir.feuille;
+            format!("{}. {}", f.titre, f.phrase.as_ref().unwrap_or(&f.sous))
+        }
         Mode::Arret => format!("{}. {}", TEXTES.arret, TEXTES.enregistre),
         _ => TEXTES.rapides.to_owned(),
     });
@@ -163,10 +169,30 @@ fn volet(barre: &Barre, racine: &mut Node, noeuds: &mut Vec<(NodeId, Node)>) -> 
                 noeud
             }
             Zone::Menu(i) => bouton(&tiroir.menu[i].1),
+            Zone::Rangee(i) => {
+                let r = &tiroir.feuille.rangees[i];
+                let mut noeud = Node::new(Role::ListBoxOption);
+                noeud.set_label(format!("{} {}", r.gauche, r.milieu));
+                noeud.set_description(r.droite.clone());
+                noeud.set_selected(i == tiroir.feuille.choix);
+                noeud.set_position_in_set(i);
+                noeud.set_size_of_set(tiroir.feuille.rangees.len());
+                noeud.add_action(Action::Click);
+                noeud
+            }
+            Zone::Acte(i) => {
+                bouton(tiroir.feuille.choisie().and_then(|r| r.actes.get(i)).map_or("", |a| &a.mot))
+            }
+            Zone::Onglet(o) => bouton(&crate::pages::nom_onglet(o)),
             _ => bouton(volets::nom(zone)),
         };
         enfants.push(numero(VOLET, i));
         noeuds.push((numero(VOLET, i), noeud));
+    }
+    if barre.mode == Mode::Tiroir && !tiroir.feuille.rangees.is_empty() {
+        let tenu = enfants[tiroir.feuille.choix - tiroir.feuille.haut];
+        racine.set_children(enfants);
+        return tenu;
     }
     let tenu = tiroir.vise.filter(|i| *i < enfants.len()).map_or(RACINE, |i| enfants[i]);
     racine.set_children(enfants);
@@ -194,7 +220,7 @@ pub fn zone(barre: &Barre, cible: NodeId) -> Option<Zone> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub enum Demande {
+pub enum DuLecteur {
     /// Un lecteur d'écran vient d'arriver : il faut lui envoyer l'arbre.
     Lire,
     Toucher(NodeId),
@@ -202,17 +228,17 @@ pub enum Demande {
 
 struct Relais<F>(F);
 
-impl<F: FnMut(Demande)> ActivationHandler for Relais<F> {
+impl<F: FnMut(DuLecteur)> ActivationHandler for Relais<F> {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
-        (self.0)(Demande::Lire);
+        (self.0)(DuLecteur::Lire);
         None
     }
 }
 
-impl<F: FnMut(Demande)> ActionHandler for Relais<F> {
+impl<F: FnMut(DuLecteur)> ActionHandler for Relais<F> {
     fn do_action(&mut self, demande: ActionRequest) {
         if demande.action == Action::Click {
-            (self.0)(Demande::Toucher(demande.target_node));
+            (self.0)(DuLecteur::Toucher(demande.target_node));
         }
     }
 }
@@ -221,7 +247,7 @@ impl<F> DeactivationHandler for Relais<F> {
     fn deactivate_accessibility(&mut self) {}
 }
 
-pub fn brancher(dire: impl FnMut(Demande) + Clone + Send + 'static) -> Adapter {
+pub fn brancher(dire: impl FnMut(DuLecteur) + Clone + Send + 'static) -> Adapter {
     Adapter::new(Relais(dire.clone()), Relais(dire), Relais(()))
 }
 

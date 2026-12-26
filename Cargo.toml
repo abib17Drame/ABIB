@@ -47,3 +47,5 @@ zbus = { version = "6.8", default-features = false, features = ["default-rt", "p
 rusqlite = { version = "0.37", features = ["bundled"] }
 rustix = { version = "1", features = ["fs", "process", "rand"] }
 miniz_oxide = "0.8"
+fluent-bundle = "0.16"
+unic-langid = "0.9"

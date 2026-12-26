@@ -1,0 +1,577 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Le Tiroir parle aux services d'ABIB. Rien ne s'affiche avant leur réponse (MOU-007).
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use abib_textes::Textes;
+use chrono::{DateTime, Local};
+use cosmic::iced::futures::StreamExt;
+use tokio::sync::mpsc::UnboundedReceiver;
+use zbus::{Connection, MatchRule, MessageStream};
+
+use crate::feuille::{Acte, Annonce, Demande, Feuille, Onglet, Rangee, Signes};
+
+abib_textes::textes!("barre");
+
+#[derive(Clone, Debug)]
+pub enum Recu {
+    Feuille(Feuille),
+    /// Point, puis ce qui le sépare du document actuel.
+    Apercu(String, String),
+    Phrase(String),
+    Annonce(Annonce),
+    Signes(Signes),
+}
+
+struct Services {
+    session: Connection,
+    systeme: Option<Connection>,
+    /// La feuille ouverte se relit quand son service dit qu'elle a changé.
+    ouverte: Option<Demande>,
+    signes: Signes,
+    temoin_vu: bool,
+}
+
+type Issue<T> = Result<T, zbus::Error>;
+type Point = (String, String, i64, i64, i64);
+type Avis = (u32, String, String, String, Vec<(String, String)>, u8, i64, u32);
+/// Condition, secondes restantes ou −1, puis réglage, valeur qui reviendra, valeur du moment.
+type Provisoire = (u32, String, i64, Vec<(String, String, String)>);
+/// Clé, nom, octets envoyés depuis cinq secondes, octets du jour, coupée.
+type Envoi = (String, String, u64, u64, bool);
+
+/// La clé de l'erreur du contrat, sans son préfixe.
+fn cle(erreur: &zbus::Error) -> String {
+    match erreur {
+        zbus::Error::MethodError(nom, _, _) => nom.as_str().rsplit('.').next().unwrap_or_default().to_owned(),
+        autre => autre.to_string(),
+    }
+}
+
+fn moment(micros: i64) -> DateTime<Local> {
+    DateTime::from_timestamp_micros(micros).unwrap_or_default().with_timezone(&Local)
+}
+
+fn quand(t: &Textes, micros: i64) -> String {
+    t.quand(moment(micros), Local::now().date_naive())
+}
+
+async fn appeler<C, R>(bus: &Connection, service: &str, methode: &str, corps: &C) -> Issue<R>
+where
+    C: serde::Serialize + zbus::Type,
+    R: serde::de::DeserializeOwned + zbus::Type,
+{
+    let (nom, chemin) = (format!("sn.abib.{service}"), format!("/sn/abib/{service}"));
+    let appel = bus.call_method(Some(nom.as_str()), chemin.as_str(), Some(nom.as_str()), methode, corps);
+    // Un service figé ne fige pas le Tiroir.
+    let reponse = tokio::time::timeout(Duration::from_secs(10), appel)
+        .await
+        .map_err(|_| zbus::Error::Failure("sans réponse".into()))??;
+    reponse.body().deserialize()
+}
+
+impl Services {
+    async fn fil(&self, document: Option<&Path>) -> Feuille {
+        let t = textes();
+        let mut feuille = Feuille {
+            titre: document
+                .and_then(Path::file_name)
+                .map_or_else(|| t.dire("fil-titre", &[]), |n| n.to_string_lossy().into_owned()),
+            sous: t.dire("fil-sous", &[]),
+            vide: t.dire("fil-vide", &[]),
+            ..Feuille::default()
+        };
+        let portee = document.map_or_else(|| "recents".to_owned(), |d| format!("fichier:{}", d.display()));
+        let points: Vec<Point> =
+            match appeler(&self.session, "Fil1", "Lister", &(portee, 0_i64, 1000_u32)).await {
+                Ok(points) => points,
+                Err(_) => return arretee(feuille, "fil-arrete", "abib-fil.service"),
+            };
+        feuille.rangees = points.into_iter().map(|p| rangee_du_fil(t, p)).collect();
+        feuille
+    }
+
+    async fn echeances(&self) -> Feuille {
+        let t = textes();
+        let mut feuille = Feuille {
+            onglet: Onglet::Echeances,
+            titre: t.dire("ech-titre", &[]),
+            sous: t.dire("ech-sous", &[]),
+            vide: t.dire("ech-vide", &[]),
+            ..Feuille::default()
+        };
+        let Ok(liste) = appeler::<_, Vec<Provisoire>>(&self.session, "Echeance1", "Lister", &()).await else {
+            return arretee(feuille, "ech-refusee", "abib-echeance.service");
+        };
+        for (id, condition, reste, reglages) in liste {
+            for (reglage, origine, actuelle) in reglages {
+                let origine = valeur(t, &reglage, &origine);
+                feuille.rangees.push(Rangee {
+                    gauche: t.dire(&format!("reglage-{reglage}"), &[]),
+                    milieu: format!("{}, {}", valeur(t, &reglage, &actuelle), en_mots(t, &condition, reste)),
+                    droite: t.dire("ech-revient", &[("valeur", origine.into())]),
+                    actes: vec![
+                        Acte::nouveau(t.dire("ech-retablir", &[]), Demande::Retablir(id)),
+                        Acte::nouveau(t.dire("ech-garder", &[]), Demande::Garder(id)),
+                        Acte::nouveau(t.dire("ech-prolonger", &[]), Demande::Prolonger(id)),
+                    ],
+                    provisoire: true,
+                    ..Rangee::default()
+                });
+            }
+        }
+        feuille
+    }
+
+    async fn envois(&self) -> Issue<Vec<Envoi>> {
+        let bus = self.systeme.as_ref().ok_or(zbus::Error::InterfaceNotFound)?;
+        appeler(bus, "Temoin1", "Etat", &()).await
+    }
+
+    async fn sort(&self) -> Feuille {
+        let t = textes();
+        let mut feuille = Feuille {
+            onglet: Onglet::Sort,
+            titre: t.dire("sort-titre", &[]),
+            sous: t.dire("sort-sous", &[]),
+            vide: t.dire("sort-vide", &[]),
+            ..Feuille::default()
+        };
+        let Ok(envois) = self.envois().await else {
+            feuille.vide = t.dire("sort-arrete", &[]);
+            return feuille;
+        };
+        for (cle, nom, recent, jour, coupee) in envois {
+            let actes = if coupee {
+                vec![Acte::nouveau(t.dire("sort-rendre", &[]), Demande::Rendre(cle))]
+            } else {
+                vec![
+                    Acte::nouveau(t.dire("sort-couper", &[]), Demande::Couper(cle.clone(), 0)),
+                    Acte::nouveau(t.dire("sort-couper-heure", &[]), Demande::Couper(cle, 3600)),
+                ]
+            };
+            feuille.rangees.push(Rangee {
+                gauche: nom,
+                milieu: if coupee { t.dire("sort-coupe", &[]) } else { String::new() },
+                droite: t.taille(jour),
+                actes,
+                sort: recent > 0 && !coupee,
+                ..Rangee::default()
+            });
+        }
+        feuille
+    }
+
+    async fn liste_des_avis(&self) -> Issue<Vec<Avis>> {
+        appeler(&self.session, "Avis1", "Lister", &()).await
+    }
+
+    async fn avis(&self) -> Feuille {
+        let t = textes();
+        let mut feuille = Feuille {
+            onglet: Onglet::Avis,
+            titre: t.dire("avis-titre", &[]),
+            sous: t.dire("avis-sous", &[]),
+            vide: t.dire("avis-vide", &[]),
+            ..Feuille::default()
+        };
+        let Ok(liste) = self.liste_des_avis().await else {
+            return arretee(feuille, "avis-arrete", "abib-avis.service");
+        };
+        for (id, application, titre, corps, actions, _, recu, nombre) in liste {
+            let mut actes: Vec<_> = actions
+                .into_iter()
+                .map(
+                    |(cle, mot)| {
+                        if cle == "default" { (cle, t.dire("avis-ouvrir", &[])) } else { (cle, mot) }
+                    },
+                )
+                .take(2)
+                .map(|(cle, mot)| Acte::nouveau(mot, Demande::Repondre(id, cle)))
+                .collect();
+            actes.push(Acte::nouveau(t.dire("avis-retirer", &[]), Demande::RetirerAvis(id)));
+            actes.push(Acte::nouveau(t.dire("avis-muet", &[]), Demande::CouperAvis(application)));
+            feuille.rangees.push(Rangee {
+                gauche: quand(t, recu.saturating_mul(1_000_000)),
+                milieu: if corps.is_empty() {
+                    titre
+                } else {
+                    format!("{titre}\u{a0}: {}", corps.replace('\n', " "))
+                },
+                droite: if nombre > 1 {
+                    t.dire("avis-nombre", &[("n", nombre.into())])
+                } else {
+                    String::new()
+                },
+                actes,
+                ..Rangee::default()
+            });
+        }
+        feuille
+    }
+
+    async fn feuille(&self) -> Option<Feuille> {
+        Some(match self.ouverte.as_ref()? {
+            Demande::MontrerFil(document) => self.fil(document.as_deref()).await,
+            Demande::Montrer(Onglet::Fil) => self.fil(None).await,
+            Demande::Montrer(Onglet::Echeances) => self.echeances().await,
+            Demande::Montrer(Onglet::Sort) => self.sort().await,
+            Demande::Montrer(Onglet::Avis) => self.avis().await,
+            Demande::Montrer(Onglet::Raccourcis) => raccourcis(),
+            _ => return None,
+        })
+    }
+
+    async fn compter(&mut self) {
+        let provisoires: Vec<Provisoire> =
+            appeler(&self.session, "Echeance1", "Lister", &()).await.unwrap_or_default();
+        self.signes.echeances = provisoires.len();
+        self.signes.avis = self.liste_des_avis().await.map_or(0, |l| l.len());
+        self.mesurer().await;
+    }
+
+    async fn mesurer(&mut self) {
+        match self.envois().await {
+            Ok(envois) => {
+                self.temoin_vu = true;
+                self.signes.temoin_arrete = false;
+                let mut actifs: Vec<_> =
+                    envois.into_iter().filter(|e| e.2 > 10_000 && !e.4).map(|e| (e.1, e.2)).collect();
+                actifs.sort_by_key(|e| std::cmp::Reverse(e.1));
+                actifs.truncate(2);
+                self.signes.envois = actifs;
+            }
+            Err(_) => {
+                // Sur une machine sans Témoin, comme un banc d'essai, il n'y a rien à annoncer.
+                self.signes.temoin_arrete = self.temoin_vu;
+                self.signes.envois.clear();
+            }
+        }
+    }
+
+    /// Fait ce qui est demandé. Rend la phrase à dire.
+    async fn agir(&mut self, demande: Demande) -> Option<String> {
+        let t = textes();
+        let bus = &self.session;
+        let issue: Issue<()> = match demande {
+            Demande::Montrer(_) | Demande::MontrerFil(_) | Demande::Fermer | Demande::Apercu(_) => {
+                return None;
+            }
+            Demande::Restaurer(point, mode, date) => {
+                let mut mode = mode;
+                let mut issue = appeler::<_, String>(bus, "Fil1", "Restaurer", &(&point, mode)).await;
+                // Ouvert ailleurs : la copie à côté ne touche à rien, et la phrase dit comment remplacer (FIL-004).
+                let ouvert = issue.as_ref().is_err_and(|e| cle(e) == "FichierOuvert");
+                if ouvert {
+                    mode = "copie";
+                    issue = appeler(bus, "Fil1", "Restaurer", &(&point, mode)).await;
+                }
+                return Some(match issue {
+                    Ok(_) if mode == "place" => t.dire("fil-revenu", &[("quand", date.into())]),
+                    Ok(chemin) => {
+                        let nom = PathBuf::from(chemin)
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned();
+                        t.dire(if ouvert { "fil-ouvert" } else { "fil-copie-faite" }, &[("nom", nom.into())])
+                    }
+                    Err(e) => refus(t, &e),
+                });
+            }
+            Demande::Oublier(point) => appeler(bus, "Fil1", "Oublier", &format!("point:{point}")).await,
+            Demande::Garder(id) => appeler(bus, "Echeance1", "Garder", &id).await,
+            Demande::Retablir(id) => appeler(bus, "Echeance1", "Retablir", &id).await,
+            Demande::Prolonger(id) => appeler(bus, "Echeance1", "Prolonger", &(id, "duree:3600")).await,
+            Demande::Appliquer(reglage, valeur, condition) => {
+                let issue: Issue<u32> =
+                    appeler(bus, "Echeance1", "Appliquer", &(vec![(reglage, valeur)], condition)).await;
+                return issue.is_err().then(|| t.dire("ech-refusee", &[]));
+            }
+            Demande::Couper(cle, duree) => self.temoin("Couper", &(cle, duree)).await,
+            Demande::Rendre(cle) => self.temoin("Retablir", &cle).await,
+            Demande::ToutCouper => return Some(self.tout_couper().await),
+            Demande::Repondre(id, action) => appeler(bus, "Avis1", "Agir", &(id, action)).await,
+            Demande::RetirerAvis(id) => appeler(bus, "Avis1", "Retirer", &id).await,
+            Demande::CouperAvis(application) => {
+                appeler(bus, "Avis1", "Regler", &(application, "coupee")).await
+            }
+            Demande::Relancer(unite) => {
+                let systemd = "org.freedesktop.systemd1";
+                let corps = &(unite, "replace");
+                let chemin = "/org/freedesktop/systemd1";
+                let gerant = "org.freedesktop.systemd1.Manager";
+                let issue = bus.call_method(Some(systemd), chemin, Some(gerant), "RestartUnit", corps).await;
+                tokio::time::sleep(Duration::from_millis(600)).await;
+                issue.map(drop)
+            }
+        };
+        issue.err().map(|e| refus(t, &e))
+    }
+
+    async fn temoin<C: serde::Serialize + zbus::Type>(&self, methode: &str, corps: &C) -> Issue<()> {
+        let bus = self.systeme.as_ref().ok_or(zbus::Error::InterfaceNotFound)?;
+        appeler(bus, "Temoin1", methode, corps).await
+    }
+
+    /// Le même geste coupe, puis rend (TEM-008). Dit ce qui n'a pas pu l'être.
+    async fn tout_couper(&self) -> String {
+        let t = textes();
+        let coupe = crate::systeme::marque_tout_coupe();
+        let mut restes = Vec::new();
+        if self.temoin("ToutCouper", &!coupe).await.is_err() {
+            restes.push(t.dire("reglage-reseau", &[]));
+            restes.push(t.dire("capture-camera", &[]));
+        }
+        if !crate::systeme::couper_micro(!coupe) {
+            restes.push(t.dire("capture-micro", &[]));
+        }
+        crate::systeme::marquer_tout_coupe(!coupe);
+        match (coupe, restes.is_empty()) {
+            (false, false) => t.dire("tout-echec", &[("quoi", restes.join(", ").into())]),
+            (false, true) => t.dire("tout-coupe", &[]),
+            (true, _) => t.dire("tout-rendu", &[]),
+        }
+    }
+
+    async fn apercu(&self, point: &str) -> Option<String> {
+        let t = textes();
+        let (genre, _, ecarts): (String, String, Vec<(String, String)>) =
+            appeler(&self.session, "Fil1", "Apercu", &point).await.ok()?;
+        if genre != "texte" {
+            return None;
+        }
+        // Vu depuis l'état gardé : ce que le document actuel a perdu est « en plus » ici.
+        let plus: Vec<_> = ecarts.iter().filter(|e| e.0 == "-").map(|e| e.1.as_str()).collect();
+        let moins: Vec<_> = ecarts.iter().filter(|e| e.0 == "+").map(|e| e.1.as_str()).collect();
+        let court = |texte: &str| texte.chars().take(40).collect::<String>();
+        Some(match (plus.as_slice(), moins.as_slice()) {
+            ([], []) => t.dire("fil-pareil", &[]),
+            ([un], []) => t.dire("fil-ajoute", &[("texte", court(un).into())]),
+            ([], [un]) => t.dire("fil-retire", &[("texte", court(un).into())]),
+            (p, m) => t.dire("fil-ecarts", &[("plus", p.len().into()), ("moins", m.len().into())]),
+        })
+    }
+
+    async fn annonce(&self, id: u32) -> Option<Annonce> {
+        let liste = self.liste_des_avis().await.ok()?;
+        let (id, application, titre, corps, _, niveau, ..) = liste.into_iter().find(|a| a.0 == id)?;
+        Some(Annonce { id, application, titre, corps: corps.replace('\n', " "), importante: niveau == 2 })
+    }
+}
+
+fn arretee(mut feuille: Feuille, phrase: &str, unite: &'static str) -> Feuille {
+    let t = textes();
+    feuille.rangees = vec![Rangee {
+        milieu: t.dire(phrase, &[]),
+        actes: vec![Acte::nouveau(t.dire("relancer", &[]), Demande::Relancer(unite))],
+        ..Rangee::default()
+    }];
+    feuille
+}
+
+fn refus(t: &Textes, erreur: &zbus::Error) -> String {
+    match cle(erreur).as_str() {
+        "PlaceInsuffisante" => t.dire("fil-place", &[]),
+        "ActionExpiree" => t.dire("avis-expire", &[]),
+        autre => t.dire("echec", &[("raison", autre.into())]),
+    }
+}
+
+fn rangee_du_fil(t: &Textes, (nature, id, debut, fin, taille): Point) -> Rangee {
+    let taille = u64::try_from(taille).unwrap_or(0);
+    if let Some(raison) = nature.strip_prefix("trou:") {
+        let raison = t.dire(&format!("fil-raison-{raison}"), &[]);
+        return Rangee {
+            gauche: format!("{} – {}", quand(t, debut), moment(fin).format("%-H:%M")),
+            milieu: t.dire("fil-trou", &[("raison", raison.into())]),
+            ..Rangee::default()
+        };
+    }
+    let date = quand(t, fin);
+    if nature == "fichier" {
+        let chemin = PathBuf::from(&id);
+        return Rangee {
+            gauche: date,
+            milieu: chemin.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            droite: t.dire("fil-etats", &[("n", taille.into())]),
+            actes: vec![Acte::nouveau(t.dire("fil-voir", &[]), Demande::MontrerFil(Some(chemin)))],
+            ..Rangee::default()
+        };
+    }
+    let marque = match nature.as_str() {
+        "depart" => format!("{}, {}", t.dire("fil-depart", &[]), t.taille(taille)),
+        "avant" => format!("{}, {}", t.dire("fil-avant", &[]), t.taille(taille)),
+        _ => t.taille(taille),
+    };
+    Rangee {
+        droite: marque,
+        actes: vec![
+            Acte::nouveau(
+                t.dire("fil-revenir", &[("quand", date.clone().into())]),
+                Demande::Restaurer(id.clone(), "place", date.clone()),
+            ),
+            Acte::nouveau(t.dire("fil-copie", &[]), Demande::Restaurer(id.clone(), "copie", date.clone())),
+            Acte::nouveau(t.dire("fil-oublier", &[]), Demande::Oublier(id.clone())),
+        ],
+        gauche: date,
+        point: Some(id),
+        ..Rangee::default()
+    }
+}
+
+/// Une valeur du contrat, dans les mots de l'écran.
+fn valeur(t: &Textes, reglage: &str, brute: &str) -> String {
+    match (reglage, brute) {
+        ("lumiere" | "volume", n) => format!("{n}\u{a0}%"),
+        (_, "true") => t.dire("oui", &[]),
+        (_, "false") => t.dire("non", &[]),
+        (_, autre) => autre.to_owned(),
+    }
+}
+
+fn en_mots(t: &Textes, condition: &str, reste: i64) -> String {
+    let (genre, nom) = condition.split_once(':').unwrap_or((condition, ""));
+    match genre {
+        "peripherique" => t.dire("ech-debranche", &[]),
+        "lieu" => t.dire("ech-lieu", &[("nom", nom.into())]),
+        "application" => t.dire("ech-fermeture", &[("nom", nom.into())]),
+        "session" => t.dire("ech-session", &[]),
+        _ => {
+            let fin = Local::now() + chrono::TimeDelta::seconds(reste.max(0));
+            t.dire("ech-jusqua", &[("quand", t.quand(fin, Local::now().date_naive()).into())])
+        }
+    }
+}
+
+fn raccourcis() -> Feuille {
+    let t = textes();
+    // Les touches se lisent sur le clavier : elles gardent leur nom.
+    let (maj, echap, impr) = if t.langue == abib_textes::Langue::Francais {
+        ("Maj", "Échap", "Impr")
+    } else {
+        ("Shift", "Esc", "Print")
+    };
+    let liste = [
+        ("Super".to_owned(), "recherche"),
+        ("Super Z".to_owned(), "fil"),
+        (format!("Super {maj} Z"), "fil-systeme"),
+        ("Super T".to_owned(), "echeances"),
+        ("Super N".to_owned(), "avis"),
+        (format!("Super {echap}"), "couper"),
+        ("Super Tab".to_owned(), "fenetres"),
+        ("Super ← ↑ → ↓".to_owned(), "placer"),
+        ("Super 1 … 9".to_owned(), "rang"),
+        ("Super Q".to_owned(), "fermer"),
+        ("Super ⇞ ⇟".to_owned(), "espace"),
+        ("Super L".to_owned(), "verrou"),
+        ("Super ␣".to_owned(), "clavier"),
+        (impr.to_owned(), "capture"),
+        ("Super Alt S".to_owned(), "lecteur"),
+    ];
+    Feuille {
+        onglet: Onglet::Raccourcis,
+        titre: t.dire("raccourcis-titre", &[]),
+        sous: t.dire("raccourcis-sous", &[]),
+        rangees: liste
+            .into_iter()
+            .map(|(gauche, cle)| Rangee {
+                gauche,
+                milieu: t.dire(&format!("rac-{cle}"), &[]),
+                ..Rangee::default()
+            })
+            .collect(),
+        ..Feuille::default()
+    }
+}
+
+async fn ecouter(bus: &Connection) -> Issue<MessageStream> {
+    let regle =
+        MatchRule::builder().msg_type(zbus::message::Type::Signal).path_namespace("/sn/abib").build()?;
+    MessageStream::for_match_rule(regle, bus, std::num::NonZeroUsize::new(64)).await
+}
+
+/// Tient jusqu'à la fin de la Barre. `captures` : ce que PipeWire dit du micro, de la caméra et de l'écran.
+pub async fn servir(
+    mut demandes: UnboundedReceiver<Demande>,
+    mut captures: UnboundedReceiver<(Vec<&'static str>, bool)>,
+    dire: impl Fn(Recu),
+) -> Issue<()> {
+    let session = Connection::session().await?;
+    let systeme = Connection::system().await.ok();
+    let mut signaux = ecouter(&session).await?;
+    let mut signaux_systeme = match &systeme {
+        Some(bus) => ecouter(bus).await.ok(),
+        None => None,
+    };
+    let mut s = Services { session, systeme, ouverte: None, signes: Signes::default(), temoin_vu: false };
+    s.compter().await;
+    dire(Recu::Signes(s.signes.clone()));
+    // Le Témoin prévient quand il change. Ce battement-ci ne sert qu'à voir qu'il est mort (TEM-S4).
+    let mut battement = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        let systeme_dit = async {
+            match &mut signaux_systeme {
+                Some(flux) => flux.next().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            demande = demandes.recv() => {
+                let Some(demande) = demande else { return Ok(()) };
+                match demande {
+                    Demande::Apercu(point) => {
+                        if let Some(texte) = s.apercu(&point).await {
+                            dire(Recu::Apercu(point, texte));
+                        }
+                        continue;
+                    }
+                    Demande::Fermer => { s.ouverte = None; continue; }
+                    Demande::Montrer(_) | Demande::MontrerFil(_) => s.ouverte = Some(demande),
+                    autre => {
+                        let phrase = s.agir(autre).await;
+                        s.compter().await;
+                        dire(Recu::Signes(s.signes.clone()));
+                        if let Some(phrase) = phrase {
+                            dire(Recu::Phrase(phrase));
+                        }
+                    }
+                }
+            }
+            Some(signal) = signaux.next() => {
+                let Ok(signal) = signal else { continue };
+                let nom = signal.header().member().map(|m| m.as_str().to_owned()).unwrap_or_default();
+                if nom == "Arrive"
+                    && let Ok((id, true, _)) = signal.body().deserialize::<(u32, bool, bool)>()
+                    && let Some(annonce) = s.annonce(id).await
+                {
+                    dire(Recu::Annonce(annonce));
+                }
+                if nom != "PointAjoute" {
+                    s.compter().await;
+                    dire(Recu::Signes(s.signes.clone()));
+                }
+            }
+            Some(_) = systeme_dit => {
+                s.mesurer().await;
+                dire(Recu::Signes(s.signes.clone()));
+                if !matches!(s.ouverte, Some(Demande::Montrer(Onglet::Sort))) { continue; }
+            }
+            Some((cles, ecran)) = captures.recv() => {
+                s.signes.captures = cles.into_iter().map(|c| textes().dire(c, &[])).collect();
+                s.signes.ecran_partage = ecran;
+                dire(Recu::Signes(s.signes.clone()));
+                continue;
+            }
+            _ = battement.tick(), if s.temoin_vu => {
+                let avant = s.signes.clone();
+                s.mesurer().await;
+                if avant != s.signes { dire(Recu::Signes(s.signes.clone())); }
+                continue;
+            }
+        }
+        if let Some(feuille) = s.feuille().await {
+            dire(Recu::Feuille(feuille));
+        }
+    }
+}

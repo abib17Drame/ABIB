@@ -18,13 +18,15 @@ use cosmic::iced::platform_specific::shell::commands::layer_surface::{
 use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
 
-use crate::acces::{self, Demande};
+use crate::acces::{self, DuLecteur};
 use crate::barre::{Application, Barre, HAUTEUR_SURFACE, Mode, Zone, plier};
 use crate::clavier::{self, Commande, Frappe, Nouvelle};
 use crate::dessin::{Icone, Peinture, charger_polices, largeur_nom};
 use crate::etats::Etats;
 use crate::fenetres::{Fenetre, Gestes, suivre};
+use crate::feuille::Demande;
 use crate::fichiers::{self, Index};
+use crate::services::{self, Recu};
 use crate::signal;
 use crate::systeme::{self, Curseur, Ordre, Systeme};
 
@@ -65,9 +67,13 @@ pub enum Message {
     Fenetres(Vec<Fenetre>, Gestes),
     Seconde,
     Largeur(window::Id, f32),
-    Acces(Demande),
+    Acces(DuLecteur),
     AccesPret(mpsc::Sender<Message>),
     FocusPerdu(u32),
+    Recu(Box<Recu>),
+    VoieServices(tokio::sync::mpsc::UnboundedSender<Demande>),
+    Defiler(bool),
+    FinAnnonce(u32),
 }
 
 pub struct Bureau {
@@ -79,6 +85,10 @@ pub struct Bureau {
     /// Le volet des réglages est ouvert, le système se relit chaque seconde.
     suivi: bool,
     systeme: Option<std::sync::mpsc::Sender<Ordre>>,
+    pub services: Option<tokio::sync::mpsc::UnboundedSender<Demande>>,
+    pub moment: Option<crate::pages::Provisoire>,
+    /// Compte les annonces : la fin d'une ancienne ne ferme pas la suivante.
+    pub annonces: u32,
     relire: Option<std::sync::mpsc::Sender<()>>,
     /// Arrivé pendant une recherche : posé à la fermeture, pour que rien ne bouge sous les yeux (REC-003).
     index: Option<Index>,
@@ -320,9 +330,12 @@ impl Bureau {
                     Frappe::Texte(texte) => self.barre.taper(&texte),
                     // Vers la droite : le menu du résultat choisi, comme un clic secondaire.
                     Frappe::Droite => return self.ouvrir_menu(Some(Zone::Ligne(self.barre.choix))),
-                    Frappe::Gauche | Frappe::Suivant | Frappe::Precedent => {}
+                    Frappe::Gauche | Frappe::Suivant | Frappe::Precedent | Frappe::Moment => {}
                 }
                 return self.accorder();
+            }
+            Message::Clavier(Nouvelle::Frappe(frappe)) if self.barre.mode == Mode::Tiroir => {
+                return self.frapper_feuille(&frappe);
             }
             Message::Clavier(Nouvelle::Frappe(frappe)) if self.ouverte => return self.frapper_volet(&frappe),
             Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "basculer" => {
@@ -345,7 +358,19 @@ impl Bureau {
             Message::Clavier(Nouvelle::Ordre(ordre)) if ordre == "arret" => {
                 return self.toucher_volet(Zone::Arret);
             }
-            Message::Clavier(Nouvelle::Ordre(ordre)) => eprintln!("ordre inconnu : {ordre}"),
+            Message::Clavier(Nouvelle::Ordre(ordre)) => return self.ordonner(&ordre),
+            Message::VoieServices(voie) => self.services = Some(voie),
+            Message::Recu(recu) => return self.recevoir(*recu),
+            Message::Defiler(bas) => {
+                self.barre.tiroir.feuille.defiler(bas);
+                self.demander_apercu();
+                self.reveiller();
+            }
+            Message::FinAnnonce(rang) if rang == self.annonces => {
+                self.barre.annoncer(None);
+                return self.accorder();
+            }
+            Message::FinAnnonce(_) => {}
             Message::Clavier(Nouvelle::Tenu(pris)) => {
                 self.focus = self.focus.wrapping_add(1);
                 let instant = self.focus;
@@ -396,8 +421,8 @@ impl Bureau {
                     let _ = sortie.try_send(Message::Acces(demande));
                 }));
             }
-            Message::Acces(Demande::Lire) => {}
-            Message::Acces(Demande::Toucher(cible)) => {
+            Message::Acces(DuLecteur::Lire) => {}
+            Message::Acces(DuLecteur::Toucher(cible)) => {
                 let zone = acces::zone(&self.barre, cible);
                 return self.traiter(Message::Clic(zone));
             }
@@ -478,6 +503,30 @@ fn flux_index() -> impl Stream<Item = Message> {
     })
 }
 
+/// Les services d'ABIB et PipeWire. Leur absence ne ferme pas la Barre (ARC-004).
+fn flux_services() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        let (voie, demandes) = tokio::sync::mpsc::unbounded_channel();
+        let (dire_capture, captures) = tokio::sync::mpsc::unbounded_channel();
+        dire(&mut sortie, Message::VoieServices(voie));
+        std::thread::spawn(move || {
+            if let Err(erreur) = crate::captures::suivre(|vues| drop(dire_capture.send(vues))) {
+                eprintln!("captures : {erreur}");
+            }
+        });
+        let sortie = std::cell::RefCell::new(sortie);
+        let rendre = |recu| dire(&mut sortie.borrow_mut(), Message::Recu(Box::new(recu)));
+        match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(moteur) => {
+                if let Err(erreur) = moteur.block_on(services::servir(demandes, captures, rendre)) {
+                    eprintln!("services : {erreur}");
+                }
+            }
+            Err(erreur) => eprintln!("services : {erreur}"),
+        }
+    })
+}
+
 fn flux_systeme() -> impl Stream<Item = Message> {
     depuis_un_fil(|mut sortie| {
         let (voie, ordres) = std::sync::mpsc::channel();
@@ -543,6 +592,9 @@ impl cosmic::Application for Bureau {
             ouverte: false,
             suivi: false,
             systeme: None,
+            services: None,
+            moment: None,
+            annonces: 0,
             relire: None,
             index: None,
             tenu: None,
@@ -604,6 +656,7 @@ impl cosmic::Application for Bureau {
             Subscription::run(flux_heure),
             Subscription::run(flux_acces),
             Subscription::run(flux_systeme),
+            Subscription::run(flux_services),
             Subscription::run(flux_index),
         ];
         if self.avant.is_some() {

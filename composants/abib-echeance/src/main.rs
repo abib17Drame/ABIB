@@ -57,10 +57,9 @@ impl Service {
         let moteur = prendre(&self.0);
         let moment = moteur.monde.moment();
         let ligne = |(id, e): (&u32, &domaine::Echeance)| {
-            let condition = serde_json::to_string(&e.condition).unwrap_or_default();
             let reglages =
                 e.reglages.iter().cloned().map(|p| (p.reglage, p.permanente, p.provisoire)).collect();
-            (*id, condition, e.condition.reste(&moment).unwrap_or(-1), reglages)
+            (*id, e.condition.dire(), e.condition.reste(&moment).unwrap_or(-1), reglages)
         };
         moteur.registre.echeances.iter().map(ligne).collect()
     }

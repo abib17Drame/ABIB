@@ -30,6 +30,13 @@ pub struct Index {
 }
 
 impl Index {
+    /// Le document dont le nom est dans le titre d'une fenêtre. Le nom le plus long gagne (FIL-002).
+    pub fn du_titre(&self, titre: &str) -> Option<PathBuf> {
+        let dedans = |f: &&Fichier| !f.dossier && f.nom.contains('.') && titre.contains(&*f.nom);
+        let trouve = self.fichiers.iter().filter(dedans).max_by_key(|f| f.nom.len())?;
+        Some(self.parents.get(usize::try_from(trouve.parent).ok()?)?.join(&*trouve.nom))
+    }
+
     /// En largeur : les fichiers proches du dossier personnel entrent les premiers si le plafond est atteint.
     pub fn lire(racine: &Path, souffle: Duration) -> Self {
         let mut index = Self::default();

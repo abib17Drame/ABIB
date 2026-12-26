@@ -19,6 +19,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 
 [[package]]
+name = "abib-barre"
+version = "0.0.0"
+dependencies = [
+ "abib-jetons",
+ "abib-mouvement",
+ "abib-textes",
+ "accesskit 0.25.2",
+ "accesskit_unix 0.24.2",
+ "chrono",
+ "cosmic-launch",
+ "libcosmic",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "abib-jetons"
 version = "0.0.0"
 
@@ -27,6 +45,15 @@ name = "abib-mouvement"
 version = "0.0.0"
 dependencies = [
  "abib-jetons",
+]
+
+[[package]]
+name = "abib-textes"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "fluent-bundle",
+ "unic-langid",
 ]
 
 [[package]]
@@ -1479,21 +1506,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "abib-barre"
-version = "0.0.0"
-dependencies = [
- "abib-jetons",
- "abib-mouvement",
- "accesskit 0.25.2",
- "accesskit_unix 0.24.2",
- "chrono",
- "cosmic-launch",
- "libcosmic",
- "tokio",
- "zbus 6.8.0",
 ]
 
 [[package]]

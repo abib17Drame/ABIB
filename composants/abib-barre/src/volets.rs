@@ -10,6 +10,7 @@ use crate::affichage::{Bureau, Message};
 use crate::barre::{Barre, Mode, Zone};
 use crate::clavier::Frappe;
 use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
+use crate::feuille::Onglet;
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
 use crate::textes::TEXTES;
 use crate::tiroir::{Cadre, MARGE};
@@ -92,6 +93,9 @@ impl Bureau {
             Zone::Arret => self.barre.aller(Mode::Arret),
             Zone::Bascule(quoi) => self.commander(Ordre::Basculer(quoi)),
             Zone::Menu(i) => return self.choisir_menu(i),
+            Zone::Rangee(_) | Zone::Acte(_) | Zone::Onglet(_) | Zone::Annonce | Zone::FermerAnnonce => {
+                return self.toucher_feuille(zone);
+            }
             Zone::Mois(sens) => self.barre.tiroir.decalage += sens,
             Zone::TousLesReglages => {
                 self.barre.refermer();
@@ -128,6 +132,7 @@ impl Bureau {
             }
             (Frappe::Droite | Frappe::Bas | Frappe::Suivant, _) => self.barre.tiroir.vise = avance(1),
             (Frappe::Gauche | Frappe::Haut | Frappe::Precedent, _) => self.barre.tiroir.vise = avance(recule),
+            (Frappe::Moment, zone) => return self.ouvrir_menu(zone),
             (Frappe::Valider, Some(zone)) => return self.toucher_volet(zone),
             (Frappe::Texte(texte), Some(zone)) if texte == " " => return self.toucher_volet(zone),
             _ => {}
@@ -154,7 +159,7 @@ pub fn nom(zone: Zone) -> &'static str {
     }
 }
 
-fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
+pub fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
     macro_rules! icone {
         ($nom:literal) => {
             Some(include_bytes!(concat!("../../../design/icones/", $nom, ".svg")).as_slice())
@@ -171,6 +176,11 @@ fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
         Zone::Bascule(Bascule::Nuit) => icone!("nuit"),
         Zone::Bascule(Bascule::Energie) => icone!("batterie"),
         Zone::Bascule(Bascule::Calme) => icone!("pause"),
+        Zone::Onglet(Onglet::Fil) => icone!("fil"),
+        Zone::Onglet(Onglet::Echeances) => icone!("echeance"),
+        Zone::Onglet(Onglet::Sort) => icone!("temoin"),
+        Zone::Onglet(Onglet::Avis) => icone!("avis"),
+        Zone::FermerAnnonce => icone!("fermer"),
         Zone::Heure => icone!("calendrier"),
         Zone::Suite => icone!("applications"),
         Zone::Champ => icone!("document"),
@@ -204,7 +214,7 @@ pub fn glyphe(cadre: &mut Frame, barre: &Barre, quoi: Trouve, milieu: Point, cou
     poser(cadre, dessin(zone, true), ou, couleur);
 }
 
-fn poser(cadre: &mut Frame, quoi: Option<&'static [u8]>, ou: Rectangle, couleur: cosmic::iced::Color) {
+pub fn poser(cadre: &mut Frame, quoi: Option<&'static [u8]>, ou: Rectangle, couleur: cosmic::iced::Color) {
     if let Some(octets) = quoi {
         let opaque = cosmic::iced::Color { a: 1.0, ..couleur };
         let image = svg::Svg::new(svg::Handle::from_memory(octets)).color(opaque).opacity(couleur.a);
@@ -212,7 +222,7 @@ fn poser(cadre: &mut Frame, quoi: Option<&'static [u8]>, ou: Rectangle, couleur:
     }
 }
 
-fn centre(cadre: &mut Frame, texte: &str, milieu: Point, style: Style, couleur: cosmic::iced::Color) {
+pub fn centre(cadre: &mut Frame, texte: &str, milieu: Point, style: Style, couleur: cosmic::iced::Color) {
     let gauche = milieu.x - px(mesurer(texte, style)) / 2.0;
     ecrit(cadre, texte, Point::new(gauche, milieu.y), style, couleur);
 }
@@ -290,7 +300,7 @@ impl Peinture<'_> {
                 let nom = tenir(&tiroir.menu_nom, large - 52.0, Style::TexteFort);
                 ecrit(cadre, &nom, Point::new(26.0, px(MARGE) + 18.0), Style::TexteFort, discret);
             }
-            Mode::Applications | Mode::Recherche => {}
+            Mode::Applications | Mode::Recherche | Mode::Tiroir => {}
         }
     }
 

@@ -7,6 +7,7 @@
 """
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -25,8 +26,7 @@ def lire(nom, composant):
         # Un service système parle ici au même bus jetable.
         lancer = f"DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS exec {RACINE}/target/debug/{composant}"
         commande = ["/usr/bin/dbus-run-session", "--", "/bin/sh", "-c", lancer]
-        # Le bus prive meurt avec le service, et le service avec le bus.
-        service = subprocess.Popen(commande, env=milieu, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        service = subprocess.Popen(commande, env=milieu, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         try:
             adresse = None
             for _ in range(50):
@@ -48,7 +48,8 @@ def lire(nom, composant):
                 time.sleep(0.1)
             raise SystemExit(f"{composant} ne répond pas : {reponse.stderr}")
         finally:
-            service.terminate()
+            # Le bus n'emporte pas toujours le service : on arrête tout le groupe lancé ici.
+            os.killpg(service.pid, signal.SIGTERM)
             service.wait(5)
 
 

@@ -67,25 +67,29 @@ const RADIO: [&str; 3] = ["org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1"];
 
 /// Les seuls programmes que la Barre sait appeler.
 #[derive(Clone, Copy, Debug)]
-enum Outil {
+pub enum Outil {
     Busctl,
     Firefox,
     Flatpak,
     Loginctl,
     Nmcli,
+    PwDump,
     Systemctl,
+    SystemdRun,
     Wpctl,
     XdgOpen,
 }
 
 impl Outil {
-    fn commande(self) -> Command {
+    pub fn commande(self) -> Command {
         match self {
             Self::Busctl => Command::new("/usr/bin/busctl"),
             Self::Firefox => Command::new("/usr/bin/firefox"),
             Self::Flatpak => Command::new("/usr/bin/flatpak"),
             Self::Loginctl => Command::new("/usr/bin/loginctl"),
             Self::Nmcli => Command::new("/usr/bin/nmcli"),
+            Self::PwDump => Command::new("/usr/bin/pw-dump"),
+            Self::SystemdRun => Command::new("/usr/bin/systemd-run"),
             Self::Systemctl => Command::new("/usr/bin/systemctl"),
             Self::Wpctl => Command::new("/usr/bin/wpctl"),
             Self::XdgOpen => Command::new("/usr/bin/xdg-open"),
@@ -102,6 +106,50 @@ fn faire(outil: Outil, arguments: &[&str]) {
     if sortie(outil, arguments).is_none() {
         eprintln!("réglage refusé : {outil:?} {arguments:?}");
     }
+}
+
+/// Ouvre hors de la Barre : ce qui s'ouvre a sa propre unité, comptée et coupée pour elle seule (SES-006).
+fn ouvrir(quoi: &Path) {
+    let suite = ["--user", "--collect", "--quiet", "--slice=app.slice", "/usr/bin/xdg-open"];
+    if !Outil::SystemdRun.commande().args(suite).arg(quoi).status().is_ok_and(|s| s.success()) {
+        laisser(Outil::XdgOpen.commande().arg(quoi));
+    }
+}
+
+fn marque() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join("abib-tout-coupe")
+}
+
+/// `Super+Échap` a déjà coupé une fois. Vrai jusqu'au second geste ou à la fin de la session.
+pub fn marque_tout_coupe() -> bool {
+    marque().exists()
+}
+
+pub fn marquer_tout_coupe(coupe: bool) {
+    let issue = if coupe {
+        // Le micro déjà coupé avant le geste le restera après (TEM-008).
+        if marque().exists() { Ok(()) } else { std::fs::write(marque(), "") }
+    } else {
+        std::fs::remove_file(marque())
+    };
+    if let Err(erreur) = issue {
+        eprintln!("tout couper : {erreur}");
+    }
+}
+
+pub fn couper_micro(couper: bool) -> bool {
+    const SOURCE: &str = "@DEFAULT_AUDIO_SOURCE@";
+    let etat = sortie(Outil::Wpctl, &["get-volume", SOURCE]);
+    // Pas de micro : rien à couper, rien qui reste ouvert.
+    let Some(muet) = etat.and_then(|t| volume(&t)).map(|v| v.1) else { return true };
+    if couper {
+        if muet && std::fs::write(marque(), "micro deja muet").is_err() {
+            return false;
+        }
+        return sortie(Outil::Wpctl, &["set-mute", SOURCE, "1"]).is_some();
+    }
+    let deja = read_to_string(marque()).is_ok_and(|t| !t.is_empty());
+    deja || sortie(Outil::Wpctl, &["set-mute", SOURCE, "0"]).is_some()
 }
 
 fn propriete(chemin: [&str; 3], nom: &str) -> Option<String> {
@@ -304,7 +352,7 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
                 Ordre::Regler(quoi, valeur) => curseurs[usize::from(quoi == Curseur::Son)] = Some(valeur),
                 Ordre::Basculer(quoi) => dernier.basculer(quoi),
                 Ordre::Finir(quoi) => finir(quoi),
-                Ordre::Ouvrir(chemin) => laisser(Outil::XdgOpen.commande().arg(chemin)),
+                Ordre::Ouvrir(chemin) => ouvrir(&chemin),
                 Ordre::Web(demande) => web(&demande),
             }
             suivant = ordres.try_recv().ok();

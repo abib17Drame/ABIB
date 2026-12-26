@@ -17,6 +17,8 @@ pub enum Geste {
     Fermer(usize),
     Cote,
     Reglages,
+    /// Un réglage pour un moment : son rang dans `MOMENTS`.
+    Moment(usize),
 }
 
 impl Bureau {
@@ -28,6 +30,9 @@ impl Bureau {
     }
 
     pub fn ouvrir_menu(&mut self, zone: Option<Zone>) -> Task<Message> {
+        if let Some(quoi) = zone.and_then(crate::pages::provisoire) {
+            return self.menu_moment(quoi);
+        }
         let t = *TEXTES;
         let application = match zone {
             Some(Zone::Place(i)) => Some(self.barre.places[i].application),
@@ -96,6 +101,7 @@ impl Bureau {
             }
             Geste::Cote => self.changer_de_cote(),
             Geste::Reglages => self.ouvrir_reglages(),
+            Geste::Moment(i) => self.choisir_moment(i),
         };
         Task::batch([self.accorder(), suite])
     }

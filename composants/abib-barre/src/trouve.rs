@@ -160,7 +160,7 @@ mod essais {
     use crate::systeme::Systeme;
 
     fn tiroir() -> Tiroir {
-        let mut t = Tiroir::nouveau(chrono::NaiveDate::default());
+        let mut t = Tiroir::nouveau(chrono::NaiveDate::default(), |_| 100.0);
         t.systeme = Systeme { lumiere: Some(80), son: Some((30, false)), ..Systeme::default() };
         t
     }

@@ -266,6 +266,13 @@ impl Peinture<'_> {
                 teinte(p.barre_texte, opacite),
             );
         }
+        let mut gauche = l - px(self.barre.etats()) + 8.0;
+        for (mot, _, sort) in self.barre.marques() {
+            let encre = if sort { p.barre_sort } else { p.barre_texte };
+            ecrit(cadre, &mot, Point::new(gauche + 6.0, bas + 32.0), Style::Barre, teinte(encre, opacite));
+            gauche += px(self.barre.largeur_marque(&mot));
+        }
+        self.annonce(cadre, l, p, opacite);
         self.etats(cadre, Point::new(l - px(ETATS) + 16.0, bas + 32.0), p, opacite);
         ecrit(
             cadre,
@@ -365,6 +372,10 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Message::Appui(zone?, x),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Message::Clic(zone),
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => Message::Menu(zone),
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if self.barre.mode == Mode::Tiroir => {
+                let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = delta;
+                Message::Defiler(*y < 0.0)
+            }
             _ => return None,
         };
         Some(Action::publish(message))
@@ -427,6 +438,8 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
             let opacite = (vue - 0.4) / 0.6;
             if mode == Mode::Recherche {
                 self.recherche(&mut c, l, h, p, opacite);
+            } else if mode == Mode::Tiroir {
+                self.feuille(&mut c, coupe.size(), p, opacite);
             } else {
                 self.volet(&mut c, coupe.size(), mode, opacite);
             }

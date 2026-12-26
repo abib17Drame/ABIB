@@ -7,6 +7,7 @@ use abib_mouvement::{Mobile, Mouvements};
 use chrono::{Datelike, Months, NaiveDate};
 
 use crate::barre::{Mode, Zone};
+use crate::feuille::Feuille;
 use crate::menu::Geste;
 use crate::systeme::{Bascule, Curseur, Fin, Systeme};
 use crate::textes::TEXTES;
@@ -38,6 +39,9 @@ pub struct Tiroir {
     pub vise: Option<usize>,
     pub menu: Vec<(Geste, String)>,
     pub menu_nom: String,
+    pub feuille: Feuille,
+    /// La largeur d'un mot, donnée par l'affichage.
+    pub mesure: fn(&str) -> f64,
     pub decalage: i32,
     pub aujourdhui: NaiveDate,
 }
@@ -47,7 +51,7 @@ const fn rang(quoi: Bascule) -> usize {
 }
 
 impl Tiroir {
-    pub fn nouveau(aujourdhui: NaiveDate) -> Self {
+    pub fn nouveau(aujourdhui: NaiveDate, mesure: fn(&str) -> f64) -> Self {
         Self {
             systeme: Systeme::default(),
             curseurs: [Mobile::pose(0.0, Ressort::Vif), Mobile::pose(0.0, Ressort::Vif)],
@@ -55,6 +59,8 @@ impl Tiroir {
             vise: None,
             menu: Vec::new(),
             menu_nom: String::new(),
+            feuille: Feuille::default(),
+            mesure,
             decalage: 0,
             aujourdhui,
         }
@@ -134,6 +140,7 @@ impl Tiroir {
         let mut tout = Vec::new();
         match mode {
             Mode::Applications | Mode::Recherche => {}
+            Mode::Tiroir => tout = self.feuille.disposition(self.mesure),
             Mode::Reglages => {
                 let mut y = MARGE;
                 for quoi in [Curseur::Lumiere, Curseur::Son] {
@@ -180,6 +187,7 @@ impl Tiroir {
     pub fn taille(&self, mode: Mode) -> (f64, f64) {
         match mode {
             Mode::Arret => (2.0 * MARGE + 4.0 * 114.0 + 3.0 * ECART, 160.0),
+            Mode::Tiroir => self.feuille.taille(),
             Mode::Menu => (LARGEUR_MENU, MARGE + LIGNE_MENU * petit(self.menu.len() + 1) + 8.0),
             Mode::Agenda => (2.0 * MARGE + 7.0 * JOUR, TETE + f64::from(SEMAINES + 1) * JOUR + MARGE),
             _ => {
@@ -240,7 +248,7 @@ mod essais {
     use super::*;
 
     fn tiroir() -> Tiroir {
-        Tiroir::nouveau(NaiveDate::from_ymd_opt(2026, 12, 26).unwrap())
+        Tiroir::nouveau(NaiveDate::from_ymd_opt(2026, 12, 26).unwrap(), |_| 100.0)
     }
 
     #[test]

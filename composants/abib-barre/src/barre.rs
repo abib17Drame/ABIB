@@ -5,6 +5,7 @@ use std::time::Duration;
 use abib_jetons::{MARGE_BARRE, Ressort};
 use abib_mouvement::{Coulee, Mobile, Mouvements, cascade};
 
+use crate::feuille::{Annonce, Onglet, Signes};
 use crate::fichiers::Index;
 use crate::systeme::{Bascule, Curseur, Fin};
 use crate::textes::TEXTES;
@@ -23,6 +24,8 @@ const PLACE_MIN: f64 = 32.0;
 const DEBUT: f64 = 64.0;
 pub const ETATS: f64 = 146.0;
 const LARGEUR_RECHERCHE: f64 = 640.0;
+/// La plus petite largeur et la hauteur en plus quand un avis arrive.
+pub const ANNONCE: (f64, f64) = (460.0, 76.0);
 pub const LIGNES: usize = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,10 +43,12 @@ pub enum Mode {
     Agenda,
     Arret,
     Menu,
+    Tiroir,
 }
 
 impl Mode {
-    pub const VOLETS: [Self; 5] = [Self::Recherche, Self::Reglages, Self::Agenda, Self::Arret, Self::Menu];
+    pub const VOLETS: [Self; 6] =
+        [Self::Recherche, Self::Reglages, Self::Agenda, Self::Arret, Self::Menu, Self::Tiroir];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +68,11 @@ pub enum Zone {
     Fin(Fin),
     Mois(i32),
     Menu(usize),
+    Rangee(usize),
+    Acte(usize),
+    Onglet(Onglet),
+    Annonce,
+    FermerAnnonce,
     /// Dans un volet, entre ses éléments.
     Vide,
 }
@@ -98,7 +108,7 @@ pub struct Barre {
     pub largeur: Mobile,
     pub hauteur: Mobile,
     /// Un par entrée de `Mode::VOLETS` : 0 caché, 100 montré.
-    pub volets: [Mobile; 5],
+    pub volets: [Mobile; 6],
     /// La Barre est en haut : les volets descendent, le champ reste contre elle (BUR-010).
     pub en_haut: bool,
     pub index: Index,
@@ -107,6 +117,10 @@ pub struct Barre {
     /// Un navigateur est là pour chercher sur le web.
     pub web: bool,
     pub tiroir: Tiroir,
+    pub signes: Signes,
+    pub annonce: Option<Annonce>,
+    /// 0 cachée, 100 montrée.
+    pub vue_annonce: Mobile,
     pub soufre: Coulee,
     pub soufre_lignes: Coulee,
     pub mouvements: Mouvements,
@@ -186,7 +200,10 @@ impl Barre {
             index: Index::default(),
             titres: Vec::new(),
             web: false,
-            tiroir: Tiroir::nouveau(chrono::Local::now().date_naive()),
+            tiroir: Tiroir::nouveau(chrono::Local::now().date_naive(), largeur_nom),
+            signes: Signes::default(),
+            annonce: None,
+            vue_annonce: Mobile::pose(0.0, Ressort::Souple),
             soufre: Coulee::pose(DEBUT, DEBUT),
             soufre_lignes: Coulee::pose(0.0, LIGNE),
             mouvements: Mouvements::Vivants,
@@ -203,6 +220,53 @@ impl Barre {
         62.0 + (self.largeur_nom)(&self.applications[application].nom) + 6.0
     }
 
+    /// Les marques à gauche du réseau : le mot, l'onglet qu'il ouvre, et si des données sortent.
+    pub fn marques(&self) -> Vec<(String, Onglet, bool)> {
+        let s = &self.signes;
+        let textes = crate::services::textes();
+        let mut tout: Vec<_> = s.captures.iter().map(|c| (c.clone(), Onglet::Sort, true)).collect();
+        for (nom, octets) in &s.envois {
+            tout.push((format!("↗ {nom} {}", textes.taille(*octets)), Onglet::Sort, true));
+        }
+        if s.temoin_arrete {
+            tout.push((textes.dire("sort-arrete-court", &[]), Onglet::Sort, false));
+        }
+        if s.echeances > 0 {
+            tout.push((format!("╱╱ {}", s.echeances), Onglet::Echeances, false));
+        }
+        if s.avis > 0 {
+            tout.push((format!("● {}", s.avis), Onglet::Avis, false));
+        }
+        tout
+    }
+
+    pub fn largeur_marque(&self, mot: &str) -> f64 {
+        (self.largeur_nom)(mot) + 20.0
+    }
+
+    /// La place du réseau, de l'heure et des marques.
+    pub fn etats(&self) -> f64 {
+        ETATS + self.marques().iter().map(|(mot, ..)| self.largeur_marque(mot)).sum::<f64>()
+    }
+
+    pub fn signaler(&mut self, signes: Signes) {
+        self.signes = signes;
+        if self.signes.ecran_partage {
+            self.annonce = None;
+        }
+        self.viser();
+    }
+
+    pub fn annoncer(&mut self, annonce: Option<Annonce>) {
+        self.annonce = annonce.filter(|_| !self.signes.ecran_partage);
+        self.viser();
+    }
+
+    pub fn feuille(&mut self, feuille: crate::feuille::Feuille) {
+        self.tiroir.feuille.remplacer(feuille);
+        self.viser();
+    }
+
     pub fn mesurer_ecran(&mut self, largeur: f64) {
         self.ecran = largeur.max(320.0);
         self.viser();
@@ -213,7 +277,7 @@ impl Barre {
         let nom = active.map_or(0.0, |a| self.largeur_active(a));
         let nombre = |n: usize| f64::from(u32::try_from(n).unwrap_or(u32::MAX));
         let autres = self.places.iter().filter(|p| !p.partante()).count() - usize::from(active.is_some());
-        let libre = self.ecran - 2.0 * f64::from(MARGE_BARRE) - DEBUT - ETATS - nom;
+        let libre = self.ecran - 2.0 * f64::from(MARGE_BARRE) - DEBUT - self.etats() - nom;
         // Les noms se resserrent d'abord, puis une dernière place dit combien manquent (BUR-006).
         let place = (libre / nombre(autres.max(1))).clamp(PLACE_MIN, PLACE);
         let mut montrables = autres;
@@ -248,13 +312,18 @@ impl Barre {
             self.soufre.couler_vers(debut, debut, self.mouvements);
         }
         let (largeur, hauteur) = match self.mode {
-            Mode::Applications => (x + ETATS, 64.0),
+            Mode::Applications if self.annonce.is_some() => {
+                ((x + self.etats()).max(ANNONCE.0), 64.0 + ANNONCE.1)
+            }
+            Mode::Applications => (x + self.etats(), 64.0),
             Mode::Recherche => {
                 let lignes = f64::from(u8::try_from(self.lignes.len()).unwrap_or(u8::MAX));
                 (LARGEUR_RECHERCHE, CHAMP + if self.lignes.is_empty() { 0.0 } else { lignes * LIGNE + 10.0 })
             }
             autre => self.tiroir.taille(autre),
         };
+        let montree = self.mode == Mode::Applications && self.annonce.is_some();
+        self.vue_annonce.viser(if montree { 100.0 } else { 0.0 }, self.mouvements);
         self.largeur.viser(largeur, self.mouvements);
         self.hauteur.viser(hauteur, self.mouvements);
         for (volet, mode) in self.volets.iter_mut().zip(Mode::VOLETS) {
@@ -463,7 +532,9 @@ impl Barre {
 
     pub fn avancer(&mut self, ecoule: Duration) {
         self.tiroir.avancer(ecoule);
-        for m in [&mut self.largeur, &mut self.hauteur].into_iter().chain(&mut self.volets) {
+        for m in
+            [&mut self.largeur, &mut self.hauteur, &mut self.vue_annonce].into_iter().chain(&mut self.volets)
+        {
             m.avancer(ecoule);
         }
         self.soufre.avancer(ecoule);
@@ -484,6 +555,7 @@ impl Barre {
     pub fn au_repos(&self) -> bool {
         self.largeur.au_repos()
             && self.hauteur.au_repos()
+            && self.vue_annonce.au_repos()
             && self.volets.iter().all(Mobile::au_repos)
             && self.tiroir.au_repos()
             && self.soufre.au_repos()
@@ -533,6 +605,9 @@ impl Barre {
             let touchee = self.tiroir.disposition(self.mode).into_iter().find(|(_, c)| dedans(c));
             return Some(touchee.map_or(Zone::Vide, |(zone, _)| zone));
         }
+        if self.annonce.is_some() && y < h - 64.0 {
+            return Some(if x > l - 56.0 { Zone::FermerAnnonce } else { Zone::Annonce });
+        }
         if x < DEBUT - 4.0 {
             return Some(Zone::Cran);
         }
@@ -545,6 +620,14 @@ impl Barre {
         }
         if self.reste > 0 && x < debut + PLACE {
             return Some(Zone::Suite);
+        }
+        let mut marque = l - self.etats() + 8.0;
+        for (mot, onglet, _) in self.marques() {
+            let suite = marque + self.largeur_marque(&mot);
+            if (marque..suite).contains(&x) {
+                return Some(Zone::Onglet(onglet));
+            }
+            marque = suite;
         }
         (x > l - ETATS).then_some(if x > l - 70.0 { Zone::Heure } else { Zone::Etats })
     }

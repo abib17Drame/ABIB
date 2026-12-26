@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Le Tiroir et les annonces : ce qu'on y touche, ce qu'on y voit.
+use std::time::Duration;
+
+use abib_jetons::{Palette, Style};
+use cosmic::app::Task;
+use cosmic::iced::widget::canvas::{Frame, Path, Stroke};
+use cosmic::iced::{Color, Point, Rectangle, Size, Vector};
+
+use crate::affichage::{Bureau, Message};
+use crate::barre::{Mode, Zone};
+use crate::clavier::Frappe;
+use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
+use crate::feuille::{Demande, Feuille, Onglet, RANGEE};
+use crate::menu::Geste;
+use crate::services::{Recu, textes};
+use crate::systeme::{Bascule, Curseur};
+use crate::volets::{centre, dessin, poser, tenir};
+
+const MONTREE: Duration = Duration::from_secs(6);
+/// Clé du texte, puis condition du contrat.
+pub const MOMENTS: [(&str, &str); 4] = [
+    ("ech-15", "duree:900"),
+    ("ech-60", "duree:3600"),
+    ("ech-180", "duree:10800"),
+    ("ech-soir", "heure:07:00"),
+];
+
+/// Le réglage touché, dans les mots du contrat, et la valeur à lui donner pour un moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Provisoire {
+    pub reglage: &'static str,
+    quoi: Quoi,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Quoi {
+    Inverser(Bascule),
+    Pleine,
+    Muet,
+}
+
+pub fn provisoire(zone: Zone) -> Option<Provisoire> {
+    let (reglage, quoi) = match zone {
+        Zone::Curseur(Curseur::Lumiere) => ("lumiere", Quoi::Pleine),
+        Zone::Curseur(Curseur::Son) => ("muet", Quoi::Muet),
+        Zone::Bascule(b) => {
+            let nom = match b {
+                Bascule::Wifi => "wifi",
+                Bascule::Bluetooth => "bluetooth",
+                Bascule::Silence => "silence",
+                Bascule::Nuit => "nuit",
+                Bascule::Energie => "energie",
+                Bascule::Calme => "calme",
+            };
+            (nom, Quoi::Inverser(b))
+        }
+        _ => return None,
+    };
+    Some(Provisoire { reglage, quoi })
+}
+
+pub fn nom_onglet(onglet: Onglet) -> String {
+    let cle = match onglet {
+        Onglet::Fil => "fil-titre",
+        Onglet::Echeances => "ech-titre",
+        Onglet::Sort => "sort-titre",
+        Onglet::Avis => "avis-titre",
+        Onglet::Raccourcis => "raccourcis-titre",
+    };
+    textes().dire(cle, &[])
+}
+
+impl Bureau {
+    fn demander(&self, quoi: Demande) {
+        if let Some(voie) = &self.services {
+            let _ = voie.send(quoi);
+        }
+    }
+
+    pub fn demander_apercu(&self) {
+        if let Some(r) = self.barre.tiroir.feuille.choisie()
+            && let Some(point) = r.point.as_ref().filter(|_| r.milieu.is_empty())
+        {
+            self.demander(Demande::Apercu(point.clone()));
+        }
+    }
+
+    /// Le document sous les yeux, si le titre de sa fenêtre le nomme.
+    fn document(&self) -> Option<std::path::PathBuf> {
+        let active = self.fenetres.iter().find(|f| f.active)?;
+        self.barre.index.du_titre(&active.titre)
+    }
+
+    fn ouvrir_feuille(&mut self, onglet: Onglet, quoi: Demande) -> Task<Message> {
+        let deja = self.barre.mode == Mode::Tiroir && self.barre.tiroir.feuille.onglet == onglet;
+        if deja {
+            self.barre.refermer();
+            self.demander(Demande::Fermer);
+            return self.accorder();
+        }
+        if self.barre.tiroir.feuille.onglet != onglet {
+            self.barre.tiroir.feuille = Feuille { onglet, titre: nom_onglet(onglet), ..Feuille::default() };
+        }
+        self.barre.tiroir.feuille.phrase = None;
+        self.barre.annonce = None;
+        self.barre.mode = Mode::Applications;
+        self.barre.aller(Mode::Tiroir);
+        self.demander(quoi);
+        self.accorder()
+    }
+
+    pub fn ordonner(&mut self, ordre: &str) -> Task<Message> {
+        match ordre {
+            "fil" => {
+                let document = self.document();
+                self.ouvrir_feuille(Onglet::Fil, Demande::MontrerFil(document))
+            }
+            "fil-systeme" => self.ouvrir_feuille(Onglet::Fil, Demande::MontrerFil(None)),
+            "echeances" => self.ouvrir_feuille(Onglet::Echeances, Demande::Montrer(Onglet::Echeances)),
+            "avis" => self.ouvrir_feuille(Onglet::Avis, Demande::Montrer(Onglet::Avis)),
+            "sort" => self.ouvrir_feuille(Onglet::Sort, Demande::Montrer(Onglet::Sort)),
+            "raccourcis" => self.ouvrir_feuille(Onglet::Raccourcis, Demande::Montrer(Onglet::Raccourcis)),
+            "couper-tout" => {
+                self.demander(Demande::ToutCouper);
+                Task::none()
+            }
+            autre => {
+                let rang = autre.strip_prefix("rang-").and_then(|n| n.parse::<usize>().ok());
+                match rang.and_then(|n| self.barre.places.get(n.checked_sub(1)?)) {
+                    Some(place) => self.toucher_ou_ouvrir(place.application),
+                    None => Task::none(),
+                }
+            }
+        }
+    }
+
+    pub fn recevoir(&mut self, recu: Recu) -> Task<Message> {
+        let feuille = &mut self.barre.tiroir.feuille;
+        match recu {
+            Recu::Feuille(neuve) => {
+                self.barre.feuille(neuve);
+                self.demander_apercu();
+            }
+            Recu::Apercu(point, texte) => {
+                if let Some(r) = feuille.rangees.iter_mut().find(|r| r.point.as_ref() == Some(&point)) {
+                    r.milieu = texte;
+                }
+            }
+            Recu::Phrase(texte) if self.barre.mode == Mode::Tiroir => {
+                feuille.phrase = Some(texte);
+                // Le document vient peut-être de changer : les aperçus d'avant ne valent plus.
+                feuille.rangees.iter_mut().filter(|r| r.point.is_some()).for_each(|r| r.milieu.clear());
+            }
+            Recu::Phrase(texte) => {
+                let annonce = crate::feuille::Annonce {
+                    id: 0,
+                    application: String::new(),
+                    titre: texte,
+                    corps: String::new(),
+                    importante: false,
+                };
+                return self.annoncer(annonce);
+            }
+            Recu::Annonce(annonce) => return self.annoncer(annonce),
+            Recu::Signes(signes) => self.barre.signaler(signes),
+        }
+        self.reveiller();
+        self.accorder()
+    }
+
+    fn annoncer(&mut self, annonce: crate::feuille::Annonce) -> Task<Message> {
+        // Une surface ouverte est sous les doigts : l'avis attend dans la liste (AVI-001).
+        if self.barre.mode != Mode::Applications {
+            return Task::none();
+        }
+        self.annonces = self.annonces.wrapping_add(1);
+        let (rang, reste) = (self.annonces, annonce.importante);
+        self.barre.annoncer(Some(annonce));
+        let forme = self.accorder();
+        if reste {
+            return forme;
+        }
+        let fin = Task::perform(tokio::time::sleep(MONTREE), move |()| {
+            cosmic::Action::App(Message::FinAnnonce(rang))
+        });
+        Task::batch([forme, fin])
+    }
+
+    fn accomplir(&mut self) -> Task<Message> {
+        let feuille = &self.barre.tiroir.feuille;
+        let Some(acte) = feuille.choisie().and_then(|r| r.actes.get(feuille.acte)) else {
+            return Task::none();
+        };
+        self.demander(acte.quoi.clone());
+        self.barre.tiroir.feuille.phrase = None;
+        self.accorder()
+    }
+
+    pub fn toucher_feuille(&mut self, zone: Zone) -> Task<Message> {
+        match zone {
+            Zone::Rangee(i) => {
+                let feuille = &mut self.barre.tiroir.feuille;
+                (feuille.choix, feuille.acte) = (i, 0);
+                self.demander_apercu();
+            }
+            Zone::Acte(i) => {
+                self.barre.tiroir.feuille.acte = i;
+                return self.accomplir();
+            }
+            Zone::Onglet(onglet)
+                if self.barre.mode == Mode::Tiroir && onglet == self.barre.tiroir.feuille.onglet => {}
+            Zone::Onglet(Onglet::Fil) => return self.ordonner("fil"),
+            Zone::Onglet(onglet) => return self.ouvrir_feuille(onglet, Demande::Montrer(onglet)),
+            Zone::Annonce => {
+                let id = self.barre.annonce.take().map_or(0, |a| a.id);
+                if id != 0 {
+                    self.demander(Demande::Repondre(id, "default".into()));
+                }
+                self.barre.annoncer(None);
+            }
+            Zone::FermerAnnonce => self.barre.annoncer(None),
+            _ => {}
+        }
+        self.reveiller();
+        self.accorder()
+    }
+
+    pub fn frapper_feuille(&mut self, frappe: &Frappe) -> Task<Message> {
+        let feuille = &mut self.barre.tiroir.feuille;
+        let actes = feuille.choisie().map_or(0, |r| r.actes.len());
+        // Une lettre va droit à son bouton, sans changer ce qu'Entrée fera ensuite.
+        let direct = |f: &Feuille, voulu: fn(&Demande) -> bool| {
+            f.choisie().and_then(|r| r.actes.iter().position(|a| voulu(&a.quoi)))
+        };
+        match frappe {
+            Frappe::Echap => {
+                self.barre.refermer();
+                self.demander(Demande::Fermer);
+            }
+            Frappe::Haut | Frappe::Bas => {
+                feuille.deplacer(*frappe == Frappe::Bas);
+                self.demander_apercu();
+            }
+            Frappe::Droite => feuille.acte = (feuille.acte + 1).min(actes.saturating_sub(1)),
+            Frappe::Gauche => feuille.acte = feuille.acte.saturating_sub(1),
+            Frappe::Suivant | Frappe::Precedent => {
+                let ici = Onglet::TOUS.iter().position(|o| *o == feuille.onglet).unwrap_or(0);
+                let pas = if *frappe == Frappe::Suivant { 1 } else { Onglet::TOUS.len() - 1 };
+                return self.toucher_feuille(Zone::Onglet(Onglet::TOUS[(ici + pas) % Onglet::TOUS.len()]));
+            }
+            Frappe::Valider => return self.accomplir(),
+            Frappe::Texte(t) if t == " " => return self.accomplir(),
+            Frappe::Texte(t) if t.eq_ignore_ascii_case("c") => {
+                if let Some(i) = direct(feuille, |d| matches!(d, Demande::Restaurer(_, "copie", _))) {
+                    return self.toucher_feuille(Zone::Acte(i));
+                }
+            }
+            Frappe::Effacer => {
+                let retire = |d: &Demande| matches!(d, Demande::Oublier(_) | Demande::RetirerAvis(_));
+                if let Some(i) = direct(feuille, retire) {
+                    return self.toucher_feuille(Zone::Acte(i));
+                }
+            }
+            Frappe::Texte(_) | Frappe::Moment => {}
+        }
+        self.reveiller();
+        self.accorder()
+    }
+
+    /// Le clic secondaire sur un réglage : le même, mais pour un moment (ECH-001).
+    pub fn menu_moment(&mut self, quoi: Provisoire) -> Task<Message> {
+        let t = textes();
+        let nom = t.dire(&format!("reglage-{}", quoi.reglage), &[]);
+        let suite = match quoi.quoi {
+            Quoi::Pleine => ", 100\u{a0}%".to_owned(),
+            Quoi::Muet => String::new(),
+            Quoi::Inverser(Bascule::Energie) => {
+                format!(", {}", crate::textes::TEXTES.energie[self.autre_energie()])
+            }
+            Quoi::Inverser(b) => {
+                format!(", {}", t.dire(if self.barre.tiroir.allumee(b) { "non" } else { "oui" }, &[]))
+            }
+        };
+        self.barre.tiroir.menu_nom = format!("{nom}{suite}");
+        self.barre.tiroir.menu =
+            MOMENTS.iter().enumerate().map(|(i, (cle, _))| (Geste::Moment(i), t.dire(cle, &[]))).collect();
+        self.moment = Some(quoi);
+        self.barre.mode = Mode::Applications;
+        self.barre.aller(Mode::Menu);
+        self.accorder()
+    }
+
+    fn autre_energie(&self) -> usize {
+        // Pour un moment, on veut la puissance. Sauf si elle est déjà là.
+        if self.barre.tiroir.systeme.energie == Some(2) { 1 } else { 2 }
+    }
+
+    pub fn choisir_moment(&mut self, rang: usize) -> Task<Message> {
+        if let Some(quoi) = self.moment.take() {
+            let valeur = match quoi.quoi {
+                Quoi::Pleine => "100",
+                Quoi::Muet => "true",
+                Quoi::Inverser(Bascule::Energie) => {
+                    ["power-saver", "balanced", "performance"][self.autre_energie()]
+                }
+                Quoi::Inverser(b) if self.barre.tiroir.allumee(b) => "false",
+                Quoi::Inverser(_) => "true",
+            };
+            self.demander(Demande::Appliquer(quoi.reglage.into(), valeur.into(), MOMENTS[rang].1.into()));
+        }
+        self.barre.refermer();
+        self.accorder()
+    }
+}
+
+/// Quatre traits en biais dans la marge : c'est provisoire.
+fn hachures(cadre: &mut Frame, ou: Rectangle, encre: Color) {
+    let trait_ = Stroke::default().with_width(2.0).with_color(encre);
+    let mut y = ou.y + 6.0;
+    while y + 8.0 < ou.y + ou.height {
+        cadre.stroke(&Path::line(Point::new(ou.x, y + 8.0), Point::new(ou.x + 8.0, y)), trait_);
+        y += 7.0;
+    }
+}
+
+impl Peinture<'_> {
+    pub fn feuille(&self, cadre: &mut Frame, dans: Size, p: &Palette, opacite: f32) {
+        let tiroir = &self.barre.tiroir;
+        let f = &tiroir.feuille;
+        let (large, haut) = f.taille();
+        let monte = if self.barre.en_haut { 0.0 } else { dans.height - px(haut) };
+        cadre.translate(Vector::new((dans.width - px(large)) / 2.0, monte));
+        let (blanc, discret) = (teinte(p.barre_texte, opacite), teinte(p.barre_texte, 0.65 * opacite));
+        ecrit(
+            cadre,
+            &tenir(&f.titre, 420.0, Style::TexteFort),
+            Point::new(24.0, 24.0),
+            Style::TexteFort,
+            blanc,
+        );
+        let (sous, encre) = f.phrase.as_ref().map_or((&f.sous, discret), |phrase| (phrase, blanc));
+        ecrit(cadre, &tenir(sous, 420.0, Style::Note), Point::new(24.0, 45.0), Style::Note, encre);
+        if f.rangees.is_empty() {
+            let vide = tenir(&f.vide, large - 48.0, Style::Note);
+            ecrit(cadre, &vide, Point::new(24.0, 64.0 + px(RANGEE) / 2.0), Style::Note, discret);
+        }
+        for (zone, ou) in f.disposition(tiroir.mesure) {
+            let ou = Rectangle::new(Point::new(px(ou.0), px(ou.1)), Size::new(px(ou.2), px(ou.3)));
+            let (cx, cy) = (ou.x + ou.width / 2.0, ou.y + ou.height / 2.0);
+            match zone {
+                Zone::Rangee(i) => self.rangee(cadre, i, ou, p, opacite),
+                Zone::Acte(i) => {
+                    let tenu = i == f.acte;
+                    let fond = teinte(p.barre_texte, if tenu { opacite } else { 0.1 * opacite });
+                    cadre.fill(&arrondi(ou.x, ou.y, ou.width, ou.height, 20.0), fond);
+                    let mot = f.choisie().and_then(|r| r.actes.get(i)).map_or("", |a| &a.mot);
+                    let encre = if tenu { p.barre } else { p.barre_texte };
+                    centre(
+                        cadre,
+                        &tenir(mot, 220.0, Style::Barre),
+                        Point::new(cx, cy),
+                        Style::Barre,
+                        teinte(encre, opacite),
+                    );
+                }
+                Zone::Onglet(o) => {
+                    let ici = o == f.onglet;
+                    let vu = ici || self.barre.survol == Some(zone);
+                    let fond = if ici {
+                        teinte(p.barre_texte, opacite)
+                    } else {
+                        teinte(p.barre_texte, 0.1 * opacite)
+                    };
+                    if vu {
+                        cadre.fill(&Path::circle(Point::new(cx, cy), ou.width / 2.0), fond);
+                    }
+                    let encre = if ici { p.barre } else { p.barre_texte };
+                    let dedans = Rectangle::new(Point::new(cx - 10.0, cy - 10.0), Size::new(20.0, 20.0));
+                    poser(cadre, dessin(zone, true), dedans, teinte(encre, opacite));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn rangee(&self, cadre: &mut Frame, i: usize, ou: Rectangle, p: &Palette, opacite: f32) {
+        let f = &self.barre.tiroir.feuille;
+        let Some(r) = f.rangees.get(i) else { return };
+        let choisie = i == f.choix && f.onglet != Onglet::Raccourcis;
+        if choisie {
+            cadre.fill(&arrondi(ou.x, ou.y, ou.width, ou.height, 14.0), teinte(p.ici, opacite));
+        }
+        let encre = match (choisie, r.sort) {
+            (true, _) => p.sur_ici,
+            (false, true) => p.barre_sort,
+            _ => p.barre_texte,
+        };
+        let y = ou.y + ou.height / 2.0;
+        if r.provisoire {
+            let marge = Rectangle::new(Point::new(ou.x + 6.0, ou.y), Size::new(8.0, ou.height));
+            hachures(cadre, marge, teinte(encre, 0.7 * opacite));
+        }
+        let droite = tenir(&r.droite, 200.0, Style::Note);
+        let bord = ou.x + ou.width - 16.0 - px(mesurer(&droite, Style::Note));
+        ecrit(cadre, &droite, Point::new(bord, y), Style::Note, teinte(encre, 0.75 * opacite));
+        let gauche = tenir(&r.gauche, 150.0, Style::TexteFort);
+        ecrit(
+            cadre,
+            &gauche,
+            Point::new(if r.provisoire { 32.0 } else { 24.0 }, y),
+            Style::TexteFort,
+            teinte(encre, opacite),
+        );
+        let debut = if r.gauche.is_empty() { 24.0 } else { 186.0 };
+        let milieu = tenir(&r.milieu, f64::from(bord - debut) - 12.0, Style::Note);
+        ecrit(cadre, &milieu, Point::new(debut, y), Style::Note, teinte(encre, opacite));
+    }
+
+    /// L'avis qui vient d'arriver, au-dessus des applications.
+    pub fn annonce(&self, cadre: &mut Frame, l: f32, p: &Palette, opacite: f32) {
+        let Some(a) = &self.barre.annonce else { return };
+        let vue = px(self.barre.vue_annonce.valeur() / 100.0).clamp(0.0, 1.0) * opacite;
+        let blanc = teinte(p.barre_texte, vue);
+        let large = f64::from(l) - 100.0;
+        if a.importante {
+            cadre.fill(&arrondi(10.0, 14.0, 4.0, 48.0, 2.0), teinte(p.ici, vue));
+        }
+        let titre = if a.application.is_empty() {
+            a.titre.clone()
+        } else {
+            format!("{}\u{a0}: {}", self.application(&a.application), a.titre)
+        };
+        let y = if a.corps.is_empty() { 40.0 } else { 27.0 };
+        ecrit(cadre, &tenir(&titre, large, Style::TexteFort), Point::new(24.0, y), Style::TexteFort, blanc);
+        let corps = tenir(&a.corps, large, Style::Note);
+        ecrit(cadre, &corps, Point::new(24.0, 51.0), Style::Note, teinte(p.barre_texte, 0.75 * vue));
+        let croix = Rectangle::new(Point::new(l - 44.0, 28.0), Size::new(20.0, 20.0));
+        poser(cadre, dessin(Zone::FermerAnnonce, true), croix, blanc);
+    }
+
+    /// Le nom d'usage d'une application, d'après son identifiant.
+    fn application<'b>(&'b self, id: &'b str) -> &'b str {
+        self.barre.applications.iter().find(|a| a.id.eq_ignore_ascii_case(id)).map_or(id, |a| &a.nom)
+    }
+}

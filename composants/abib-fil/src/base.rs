@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS trous (debut INTEGER NOT NULL, fin INTEGER NOT NULL, 
 CREATE TABLE IF NOT EXISTS vie (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
 ";
 
+pub(crate) type Recent = (std::path::PathBuf, Horodatage, Horodatage, i64);
+
 fn point(ligne: &Row<'_>) -> Result<Point> {
     Ok(Point {
         id: ligne.get("id")?,
@@ -113,6 +115,17 @@ impl Base {
         self.0
             .prepare("SELECT * FROM points WHERE fichier = ?1 AND instant >= ?2 ORDER BY instant DESC, id DESC LIMIT ?3")?
             .query_map(params![fichier, depuis, limite], point)?
+            .collect()
+    }
+
+    /// Chemin, plus récent, plus ancien, nombre de points de chaque document.
+    pub(crate) fn recents(&self, limite: u32) -> Result<Vec<Recent>> {
+        self.0
+            .prepare(
+                "SELECT chemin, MAX(instant), MIN(instant), COUNT(*) FROM points JOIN fichiers ON fichiers.id = fichier
+                 GROUP BY fichier ORDER BY 2 DESC LIMIT ?1",
+            )?
+            .query_map([limite], |l| Ok((chemin(l.get(0)?), l.get(1)?, l.get(2)?, l.get(3)?)))?
             .collect()
     }
 

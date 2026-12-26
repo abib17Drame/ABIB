@@ -8,14 +8,27 @@ use std::time::Duration;
 
 use rustix::fs::{CWD, RenameFlags, renameat_with, statvfs};
 
+use rustix::io::Errno;
+
 use crate::base::{Base, Trou};
 use crate::domaine::{self, Horodatage, JOUR, Point, SECONDE};
 
 /// Clone ou copie `source` dans `but`, ouvert vide. Btrfs partage les blocs : rien n'est recopié.
 pub(crate) type Cloner = fn(&File, &File) -> io::Result<()>;
 
+const COPIABLE: u64 = 16 << 20;
+
 pub(crate) fn cloner(source: &File, but: &File) -> io::Result<()> {
-    Ok(rustix::fs::ioctl_ficlone(but, source)?)
+    match rustix::fs::ioctl_ficlone(but, source) {
+        // Un document rangé hors de Btrfs : un petit fichier se copie, un gros laisserait la machine lente.
+        Err(Errno::OPNOTSUPP | Errno::XDEV | Errno::INVAL | Errno::NOTTY)
+            if source.metadata()?.len() <= COPIABLE =>
+        {
+            let (mut de, mut vers) = (source, but);
+            io::copy(&mut de, &mut vers).map(drop)
+        }
+        issue => Ok(issue?),
+    }
 }
 
 #[derive(Debug)]
@@ -206,6 +219,13 @@ impl Depot {
         for id in fichier.map(|f| self.base.oublier(f, prive)).transpose()?.unwrap_or_default() {
             fs::remove_file(self.du_point(&id))?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn oublier_un(&mut self, id: &str) -> Result<(), Echec> {
+        self.trouver(id)?;
+        self.base.retirer(id)?;
+        fs::remove_file(self.du_point(id))?;
         Ok(())
     }
 

@@ -153,7 +153,7 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 
 ## ADR-020 : dépendances des services
 
-**Choix.** `zbus` (D-Bus, MIT), `serde` et `serde_json` (fichiers d'état, MIT ou Apache-2.0), `chrono` (heure locale, MIT ou Apache-2.0), `rusqlite` avec SQLite inclus (base du Fil et du Témoin, MIT et domaine public), `miniz_oxide` (lire le texte d’un ODT ou DOCX, MIT, Zlib ou Apache-2.0), `rustix` (clone Btrfs, échange de fichiers, `inotify`, MIT ou Apache-2.0).
+**Choix.** `zbus` (D-Bus, MIT), `serde` et `serde_json` (fichiers d'état, MIT ou Apache-2.0), `chrono` (heure locale, MIT ou Apache-2.0), `rusqlite` avec SQLite inclus (base du Fil et du Témoin, MIT et domaine public), `miniz_oxide` (lire le texte d’un ODT ou DOCX, MIT, Zlib ou Apache-2.0), `fluent-bundle` et `unic-langid` (textes Fluent, Mozilla, MIT ou Apache-2.0), `rustix` (clone Btrfs, échange de fichiers, `inotify`, MIT ou Apache-2.0).
 **Raison.** Toutes sauf SQLite sont déjà dans la Barre par libcosmic : elles n'ajoutent rien à auditer. `rustix` évite tout `unsafe` chez nous (COD-004). SQLite est la base la plus éprouvée contre les coupures, et le Fil en dépend.
 **Taille.** Mesurée à la construction de l'image. Non vérifiée ici.
 **Écarté.** Écrire notre propre D-Bus ou notre propre base : contraire à C5.

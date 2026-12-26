@@ -37,6 +37,8 @@ pub enum Frappe {
     Suivant,
     Precedent,
     Effacer,
+    /// `Maj+Entrée` : pour un moment (ECH-001).
+    Moment,
     Texte(String),
 }
 
@@ -54,7 +56,8 @@ pub enum Nouvelle {
     Tenu(bool),
 }
 
-pub const ORDRES_QUI_OUVRENT: [&str; 4] = ["basculer", "reglages", "agenda", "arret"];
+pub const ORDRES_QUI_OUVRENT: [&str; 9] =
+    ["basculer", "reglages", "agenda", "arret", "fil", "fil-systeme", "echeances", "avis", "raccourcis"];
 
 struct Clavier {
     registre: RegistryState,
@@ -70,6 +73,7 @@ struct Clavier {
     /// Un pixel transparent : cosmic-comp 1.12 n'accorde le clavier qu'à une surface qui naît en le demandant.
     surface: Option<LayerSurface>,
     demande: Option<Instant>,
+    maj: bool,
     dire: Box<dyn FnMut(Nouvelle)>,
 }
 
@@ -83,7 +87,7 @@ fn frappe(touche: Keysym, texte: Option<String>) -> Option<Frappe> {
         Keysym::Right | Keysym::KP_Right => Frappe::Droite,
         Keysym::Tab => Frappe::Suivant,
         Keysym::ISO_Left_Tab => Frappe::Precedent,
-        Keysym::BackSpace => Frappe::Effacer,
+        Keysym::BackSpace | Keysym::Delete => Frappe::Effacer,
         _ => Frappe::Texte(texte.filter(|t| !t.chars().all(char::is_control))?),
     })
 }
@@ -127,7 +131,9 @@ impl Clavier {
     }
 
     fn frapper(&mut self, touche: KeyEvent) {
-        if let Some(frappe) = frappe(touche.keysym, touche.utf8) {
+        if self.maj && matches!(touche.keysym, Keysym::Return | Keysym::KP_Enter) {
+            (self.dire)(Nouvelle::Frappe(Frappe::Moment));
+        } else if let Some(frappe) = frappe(touche.keysym, touche.utf8) {
             (self.dire)(Nouvelle::Frappe(frappe));
         }
     }
@@ -176,10 +182,11 @@ impl KeyboardHandler for Clavier {
         _: &QueueHandle<Self>,
         _: &WlKeyboard,
         _: u32,
-        _: Modifiers,
+        touches: Modifiers,
         _: RawModifiers,
         _: u32,
     ) {
+        self.maj = touches.shift;
     }
 }
 
@@ -309,6 +316,7 @@ pub fn tenir(
         clavier: None,
         surface: None,
         demande: None,
+        maj: false,
         dire: Box::new(dire),
     };
     loop {
@@ -324,7 +332,7 @@ mod essais {
     fn une_touche_muette_n_ecrit_rien_et_un_accent_compose_passe() {
         assert_eq!(frappe(Keysym::Shift_L, None), None);
         assert_eq!(frappe(Keysym::Tab, Some("\t".into())), Some(Frappe::Suivant));
-        assert_eq!(frappe(Keysym::Delete, Some("\u{7f}".into())), None);
+        assert_eq!(frappe(Keysym::Delete, Some("\u{7f}".into())), Some(Frappe::Effacer));
         assert_eq!(frappe(Keysym::ecircumflex, Some("ê".into())), Some(Frappe::Texte("ê".into())));
         assert_eq!(frappe(Keysym::KP_Enter, Some("\r".into())), Some(Frappe::Valider));
     }

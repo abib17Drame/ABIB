@@ -73,11 +73,18 @@ fn fichier(portee: &str) -> Result<PathBuf, Erreur> {
 
 #[zbus::interface(name = "sn.abib.Fil1")]
 impl Service {
-    /// Du plus récent au plus ancien. Les trous sont à leur place dans la liste.
+    /// `fichier:<chemin>` ou `recents`. Du plus récent au plus ancien. Les trous sont à leur place dans la liste.
     fn lister(&self, portee: &str, depuis: i64, limite: u32) -> Result<Vec<Ligne>, Erreur> {
-        let chemin = fichier(portee)?;
         let etat = prendre(&self.0);
         let base = &etat.depot.base;
+        if portee == "recents" {
+            let tout = base.recents(limite.min(500)).map_err(Echec::from)?;
+            let ligne = |(c, fin, debut, n): base::Recent| {
+                ("fichier".into(), c.to_string_lossy().into_owned(), debut, fin, n)
+            };
+            return Ok(tout.into_iter().map(ligne).collect());
+        }
+        let chemin = fichier(portee)?;
         let Some(fichier) = base.connu(&chemin).map_err(Echec::from)? else { return Ok(Vec::new()) };
         let points = base.points(fichier, depuis, limite.min(5000)).map_err(Echec::from)?;
         let debut = points.last().map_or(depuis, |p| p.instant).max(depuis);
@@ -147,8 +154,11 @@ impl Service {
         Ok(())
     }
 
-    /// `fichier:<chemin>` oublie ses points. `prive:<chemin>` les oublie et ne le suit plus jamais.
+    /// `point:<id>` oublie un état. `fichier:<chemin>` oublie ses points. `prive:<chemin>` les oublie et ne le suit plus jamais.
     fn oublier(&self, portee: &str) -> Result<(), Erreur> {
+        if let Some(point) = portee.strip_prefix("point:") {
+            return Ok(prendre(&self.0).depot.oublier_un(point)?);
+        }
         let prive = portee.strip_prefix("prive:").map(|c| format!("fichier:{c}"));
         let chemin = fichier(prive.as_deref().unwrap_or(portee))?;
         Ok(prendre(&self.0).depot.oublier(&chemin, prive.is_some())?)

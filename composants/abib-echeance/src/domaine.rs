@@ -84,6 +84,18 @@ impl Condition {
         })
     }
 
+    /// Le genre et le nom, comme dans le contrat. La fin d'une durée se lit dans `reste`.
+    pub(crate) fn dire(&self) -> String {
+        match self {
+            Self::Duree { .. } => "duree".into(),
+            Self::Heure { locale } => format!("heure:{}", locale.format("%H:%M")),
+            Self::Peripherique { nom } => format!("peripherique:{nom}"),
+            Self::Lieu { nom } => format!("lieu:{nom}"),
+            Self::Application { nom } => format!("application:{nom}"),
+            Self::Session => "session".into(),
+        }
+    }
+
     /// Secondes restantes, quand la fin se prévoit.
     pub(crate) fn reste(&self, moment: &Moment) -> Option<i64> {
         match self {
