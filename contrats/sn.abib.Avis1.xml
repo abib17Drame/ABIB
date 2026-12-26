@@ -1,0 +1,29 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<node>
+  <interface name="sn.abib.Avis1">
+    <method name="Lister">
+      <arg type="a(usssa(ss)yxu)" direction="out"/>
+    </method>
+    <method name="Agir">
+      <arg name="id" type="u" direction="in"/>
+      <arg name="action" type="s" direction="in"/>
+    </method>
+    <method name="Retirer">
+      <arg name="id" type="u" direction="in"/>
+    </method>
+    <method name="Regler">
+      <arg name="application" type="s" direction="in"/>
+      <arg name="etat" type="s" direction="in"/>
+    </method>
+    <method name="Regles">
+      <arg type="a(ss)" direction="out"/>
+    </method>
+    <signal name="Arrive">
+      <arg name="id" type="u"/>
+      <arg name="montrer" type="b"/>
+      <arg name="son" type="b"/>
+    </signal>
+    <signal name="Change">
+    </signal>
+  </interface>
+</node>
