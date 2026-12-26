@@ -4,8 +4,11 @@ ARG ORIGINE
 FROM ${ORIGINE}
 ARG MARQUE
 ARG CASSE=non
+ARG LEST=0
 COPY essais/machine/racine/ /
 COPY sortie/essai/confiance/ /
 RUN mkdir -p /usr/share/abib-essai && echo "$MARQUE" > /usr/share/abib-essai/marque \
  && chmod 0755 /usr/libexec/abib-essai /usr/libexec/abib-identites && systemctl enable abib-essai.service abib-identites-appliquer.service abib-identites-noter.path \
  && if [ "$CASSE" = oui ]; then install -D -m 0755 /dev/stdin /usr/lib/greenboot/check/required.d/99-casse.sh <<< $'#!/bin/bash\nexit 1'; fi
+# Des octets jamais vus, pour qu'une mise à jour ait quelque chose à télécharger.
+RUN echo "$MARQUE $LEST" && head -c "${LEST}M" /dev/urandom > /usr/share/abib-essai/lest

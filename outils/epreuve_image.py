@@ -28,9 +28,9 @@ def etape(nom, valeur):
     (ESSAI / "mesures.json").write_text(json.dumps(MESURES, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def preparer(version, marque, casse="non"):
+def preparer(version, marque, casse="non", lest="0"):
     lancer("podman", "build", "-q", "--build-arg", f"ORIGINE=localhost/abib:{version}", "--build-arg", f"MARQUE={marque}",
-           "--build-arg", f"CASSE={casse}", "-t", f"localhost/essai:{marque}", "-f", RACINE / "essais/machine/Containerfile", RACINE)
+           "--build-arg", f"CASSE={casse}", "--build-arg", f"LEST={lest}", "-t", f"localhost/essai:{marque}", "-f", RACINE / "essais/machine/Containerfile", RACINE)
 
 
 def publier(marque, cle="bonne"):
@@ -169,19 +169,26 @@ def sain(m):
 
 
 def coupures(m, version, nombre, graine):
-    """Coupe à un instant tiré au sort, de la première couche téléchargée au bureau de la version suivante."""
+    """Coupe à un instant tiré au sort, du premier octet téléchargé au bureau de la version suivante.
+
+    Chaque coupure a sa version neuve, avec 64 Mo jamais vus : sans cela, tout serait déjà là et la coupure tomberait après."""
     hasard = random.Random(graine)
-    preparer(version, "B")
+
+    def nouvelle(nom):
+        preparer(version, nom, lest="64")
+        publier(nom)
+        lancer("podman", "rmi", "--force", f"localhost/essai:{nom}", stdout=subprocess.DEVNULL)
+
     base = sain(m)
-    publier("B")
+    nouvelle("n0")
     debut = time.monotonic()
-    mettre_a_jour(m, "B")
+    mettre_a_jour(m, "n0")
     duree = time.monotonic() - debut
     m.executer("mkdir -p /home/temoins")
-    versions, courante, fautes = {"A": 0, "B": 0}, "B", []
+    courante, gardees, fautes = "n0", 0, []
     for i in range(nombre):
-        autre = "A" if courante == "B" else "B"
-        publier(autre)
+        suivante = f"n{i + 1}"
+        nouvelle(suivante)
         m.executer(f"head -c 200000 /dev/urandom > /home/temoins/{i}; sync /home/temoins/{i}; "
                    f"cd /home/temoins; sha256sum {i} >> liste; sync liste /home/temoins")
         m.executer("systemd-run --collect sh -c 'bootc upgrade && systemctl reboot'")
@@ -190,17 +197,21 @@ def coupures(m, version, nombre, graine):
         m.couper()
         m.demarrer()
         m.attendre(420)
-        courante = marque(m)
+        trouvee = marque(m)
         code, perdus = m.executer("cd /home/temoins && sha256sum --quiet -c liste 2>&1 | tail -5; exit ${PIPESTATUS[0]}")
         nouvelles = sain(m) - base
-        if courante not in versions or code or nouvelles:
-            fautes.append({"coupure": i, "à": round(attente, 1), "version": courante, "documents": perdus, "unités": sorted(nouvelles)})
+        if trouvee not in (courante, suivante) or code or nouvelles:
+            fautes.append({"coupure": i, "à": round(attente, 1), "avant": courante, "version": trouvee, "documents": perdus, "unités": sorted(nouvelles)})
             print("FAUTE", fautes[-1], flush=True)
-        versions[courante] = versions.get(courante, 0) + 1
-        print(f"coupure {i} à {attente:.1f} s : version {courante}", flush=True)
-    etape("coupures", {"nombre": nombre, "fenêtre s": round(duree), "versions au réveil": versions, "fautes": fautes})
+        print(f"coupure {i} à {attente:.1f} s : {'ancienne' if trouvee == courante else 'nouvelle'} ({trouvee})", flush=True)
+        gardees += trouvee == courante
+        courante = trouvee
+    etape("coupures", {"nombre": nombre, "fenêtre s": round(duree), "réveils sur l'ancienne": gardees,
+                       "réveils sur la nouvelle": nombre - gardees, "fautes": fautes})
     if fautes:
         raise Echec(f"{len(fautes)} coupures avec faute")
+    if not 0 < gardees < nombre:
+        raise Echec("toutes les coupures tombent du même côté : la fenêtre est mal placée")
 
 
 def allers(m, version, nombre, graine):

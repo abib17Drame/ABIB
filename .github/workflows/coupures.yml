@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# MAJ-S1 : cent coupures de courant pendant une mise à jour. STO-S4 : trente allers-retours. Sept machines jetables.
+name: coupures
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/coupures.yml]
+permissions:
+  contents: read
+concurrency:
+  group: coupures-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  coupures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        essai: ["coupures 20 1", "coupures 20 2", "coupures 20 3", "coupures 20 4", "coupures 20 5", "allers 15 6", "allers 15 7"]
+    env:
+      VERSION: 2026.12.1
+      ESSAI: ${{ matrix.essai }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Préparer la machine jetable
+        run: |
+          sudo touch /etc/abib-machine-jetable
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf skopeo
+      - run: sudo python3 outils/image.py telecharger
+      - run: sudo python3 outils/image.py construire "$VERSION"
+      - run: |
+          read -ra essai <<< "$ESSAI"
+          sudo python3 outils/epreuve_image.py "$VERSION" "${essai[@]}"
+      - name: Montrer
+        if: failure()
+        run: sudo tail -c 5000 sortie/essai/vm/console.txt || true
