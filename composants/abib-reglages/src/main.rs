@@ -19,6 +19,7 @@ mod installateur;
 mod machine;
 mod ouvrier;
 mod reglages;
+mod reprise;
 mod ron;
 mod secours;
 mod services;

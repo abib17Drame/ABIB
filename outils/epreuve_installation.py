@@ -46,7 +46,7 @@ def touches(m, *noms):
 
 def ecran(m):
     """Ce qu'un lecteur d'écran entend. L'épreuve voit l'installateur comme une personne aveugle (C8)."""
-    return m.executer(f"{SESSION} /usr/libexec/abib-lire")[1]
+    return m.executer(f"{SESSION} /usr/bin/python3 /usr/libexec/abib-lire")[1]
 
 
 def attendre_ecran(m, texte, delai, chaque=2):
@@ -99,7 +99,7 @@ def installer(m):
     except Echec:
         m.photo(ICI / "ecran-rate.png")
         print(m.executer("journalctl -b --no-pager -u 'abib-installation*' -u abib-support -t abib-installateur -t greetd | tail -80; "
-                         "tail -60 /tmp/anaconda.log /tmp/storage.log; findmnt; lsblk -f", 60)[1])
+                         "tail -n 60 /tmp/anaconda.log /tmp/storage.log; findmnt; lsblk -f", 60)[1])
         raise
 
 

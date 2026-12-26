@@ -63,6 +63,14 @@ name = "abib-machine"
 version = "0.0.0"
 
 [[package]]
+name = "abib-migration"
+version = "0.0.0"
+dependencies = [
+ "rustix 1.1.7",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "abib-mouvement"
 version = "0.0.0"
 dependencies = [
@@ -77,6 +85,7 @@ dependencies = [
  "abib-etat",
  "abib-jetons",
  "abib-machine",
+ "abib-migration",
  "abib-mouvement",
  "abib-textes",
  "abib-widgets",

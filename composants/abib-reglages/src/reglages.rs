@@ -14,6 +14,7 @@ use crate::catalogue::{CATALOGUE, Definition, Genre, RUBRIQUES, Rubrique, Valeur
 use crate::copies::{self, Copies};
 use crate::ecran::Affichage;
 use crate::ouvrier::{self, Etat, Ordre};
+use crate::reprise::{self, Reprise};
 use crate::services::{Cle, Reseau, Secret};
 use crate::textes;
 
@@ -57,6 +58,7 @@ pub(crate) enum Quoi {
     Ailleurs(&'static str),
     Confirmer(Box<Quoi>),
     Copies(copies::Quoi),
+    Reprise(reprise::Quoi),
     Aide(aide::Quoi),
 }
 
@@ -81,6 +83,9 @@ pub(crate) struct Reglages {
     vers_copies: Sender<copies::Demande>,
     vers_aide: Sender<aide::Demande>,
     copies: Copies,
+    reprise: Reprise,
+    /// Pour les fils qui travaillent longtemps sans la voie commune.
+    voix: Dire<Message>,
     aide: Aide,
     ici: Rubrique,
     cherche: String,
@@ -103,6 +108,7 @@ pub(crate) enum Message {
     Seconde,
     Importe(Vec<String>),
     Copies(copies::Reponse),
+    Reprise(reprise::Reponse),
     Aide(aide::Reponse),
 }
 
@@ -452,6 +458,9 @@ impl Reglages {
         if self.copies.occupe() {
             return page.dans(Quoi::Copies, |p| self.copies.page(p, self.etat.copies.as_deref()));
         }
+        if self.reprise.occupe() {
+            return page.dans(Quoi::Reprise, |p| self.reprise.page(p));
+        }
         if let Some((total, libre)) = self.etat.place {
             #[allow(clippy::cast_precision_loss, reason = "une part de disque à l'écran")]
             let part = (total.saturating_sub(libre)) as f32 / total.max(1) as f32;
@@ -464,6 +473,7 @@ impl Reglages {
             None => page.note(&t.dire("fil-arrete", &[])),
         }
         page.dans(Quoi::Copies, |p| self.copies.page(p, self.etat.copies.as_deref()));
+        page.dans(Quoi::Reprise, |p| self.reprise.page(p));
         page.section(&t.dire("mes-reglages", &[]));
         page.note(&t.dire("export-dit", &[]));
         page.boutons([
@@ -519,6 +529,7 @@ impl Reglages {
         self.a_confirmer = None;
         self.mot.clear();
         self.copies = Copies::default();
+        self.reprise = Reprise::default();
         self.aide = Aide::default();
         self.ordonner(Ordre::Voir(ici));
         if ici == Rubrique::Aide {
@@ -675,6 +686,7 @@ impl Reglages {
             | Quoi::Passe
             | Quoi::AvisDe(_)
             | Quoi::Copies(_)
+            | Quoi::Reprise(_)
             | Quoi::Aide(_)
             | Quoi::Oublier(_) => {}
         }
@@ -732,7 +744,7 @@ impl Fenetre for Reglages {
                 .map(|(r, _)| *r)
         });
         let ici = demandee.unwrap_or(Rubrique::Reseau);
-        let voie = ouvrier::lancer(ici, dire);
+        let voie = ouvrier::lancer(ici, dire.clone());
         let (vers_copies, vers_aide) = (relier(&voie, Ordre::Copies), relier(&voie, Ordre::Aide));
         let mut aide = Aide::default();
         if ici == Rubrique::Aide {
@@ -747,6 +759,8 @@ impl Fenetre for Reglages {
             vers_copies,
             vers_aide,
             copies: Copies::default(),
+            reprise: Reprise::default(),
+            voix: dire,
             aide,
             ici,
             cherche: String::new(),
@@ -770,6 +784,7 @@ impl Fenetre for Reglages {
     fn lieu(&self) -> usize {
         let cherche = usize::from(!self.cherche.is_empty()) * 100;
         let etape = match self.ici {
+            Rubrique::Stockage if self.reprise.occupe() => self.reprise.lieu(),
             Rubrique::Stockage => self.copies.lieu(),
             Rubrique::Aide => self.aide.lieu(),
             _ => 0,
@@ -853,7 +868,7 @@ impl Fenetre for Reglages {
         if self.ici == Rubrique::Aide {
             return page.dans(Quoi::Aide, |p| self.aide.page(p));
         }
-        if self.ici == Rubrique::Stockage && self.copies.occupe() {
+        if self.ici == Rubrique::Stockage && (self.copies.occupe() || self.reprise.occupe()) {
             return self.stockage(page);
         }
         let cle = RUBRIQUES.iter().find(|(r, _)| *r == self.ici).map_or("modifies-titre", |(_, cle)| cle);
@@ -928,6 +943,7 @@ impl Fenetre for Reglages {
         }
         match self.ici {
             Rubrique::Aide => self.aide.annonce(),
+            Rubrique::Stockage if self.reprise.occupe() => self.reprise.annonce().to_owned(),
             Rubrique::Stockage if self.mot.is_empty() => self.copies.annonce().to_owned(),
             _ => self.mot.clone(),
         }
@@ -938,6 +954,9 @@ impl Fenetre for Reglages {
             (Quoi::Recherche, Geste::Ecrire(texte)) => self.cherche = texte,
             (Quoi::Copies(quoi), geste) => {
                 return self.copies.geste(quoi, geste, &self.vers_copies).vers(Quoi::Copies);
+            }
+            (Quoi::Reprise(quoi), geste) => {
+                return self.reprise.geste(quoi, geste, &self.voix).vers(Quoi::Reprise);
             }
             (Quoi::Aide(quoi), geste) => match self.aide.geste(quoi, geste, &self.vers_aide) {
                 Suite::Tenir(aide::Quoi::Aller(r)) => self.aller(r),
@@ -988,6 +1007,9 @@ impl Fenetre for Reglages {
                     "prete".clone_into(&mut c.presence);
                 }
                 return suite.vers(Quoi::Copies);
+            }
+            Message::Reprise(reponse) => {
+                return self.reprise.recevoir(reponse, &self.voix).vers(Quoi::Reprise);
             }
             Message::Aide(reponse) => self.aide.recevoir(reponse, &self.vers_aide),
             Message::Fait(cle, bien) => self.annoncer(&cle, !bien),

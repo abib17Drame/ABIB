@@ -370,6 +370,16 @@ impl<Q> Page<Q> {
         }
     }
 
+    /// Éteint une pièce précise, avec la raison.
+    pub fn eteindre_quoi(&mut self, quoi: &Q, raison: &str)
+    where
+        Q: PartialEq,
+    {
+        if let Some(piece) = self.pieces.iter_mut().find(|p| p.quoi.as_ref() == Some(quoi)) {
+            piece.eteint = Some(raison.to_owned());
+        }
+    }
+
     pub fn icone(&mut self, octets: &'static [u8], taille: f64) {
         self.piece(Forme::Icone(octets), String::new(), (MARGE, self.haut, taille, taille), None);
         self.haut += taille + 14.0;

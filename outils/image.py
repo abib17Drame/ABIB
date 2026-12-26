@@ -8,6 +8,7 @@
     image.py telecharger-cle      remplit sortie/rpms/cle
     image.py construire VERSION   construit sans réseau
 """
+import json
 import hashlib
 import os
 import re
@@ -32,6 +33,9 @@ class Echec(Exception):
 
 def lignes_utiles(texte):
     return [l.strip() for l in texte.splitlines() if l.strip() and not l.startswith("#")]
+
+
+BASE_SUIVIE = "quay.io/fedora/fedora-bootc:45"
 
 
 def base():
@@ -98,7 +102,18 @@ def construire_identite(version):
         (RPMS / "constructeur", "/rpms:ro"), (RACINE, "/source:ro"), (IDENTITE, "/identite"), reseau=False)
 
 
+def verrouiller_base():
+    """La base du jour, figée par son empreinte. Fedora efface les anciennes : une empreinte ne dure pas."""
+    vue = json.loads(subprocess.run(["skopeo", "inspect", f"docker://{BASE_SUIVIE}"], check=True, capture_output=True, text=True).stdout)
+    version = vue["Labels"].get("org.opencontainers.image.version", "inconnue")
+    depot = BASE_SUIVIE.rpartition(":")[0]
+    print("étiquettes datées :", " ".join(sorted(e for e in vue.get("RepoTags", []) if e.startswith("45"))[-12:]))
+    (VERROUS / "base.txt").write_text(f"# {BASE_SUIVIE}, version {version}\n{depot}@{vue['Digest']}\n", encoding="utf-8")
+    print(f"base : {version}")
+
+
 def verrouiller():
+    verrouiller_base()
     for nom, liste in ENSEMBLES.items():
         paquets = " ".join(lignes_utiles((IMAGE / liste).read_text(encoding="utf-8")))
         dossier = RPMS / nom
