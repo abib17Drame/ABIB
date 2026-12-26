@@ -26,7 +26,7 @@ Obsoletes:      fedora-release-identity-container <= %{base}-9999
 Requires:       fedora-repos(%{base})
 
 %description
-Nom, version et préréglages de services d'ABIB, dérivé de Fedora Linux.
+Nom et version d'ABIB, dérivé de Fedora Linux.
 ABIB n'est ni produit ni approuvé par le projet Fedora.
 
 %prep
@@ -48,19 +48,9 @@ cat > %{buildroot}%{_rpmmacrodir}/macros.dist <<'FIN'
 %%dist .fc%{base}
 %%fc%{base} 1
 FIN
-# Les préréglages portés par les paquets que l'on remplace sont repris tels quels.
-# Ceux d'un autre paquet restent chez lui. ABIB passe avant avec 10-abib.preset.
-: > prereglages
-for d in system-preset user-preset; do
-  install -d %{buildroot}%{_prefix}/lib/systemd/$d
-  for f in %{_prefix}/lib/systemd/$d/*.preset; do
-    proprietaire=$(rpm -qf --qf '%%{NAME}' "$f") || proprietaire=aucun
-    echo "préréglage $f : $proprietaire"
-    case $proprietaire in fedora-release*) install -m 0644 "$f" "%{buildroot}$f"; echo "$f" >> prereglages ;; esac
-  done
-done
+# Les préréglages de services viennent de redhat-systemd-presets-common, qui reste en place.
 
-%files -f prereglages
+%files
 %{_prefix}/lib/os-release
 %{_prefix}/lib/system-release
 %{_prefix}/lib/issue
@@ -69,5 +59,3 @@ done
 %{_sysconfdir}/redhat-release
 %{_sysconfdir}/issue
 %{_rpmmacrodir}/macros.dist
-%dir %{_prefix}/lib/systemd/system-preset
-%dir %{_prefix}/lib/systemd/user-preset
