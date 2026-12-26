@@ -167,6 +167,14 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Écarté.** `~/.local/share` avec un nom discret : cacher n'est pas interdire.
 **À prouver.** FIL-S4 sur l'image, avec un vrai Flatpak. Le clone entre sous-volumes aussi. Non vérifiés.
 
+## ADR-022 : une seule surface pour la Barre, la Recherche et le Tiroir
+
+**Choix.** `abib-recherche` et `abib-tiroir` sont des volets de `abib-barre`, dans le même programme. `abib-avis` est un service sans fenêtre : il reçoit, regroupe et garde les avis ; la Barre les montre. `abib-accueil` et `abib-reglages` partagent un programme à deux entrées.
+**Raison.** Le prototype montre une matière qui se transforme : deux programmes ne peuvent pas partager une surface. Chaque programme libcosmic coûte aussi sa propre bibliothèque et ses polices en mémoire, sur une machine Plancher qui n'a que 4 Go (BUR-009). Un avis reçu pendant que la Barre redémarre n'est pas perdu : il est dans le service.
+**Coût accepté.** Une panne de la Barre emporte la Recherche avec elle. La relance en 200 ms et la barre de secours y répondent (SES-002).
+**Écarté.** Trois programmes avec des surfaces superposées. Non essayé. L'épreuve F2 a montré que cosmic-comp ne donne le clavier qu'à une surface née exclusive : chaque volet devrait donc naître à l'ouverture, pendant l'animation.
+**On change d'avis si** la Barre dépasse son budget de mémoire à cause de ces volets.
+
 ## Gabarit
 
 ```text

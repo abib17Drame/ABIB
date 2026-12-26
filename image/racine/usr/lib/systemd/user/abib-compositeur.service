@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Compositeur
+Wants=abib-session.target
+OnFailure=abib-perte.service
+
+[Service]
+# cosmic-comp prévient quand il est prêt, et donne WAYLAND_DISPLAY à systemd.
+Type=notify
+ExecStart=/usr/bin/cosmic-comp
+Slice=session.slice
+# Sa perte termine la session : le relancer seul laisserait des applications mortes à l'écran (SES-003).
+Restart=no
+TimeoutStopSec=5
+OOMScoreAdjust=-900
+ManagedOOMPreference=omit
+LockPersonality=yes
+SystemCallArchitectures=native
+MemoryHigh=1G

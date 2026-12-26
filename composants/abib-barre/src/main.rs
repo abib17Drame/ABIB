@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Épreuve F2 : une Barre et une Recherche ABIB sur un compositeur COSMIC non modifié.
+//! La Barre et ses volets, sur un compositeur COSMIC non modifié.
 //!
-//!     epreuve-f2             affiche la Barre
-//!     epreuve-f2 basculer    ouvre ou ferme la Recherche de la Barre en marche
+//!     abib-barre             affiche la Barre
+//!     abib-barre basculer    ouvre ou ferme la Recherche de la Barre en marche
 mod acces;
 mod affichage;
 mod barre;

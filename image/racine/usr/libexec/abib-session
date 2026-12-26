@@ -1,0 +1,26 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Ouvre la session : prépare l'environnement, puis laisse systemd tenir le reste (specs/01-architecture/session.md).
+if [ "${1-}" != "--prete" ] && [ -n "${SHELL-}" ]; then
+  # Le profil de la personne se lit dans son propre interpréteur.
+  exec "$SHELL" -l -c "exec /usr/libexec/abib-session --prete"
+fi
+set -u
+export XDG_CURRENT_DESKTOP=COSMIC XDG_SESSION_DESKTOP=COSMIC XDG_SESSION_TYPE=wayland DCONF_PROFILE=cosmic
+export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland,x11 QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=cosmic _JAVA_AWT_WM_NONREPARENTING=1
+if [ -d "$XDG_RUNTIME_DIR/keyring" ]; then
+  # Ouvert par le mot de passe de connexion. Sans lui, chaque application redemanderait le trousseau.
+  gnome-keyring-daemon --start --components=pkcs11,secrets,ssh > /dev/null 2>&1
+fi
+systemctl --user reset-failed
+systemctl --user import-environment PATH LANG LANGUAGE XDG_SESSION_ID XDG_SEAT XDG_VTNR XDG_DATA_DIRS XDG_CONFIG_DIRS \
+  XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE DCONF_PROFILE MOZ_ENABLE_WAYLAND GDK_BACKEND QT_QPA_PLATFORM \
+  QT_QPA_PLATFORMTHEME _JAVA_AWT_WM_NONREPARENTING 2> /dev/null
+dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+
+trap 'systemctl --user stop abib-session.target' TERM HUP INT
+# --wait rend la main quand le compositeur s'arrête : la connexion revient aussitôt (SES-003).
+systemctl --user start --wait abib-compositeur.service &
+wait $!
+systemctl --user stop abib-session.target
+systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_SESSION_ID XDG_SEAT XDG_VTNR

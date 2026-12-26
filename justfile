@@ -22,6 +22,10 @@ controler: verifier trace
 rouge scenario:
     python3 outils/rouge.py {{scenario}}
 
+# Format, lint et essais de la Barre. À part : libcosmic est long à compiler
+interface:
+    cd composants/abib-barre && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+
 # Relie exigences, scénarios, tests et commits
 trace:
     python3 outils/tracabilite.py
@@ -32,5 +36,6 @@ specs:
 
 # Construit l'image, puis la démarre en machine virtuelle
 image version:
+    python3 outils/composants.py
     python3 outils/image.py telecharger
     python3 outils/image.py construire {{version}}

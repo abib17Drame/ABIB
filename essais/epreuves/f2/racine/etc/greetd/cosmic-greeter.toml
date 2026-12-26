@@ -6,7 +6,7 @@ vt = "1"
 service = "cosmic-greeter"
 
 [initial_session]
-command = "start-cosmic"
+command = "/usr/libexec/abib-session"
 user = "essai"
 
 [default_session]

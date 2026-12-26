@@ -185,9 +185,9 @@ impl Peinture<'_> {
     fn etats(&self, cadre: &mut Frame, a: Point, p: &Palette, opacite: f32) {
         let blanc = teinte(p.barre_texte, opacite);
         let reseau: &'static [u8] = match self.etats.reseau {
-            Reseau::Fil => include_bytes!("../../../../design/icones/cable.svg"),
-            Reseau::Sans => include_bytes!("../../../../design/icones/wifi.svg"),
-            Reseau::Coupe => include_bytes!("../../../../design/icones/wifi-coupe.svg"),
+            Reseau::Fil => include_bytes!("../../../design/icones/cable.svg"),
+            Reseau::Sans => include_bytes!("../../../design/icones/wifi.svg"),
+            Reseau::Coupe => include_bytes!("../../../design/icones/wifi-coupe.svg"),
         };
         let ou = Rectangle::new(Point::new(a.x, a.y - 9.0), Size::new(18.0, 18.0));
         cadre.draw_svg(

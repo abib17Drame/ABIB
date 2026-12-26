@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=La Barre
+PartOf=graphical-session.target
+After=abib-compositeur.service abib-echeance.service
+Wants=abib-echeance.service
+# Trois échecs en une minute : la barre de COSMIC prend la place (SES-002).
+StartLimitIntervalSec=60
+StartLimitBurst=3
+OnFailure=abib-secours-barre.service
+Conflicts=abib-secours-barre.service
+
+[Service]
+ExecStart=/usr/libexec/abib-barre
+Slice=session.slice
+Restart=on-failure
+RestartSec=200ms
+OOMScoreAdjust=-500
+ManagedOOMPreference=avoid
+MemoryHigh=250M
+# Pas de NoNewPrivileges : une application lancée d'ici en hériterait, et sudo y serait mort.
+LockPersonality=yes
+SystemCallArchitectures=native

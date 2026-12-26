@@ -33,6 +33,18 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf skopeo btrfs-progs dosfstools
       - run: sudo python3 outils/image.py telecharger
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            composants/abib-barre/target
+          key: composants-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Compiler les composants
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libwayland-dev pkg-config
+          python3 outils/composants.py
       - run: sudo python3 outils/image.py construire "$VERSION"
       - run: |
           read -ra essai <<< "$ESSAI"

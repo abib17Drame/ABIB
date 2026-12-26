@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Épreuve F2 : la Barre ABIB dans une vraie session COSMIC, avec de vraies frappes.
 
-    epreuve_bureau.py VERSION   sur une machine jetable, avec sortie/f2/epreuve-f2 déjà compilé
+    epreuve_bureau.py VERSION   sur une machine jetable
 """
 import json
 import os
@@ -43,7 +43,7 @@ def journal(m, commande=f"cat {JOURNAL}"):
 
 
 def etat(m):
-    m.executer(f"{SESSION} epreuve-f2 etat")
+    m.executer(f"{SESSION} /usr/libexec/abib-barre etat")
     time.sleep(0.05)
     lignes = re.findall(r'^etat (\w+) "(.*)" (\d+)$', journal(m), re.M)
     if not lignes:
@@ -71,10 +71,9 @@ def ouvrir_session(m):
     if code:
         raise Echec(f"la session ne s'ouvre pas : {sortie}")
     time.sleep(12)
-    # Sa propre unité : sa mémoire se lit sans celle du banc.
-    m.executer(f"install -o essai /dev/null {JOURNAL}; {SESSION} systemd-run --user --unit=abib-barre -p StandardOutput=append:{JOURNAL} "
-               f"-p StandardError=append:{JOURNAL} -E WAYLAND_DISPLAY=wayland-1 -E XDG_CURRENT_DESKTOP=COSMIC -E LANG=fr_FR.UTF-8 epreuve-f2")
-    time.sleep(6)
+    unites = m.executer(f"{SESSION} systemctl --user --no-legend --plain list-units 'abib-*' 'graphical*' --all; "
+                        f"{SESSION} systemctl --user --no-legend --plain --failed list-units; journalctl -b --no-pager -o cat _SYSTEMD_USER_UNIT=abib-compositeur.service | tail -5")[1]
+    seuil("unités de la session", unites, " failed " not in unites and "abib-barre.service" in unites)
     etape("assistant de COSMIC encore là", m.executer("pkill -u essai -f cosmic-initial-setup && echo oui || echo non")[1])
     etape("processus du bureau", m.executer("ps -u essai -o comm= | sort | uniq -c | grep -i cosmic")[1])
 
@@ -107,7 +106,7 @@ def lecteur(m):
     time.sleep(1.5)
     m.taper("ter")
     time.sleep(2)
-    code, sortie = m.executer(f"timeout 30 {SESSION} /usr/bin/python3 /usr/libexec/abib-lire epreuve-f2")
+    code, sortie = m.executer(f"timeout 30 {SESSION} /usr/bin/python3 /usr/libexec/abib-lire abib-barre")
     seuil("lecteur d'écran, Barre", sortie[-1500:], code == 0 and "'Recherche'" in sortie and "'ter'" in sortie)
     m.touches("up")
     time.sleep(2)
@@ -166,7 +165,7 @@ def ouvertures(m):
 
 def ecrans(m):
     """Le connecteur du second écran est forcé par le noyau, comme un câble branché puis retiré."""
-    pids = "pgrep -x cosmic-comp -u essai; pgrep -x epreuve-f2"
+    pids = "pgrep -x cosmic-comp -u essai; pgrep -x abib-barre"
     avant = m.executer(pids)[1]
     code, sortie = m.executer(f"""
         c=$(ls -d /sys/class/drm/card*-Virtual-2) || exit 3
@@ -190,7 +189,7 @@ def volets(m):
     son = f"{SESSION} wpctl get-volume @DEFAULT_AUDIO_SINK@"
     m.executer(f"{SESSION} wpctl set-volume @DEFAULT_AUDIO_SINK@ 40%")
     for nom, mode in (("reglages", "Reglages"), ("agenda", "Agenda"), ("arret", "Arret")):
-        m.executer(f"{SESSION} epreuve-f2 {nom}")
+        m.executer(f"{SESSION} /usr/libexec/abib-barre {nom}")
         time.sleep(2)
         seuil(f"volet {nom}", etat(m)[0], etat(m)[0] == mode)
         m.photo(ICI / f"ecran-7-{nom}.png")
@@ -217,7 +216,7 @@ def repos(m):
     time.sleep(3)
     calcul = "awk '{print $14+$15}' /proc/$p/stat"
     code, sortie = m.executer(
-        f"p=$(pgrep -x epreuve-f2); a=$({calcul}); sleep 20; b=$({calcul}); echo processeur $((b-a)); "
+        f"p=$(pgrep -x abib-barre); a=$({calcul}); sleep 20; b=$({calcul}); echo processeur $((b-a)); "
         "g=/sys/fs/cgroup$(cut -d: -f3 /proc/$p/cgroup); echo unité $g; echo MemoryCurrent $(($(cat $g/memory.current) / 1048576)) Mio; "
         "grep -E '^(anon|file|shmem|kernel) ' $g/memory.stat; grep -E 'VmRSS|RssAnon' /proc/$p/status", 60)
     etape("processeur au repos (centièmes de seconde sur 20 s) et mémoire", sortie if code == 0 else f"non mesuré : {sortie}")

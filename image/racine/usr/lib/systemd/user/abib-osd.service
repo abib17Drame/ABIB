@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Volume et lumière à l'écran, demandes de mot de passe
+PartOf=graphical-session.target
+After=abib-compositeur.service
+
+[Service]
+ExecStart=/usr/bin/cosmic-osd
+Slice=session.slice
+Restart=on-failure
+RestartSec=1
+MemoryHigh=150M
+LockPersonality=yes
+SystemCallArchitectures=native

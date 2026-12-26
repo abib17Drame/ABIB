@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Écran de verrouillage
+PartOf=graphical-session.target
+After=abib-compositeur.service
+
+[Service]
+ExecStart=/usr/bin/cosmic-greeter
+Slice=session.slice
+Restart=on-failure
+RestartSec=1
+MemoryHigh=200M
+LockPersonality=yes
+SystemCallArchitectures=native

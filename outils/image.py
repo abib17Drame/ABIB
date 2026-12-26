@@ -137,6 +137,9 @@ def date_source():
 def construire(version):
     if not VERSION.fullmatch(version):
         raise Echec(f"version attendue sous la forme 2027.06.1, reçu {version}")
+    composants = RACINE / "sortie" / "composants"
+    if not (composants / "abib-barre").exists():
+        raise Echec("composants absents : lancer outils/composants.py d'abord, sans droits d'administration")
     revision = subprocess.run(["git", "-C", str(RACINE), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     construire_identite(version)
     lancer(
@@ -144,6 +147,7 @@ def construire(version):
         "--build-arg", f"BASE={base()}", "--build-arg", f"ABIB_VERSION={version}", "--build-arg", f"SOURCE_DATE_EPOCH={date_source()}",
         "--label", f"org.opencontainers.image.version={version}", "--label", f"org.opencontainers.image.revision={revision}",
         "-v", f"{RPMS / 'systeme'}:/run/rpms:ro", "-v", f"{IDENTITE}:/run/identite:ro",
+        "-v", f"{composants}:/run/composants:ro",
         "-t", f"localhost/abib:{version}", "-f", str(IMAGE / "Containerfile"), str(RACINE))
 
 

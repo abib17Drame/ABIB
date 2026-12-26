@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Note que l'affichage s'est arrêté, pour le dire à la prochaine ouverture
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mkdir -p %S/abib
+ExecStart=/usr/bin/touch %S/abib/affichage-perdu
+MemoryMax=20M
+NoNewPrivileges=yes

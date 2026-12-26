@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Épreuve F2 : code jetable, hors de l'espace de travail pour ne pas imposer ses dépendances.
+# Hors de l’espace de travail : libcosmic amène six cents dépendances que les services n’ont pas à compiler.
 [package]
-name = "epreuve-f2"
+description = "La Barre et ses volets"
+name = "abib-barre"
 version = "0.0.0"
 edition = "2024"
 publish = false
@@ -9,8 +10,8 @@ publish = false
 [workspace]
 
 [dependencies]
-abib-jetons = { path = "../../../bibliotheques/abib-jetons" }
-abib-mouvement = { path = "../../../bibliotheques/abib-mouvement" }
+abib-jetons = { path = "../../bibliotheques/abib-jetons" }
+abib-mouvement = { path = "../../bibliotheques/abib-mouvement" }
 # Révision utilisée par cosmic-launcher 1.12.0.
 libcosmic = { git = "https://github.com/pop-os/libcosmic/", rev = "be7937d5c2495d002311709d0e68c3f8f845265a", default-features = false, features = ["winit", "tokio", "wayland", "multi-window", "desktop", "wgpu"] }
 cosmic-launch = { git = "https://github.com/pop-os/libcosmic/", rev = "be7937d5c2495d002311709d0e68c3f8f845265a", features = ["tokio"] }
@@ -30,3 +31,8 @@ opt-level = 2
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

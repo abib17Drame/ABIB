@@ -19,5 +19,4 @@ MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX
 SystemCallArchitectures=native
 
-[Install]
-WantedBy=graphical-session.target
+

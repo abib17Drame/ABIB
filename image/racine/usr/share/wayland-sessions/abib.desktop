@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=ABIB
+Comment=The ABIB desktop
+Comment[fr]=Le bureau ABIB
+Exec=/usr/libexec/abib-session
+Type=Application
+DesktopNames=COSMIC

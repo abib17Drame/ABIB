@@ -1,2 +1,2 @@
 Épreuve « bureau ». Changer la ligne suivante la lance.
-3 : réglages rapides, agenda et arrêt dans la Barre
+4 : la session ABIB à la place de celle de COSMIC

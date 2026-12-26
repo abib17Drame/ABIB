@@ -105,7 +105,17 @@ def script(chemin, texte):
         yield 51, "COD", "script de plus de 50 lignes : le réécrire en Python ou en Rust"
 
 
-PAR_SUFFIXE = {".rs": rust, ".ftl": fluent, ".sh": script}
+def unite(chemin, texte):
+    """SES-001 : mémoire bornée, durcissement et relance déclarés dans chaque unité à nous."""
+    if chemin.parent.name.endswith(".d") or "essais" in chemin.parts:
+        return
+    for voulu, motif in (("limite de mémoire", r"^Memory(High|Max)="), ("durcissement", r"^(SystemCallArchitectures|NoNewPrivileges)="),
+                         ("relance", r"^(Restart=|Type=oneshot)")):
+        if not re.search(motif, texte, re.M):
+            yield 1, "SES-001", f"{voulu} absent"
+
+
+PAR_SUFFIXE = {".service": unite, ".rs": rust, ".ftl": fluent, ".sh": script}
 
 
 def controler(chemin, texte):

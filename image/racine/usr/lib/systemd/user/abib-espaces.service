@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Vue des espaces
+PartOf=graphical-session.target
+After=abib-compositeur.service
+
+[Service]
+ExecStart=/usr/bin/cosmic-workspaces
+Slice=session.slice
+Restart=on-failure
+RestartSec=1
+MemoryHigh=200M
+NoNewPrivileges=yes
+LockPersonality=yes
+SystemCallArchitectures=native

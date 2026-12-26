@@ -1,0 +1,47 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""La session d'ABIB remplace celle de COSMIC : raccourcis, ordres du système et réglages d'origine (session.md)."""
+import re
+import shutil
+from pathlib import Path
+
+COSMIC = Path("/usr/share/cosmic")
+BARRE = "/usr/libexec/abib-barre"
+ORDRES = {"Launcher": f"{BARRE} basculer", "AppLibrary": f"{BARRE} basculer", "PowerOff": f"{BARRE} arret", "LogOut": f"{BARRE} arret"}
+# Le réglage d'origine de chaque compte. La personne le change ; ce fichier reste ce à quoi « Rétablir » revient.
+ORIGINE = {
+    "com.system76.CosmicTheme.Mode/v1/is_dark": "false",
+    "com.system76.CosmicTheme.Mode/v1/auto_switch": "false",
+    "com.system76.CosmicBackground/v1/same-on-all": "true",
+    "com.system76.CosmicBackground/v1/all": '(output: "all", source: Path("/usr/share/backgrounds/abib/jour.png"), filter_by_theme: false, '
+        "rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)",
+}
+
+
+def rediriger(texte):
+    for action, commande in ORDRES.items():
+        texte, n = re.subn(rf'(?m)^(\s*{action}:\s*)"[^"]*"', rf'\1"{commande}"', texte)
+        if n != 1:
+            raise SystemExit(f"{action} : {n} ligne(s) dans les ordres de COSMIC, une attendue")
+    return texte
+
+
+def main():
+    raccourcis = COSMIC / "com.system76.CosmicSettings.Shortcuts/v1"
+    ordres = raccourcis / "system_actions"
+    ordres.write_text(rediriger(ordres.read_text(encoding="utf-8")), encoding="utf-8")
+    shutil.copyfile("/etapes/raccourcis.ron", raccourcis / "defaults")
+    for nom, valeur in ORIGINE.items():
+        chemin = COSMIC / nom
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        chemin.write_text(valeur, encoding="utf-8")
+    # Une seule session proposée. Celle de COSMIC n'a pas la Barre et n'en dirait rien.
+    for session in Path("/usr/share/wayland-sessions").glob("cosmic*.desktop"):
+        session.unlink()
+    # L'assistant de COSMIC s'ouvrirait par-dessus abib-accueil.
+    for depart in Path("/etc/xdg/autostart").glob("*InitialSetup*.desktop"):
+        depart.unlink()
+
+
+if __name__ == "__main__":
+    main()

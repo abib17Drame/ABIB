@@ -157,7 +157,7 @@ pub fn nom(zone: Zone) -> &'static str {
 fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
     macro_rules! icone {
         ($nom:literal) => {
-            Some(include_bytes!(concat!("../../../../design/icones/", $nom, ".svg")).as_slice())
+            Some(include_bytes!(concat!("../../../design/icones/", $nom, ".svg")).as_slice())
         };
     }
     match zone {
