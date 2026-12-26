@@ -54,8 +54,8 @@ pub(crate) enum Condition {
 }
 
 impl Condition {
-    /// Lit le texte du contrat : `duree:3600`, `heure:18:00`, `peripherique:HDMI-A-1`, `lieu:UCAD`,
-    /// `application:us.zoom.Zoom`, `session`.
+    /// Lit le texte du contrat : `duree:3600`, `heure:18:00`, `date:2027-01-16T09:00`,
+    /// `peripherique:HDMI-A-1`, `lieu:UCAD`, `application:us.zoom.Zoom`, `session`.
     pub(crate) fn lire(texte: &str, moment: &Moment) -> Option<Self> {
         if texte == "session" {
             return Some(Self::Session);
@@ -76,6 +76,12 @@ impl Condition {
                 let jour = moment.locale.date().and_time(heure);
                 // Une heure déjà passée est celle de demain.
                 Self::Heure { locale: if jour > moment.locale { jour } else { jour + TimeDelta::days(1) } }
+            }
+            // Un jour précis. Déjà passé, il n'a pas de sens.
+            "date" => {
+                let locale = NaiveDateTime::parse_from_str(valeur, "%Y-%m-%dT%H:%M").ok()?;
+                let proche = locale > moment.locale && locale - moment.locale <= TimeDelta::days(365);
+                proche.then_some(Self::Heure { locale })?
             }
             "peripherique" => Self::Peripherique { nom: nom()? },
             "lieu" => Self::Lieu { nom: nom()? },

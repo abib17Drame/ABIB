@@ -2,10 +2,12 @@
 //! `sn.abib.Assistant1` : répond à « pourquoi ? » par une mesure, puis propose une action (ADR-026).
 //! Des règles écrites en données. Aucun modèle, aucune destination réseau.
 mod aide;
+mod demande;
 mod domaine;
 #[cfg(test)]
 mod essais;
 mod local;
+mod proposition;
 mod releve;
 
 use std::collections::BTreeMap;
@@ -39,6 +41,8 @@ enum Erreur {
     ActionDeLInterface(String),
     ActionRefusee(String),
     PageInconnue(String),
+    /// Le numéro n'existe plus, ou l'action a échoué.
+    PropositionRefusee(String),
 }
 
 #[derive(Debug, Default)]
@@ -202,6 +206,7 @@ fn agir(action: &str, cible: &str) -> Result<Option<(String, String)>, String> {
 
 struct Service {
     partage: Partage,
+    propositions: proposition::Propositions,
     savoir: Arc<Savoir>,
 }
 
@@ -285,6 +290,22 @@ impl Service {
     fn page(&self, id: &str) -> Result<String, Erreur> {
         let page = aide::pages(textes().langue).into_iter().find(|p| p.id == id);
         page.map(|p| format!("# {}\n\n{}\n", p.titre, p.corps)).ok_or_else(|| Erreur::PageInconnue(id.into()))
+    }
+
+    /// Une phrase, au niveau 0 : numéro, effet exact, ce que cela change. Le numéro 0 : on ne sait pas (ASS-007).
+    fn comprendre(&self, texte: &str) -> (u32, String, String) {
+        self.propositions.proposer(texte, &self.savoir, textes())
+    }
+
+    /// La personne a lu l'effet et l'accepte. Rend ce que l'interface ouvre, ou `dit` et ce qui a changé.
+    async fn faire(
+        &self,
+        numero: u32,
+        #[zbus(connection)] bus: &zbus::Connection,
+    ) -> Result<(String, String), Erreur> {
+        let demande = self.propositions.prendre(numero);
+        let demande = demande.ok_or_else(|| Erreur::PropositionRefusee(numero.to_string()))?;
+        proposition::faire(demande, bus, &self.savoir, textes()).await.map_err(Erreur::PropositionRefusee)
     }
 
     /// Étapes : `mesure`, `observation`, puis `prete` ou `arretee`.
@@ -371,7 +392,11 @@ fn travailler(
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let service = Service { partage: Partage::default(), savoir: Arc::new(domaine::savoir()?) };
+    let service = Service {
+        partage: Partage::default(),
+        propositions: proposition::Propositions::default(),
+        savoir: Arc::new(domaine::savoir()?),
+    };
     let _bus = zbus::block_on(
         zbus::connection::Builder::session().serve_at(CHEMIN, service).name("sn.abib.Assistant1").build(),
     )?;

@@ -317,6 +317,18 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 - **L'âge des applications** (FAM-004) vient de `malcontent`, que Flatpak lit lui-même. Notre table d'âges est prudente, ce n'est pas une norme.
 - **Limites dites** : machine éteinte et sans réseau, avancer l'horloge dans le menu du fabricant change de jour. Un mot de passe sur ce menu l'empêche. Le verrou dépend de `LockedHint`, à prouver avec l'écran verrouillé réel.
 
+## ADR-039 : l'Assistant sans modèle, une grammaire fermée
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+- **Un mot inconnu, pas de proposition** (ASS-007). Le niveau 0 lit une grammaire stricte. Une phrase qu'il ne lit pas entièrement reste une recherche.
+- **L'interface ne transmet qu'un numéro.** Le service garde la demande, la contrôle une seconde fois, puis agit. Un numéro ne sert qu'une fois.
+- **La proposition s'ajoute après les résultats locaux.** REC-003 interdit de déplacer une ligne affichée, il l'emporte sur la note « près du champ » de la tâche. La ligne du web attend la réponse, une seconde au plus.
+- **Le Fil ne reçoit aucun point d'un autre service.** Le lui permettre laisserait un programme écrire l'histoire de la personne. Un réglage provisoire se défait dans Échéances, une coupure dans « Ce qui sort », un rappel dans Échéances.
+- **« Restaurer » ouvre le Fil, sans restaurer.** La personne choisit le moment, l'Assistant ne le devine pas.
+- **Les rappels vivent dans `abib-echeance`**, qui survit déjà au redémarrage. Un rappel ne quitte la liste qu'une fois l'avis reçu.
+- **Limite dite** : la grammaire connaît peu de tournures. Les autres phrases donnent une recherche normale.
+
 ## Gabarit
 
 ```text

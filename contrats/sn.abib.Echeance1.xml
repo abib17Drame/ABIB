@@ -19,6 +19,17 @@
     <method name="Retablir">
       <arg name="id" type="u" direction="in"/>
     </method>
+    <method name="Rappeler">
+      <arg name="texte" type="s" direction="in"/>
+      <arg name="condition" type="s" direction="in"/>
+      <arg type="u" direction="out"/>
+    </method>
+    <method name="Rappels">
+      <arg type="a(usx)" direction="out"/>
+    </method>
+    <method name="OublierRappel">
+      <arg name="id" type="u" direction="in"/>
+    </method>
     <signal name="Change">
       <arg name="id" type="u"/>
       <arg name="etat" type="s"/>

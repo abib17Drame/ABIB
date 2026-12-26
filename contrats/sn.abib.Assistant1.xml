@@ -39,6 +39,17 @@
       <arg name="id" type="s" direction="in"/>
       <arg type="s" direction="out"/>
     </method>
+    <method name="Comprendre">
+      <arg name="texte" type="s" direction="in"/>
+      <arg type="u" direction="out"/>
+      <arg type="s" direction="out"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <method name="Faire">
+      <arg name="numero" type="u" direction="in"/>
+      <arg type="s" direction="out"/>
+      <arg type="s" direction="out"/>
+    </method>
     <signal name="Progression">
       <arg name="op" type="u"/>
       <arg name="etape" type="s"/>

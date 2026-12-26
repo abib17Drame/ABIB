@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! La fin de la batterie : prévenir, laisser le temps d'enregistrer, éteindre proprement (ENE-004).
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -80,26 +79,7 @@ impl Garde {
 
 /// Un avis remplace le précédent : la batterie n'en laisse qu'un.
 fn aviser(bus: &zbus::Connection, avant: u32, titre: &str, texte: &str, grave: bool) -> u32 {
-    let urgence = zbus::Variant::from(if grave { 2_u8 } else { 1_u8 });
-    let options = HashMap::from([("urgency", urgence)]);
-    let corps = (
-        "ABIB",
-        avant,
-        "battery-caution",
-        titre,
-        texte,
-        Vec::<&str>::new(),
-        options,
-        if grave { 0 } else { -1_i32 },
-    );
-    let envoi = bus.call_method(
-        Some("org.freedesktop.Notifications"),
-        "/org/freedesktop/Notifications",
-        Some("org.freedesktop.Notifications"),
-        "Notify",
-        &corps,
-    );
-    zbus::block_on(envoi).ok().and_then(|r| r.body().deserialize().ok()).unwrap_or(avant)
+    crate::avis(bus, avant, "battery-caution", titre, texte, grave).unwrap_or(avant)
 }
 
 /// ENE-006 : « Charger à 100 % cette fois » vaut jusqu'au prochain débranchement.
