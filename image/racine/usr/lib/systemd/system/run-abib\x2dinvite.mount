@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Le dossier de l'Invité, en mémoire (CPT-006)
+
+[Mount]
+What=tmpfs
+Where=/run/abib-invite
+Type=tmpfs
+Options=size=25%,mode=0700,uid=871,gid=871,nosuid,nodev,noswap

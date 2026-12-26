@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>ABIB</vendor>
+  <action id="sn.abib.comptes.gerer">
+    <description>Add or remove an account</description>
+    <description xml:lang="fr">Ajouter ou retirer un compte</description>
+    <message>Changing the accounts of this computer needs an administrator.</message>
+    <message xml:lang="fr">Changer les comptes de cette machine demande un administrateur.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/abib-accueil</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">comptes</annotate>
+  </action>
+</policyconfig>

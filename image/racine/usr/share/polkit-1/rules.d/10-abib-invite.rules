@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// L'Invité utilise la machine et n'en change rien : ni réglages, ni disques, ni comptes, ni secrets du réseau (CPT-007).
+polkit.addRule(function (action, subject) {
+  if (subject.user !== "invite") {
+    return polkit.Result.NOT_HANDLED;
+  }
+  var permis = [
+    "org.freedesktop.NetworkManager.network-control",
+    "org.freedesktop.login1.chvt",
+    "org.freedesktop.login1.power-off",
+    "org.freedesktop.login1.suspend",
+    "org.freedesktop.UPower.PowerProfiles.switch-profile",
+  ];
+  return permis.indexOf(action.id) >= 0 ? polkit.Result.YES : polkit.Result.NO;
+});

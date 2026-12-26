@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use crate::journal;
 
 /// La sortie, ou le code de fin. `None` : le programme n'a pas démarré.
-pub(super) fn lancer(mut commande: Command, arguments: &[&str], entree: &str) -> Result<String, Option<i32>> {
+pub(crate) fn lancer(mut commande: Command, arguments: &[&str], entree: &str) -> Result<String, Option<i32>> {
     let nom = commande.get_program().to_string_lossy().into_owned();
     let rate = |e: std::io::Error| {
         journal(&format!("{nom} : {e}"));
@@ -34,7 +34,7 @@ pub(super) fn lancer(mut commande: Command, arguments: &[&str], entree: &str) ->
     Err(issue.status.code())
 }
 
-pub(super) fn faire(commande: Command, arguments: &[&str]) -> Result<String, Option<i32>> {
+pub(crate) fn faire(commande: Command, arguments: &[&str]) -> Result<String, Option<i32>> {
     lancer(commande, arguments, "")
 }
 

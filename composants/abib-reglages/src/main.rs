@@ -15,6 +15,7 @@ mod aide;
 mod applis;
 mod catalogue;
 mod communs;
+mod comptes;
 mod connexions;
 mod copies;
 mod ecran;

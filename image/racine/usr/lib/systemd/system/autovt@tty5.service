@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# logind lance cette unité quand l'écran 5 passe devant : Ctrl + Alt + F5, même depuis l'écran verrouillé (CPT-008).
+[Unit]
+Description=Session Invité
+Requires=run-abib\x2dinvite.mount
+After=run-abib\x2dinvite.mount systemd-user-sessions.service plymouth-quit-wait.service
+# L'accueil et le Secours sont seuls sur la machine.
+ConditionPathExists=!/var/lib/abib/accueil-en-cours
+ConditionKernelCommandLine=!abib.secours
+CollectMode=inactive-or-failed
+
+[Service]
+User=invite
+PAMName=abib-invite
+WorkingDirectory=/run/abib-invite
+# Les sessions des autres se ferment à clé avant que celle-ci s'affiche.
+ExecStartPre=+/usr/bin/loginctl lock-sessions
+ExecStart=/usr/libexec/abib-session
+ExecStopPost=+/usr/libexec/abib-invite-fin
+Restart=no
+TTYPath=/dev/tty5
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty5
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_CURRENT_DESKTOP=COSMIC
+SystemCallArchitectures=native
+MemoryHigh=infinity

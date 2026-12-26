@@ -1,0 +1,10 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# La session de l'Invité est finie : ses programmes, puis sa mémoire. L'écran de la personne revient, fermé à clé.
+loginctl terminate-user invite 2> /dev/null
+for _ in $(seq 50); do pgrep --uid invite > /dev/null || break; sleep 0.1; done
+pkill --signal KILL --uid invite
+find /dev/shm /tmp /var/tmp -xdev -user invite -delete 2> /dev/null
+systemctl stop 'run-abib\x2dinvite.mount'
+[ "$(cat /sys/class/tty/tty0/active)" = tty5 ] && chvt 1
+exit 0

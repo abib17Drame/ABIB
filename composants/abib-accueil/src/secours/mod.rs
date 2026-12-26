@@ -4,7 +4,7 @@
 mod copie;
 mod demarrage;
 mod garder;
-mod outils;
+pub(crate) mod outils;
 
 use std::fs::{DirBuilder, File, create_dir_all, read_dir, read_to_string};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -186,7 +186,7 @@ fn deploiement(racine: &Path) -> Option<PathBuf> {
 }
 
 /// `nom` : le volume clair à créer. Sans nom, la phrase est seulement essayée.
-fn ouvrir_luks(partition: &str, secret: &str, nom: Option<&str>) -> Issue<()> {
+pub(crate) fn ouvrir_luks(partition: &str, secret: &str, nom: Option<&str>) -> Issue<()> {
     let essayer = |secret: &str| {
         let mut arguments = vec!["open", "--readonly", "--key-file", "-"];
         match nom {

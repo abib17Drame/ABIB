@@ -642,14 +642,8 @@ effacer-temoin-oui = Erase for ever
 # Erased. 40.
 temoin-oublie = History erased.
 
-# Under the account name. 40.
-compte-administre = manages this computer
-
-# Under the account name. 40.
-compte-ordinaire = ordinary account
-
 # Button. 40.
-compte-ouvrir = Password and other accounts
+compte-ouvrir = Password and picture
 
 # Free space. 60.
 stockage-place = { $libre } free of { $total }

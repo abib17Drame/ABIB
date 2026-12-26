@@ -3,10 +3,12 @@
 //!
 //!     abib-accueil              crée le premier compte (ACC-007, CPT-002)
 //!     abib-accueil installer    installe ABIB, sur la clé seulement (INS)
+//!     abib-accueil comptes      ajoute ou retire un compte, avec l'accord de polkit (CPT)
 //!     abib-accueil secours      répare, depuis la clé ou le menu de démarrage (SEC)
 //!
 //! systemd ouvre la prise et la réserve à l'écran d'accueil. Dès qu'une personne a son compte, toute demande est
 //! refusée.
+mod comptes;
 mod domaine;
 mod installation;
 mod kickstart;
@@ -56,14 +58,14 @@ fn lancer(mut commande: Command, arguments: &[&str], entree: &str) -> Result<(),
     if issue.success() { Ok(()) } else { Err(issue.to_string()) }
 }
 
-fn effacer_marque() -> std::io::Result<()> {
-    remove_file(EN_COURS)?;
+fn effacer_marque(marque: &str) -> std::io::Result<()> {
+    remove_file(marque)?;
     File::open(DOSSIER)?.sync_all()
 }
 
 /// Un compte commencé puis coupé n'a jamais ouvert de session : la marque part avant la réponse.
-fn defaire() -> Issue<()> {
-    let inacheve = match read_to_string(EN_COURS) {
+fn defaire(marque: &str) -> Issue<()> {
+    let inacheve = match read_to_string(marque) {
         Ok(nom) => nom.trim().to_owned(),
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(rate("marque illisible")(e)),
@@ -74,7 +76,7 @@ fn defaire() -> Issue<()> {
             .map_err(rate("userdel"))?;
         journal("compte inachevé retiré");
     }
-    effacer_marque().map_err(rate("marque"))
+    effacer_marque(marque).map_err(rate("marque"))
 }
 
 /// Les dossiers personnels déjà là, avec leur propriétaire. Un système réinstallé en a, sans compte encore (SEC-004).
@@ -83,40 +85,46 @@ fn proprietaires() -> Vec<(String, u32)> {
     dossiers.filter_map(|d| Some((d.file_name().into_string().ok()?, d.metadata().ok()?.uid()))).collect()
 }
 
-fn creer(demande: &Demande) -> Issue<String> {
-    demande.verifier().map_err(Refus::cle)?;
-    defaire()?;
-    let passwd = read_to_string(PASSWD).map_err(rate("comptes"))?;
-    let mut connus = comptes(&passwd);
-    if connus.iter().any(|(_, n)| personne(*n)) {
-        return Err(Refus::DejaFait.cle());
-    }
+/// Le compte et son dossier, fermé aux autres (CPT-001). La marque reste : l'appelant la retire quand tout est fini.
+fn inscrire(
+    entier: &str,
+    passe: &str,
+    administre: bool,
+    mut connus: Vec<(String, u32)>,
+    marque: &str,
+) -> Issue<String> {
+    let mut lies = proprietaires();
+    lies.extend(connus.iter().filter(|(_, n)| personne(*n)).cloned());
     // Les comptes de service de l'image, hors de /etc.
     connus.extend(comptes(&read_to_string("/usr/lib/passwd").unwrap_or_default()));
     let pris: Vec<String> = connus.into_iter().map(|(nom, _)| nom).collect();
-    let nom = identifiant(&demande.nom, &pris);
+    let nom = identifiant(entier, &pris);
 
-    abib_etat::ecrire(Path::new(EN_COURS), nom.as_bytes()).map_err(rate("marque"))?;
-    let affiche = demande.affiche();
-    let numero = numero_libre(&nom, &proprietaires()).to_string();
-    let compte = [
-        "--create-home",
-        "--uid",
-        &numero,
-        "--groups",
-        "wheel",
-        "--shell",
-        "/usr/bin/bash",
-        "--comment",
-        &affiche,
-        "--",
-        &nom,
-    ];
+    abib_etat::ecrire(Path::new(marque), nom.as_bytes()).map_err(rate("marque"))?;
+    let affiche = domaine::affiche(entier);
+    let numero = numero_libre(&nom, &lies).to_string();
+    let mut compte =
+        vec!["--create-home", "--uid", &numero, "--shell", "/usr/bin/bash", "--comment", &affiche];
+    if administre {
+        compte.extend(["--groups", "wheel"]);
+    }
+    compte.extend(["--", &nom]);
     lancer(Command::new("/usr/sbin/useradd"), &compte, "").map_err(rate("useradd"))?;
-    lancer(Command::new("/usr/sbin/chpasswd"), &[], &format!("{nom}:{}\n", demande.passe))
-        .map_err(rate("chpasswd"))?;
+    lancer(Command::new("/usr/sbin/chpasswd"), &[], &format!("{nom}:{passe}\n")).map_err(rate("chpasswd"))?;
     set_permissions(Path::new("/var/home").join(&nom), Permissions::from_mode(0o700))
         .map_err(rate("dossier"))?;
+    Ok(nom)
+}
+
+fn creer(demande: &Demande) -> Issue<String> {
+    demande.verifier().map_err(Refus::cle)?;
+    defaire(EN_COURS)?;
+    let passwd = read_to_string(PASSWD).map_err(rate("comptes"))?;
+    let connus = comptes(&passwd);
+    if connus.iter().any(|(_, n)| personne(*n)) {
+        return Err(Refus::DejaFait.cle());
+    }
+    let nom = inscrire(&demande.nom, &demande.passe, true, connus, EN_COURS)?;
 
     // La langue et le clavier de l'écran de connexion. Un raté se corrige dans les Réglages : le compte reste.
     let (disposition, variante) = demande.disposition();
@@ -129,13 +137,14 @@ fn creer(demande: &Demande) -> Issue<String> {
     }
     // Tout sur le disque, puis la marque part : à partir d'ici le compte existe en entier.
     lancer(Command::new("/usr/bin/sync"), &[], "").map_err(rate("sync"))?;
-    effacer_marque().map_err(rate("marque"))?;
+    effacer_marque(EN_COURS).map_err(rate("marque"))?;
     Ok(nom)
 }
 
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("installer") => return installation::repondre(),
+        Some("comptes") => return comptes::repondre(),
         Some("secours") => return secours::repondre(),
         _ => {}
     }

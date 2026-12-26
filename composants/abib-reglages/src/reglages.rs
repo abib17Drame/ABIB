@@ -12,6 +12,7 @@ use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite
 use crate::aide::{self, Aide};
 use crate::applis::{self, Applis};
 use crate::catalogue::{CATALOGUE, Definition, Genre, RUBRIQUES, Rubrique, Valeur, definition};
+use crate::comptes::{self, Comptes};
 use crate::connexions::{self, Connexions};
 use crate::copies::{self, Copies};
 use crate::ecran::Affichage;
@@ -63,6 +64,7 @@ pub(crate) enum Quoi {
     Reprise(reprise::Quoi),
     Applis(applis::Quoi),
     Connexions(connexions::Quoi),
+    Comptes(comptes::Quoi),
     Aide(aide::Quoi),
 }
 
@@ -90,6 +92,7 @@ pub(crate) struct Reglages {
     reprise: Reprise,
     applis: Applis,
     connexions: Connexions,
+    comptes: Comptes,
     /// Pour les fils qui travaillent longtemps sans la voie commune.
     voix: Dire<Message>,
     aide: Aide,
@@ -117,6 +120,7 @@ pub(crate) enum Message {
     Reprise(reprise::Reponse),
     Applis(applis::Reponse),
     Connexions(connexions::Reponse),
+    Comptes(comptes::Reponse),
     Aide(aide::Reponse),
 }
 
@@ -544,6 +548,10 @@ impl Reglages {
         self.aide = Aide::default();
         self.ordonner(Ordre::Voir(ici));
         self.connexions = Connexions::default();
+        self.comptes = Comptes::default();
+        if ici == Rubrique::Comptes {
+            Comptes::lire(&self.voix);
+        }
         if ici == Rubrique::Reseau {
             Connexions::lire(&self.voix);
         }
@@ -711,6 +719,7 @@ impl Reglages {
             | Quoi::Reprise(_)
             | Quoi::Applis(_)
             | Quoi::Connexions(_)
+            | Quoi::Comptes(_)
             | Quoi::Aide(_)
             | Quoi::Oublier(_) => {}
         }
@@ -775,6 +784,9 @@ impl Fenetre for Reglages {
         if ici == Rubrique::Reseau {
             Connexions::lire(&dire);
         }
+        if ici == Rubrique::Comptes {
+            Comptes::lire(&dire);
+        }
         let applis = if ici == Rubrique::Applications {
             Applis::lire(&dire);
             Applis::nouvelles(etranger.as_deref())
@@ -799,6 +811,7 @@ impl Fenetre for Reglages {
             reprise: Reprise::default(),
             applis,
             connexions: Connexions::default(),
+            comptes: Comptes::default(),
             voix: dire,
             aide,
             ici,
@@ -828,6 +841,7 @@ impl Fenetre for Reglages {
             Rubrique::Aide => self.aide.lieu(),
             Rubrique::Applications => self.applis.lieu(),
             Rubrique::Reseau => self.connexions.lieu(),
+            Rubrique::Comptes => self.comptes.lieu(),
             _ => 0,
         };
         cherche + etape * 1000 + RUBRIQUES.iter().position(|(r, _)| *r == self.ici).unwrap_or(99)
@@ -906,6 +920,9 @@ impl Fenetre for Reglages {
             }
             return;
         }
+        if self.ici == Rubrique::Comptes && self.comptes.occupe() {
+            return page.dans(Quoi::Comptes, |p| self.comptes.page(p));
+        }
         if self.ici == Rubrique::Reseau && self.connexions.occupe() {
             return page.dans(Quoi::Connexions, |p| self.connexions.page(p));
         }
@@ -963,14 +980,7 @@ impl Fenetre for Reglages {
             Rubrique::Avis => self.avis(page),
             Rubrique::Applications => self.applications(page),
             Rubrique::Comptes => {
-                let (nom, administre) = &self.etat.compte;
-                page.rangee(
-                    nom,
-                    &t.dire(if *administre { "compte-administre" } else { "compte-ordinaire" }, &[]),
-                    "",
-                    true,
-                    None,
-                );
+                page.dans(Quoi::Comptes, |p| self.comptes.liste(p));
                 page.espace(12.0);
                 page.boutons([(t.dire("compte-ouvrir", &[]), Bouton::Simple, Quoi::Ailleurs("users"))]);
             }
@@ -990,6 +1000,7 @@ impl Fenetre for Reglages {
         }
         match self.ici {
             Rubrique::Aide => self.aide.annonce(),
+            Rubrique::Comptes if self.mot.is_empty() => self.comptes.annonce().to_owned(),
             Rubrique::Reseau if self.mot.is_empty() => self.connexions.annonce().to_owned(),
             Rubrique::Applications if self.mot.is_empty() => self.applis.annonce().to_owned(),
             Rubrique::Stockage if self.reprise.occupe() => self.reprise.annonce().to_owned(),
@@ -1003,6 +1014,9 @@ impl Fenetre for Reglages {
             (Quoi::Recherche, Geste::Ecrire(texte)) => self.cherche = texte,
             (Quoi::Copies(quoi), geste) => {
                 return self.copies.geste(quoi, geste, &self.vers_copies).vers(Quoi::Copies);
+            }
+            (Quoi::Comptes(quoi), geste) => {
+                return self.comptes.geste(quoi, geste, &self.voix).vers(Quoi::Comptes);
             }
             (Quoi::Connexions(quoi), geste) => {
                 return self.connexions.geste(quoi, &geste, &self.voix).vers(Quoi::Connexions);
@@ -1064,6 +1078,7 @@ impl Fenetre for Reglages {
                 }
                 return suite.vers(Quoi::Copies);
             }
+            Message::Comptes(reponse) => return self.comptes.recevoir(reponse).vers(Quoi::Comptes),
             Message::Connexions(reponse) => {
                 return self.connexions.recevoir(reponse).vers(Quoi::Connexions);
             }

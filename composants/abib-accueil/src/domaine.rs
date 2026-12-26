@@ -37,13 +37,7 @@ const LANGUES: [&str; 2] = ["fr_FR.UTF-8", "en_US.UTF-8"];
 impl Demande {
     /// Ce programme tourne en root et l'écran, non : tout ce qui en vient se vérifie.
     pub(crate) fn verifier(&self) -> Result<(), Refus> {
-        let imprimable = |t: &str| !t.chars().any(char::is_control);
-        if self.nom.trim().is_empty() || self.nom.chars().count() > 60 || !imprimable(&self.nom) {
-            return Err(Refus::Nom);
-        }
-        if self.passe.is_empty() || self.passe.len() > 512 || !imprimable(&self.passe) {
-            return Err(Refus::Passe);
-        }
+        qui(&self.nom, &self.passe)?;
         if !LANGUES.contains(&self.langue.as_str()) {
             return Err(Refus::Langue);
         }
@@ -59,11 +53,23 @@ impl Demande {
     pub(crate) fn disposition(&self) -> (&str, &str) {
         self.clavier.split_once('-').unwrap_or((&self.clavier, ""))
     }
+}
 
-    /// Le nom affiché. `/etc/passwd` sépare ses champs par des deux-points et des virgules.
-    pub(crate) fn affiche(&self) -> String {
-        self.nom.trim().replace([':', ','], " ")
+/// Le nom affiché. `/etc/passwd` sépare ses champs par des deux-points et des virgules.
+pub(crate) fn affiche(nom: &str) -> String {
+    nom.trim().replace([':', ','], " ")
+}
+
+/// Le nom et le mot de passe d'une personne, avant qu'ils touchent un fichier du système.
+pub(crate) fn qui(nom: &str, passe: &str) -> Result<(), Refus> {
+    let imprimable = |t: &str| !t.chars().any(char::is_control);
+    if nom.trim().is_empty() || nom.chars().count() > 60 || !imprimable(nom) {
+        return Err(Refus::Nom);
     }
+    if passe.is_empty() || passe.len() > 512 || !imprimable(passe) {
+        return Err(Refus::Passe);
+    }
+    Ok(())
 }
 
 fn simple(c: char) -> &'static str {
@@ -166,7 +172,7 @@ mod essais {
         assert_eq!(demande("Awa", "x\nroot:y", "fr_FR.UTF-8", "fr").verifier(), Err(Refus::Passe));
         assert_eq!(demande("Awa", "x", "../../x", "fr").verifier(), Err(Refus::Langue));
         assert_eq!(demande("Awa", "x", "fr_FR.UTF-8", "--help").verifier(), Err(Refus::Clavier));
-        assert_eq!(demande("A:0:0,b", "x", "fr_FR.UTF-8", "fr").affiche(), "A 0 0 b");
+        assert_eq!(affiche("A:0:0,b"), "A 0 0 b");
     }
 
     #[test]

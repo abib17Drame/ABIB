@@ -642,14 +642,8 @@ effacer-temoin-oui = Effacer pour toujours
 # Effacement fait. 40.
 temoin-oublie = Historique effacé.
 
-# Sous le nom du compte. 40.
-compte-administre = administre cette machine
-
-# Sous le nom du compte. 40.
-compte-ordinaire = compte ordinaire
-
 # Bouton. 40.
-compte-ouvrir = Mot de passe et autres comptes
+compte-ouvrir = Mot de passe et photo
 
 # Place libre. 60.
 stockage-place = { $libre } libres sur { $total }

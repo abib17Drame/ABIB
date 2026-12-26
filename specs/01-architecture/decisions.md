@@ -269,6 +269,14 @@ Deux surfaces portent la lumière du bureau dans la fenêtre. La colonne des rub
 **Limite dite.** En mode strict, le VPN est joint par son adresse. Si elle change, il faut ajouter le fichier de nouveau.
 **On change d'avis si** COSMIC ouvre lui-même ces pages.
 
+## ADR-034 : comptes par `pkexec`, Invité sur l'écran 5
+
+**Comptes.** `abib-accueil comptes` crée et retire les comptes. `pkexec` le lance après l'accord d'un administrateur, pour une demande, puis il s'arrête : aucun service root de plus.
+**Phrase de disque.** Un jeton dans l'en-tête LUKS2 dit à quel compte appartient chaque phrase. Il suit le disque, même si `/var` est perdu. La dernière phrase du disque ne part jamais.
+**Invité.** Un compte système sans mot de passe, dont le dossier est un `tmpfs`. logind ouvre sa session quand l'écran 5 passe devant, donc aussi depuis l'écran verrouillé, sans modifier celui-ci.
+**Limite dite.** L'écran verrouillé, repris de COSMIC, n'a pas de bouton Invité : le raccourci est écrit dans les Réglages.
+**On change d'avis si** l'écran verrouillé accepte un bouton de plus.
+
 ## Gabarit
 
 ```text
