@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Les applications GTK lisent la souris ici.
+[org.gnome.desktop.interface]
+cursor-theme='ABIB'
+cursor-size=24

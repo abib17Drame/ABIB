@@ -292,7 +292,7 @@ r-trouver-pointeur = Shake to find the pointer
 m-trouver-pointeur = cursor mouse lost
 
 # Keyboard value. 24.
-v-clavier-fr = French AZERTY
+v-clavier-fr-oss = French AZERTY
 
 # Keyboard value. 24.
 v-clavier-fr-bepo = French BÉPO
@@ -301,7 +301,7 @@ v-clavier-fr-bepo = French BÉPO
 v-clavier-us = American QWERTY
 
 # Keyboard value. 24.
-v-clavier-us-intl = QWERTY with accents
+v-clavier-us-altgr-intl = QWERTY with accents
 
 # Keyboard value. 24.
 v-clavier-gb = British
@@ -794,3 +794,12 @@ m-rub-aide = problem slow stuck help why broken diagnosis
 
 # Titre d'une partie. 40.
 internet-section = Internet
+
+# Nom d'un réglage. 40.
+r-clavier-second = Second keyboard
+
+# Mots de recherche, jamais montrés.
+m-clavier-second = second layout super space switch
+
+# Valeur de Second clavier. 24.
+v-clavier-aucun = None

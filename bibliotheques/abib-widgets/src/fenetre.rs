@@ -4,12 +4,12 @@ use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use abib_jetons::{Ambiance, Contraste, Palette, Ressort, palette};
+use abib_jetons::{Ambiance, Contraste, Duree, Palette, Ressort, palette};
 use abib_mouvement::{Coulee, Mobile, Mouvements};
 use cosmic::app::{Core, Settings, Task};
 use cosmic::iced::futures::channel::mpsc;
 use cosmic::iced::keyboard::{self, Key, Modifiers, key::Named};
-use cosmic::iced::widget::canvas::Canvas;
+use cosmic::iced::widget::canvas::{Cache, Canvas};
 use cosmic::iced::{Color, Event, Length, Limits, Size, Subscription, event, window};
 use cosmic::{Application, Element, iced::clipboard};
 
@@ -194,6 +194,8 @@ pub(crate) struct Menu<Q> {
     pub cadre: Cadre,
     pub ouverture: Mobile,
     pub defil: f64,
+    /// Le soufre sous le choix, en pixels depuis la première ligne.
+    pub soufre: Coulee,
     /// Le menu des rubriques, quand la fenêtre est étroite.
     pub rubriques: bool,
 }
@@ -203,6 +205,58 @@ impl<Q> Menu<Q> {
         let cherche = self.filtre.to_lowercase();
         let garde = |i: &usize| self.options.get(*i).is_some_and(|o| o.to_lowercase().contains(&cherche));
         (0..self.options.len()).filter(garde).collect()
+    }
+}
+
+/// Un dessin par zone. Seule la zone qui bouge se refait : le reste garde son image d'avant.
+#[derive(Default)]
+pub(crate) struct Toiles {
+    pub fond: Cache,
+    pub tete: Cache,
+    pub ascenseur: Cache,
+    pub colonne: Cache,
+    pub page: Cache,
+}
+
+impl Toiles {
+    fn tout_refaire(&self) {
+        for toile in [&self.fond, &self.tete, &self.ascenseur, &self.colonne, &self.page] {
+            toile.clear();
+        }
+    }
+}
+
+/// Le passage d'un thème à l'autre.
+struct Teintes {
+    avant: Palette,
+    cible: Palette,
+    ici: Palette,
+    ecoule: Duration,
+}
+
+impl Teintes {
+    const fn pose(palette: Palette) -> Self {
+        Self { avant: palette, cible: palette, ici: palette, ecoule: Duree::Longue.duree() }
+    }
+
+    fn viser(&mut self, cible: Palette, mouvements: Mouvements) {
+        if cible == self.cible {
+            return;
+        }
+        *self = match mouvements {
+            Mouvements::Reduits => Self::pose(cible),
+            Mouvements::Vivants => Self { avant: self.ici, cible, ici: self.ici, ecoule: Duration::ZERO },
+        };
+    }
+
+    fn au_repos(&self) -> bool {
+        self.ecoule >= Duree::Longue.duree()
+    }
+
+    fn avancer(&mut self, ecoule: Duration) {
+        self.ecoule += ecoule;
+        let part = self.ecoule.as_secs_f32() / Duree::Longue.duree().as_secs_f32();
+        self.ici = if self.au_repos() { self.cible } else { self.avant.vers(&self.cible, part) };
     }
 }
 
@@ -231,6 +285,10 @@ pub(crate) struct Vue<F: Fenetre> {
     pub survol: Option<Endroit>,
     pub appui: Option<Endroit>,
     pub enfonce: Mobile,
+    /// Ce que la souris vient d'éclairer ou de quitter, et sa lumière de 0 à 1.
+    lueurs: Vec<(Endroit, f32)>,
+    teintes: Teintes,
+    pub toiles: Toiles,
     tire: Option<F::Quoi>,
     /// Rang du curseur de texte, en lettres, dans le champ tenu.
     pub curseur: usize,
@@ -276,8 +334,49 @@ fn compte(n: usize) -> f64 {
 }
 
 impl<F: Fenetre> Vue<F> {
-    pub(crate) fn palette(&self) -> &'static Palette {
-        palette(self.apparence.ambiance, self.apparence.contraste)
+    pub(crate) const fn palette(&self) -> &Palette {
+        &self.teintes.ici
+    }
+
+    /// Un plein écran suit son ciel : panneau sombre la nuit, clair au lever du jour.
+    fn ambiance(&self) -> Ambiance {
+        match self.app.ciel().filter(|_| F::PLEINE) {
+            Some(ciel) if ciel > 1.5 => Ambiance::Nuit,
+            Some(_) => Ambiance::Jour,
+            None => self.apparence.ambiance,
+        }
+    }
+
+    /// La lumière du survol sur cet endroit, de 0 à 1.
+    pub(crate) fn lueur(&self, ou: Endroit) -> f32 {
+        self.lueurs.iter().find(|(e, _)| *e == ou).map_or(0.0, |(_, v)| *v)
+    }
+
+    fn eclairer(&mut self, ou: Option<Endroit>) {
+        self.survol = ou;
+        if let Some(ou) = ou
+            && !self.lueurs.iter().any(|(e, _)| *e == ou)
+        {
+            self.lueurs.push((ou, 0.0));
+        }
+        if self.apparence.mouvements == Mouvements::Reduits {
+            self.lueurs.retain_mut(|(e, v)| {
+                *v = 1.0;
+                Some(*e) == ou
+            });
+            self.toiles.tout_refaire();
+        }
+    }
+
+    fn refaire_autour(&self, ou: Endroit) {
+        match ou {
+            Endroit::Piece(i) if i < self.n_cote => self.toiles.colonne.clear(),
+            Endroit::Piece(_) => self.toiles.page.clear(),
+            Endroit::Reduire | Endroit::Agrandir | Endroit::Fermer | Endroit::Tete => {
+                self.toiles.tete.clear();
+            }
+            Endroit::Menu(_) => {}
+        }
     }
 
     pub(crate) fn serree(&self) -> bool {
@@ -313,6 +412,8 @@ impl<F: Fenetre> Vue<F> {
     /// Relit l'application et garde ce qui bouge en mouvement.
     fn rafraichir(&mut self) {
         self.apparence = self.app.apparence();
+        let ambiance = self.ambiance();
+        self.teintes.viser(*palette(ambiance, self.apparence.contraste), self.apparence.mouvements);
         self.nom = self.app.nom();
         let rubriques = self.app.rubriques();
         let mut pieces = Vec::new();
@@ -389,6 +490,7 @@ impl<F: Fenetre> Vue<F> {
         self.decor.viser(lieu, self.apparence.ambiance, self.app.ciel(), self.apparence.mouvements);
         if std::mem::replace(&mut self.lieu, lieu) != lieu {
             self.entree = Duration::ZERO;
+            self.lueurs.clear();
             self.defil = Mobile::pose(0.0, Ressort::Souple);
         }
         if self.apparence.mouvements == Mouvements::Reduits {
@@ -461,9 +563,11 @@ impl<F: Fenetre> Vue<F> {
             && self.enfonce.au_repos()
             && self.decor.au_repos()
             && self.panneau.au_repos()
+            && self.teintes.au_repos()
+            && self.lueurs.iter().all(|(e, v)| Some(*e) == self.survol && *v >= 1.0)
             && self.soufre.is_none_or(|s| s.au_repos())
             && self.bascules.iter().all(|(_, m)| m.au_repos())
-            && self.menu.as_ref().is_none_or(|m| m.ouverture.au_repos())
+            && self.menu.as_ref().is_none_or(|m| m.ouverture.au_repos() && m.soufre.au_repos())
             && !self.pieces.iter().any(|p| p.forme == Forme::Progres(None));
         if immobile || self.apparence.mouvements == Mouvements::Reduits && self.entree >= ENTREE {
             self.avant = None;
@@ -475,7 +579,16 @@ impl<F: Fenetre> Vue<F> {
     fn avancer(&mut self, maintenant: Instant) {
         let ecoule = self.avant.map_or(Duration::ZERO, |a| maintenant.saturating_duration_since(a));
         let ecoule = ecoule.min(Duration::from_millis(50));
+        self.perimer();
         self.entree += ecoule;
+        self.teintes.avancer(ecoule);
+        let pas = ecoule.as_secs_f32() / Duree::Breve.duree().as_secs_f32();
+        let survol = self.survol;
+        self.lueurs.retain_mut(|(e, v)| {
+            let ici = Some(*e) == survol;
+            *v = (if ici { *v + pas } else { *v - pas }).clamp(0.0, 1.0);
+            ici || *v > 0.0
+        });
         self.defil.avancer(ecoule);
         self.enfonce.avancer(ecoule);
         self.decor.avancer(ecoule);
@@ -488,9 +601,39 @@ impl<F: Fenetre> Vue<F> {
         }
         if let Some(menu) = &mut self.menu {
             menu.ouverture.avancer(ecoule);
+            menu.soufre.avancer(ecoule);
         }
         self.avant = Some(maintenant);
         self.reveiller();
+    }
+
+    /// Jette les dessins de ce qui bouge pendant cette image. Le vol du décor seul ne jette rien.
+    fn perimer(&self) {
+        if !self.teintes.au_repos() {
+            return self.toiles.tout_refaire();
+        }
+        let entre = self.entree < ENTREE;
+        let defile = !self.defil.au_repos();
+        let panneau = F::PLEINE && !self.panneau.au_repos();
+        let attend = self.pieces.iter().any(|p| p.forme == Forme::Progres(None));
+        if entre || defile || panneau {
+            self.toiles.tete.clear();
+            self.toiles.ascenseur.clear();
+        }
+        if entre || defile || panneau || attend || self.bascules.iter().any(|(_, m)| !m.au_repos()) {
+            self.toiles.page.clear();
+        }
+        if self.soufre.is_some_and(|s| !s.au_repos()) {
+            self.toiles.colonne.clear();
+        }
+        for (ou, v) in &self.lueurs {
+            if Some(*ou) != self.survol || *v < 1.0 {
+                self.refaire_autour(*ou);
+            }
+        }
+        if let Some(ou) = self.appui.filter(|_| !self.enfonce.au_repos()) {
+            self.refaire_autour(ou);
+        }
     }
 
     pub(crate) fn boutons_tete(&self) -> [(Endroit, Cadre); 3] {
@@ -583,9 +726,11 @@ impl<F: Fenetre> Vue<F> {
         let mut ouverture = Mobile::pose(0.0, Ressort::Souple);
         ouverture.viser(100.0, self.apparence.mouvements);
         let choix = ici.unwrap_or(0);
+        let soufre = Coulee::pose(compte(choix) * RANG_MENU, compte(choix + 1) * RANG_MENU);
         let cadre = (gauche, y, large, haut);
         let filtre = String::new();
-        self.menu = Some(Menu { quoi, options, ici, choix, filtre, cadre, ouverture, defil: 0.0, rubriques });
+        self.menu =
+            Some(Menu { quoi, options, ici, choix, filtre, cadre, ouverture, defil: 0.0, soufre, rubriques });
         self.suivre_menu();
         self.reveiller();
     }
@@ -595,6 +740,7 @@ impl<F: Fenetre> Vue<F> {
         let y = compte(menu.choix) * RANG_MENU;
         let vue = menu.cadre.3 - 12.0;
         menu.defil = menu.defil.clamp((y + RANG_MENU - vue).max(0.0), y);
+        menu.soufre.couler_vers(y, y + RANG_MENU, self.apparence.mouvements);
     }
 
     fn choisir_menu(&mut self, rang: usize) -> Task<Interne<F::Message>> {
@@ -724,6 +870,7 @@ impl<F: Fenetre> Vue<F> {
             }
         }
         self.suivre_menu();
+        self.reveiller();
         Task::none()
     }
 
@@ -927,12 +1074,18 @@ impl<F: Fenetre> Vue<F> {
             Interne::Image(t) => self.avancer(t),
             Interne::Survol(x, _) if self.tire.is_some() => return self.tirer(x),
             Interne::Survol(x, y) => {
-                self.survol = self.endroit(x, y);
+                let ou = self.endroit(x, y);
+                if ou == self.survol {
+                    return Task::none();
+                }
+                self.eclairer(ou);
                 if let (Some(Endroit::Menu(i)), Some(menu)) = (self.survol, &mut self.menu) {
                     menu.choix = i;
+                    let y = compte(i) * RANG_MENU;
+                    menu.soufre.couler_vers(y, y + RANG_MENU, self.apparence.mouvements);
                 }
             }
-            Interne::Sortie => self.survol = None,
+            Interne::Sortie => self.eclairer(None),
             Interne::Appui(x, y) => return self.appuyer(x, y),
             Interne::Lache(x, y) => return self.lacher(x, y),
             Interne::Second(x, y) => {
@@ -1063,6 +1216,9 @@ impl<F: Fenetre> Application for Vue<F> {
             survol: None,
             appui: None,
             enfonce: Mobile::pose(0.0, Ressort::Net),
+            lueurs: Vec::new(),
+            teintes: Teintes::pose(*palette(Ambiance::Jour, Contraste::Normal)),
+            toiles: Toiles::default(),
             tire: None,
             curseur: 0,
             menu: None,
@@ -1076,6 +1232,7 @@ impl<F: Fenetre> Application for Vue<F> {
         vue.apparence = vue.app.apparence();
         vue.decor = Decor::pose(vue.lieu, vue.apparence.ambiance);
         vue.decor.poser_ciel(vue.app.ciel());
+        vue.teintes = Teintes::pose(*palette(vue.ambiance(), vue.apparence.contraste));
         vue.rafraichir();
         let titre = match vue.core.main_window_id() {
             Some(id) => vue.core.set_title(Some(id), vue.nom.clone()),
@@ -1091,7 +1248,12 @@ impl<F: Fenetre> Application for Vue<F> {
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
         let voix = !matches!(message, Interne::Image(_) | Interne::Survol(..) | Interne::Sortie);
+        // Un curseur que l'on tire change la page.
+        let change = voix || self.tire.is_some();
         let suite = self.traiter(message);
+        if change {
+            self.toiles.tout_refaire();
+        }
         if voix {
             self.dire_a_voix();
         }

@@ -46,7 +46,7 @@ retour = Retour
 rate = Cela n'a pas marché. Rien n'a été écrit. Réessaie.
 
 # Disposition de clavier. 30.
-clavier-fr = Français AZERTY
+clavier-fr-oss = Français AZERTY
 
 # Disposition de clavier. 30.
 clavier-fr-bepo = Français BÉPO
@@ -55,7 +55,7 @@ clavier-fr-bepo = Français BÉPO
 clavier-us = Américain QWERTY
 
 # Disposition de clavier. 30.
-clavier-us-intl = QWERTY avec accents
+clavier-us-altgr-intl = QWERTY avec accents
 
 # Disposition de clavier. 30.
 clavier-gb = Britannique

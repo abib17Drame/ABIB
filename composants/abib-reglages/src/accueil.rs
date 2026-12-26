@@ -59,7 +59,7 @@ impl Default for Gardes {
             etape: Etape::Langue,
             nom: String::new(),
             langue: "fr_FR.UTF-8".into(),
-            clavier: "fr".into(),
+            clavier: "fr-oss".into(),
             texte: "100".into(),
             contraste: false,
         }
@@ -417,7 +417,7 @@ impl Fenetre for Accueil {
                     &self.t("francais"),
                     &self.t("francais-clavier"),
                     francais,
-                    Quoi::Langue("fr_FR.UTF-8", "fr"),
+                    Quoi::Langue("fr_FR.UTF-8", "fr-oss"),
                 );
                 page.option(
                     &self.t("anglais"),

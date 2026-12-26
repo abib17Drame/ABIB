@@ -59,6 +59,18 @@ pub const fn px(valeur: f64) -> f32 {
     valeur as f32
 }
 
+/// `a` à `part` du chemin vers `b`.
+pub fn fondre(a: Color, b: Color, part: f32) -> Color {
+    let part = part.clamp(0.0, 1.0);
+    let m = |a: f32, b: f32| a + (b - a) * part;
+    Color { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: m(a.a, b.a) }
+}
+
+/// La part d'une ligne que le soufre recouvre en passant : son texte change de couleur avec lui.
+pub fn couvert((a, b): (f64, f64), haut: f64, hauteur: f64) -> f32 {
+    px(((b.min(haut + hauteur) - a.max(haut)) / hauteur.max(1.0)).clamp(0.0, 1.0))
+}
+
 /// Largeur d'un texte, mesurée par le moteur qui le peindra.
 pub fn mesurer(texte: &str, style: Style) -> f64 {
     use cosmic::iced::advanced::graphics::text::Paragraph;

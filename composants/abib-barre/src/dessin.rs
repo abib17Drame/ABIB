@@ -2,7 +2,7 @@
 //! La Barre peinte. Toute valeur visuelle vient des jetons.
 use std::path::PathBuf;
 
-use abib_jetons::{Ambiance, Contraste, Palette, Rayon, Style, palette};
+use abib_jetons::{Palette, Rayon, Style};
 use cosmic::iced::advanced::svg;
 use cosmic::iced::core::image;
 use cosmic::iced::widget::canvas::gradient::Linear;
@@ -16,7 +16,7 @@ use crate::textes::TEXTES;
 use crate::trouve::Trouve;
 use crate::volets::tenir;
 
-pub use abib_widgets::dessin::{arrondi, charger_polices, ecrit, mesurer, px, teinte};
+pub use abib_widgets::dessin::{arrondi, charger_polices, couvert, ecrit, fondre, mesurer, px, teinte};
 
 #[derive(Clone, Debug)]
 pub enum Icone {
@@ -67,14 +67,21 @@ fn cran(cadre: &mut Frame, x: f32, y: f32, p: &Palette, opacite: f32) {
 }
 
 impl Peinture<'_> {
-    fn icone(&self, cadre: &mut Frame, application: usize, centre: Point, cote: f32, opacite: f32) {
+    fn icone(
+        &self,
+        cadre: &mut Frame,
+        application: usize,
+        centre: Point,
+        cote: f32,
+        p: &Palette,
+        opacite: f32,
+    ) {
         let ou =
             Rectangle::new(Point::new(centre.x - cote / 2.0, centre.y - cote / 2.0), Size::new(cote, cote));
         match self.icones.get(application).and_then(Option::as_ref) {
             Some(Icone::Vecteur(v)) => cadre.draw_svg(ou, svg::Svg::new(v.clone()).opacity(opacite)),
             Some(Icone::Image(i)) => cadre.draw_image(ou, image::Image::new(i.clone()).opacity(opacite)),
             None => {
-                let p = palette(Ambiance::Jour, Contraste::Normal);
                 cadre.fill(
                     &arrondi(ou.x, ou.y, cote, cote, f32::from(Rayon::Controle.px())),
                     teinte(p.barre_texte, 0.16 * opacite),
@@ -141,20 +148,21 @@ impl Peinture<'_> {
             let taille = px(TUILE * place.appui.valeur() / 100.0 * (large / 54.0).clamp(0.0, 1.0));
             let centre =
                 Point::new(px(x) + 24.0 * px((large / 54.0).min(1.0)), bas + 32.0 - px(place.leve.valeur()));
-            self.icone(cadre, place.application, centre, taille, opacite);
+            self.icone(cadre, place.application, centre, taille, p, opacite);
             if large > 70.0 {
                 let nom = &self.barre.applications[place.application].nom;
                 let place_nom = Rectangle::new(
                     Point::new(coupe.x + px(x) + 50.0, coupe.y + bas),
                     Size::new(px(large) - 60.0, 64.0),
                 );
+                let sous = couvert((debut, fin), x, large);
                 let mut c = Frame::with_bounds(rendu, place_nom);
                 ecrit(
                     &mut c,
                     nom,
                     Point::new(place_nom.x + 2.0, place_nom.y + 32.0),
                     Style::Barre,
-                    teinte(p.sur_ici, opacite),
+                    fondre(teinte(p.barre_texte, opacite), teinte(p.sur_ici, opacite), sous),
                 );
                 noms.push(c.into_geometry());
             } else if place.fenetres > 0 {
@@ -201,46 +209,36 @@ impl Peinture<'_> {
             let (a, b) = self.barre.soufre_lignes.bords();
             cadre.fill(&arrondi(10.0, base + px(a), l - 20.0, px(b - a), 16.0), teinte(p.ici, opacite));
         }
-        for (i, ligne) in self.barre.lignes.iter().enumerate() {
+        for ligne in &self.barre.lignes {
             let y = base + px(ligne.y.valeur() + LIGNE / 2.0);
             if y < 0.0 || y > h {
                 continue;
             }
             let arrivee = 1.0 - px((ligne.y.valeur() - ligne.y.cible()).abs() / 46.0).min(1.0);
             let o = opacite * arrivee;
-            let choisie = i == self.barre.choix;
+            let sous = couvert(self.barre.soufre_lignes.bords(), ligne.y.valeur(), LIGNE);
             let web = ligne.quoi == Trouve::Web;
-            let encre = if choisie {
-                p.sur_ici
-            } else if web {
-                p.barre_sort
-            } else {
-                p.barre_texte
-            };
+            let repos = teinte(if web { p.barre_sort } else { p.barre_texte }, 1.0);
+            let encre = fondre(repos, teinte(p.sur_ici, 1.0), sous);
+            let pale = |part: f32| cosmic::iced::Color { a: part, ..encre };
             if let Trouve::Application(a) = ligne.quoi {
-                self.icone(cadre, a, Point::new(46.0, y), px(TUILE), o);
+                self.icone(cadre, a, Point::new(46.0, y), px(TUILE), p, o);
             } else {
                 let cote = px(TUILE);
-                let fond = if choisie { teinte(p.barre, o) } else { teinte(p.barre_texte, 0.12 * o) };
+                let fond = pale(0.12 * o);
                 cadre.fill(&arrondi(46.0 - cote / 2.0, y - cote / 2.0, cote, cote, 13.0), fond);
-                crate::volets::glyphe(
-                    cadre,
-                    self.barre,
-                    ligne.quoi,
-                    Point::new(46.0, y),
-                    teinte(p.barre_texte, o),
-                );
+                crate::volets::glyphe(cadre, self.barre, ligne.quoi, Point::new(46.0, y), pale(o));
             }
             let nature = tenir(&self.barre.nature(ligne.quoi), 260.0, Style::Note);
             let droite = l - 28.0 - px(mesurer(&nature, Style::Note));
-            ecrit(cadre, &nature, Point::new(droite, y), Style::Note, teinte(encre, 0.7 * o));
+            ecrit(cadre, &nature, Point::new(droite, y), Style::Note, pale(0.7 * o));
             let nom = tenir(&self.barre.nom(ligne.quoi), f64::from(droite) - 98.0, Style::Texte);
-            ecrit(cadre, &nom, Point::new(82.0, y), Style::Texte, teinte(encre, o));
+            ecrit(cadre, &nom, Point::new(82.0, y), Style::Texte, pale(o));
         }
         let y = champ + 36.0;
         let trait_ = canvas::Stroke::default()
             .with_width(3.0)
-            .with_color(teinte(p.ici, opacite))
+            .with_color(teinte(p.barre_texte, 0.65 * opacite))
             .with_line_cap(canvas::LineCap::Round);
         cadre.stroke(&Path::circle(Point::new(37.0, y - 2.0), 8.0), trait_);
         cadre.stroke(&Path::line(Point::new(43.5, y + 4.5), Point::new(49.0, y + 10.0)), trait_);
@@ -258,7 +256,7 @@ impl Peinture<'_> {
             ecrit(cadre, &rien, Point::new(gauche, y), Style::Note, teinte(p.barre_texte, 0.65 * opacite));
         }
         let fin = if vide { 0.0 } else { px(mesurer(&self.barre.requete, Style::Titre)) };
-        cadre.fill(&arrondi(67.0 + fin, y - 16.0, 3.0, 32.0, 1.5), teinte(p.ici, opacite));
+        cadre.fill(&arrondi(67.0 + fin, y - 16.0, 3.0, 32.0, 1.5), teinte(p.barre_texte, opacite));
     }
 }
 
@@ -298,7 +296,7 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         bords: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<Geometry> {
-        let p = palette(Ambiance::Jour, Contraste::Normal);
+        let p = &self.barre.palette();
         let mut cadre = Frame::new(rendu, bords.size());
         let (x, y, l, h) = self.barre.cadre();
         let (x, y, l, h) = (px(x), px(y), px(l), px(h));
@@ -306,20 +304,21 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         // L'ombre : des anneaux, plus pâles en s'éloignant. Rien sous la Barre : empiler des aires pleines
         // repeignait douze fois la surface à chaque image.
         for i in 0..8_i16 {
-            let e = f32::from(i) * 2.0 - 5.0;
-            let opacite = 1.0 - (1.0 - 0.026_f32).powf((10.0 - e).min(11.0));
+            // Avec sa descente, l'ombre finit à 11 px : la fenêtre s'arrête à 12.
+            let e = f32::from(i) - 1.0;
+            let opacite = 0.16 * (1.0 - f32::from(i) / 8.0).powi(2);
             let anneau = Path::new(|c| {
-                for bord in [e + 1.0, e - 1.0] {
+                for bord in [e + 1.0, e] {
                     let (l, h) = (l + bord * 2.0, h + bord * 2.0);
                     c.rounded_rectangle(
-                        Point::new(x - bord, y - bord + 5.0),
+                        Point::new(x - bord, y - bord + 4.0),
                         Size::new(l, h),
                         (rayon + bord).into(),
                     );
                 }
             });
             let fond =
-                canvas::Fill { style: teinte(p.sur_ici, opacite).into(), rule: canvas::fill::Rule::EvenOdd };
+                canvas::Fill { style: teinte(p.ombre, opacite).into(), rule: canvas::fill::Rule::EvenOdd };
             cadre.fill(&anneau, fond);
         }
         let laque = Linear::new(Point::new(0.0, y), Point::new(0.0, y + h))

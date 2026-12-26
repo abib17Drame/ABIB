@@ -252,6 +252,7 @@ impl Services {
             Demande::Montrer(Onglet::Sort) => self.sort().await,
             Demande::Montrer(Onglet::Avis) => self.avis().await,
             Demande::Montrer(Onglet::Raccourcis) => raccourcis(),
+            // La Barre l'a déjà : elle vient du compositeur.
             _ => return None,
         })
     }
@@ -516,6 +517,7 @@ fn raccourcis() -> Feuille {
             .map(|(gauche, cle)| Rangee {
                 gauche,
                 milieu: t.dire(&format!("rac-{cle}"), &[]),
+                actes: vec![Acte::nouveau(t.dire("carte-titre", &[]), Demande::Montrer(Onglet::Carte))],
                 ..Rangee::default()
             })
             .collect(),

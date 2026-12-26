@@ -11,10 +11,11 @@ use crate::affichage::{Bureau, Message};
 use crate::barre::{Mode, Zone, plier};
 use crate::clavier::Frappe;
 use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
-use crate::feuille::{Demande, Feuille, Onglet, RANGEE};
+use crate::feuille::{Demande, Feuille, Onglet, RANGEE, Rangee, TOUCHE};
 use crate::menu::Geste;
 use crate::services::{Recu, textes};
 use crate::systeme::{Bascule, Curseur, Ordre};
+use crate::tiroir::MARGE;
 use crate::volets::{centre, dessin, poser, tenir};
 
 const MONTREE: Duration = Duration::from_secs(6);
@@ -67,6 +68,7 @@ pub fn nom_onglet(onglet: Onglet) -> String {
         Onglet::Sort => "sort-titre",
         Onglet::Avis => "avis-titre",
         Onglet::Raccourcis => "raccourcis-titre",
+        Onglet::Carte => "carte-titre",
     };
     textes().dire(cle, &[])
 }
@@ -106,6 +108,9 @@ impl Bureau {
         self.barre.annonce = None;
         self.barre.mode = Mode::Applications;
         self.barre.aller(Mode::Tiroir);
+        if let (Onglet::Carte, Some(carte)) = (onglet, self.carte.clone()) {
+            self.barre.feuille(carte.feuille());
+        }
         self.demander(quoi);
         self.accorder()
     }
@@ -120,7 +125,7 @@ impl Bureau {
             "echeances" => self.ouvrir_feuille(Onglet::Echeances, Demande::Montrer(Onglet::Echeances)),
             "avis" => self.ouvrir_feuille(Onglet::Avis, Demande::Montrer(Onglet::Avis)),
             "sort" => self.ouvrir_feuille(Onglet::Sort, Demande::Montrer(Onglet::Sort)),
-            "raccourcis" => self.ouvrir_feuille(Onglet::Raccourcis, Demande::Montrer(Onglet::Raccourcis)),
+            "raccourcis" => self.ouvrir_feuille(Onglet::Carte, Demande::Montrer(Onglet::Carte)),
             "couper-tout" => {
                 self.demander(Demande::ToutCouper);
                 Task::none()
@@ -222,7 +227,12 @@ impl Bureau {
         let Some(acte) = feuille.choisie().and_then(|r| r.actes.get(feuille.acte)) else {
             return Task::none();
         };
-        self.demander(acte.quoi.clone());
+        let quoi = acte.quoi.clone();
+        // Du clavier à ses raccourcis, et retour : la surface reste ouverte.
+        if let Demande::Montrer(onglet @ (Onglet::Carte | Onglet::Raccourcis)) = quoi {
+            return self.ouvrir_feuille(onglet, quoi);
+        }
+        self.demander(quoi);
         self.barre.tiroir.feuille.phrase = None;
         self.accorder()
     }
@@ -267,6 +277,14 @@ impl Bureau {
             Frappe::Echap => {
                 self.barre.refermer();
                 self.demander(Demande::Fermer);
+            }
+            Frappe::Haut | Frappe::Bas | Frappe::Gauche | Frappe::Droite if feuille.carte.is_some() => {
+                feuille.grille(match frappe {
+                    Frappe::Haut => -3,
+                    Frappe::Bas => 3,
+                    Frappe::Gauche => -1,
+                    _ => 1,
+                });
             }
             Frappe::Haut | Frappe::Bas => {
                 feuille.deplacer(*frappe == Frappe::Bas);
@@ -375,6 +393,7 @@ impl Peinture<'_> {
             let vide = tenir(&f.vide, large - 48.0, Style::Note);
             ecrit(cadre, &vide, Point::new(24.0, 64.0 + px(RANGEE) / 2.0), Style::Note, discret);
         }
+        self.clavier(cadre, p, opacite);
         for (zone, ou) in f.disposition(tiroir.mesure) {
             let ou = Rectangle::new(Point::new(px(ou.0), px(ou.1)), Size::new(px(ou.2), px(ou.3)));
             let (cx, cy) = (ou.x + ou.width / 2.0, ou.y + ou.height / 2.0);
@@ -418,6 +437,9 @@ impl Peinture<'_> {
         let f = &self.barre.tiroir.feuille;
         let Some(r) = f.rangees.get(i) else { return };
         let choisie = i == f.choix && f.onglet != Onglet::Raccourcis;
+        if f.carte.is_some() {
+            return self.signe(cadre, r, choisie, ou, p, opacite);
+        }
         if choisie {
             cadre.fill(&arrondi(ou.x, ou.y, ou.width, ou.height, 14.0), teinte(p.ici, opacite));
         }
@@ -447,6 +469,35 @@ impl Peinture<'_> {
         ecrit(cadre, &milieu, Point::new(debut, y), Style::Note, teinte(encre, opacite));
     }
 
+    fn signe(&self, cadre: &mut Frame, r: &Rangee, choisi: bool, ou: Rectangle, p: &Palette, opacite: f32) {
+        if choisi {
+            cadre.fill(&arrondi(ou.x, ou.y, ou.width, ou.height, 11.0), teinte(p.ici, opacite));
+        }
+        let encre = teinte(if choisi { p.sur_ici } else { p.barre_texte }, opacite);
+        let y = ou.y + ou.height / 2.0;
+        ecrit(cadre, &r.gauche, Point::new(ou.x + 16.0, y), Style::TexteFort, encre);
+        let milieu = tenir(&r.milieu, f64::from(ou.width) - 52.0, Style::Note);
+        ecrit(cadre, &milieu, Point::new(ou.x + 44.0, y), Style::Note, encre);
+    }
+
+    /// Le clavier. Les touches du signe choisi sont en soufre.
+    fn clavier(&self, cadre: &mut Frame, p: &Palette, opacite: f32) {
+        let f = &self.barre.tiroir.feuille;
+        let Some(carte) = &f.carte else { return };
+        let gestes = carte.signes.get(f.choix).map_or(&[][..], |(_, g)| g.as_slice());
+        let (large, haut) = (px(TOUCHE.0), px(TOUCHE.1));
+        for (i, touche) in carte.touches.iter().enumerate() {
+            let x = px(MARGE) + px(touche.place) * large;
+            let y = 64.0 + f32::from(touche.rangee) * haut;
+            let vise = gestes.iter().any(|g| g.touche == i);
+            let fond = if vise { teinte(p.ici, opacite) } else { teinte(p.barre_texte, 0.1 * opacite) };
+            cadre.fill(&arrondi(x, y, large - 4.0, haut - 4.0, 9.0), fond);
+            let encre = teinte(if vise { p.sur_ici } else { p.barre_texte }, opacite);
+            let milieu = Point::new(x + (large - 4.0) / 2.0, y + (haut - 4.0) / 2.0);
+            centre(cadre, &touche.ecrit, milieu, Style::Barre, encre);
+        }
+    }
+
     /// L'avis qui vient d'arriver, au-dessus des applications.
     pub fn annonce(&self, cadre: &mut Frame, l: f32, p: &Palette, opacite: f32) {
         let Some(a) = &self.barre.annonce else { return };
@@ -454,7 +505,7 @@ impl Peinture<'_> {
         let blanc = teinte(p.barre_texte, vue);
         let large = f64::from(l) - 100.0;
         if a.importante {
-            cadre.fill(&arrondi(10.0, 14.0, 4.0, 48.0, 2.0), teinte(p.ici, vue));
+            cadre.fill(&arrondi(10.0, 14.0, 4.0, 48.0, 2.0), blanc);
         }
         let titre = if a.application.is_empty() {
             a.titre.clone()

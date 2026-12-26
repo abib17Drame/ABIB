@@ -20,11 +20,12 @@ use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event,
 
 use crate::acces::{self, DuLecteur};
 use crate::barre::{Application, Barre, HAUTEUR_SURFACE, Mode, Zone, plier};
+use crate::carte::{self, Carte};
 use crate::clavier::{self, Commande, Frappe, Nouvelle};
 use crate::dessin::{Icone, Peinture, charger_polices, largeur_nom};
 use crate::etats::Etats;
 use crate::fenetres::{Fenetre, Gestes, suivre};
-use crate::feuille::Demande;
+use crate::feuille::{Demande, Onglet};
 use crate::fichiers::{self, Index};
 use crate::services::{self, Recu};
 use crate::signal;
@@ -99,6 +100,7 @@ pub struct Bureau {
     icones: Vec<Option<Icone>>,
     pub fenetres: Vec<Fenetre>,
     pub gestes: Option<Gestes>,
+    pub carte: Option<Carte>,
     heure: String,
     etats: Etats,
     avant: Option<Instant>,
@@ -387,6 +389,18 @@ impl Bureau {
                 return self.accorder();
             }
             Message::FinAnnonce(_) => {}
+            Message::Clavier(Nouvelle::Carte(carte)) => {
+                if self.barre.mode == Mode::Tiroir && self.barre.tiroir.feuille.onglet == Onglet::Carte {
+                    self.barre.feuille(carte.clone().feuille());
+                }
+                self.carte = Some(*carte);
+                self.reveiller();
+                return self.accorder();
+            }
+            Message::Clavier(Nouvelle::Agencement(nom)) => {
+                let titre = carte::nom(&nom);
+                return self.recevoir(Recu::Phrase(titre));
+            }
             Message::Clavier(Nouvelle::Tenu(pris)) => {
                 self.focus = self.focus.wrapping_add(1);
                 let instant = self.focus;
@@ -598,6 +612,7 @@ impl cosmic::Application for Bureau {
         let mut barre = Barre::nouvelle(applications, &epinglees, largeur_nom);
         barre.en_haut = en_haut;
         barre.web = web;
+        barre.nuit(Systeme::nuit(), true);
         if Systeme::calme() {
             barre.mouvements = abib_mouvement::Mouvements::Reduits;
         }
@@ -619,6 +634,7 @@ impl cosmic::Application for Bureau {
             icones,
             fenetres: Vec::new(),
             gestes: None,
+            carte: None,
             heure: heure(),
             etats: Etats::lire(),
             avant: None,
@@ -679,6 +695,16 @@ impl cosmic::Application for Bureau {
             tout.push(window::frames().map(|(_, instant)| Message::Image(instant)));
         }
         Subscription::batch(tout)
+    }
+
+    /// Le thème change dans les Réglages : la Barre suit aussitôt, même fermée.
+    fn system_theme_mode_update(
+        &mut self,
+        _: &[&'static str],
+        mode: &cosmic::cosmic_theme::ThemeMode,
+    ) -> Task<Message> {
+        self.barre.nuit(mode.is_dark, false);
+        self.accorder()
     }
 
     fn style(&self) -> Option<cosmic::iced::theme::Style> {

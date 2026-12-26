@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Compare chaque valeur à `specs/03-design/jetons.md`, corrigé par l'ADR-016.
+//! Compare chaque valeur à `specs/03-design/jetons.md`, corrigé par les ADR-016 et 044.
 #![cfg(test)]
 
 use abib_jetons::{
@@ -44,7 +44,7 @@ fn tableau(titre: &str) -> Vec<Vec<String>> {
     tableau_de(SPEC, titre)
 }
 
-/// La valeur de l'ADR-016 pour un jeton ou une mesure, quand il en donne une.
+/// La valeur d'un ADR pour un jeton ou une mesure, quand il en donne une.
 fn corrige(table: &str, nom: &str) -> Option<Vec<String>> {
     tableau_de(DECISIONS, table).into_iter().find(|l| l[0] == nom)
 }
@@ -67,18 +67,52 @@ fn couleurs_identiques_a_la_spec() {
     assert_eq!(lignes.len(), 15);
     assert_eq!(tableau_de(DECISIONS, "| Valeur ADR-016").len(), 9);
     for l in lignes {
-        let l = corrige("| Valeur ADR-016", &l[0]).unwrap_or(l);
+        let l =
+            corrige("| Valeur ADR-044", &l[0]).or_else(|| corrige("| Valeur ADR-016", &l[0])).unwrap_or(l);
         for (ambiance, attendu) in [(Ambiance::Jour, &l[1]), (Ambiance::Nuit, &l[2])] {
             let obtenu = hexa(jeton(palette(ambiance, Contraste::Normal), &l[0]));
             assert_eq!(&obtenu, attendu, "{} {ambiance:?}", l[0]);
         }
     }
+    let ombre = corrige("| Valeur ADR-044", "ombre").unwrap();
+    for (ambiance, attendu) in [(Ambiance::Jour, &ombre[1]), (Ambiance::Nuit, &ombre[2])] {
+        assert_eq!(&hexa(palette(ambiance, Contraste::Normal).ombre), attendu);
+    }
+}
+
+/// ADR-044 : tout clair ou tout sombre. Aucune surface ne garde l'autre thème.
+#[test]
+fn toutes_les_surfaces_suivent_le_theme() {
+    let blanc = palette(Ambiance::Jour, Contraste::Normal).champ;
+    for contraste in [Contraste::Normal, Contraste::Eleve] {
+        for (ambiance, clair) in [(Ambiance::Jour, true), (Ambiance::Nuit, false)] {
+            let p = palette(ambiance, contraste);
+            for (nom, fond) in jetons(p)
+                .into_iter()
+                .filter(|(n, _)| ["fond", "fond-forme", "plan", "champ", "barre", "barre-forme"].contains(n))
+            {
+                assert_eq!(fond.contraste(blanc) < 2.0, clair, "{nom} {ambiance:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn le_theme_change_en_fondu_entre_deux_palettes() {
+    let (jour, nuit) =
+        (palette(Ambiance::Jour, Contraste::Normal), palette(Ambiance::Nuit, Contraste::Normal));
+    assert_eq!(jour.vers(nuit, 0.0), *jour);
+    assert_eq!(jour.vers(nuit, 1.0), *nuit);
+    let milieu = jour.vers(nuit, 0.5);
+    assert!(milieu.plan != jour.plan && milieu.plan != nuit.plan);
 }
 
 #[test]
 fn contraste_eleve_identique_a_la_spec_et_rien_d_autre_ne_change() {
-    let lignes = tableau("### Contraste élevé");
+    let mut lignes = tableau("### Contraste élevé");
     assert_eq!(lignes.len(), 4);
+    lignes.extend(tableau_de(DECISIONS, "| Contraste élevé ADR-044"));
+    assert_eq!(lignes.len(), 5);
     for (i, ambiance) in [Ambiance::Jour, Ambiance::Nuit].into_iter().enumerate() {
         let (normal, eleve) = (palette(ambiance, Contraste::Normal), palette(ambiance, Contraste::Eleve));
         for (nom, couleur) in jetons(eleve) {

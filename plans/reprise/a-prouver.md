@@ -18,6 +18,9 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Réseau | DNS chiffré, fenêtre du portail d'hôtel, rejoindre un Wi-Fi | `connexions.rs`, `abib-portail` |
 | Clés USB | NTFS et règles udev, éjection sans perte | `cles.rs` |
 | Applications | Retrait réel, paquet étranger, fermeture forcée | `applis.rs` |
+| Thème | La Barre suit « Fenêtres sombres » sur `cosmic-comp`, même fermée | `affichage.rs` |
+| Souris | Le thème ABIB à l'écran de connexion, dans GTK, Qt, Flatpak et XWayland | `abib-session`, `icons/ABIB` |
+| Clavier | `Super+Espace` montre le nom du clavier, la carte change avec lui | `clavier.rs`, `carte.rs` |
 | Assistant | « Coupe Firefox » coupe vraiment le réseau, un rappel paraît après un redémarrage | `proposition.rs`, `rappels.rs` |
 | Moteur local | `bwrap` présent dans l'image, `Approfondir` avec un vrai moteur, seuil de pression mesuré | `moteur.rs` |
 | Service en ligne | Un vrai service en `https`, le choix d'un fichier par le portail, un PDF, la clé après un redémarrage | `enligne.rs`, `trousseau.rs` |

@@ -46,7 +46,7 @@ retour = Back
 rate = That did not work. Nothing was written. Try again.
 
 # Disposition de clavier. 30.
-clavier-fr = French AZERTY
+clavier-fr-oss = French AZERTY
 
 # Disposition de clavier. 30.
 clavier-fr-bepo = French BÉPO
@@ -55,7 +55,7 @@ clavier-fr-bepo = French BÉPO
 clavier-us = American QWERTY
 
 # Disposition de clavier. 30.
-clavier-us-intl = QWERTY with accents
+clavier-us-altgr-intl = QWERTY with accents
 
 # Disposition de clavier. 30.
 clavier-gb = British

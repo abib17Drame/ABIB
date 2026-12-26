@@ -261,6 +261,11 @@ impl Systeme {
         }
     }
 
+    /// Le thème choisi, sans interroger la machine.
+    pub fn nuit() -> bool {
+        vrai(NUIT)
+    }
+
     fn basculer(&self, quoi: Bascule) {
         let radio = |allumee: bool| if allumee { "off" } else { "on" };
         match quoi {

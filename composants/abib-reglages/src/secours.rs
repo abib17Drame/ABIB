@@ -285,7 +285,7 @@ impl Secours {
                 let langue = if self.francais { "fr_FR.UTF-8" } else { "en_US.UTF-8" };
                 let clavier = clavier()
                     .or_else(|| definition("clavier").and_then(|d| d.lire()).map(|v| v.brute))
-                    .unwrap_or_else(|| "fr".into());
+                    .unwrap_or_else(|| "fr-oss".into());
                 self.phrase.clear();
                 self.travailler(
                     Demande::Reinstaller { secret, langue: langue.into(), clavier },

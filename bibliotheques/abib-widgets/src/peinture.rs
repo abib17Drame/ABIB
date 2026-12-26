@@ -8,7 +8,7 @@ use cosmic::iced::border::Radius;
 use cosmic::iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke};
 use cosmic::iced::{Color, Length, Point, Rectangle, Size, Vector, mouse};
 
-use crate::dessin::{arrondi, centre, ecrit, mesurer, plier, poser, px, teinte, tenir};
+use crate::dessin::{arrondi, centre, couvert, ecrit, fondre, mesurer, plier, poser, px, teinte, tenir};
 use crate::fenetre::{COTE, ENTREE, Endroit, Fenetre, Interne, PANNEAU, RANG_MENU, Vue, couper};
 use crate::page::{BANDEAU, BASCULE, Bouton, Forme, GLISSIERE, MARGE, PASTILLE, Piece, TETE, Ton};
 
@@ -27,11 +27,6 @@ impl Plan {
 }
 
 pub(crate) struct Peinture<'a, F: Fenetre>(pub &'a Vue<F>, pub Plan);
-
-/// La colonne est de la même laque que la Barre, de jour comme de nuit.
-fn laque(p: &Palette) -> Palette {
-    p.sur_laque()
-}
 
 fn chevron(cadre: &mut Frame, x: f32, y: f32, couleur: Color) {
     let trace = Path::new(|p| {
@@ -65,10 +60,11 @@ impl<F: Fenetre> Peinture<'_, F> {
         1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
     }
 
-    fn vise(&self, i: usize) -> (bool, f32) {
+    /// La lumière du survol et l'enfoncement d'une pièce, de 0 à 1.
+    fn vise(&self, i: usize) -> (f32, f32) {
         let ici = Some(Endroit::Piece(i));
         let enfonce = if self.0.appui == ici { px(self.0.enfonce.valeur() / 100.0) } else { 0.0 };
-        (self.0.survol == ici && self.0.menu.is_none(), enfonce)
+        (if self.0.menu.is_none() { self.0.lueur(Endroit::Piece(i)) } else { 0.0 }, enfonce)
     }
 
     fn anneau(&self, c: &mut Frame, (x, y, l, h): (f32, f32, f32, f32), rayon: f32, p: &Palette) {
@@ -85,8 +81,8 @@ impl<F: Fenetre> Peinture<'_, F> {
     }
 
     /// Le fond gris d'un contrôle. En contraste élevé, un bord le délimite.
-    fn fond(&self, c: &mut Frame, forme: &Path, encre: Color, survol: bool) {
-        c.fill(forme, pale(encre, if survol { 0.17 } else { 0.09 }));
+    fn fond(&self, c: &mut Frame, forme: &Path, encre: Color, survol: f32) {
+        c.fill(forme, pale(encre, 0.09 + 0.08 * survol));
         if self.0.apparence.contraste == Contraste::Eleve {
             c.stroke(forme, Stroke::default().with_width(2.0).with_color(encre));
         }
@@ -139,18 +135,19 @@ impl<F: Fenetre> Peinture<'_, F> {
                         t.line_to(Point::new(x + 6.0, haut + 8.0 + bande));
                         t.close();
                     });
-                    c.fill(&trait_, teinte(p.ici, vue));
+                    c.fill(&trait_, teinte(p.trait_, vue));
                     haut += pas;
                 }
             }
             Forme::Tete => {}
             Forme::Rubrique { ici, icone } => {
                 rayon = 12.0;
-                if survol && !ici {
-                    c.fill(&arrondi(x, y, l, h, rayon), pale(encre, 0.07));
+                if survol > 0.0 && !ici {
+                    c.fill(&arrondi(x, y, l, h, rayon), pale(encre, 0.07 * survol));
                 }
-                let (couleur, style) =
-                    if *ici { (teinte(p.sur_ici, vue), Style::TexteFort) } else { (encre, Style::Texte) };
+                let style = if *ici { Style::TexteFort } else { Style::Texte };
+                let sous = self.0.soufre.map_or(0.0, |s| couvert(s.bords(), piece.cadre.1, piece.cadre.3));
+                let couleur = fondre(encre, teinte(p.sur_ici, vue), sous);
                 let signe = Rectangle::new(Point::new(x + 13.0, milieu - 8.0), Size::new(16.0, 16.0));
                 poser(c, icone, signe, couleur);
                 let nom = tenir(&piece.nom, f64::from(l) - 52.0, style);
@@ -161,7 +158,7 @@ impl<F: Fenetre> Peinture<'_, F> {
                 let forme = arrondi(x, y, l, h, rayon);
                 let couleur = match genre {
                     Bouton::Principal => {
-                        c.fill(&forme, pale(encre, if survol { 0.86 } else { 1.0 }));
+                        c.fill(&forme, pale(encre, 1.0 - 0.14 * survol));
                         teinte(p.plan, vue)
                     }
                     Bouton::Simple => {
@@ -169,14 +166,14 @@ impl<F: Fenetre> Peinture<'_, F> {
                         encre
                     }
                     Bouton::Lien => {
-                        if survol {
-                            c.fill(&forme, pale(encre, 0.09));
+                        if survol > 0.0 {
+                            c.fill(&forme, pale(encre, 0.09 * survol));
                         }
                         discret
                     }
                     Bouton::Irreversible => {
                         let rouge = teinte(p.irreversible, vue);
-                        c.fill(&forme, pale(rouge, if survol { 0.16 } else { 0.08 }));
+                        c.fill(&forme, pale(rouge, 0.08 + 0.08 * survol));
                         c.stroke(&forme, Stroke::default().with_width(2.0).with_color(rouge));
                         rouge
                     }
@@ -208,7 +205,7 @@ impl<F: Fenetre> Peinture<'_, F> {
                 let vite = mobile.map_or(0.0, |(_, m)| px(m.vitesse().abs() / 60.0).min(6.0));
                 let rond = arrondi(gauche + 4.0 + ou - vite / 2.0, haut + 4.0, 24.0 + vite, 24.0, 12.0);
                 let ombre = arrondi(gauche + 4.0 + ou - vite / 2.0, haut + 5.5, 24.0 + vite, 24.0, 12.0);
-                c.fill(&ombre, teinte(p.sur_ici, 0.22 * vue));
+                c.fill(&ombre, teinte(p.ombre, 0.22 * vue));
                 c.fill(&rond, teinte(p.champ, vue));
                 c.fill(&rond, teinte(p.ici, vue * part));
             }
@@ -218,7 +215,7 @@ impl<F: Fenetre> Peinture<'_, F> {
                 c.fill(&forme, pale(encre, 0.14));
                 let ou = f32::from(*part) / 100.0 * (large - 8.0);
                 c.fill(&arrondi(x, milieu - 16.0, ou + 8.0, 32.0, 12.0), encre);
-                let gros = if survol { 2.0 } else { 0.0 };
+                let gros = 2.0 * survol;
                 c.fill(
                     &arrondi(x + ou - gros / 2.0, milieu - 16.0, 8.0 + gros, 32.0, 4.0),
                     teinte(p.ici, vue),
@@ -249,11 +246,15 @@ impl<F: Fenetre> Peinture<'_, F> {
             Forme::Rangee { ici, droite } => {
                 rayon = 14.0;
                 let forme = arrondi(x, y, l, h, rayon);
-                if *ici {
-                    c.fill(&forme, teinte(p.ici, vue * 0.28));
-                } else if survol && piece.quoi.is_some() {
-                    c.fill(&forme, pale(encre, 0.06));
-                }
+                let (encre, discret) = if *ici {
+                    c.fill(&forme, teinte(p.ici, vue));
+                    (teinte(p.sur_ici, vue), teinte(p.sur_ici, vue))
+                } else {
+                    if survol > 0.0 && piece.quoi.is_some() {
+                        c.fill(&forme, pale(encre, 0.06 * survol));
+                    }
+                    (encre, discret)
+                };
                 let mesure = mesurer(droite, Style::Note);
                 ecrit(c, droite, Point::new(x + l - 12.0 - px(mesure), milieu), Style::Note, discret);
                 let place = f64::from(l) - mesure - 40.0;
@@ -272,7 +273,7 @@ impl<F: Fenetre> Peinture<'_, F> {
                         (l * 0.7 * (0.5 - 0.5 * (t * std::f32::consts::TAU).cos()), l * 0.3)
                     }
                 };
-                c.fill(&arrondi(x + debut, y, large.max(h), h, h / 2.0), teinte(p.ici, vue));
+                c.fill(&arrondi(x + debut, y, large.max(h), h, h / 2.0), encre);
             }
             Forme::Damier(cote, cases) => {
                 // Toujours sombre sur clair, avec quatre cases de marge : la norme, et ce que lisent les téléphones.
@@ -315,7 +316,7 @@ impl<F: Fenetre> Peinture<'_, F> {
         let (x, y, l, h) = piece.cadre;
         let (x, y, l, h) = (px(x), px(y), px(l), px(h));
         let milieu = y + h / 2.0;
-        self.fond(c, &arrondi(x, y, l, h, 12.0), encre, false);
+        self.fond(c, &arrondi(x, y, l, h, 12.0), encre, 0.0);
         if tenue {
             let bord = Stroke::default().with_width(2.0).with_color(encre);
             c.stroke(&arrondi(x + 1.0, y + 1.0, l - 2.0, h - 2.0, 11.0), bord);
@@ -356,21 +357,18 @@ impl<F: Fenetre> Peinture<'_, F> {
         }
         for (quoi, (x, y, l, h)) in self.0.boutons_tete() {
             let (cx, cy) = (px(x + l / 2.0), px(y + h / 2.0));
-            let survol = self.0.survol == Some(quoi);
+            let survol = self.0.lueur(quoi);
             let presse = self.0.appui == Some(quoi);
             let r = px(l / 2.0) * if presse { 0.88 } else { 1.0 };
-            let rouge = survol && quoi == Endroit::Fermer;
-            let fond = if rouge {
-                teinte(p.irreversible, 1.0)
-            } else {
-                pale(encre, if survol { 0.2 } else { 0.09 })
-            };
+            let rouge = if quoi == Endroit::Fermer { survol } else { 0.0 };
+            let fond =
+                fondre(pale(encre, 0.09 + 0.11 * (survol - rouge)), teinte(p.irreversible, 1.0), rouge);
             if sur_decor {
                 // Sur le décor, un disque plein : le signe se lit quelle que soit l'image.
                 c.fill(&Path::circle(Point::new(cx, cy), r), teinte(p.plan, 1.0));
             }
             c.fill(&Path::circle(Point::new(cx, cy), r), fond);
-            let couleur = if rouge { teinte(p.plan, 1.0) } else { encre };
+            let couleur = fondre(encre, teinte(p.plan, 1.0), rouge);
             let signe = Path::new(|t| match quoi {
                 Endroit::Fermer => {
                     for s in [-1.0, 1.0] {
@@ -398,9 +396,9 @@ impl<F: Fenetre> Peinture<'_, F> {
         c.translate(Vector::new((x + l) * (1.0 - e), y * (1.0 - e)));
         c.scale(e);
         let opaque = vue.min(1.0);
-        for i in 0..6_u8 {
-            let d = f32::from(i) * 2.5;
-            let ombre = teinte(p.sur_ici, 0.028 * opaque);
+        for i in 0..12_u8 {
+            let d = f32::from(i) * 1.3;
+            let ombre = teinte(p.ombre, 0.014 * opaque);
             c.fill(&arrondi(x - d, y - d + 7.0, l + 2.0 * d, h + 2.0 * d, 18.0 + d), ombre);
         }
         c.fill(&arrondi(x, y, l, h, 18.0), teinte(p.champ, opaque));
@@ -409,13 +407,13 @@ impl<F: Fenetre> Peinture<'_, F> {
         c.stroke(&arrondi(x + 0.5, y + 0.5, l - 1.0, h - 1.0, 18.0), filet);
         let pas = px(RANG_MENU);
         let mut haut = y + 6.0 - px(menu.defil);
-        for (rang, i) in menu.gardees().into_iter().enumerate() {
+        let (a, b) = menu.soufre.bords();
+        let (a, b) = ((haut + px(a)).max(y + 2.0), (haut + px(b)).min(y + h - 2.0));
+        c.fill(&arrondi(x + 6.0, a, l - 12.0, b - a, 12.0), teinte(p.ici, opaque));
+        for i in menu.gardees() {
             if haut >= y - 2.0 && haut + pas <= y + h + 2.0 {
-                let choisie = rang == menu.choix;
-                if choisie {
-                    c.fill(&arrondi(x + 6.0, haut, l - 12.0, pas, 12.0), teinte(p.ici, opaque));
-                }
-                let couleur = teinte(if choisie { p.sur_ici } else { p.encre }, opaque);
+                let sous = couvert((f64::from(a), f64::from(b)), f64::from(haut), RANG_MENU);
+                let couleur = fondre(teinte(p.encre, opaque), teinte(p.sur_ici, opaque), sous);
                 let ici = menu.ici == Some(i);
                 let style = if ici { Style::TexteFort } else { Style::Texte };
                 let nom = tenir(menu.options.get(i).map_or("", String::as_str), f64::from(l) - 56.0, style);
@@ -458,9 +456,8 @@ impl<F: Fenetre> Peinture<'_, F> {
         if self.0.grande { 0.0 } else { f32::from(Rayon::Fenetre.px()) }
     }
 
-    fn dessous(&self, rendu: &cosmic::Renderer, taille: Size) -> Geometry {
+    fn dessous(&self, c: &mut Frame, taille: Size) {
         let (vue, p, rayon) = (self.0, self.0.palette(), self.rayon());
-        let mut c = Frame::new(rendu, taille);
         c.fill(&arrondi(0.0, 0.0, taille.width, taille.height, rayon), teinte(p.plan, 1.0));
         if vue.n_cote > 0 {
             let coins = Radius { top_left: rayon, bottom_left: rayon, ..Radius::default() };
@@ -470,7 +467,11 @@ impl<F: Fenetre> Peinture<'_, F> {
                 teinte(p.barre, 1.0),
             );
         }
-        c.into_geometry()
+        if !F::PLEINE {
+            let bord = if vue.apparence.contraste == Contraste::Eleve { 1.0 } else { 0.14 };
+            let filet = Stroke::default().with_width(1.0).with_color(teinte(p.encre, bord));
+            c.stroke(&arrondi(0.5, 0.5, taille.width - 1.0, taille.height - 1.0, rayon), filet);
+        }
     }
 
     /// Le décor, à `BORD` des bords de la page.
@@ -508,7 +509,7 @@ impl<F: Fenetre> Peinture<'_, F> {
         let (l, h) = (px(self.0.taille.0.min(PANNEAU)), px(self.0.panneau.valeur()));
         for i in 0..8_u8 {
             let d = f32::from(i) * 5.0;
-            let ombre = teinte(p.sur_ici, 0.035);
+            let ombre = teinte(p.ombre, 0.035);
             c.fill(&arrondi(x - d, y - d + 18.0, l + 2.0 * d, h + 2.0 * d, 26.0 + d), ombre);
         }
         c.fill(&arrondi(x, y, l, h, 26.0), teinte(p.plan, 1.0));
@@ -557,45 +558,59 @@ impl<F: Fenetre> Peinture<'_, F> {
         let (vue, e) = (self.0, self.echelle());
         let p = if F::PLEINE { &laquee } else { vue.palette() };
         let (large, haut) = (taille.width, taille.height);
-        let mut dessus = Frame::new(rendu, taille);
-        let bord = if vue.apparence.contraste == Contraste::Eleve { 1.0 } else { 0.14 };
-        let filet = Stroke::default().with_width(1.0).with_color(teinte(p.encre, bord));
-        if !F::PLEINE {
-            dessus.stroke(&arrondi(0.5, 0.5, large - 1.0, haut - 1.0, self.rayon()), filet);
-        }
-        dessus.scale(e);
-        if F::PLEINE {
-            self.laque(&mut dessus, p);
-        }
-        self.titre(&mut dessus, p);
-        if !F::PLEINE {
-            self.poignee(&mut dessus, p);
-        }
-        self.ascenseur(&mut dessus, p);
-        let mut couches = vec![dessus.into_geometry()];
+        let bande =
+            Rectangle::with_size(Size::new(large, if F::PLEINE { haut } else { px(vue.bandeau()) * e }));
+        let mut couches = vec![vue.toiles.tete.draw_with_bounds(rendu, bande, |c| {
+            c.scale(e);
+            if F::PLEINE {
+                self.laque(c, p);
+            }
+            self.titre(c, p);
+            if !F::PLEINE {
+                self.poignee(c, p);
+            }
+        })];
+        let bord = Rectangle::new(Point::new(large - 12.0 * e, 0.0), Size::new(12.0 * e, haut));
+        couches.push(vue.toiles.ascenseur.draw_with_bounds(rendu, bord, |c| {
+            c.scale(e);
+            self.ascenseur(c, p);
+        }));
         let tete = px(vue.sommet());
         let zone = |x: f32, y: f32, l: f32| {
             Rectangle::new(Point::new(x * e, y * e), Size::new(l * e, (haut - y * e - 4.0).max(0.0)))
         };
         if vue.n_cote > 0 {
-            let laque = laque(p);
-            let mut c = Frame::with_bounds(rendu, zone(4.0, tete, px(COTE) - 4.0));
-            c.scale(e);
-            c.translate(Vector::new(0.0, tete - px(vue.defil_cote)));
-            if let Some(soufre) = &vue.soufre {
-                let (a, b) = soufre.bords();
-                c.fill(&arrondi(10.0, px(a), px(COTE) - 20.0, px(b - a), 12.0), teinte(p.ici, 1.0));
-            }
-            for (i, piece) in vue.pieces.iter().enumerate().take(vue.n_cote) {
-                self.piece(&mut c, i, piece, &laque, 1.0);
-            }
-            couches.push(c.into_geometry());
+            let place = zone(4.0, tete, px(COTE) - 4.0);
+            couches.push(vue.toiles.colonne.draw_with_bounds(rendu, place, |c| {
+                c.scale(e);
+                c.translate(Vector::new(0.0, tete - px(vue.defil_cote)));
+                self.colonne(c, &laquee);
+            }));
         }
         let gauche = px(vue.gauche());
-        let dedans = if F::PLEINE { px(vue.taille.0.min(PANNEAU)) } else { large / e - gauche - 10.0 };
-        let mut c = Frame::with_bounds(rendu, zone(gauche, px(vue.bandeau()), dedans));
-        c.scale(e);
-        c.translate(Vector::new(gauche, tete - px(vue.defil.valeur())));
+        let dedans = if F::PLEINE { px(vue.taille.0.min(PANNEAU)) } else { large / e - gauche - 12.0 };
+        let place = zone(gauche, px(vue.bandeau()), dedans);
+        couches.push(vue.toiles.page.draw_with_bounds(rendu, place, |c| {
+            c.scale(e);
+            c.translate(Vector::new(gauche, tete - px(vue.defil.valeur())));
+            self.page(c, p);
+        }));
+        couches
+    }
+
+    fn colonne(&self, c: &mut Frame, p: &Palette) {
+        let vue = self.0;
+        if let Some(soufre) = &vue.soufre {
+            let (a, b) = soufre.bords();
+            c.fill(&arrondi(10.0, px(a), px(COTE) - 20.0, px(b - a), 12.0), teinte(p.ici, 1.0));
+        }
+        for (i, piece) in vue.pieces.iter().enumerate().take(vue.n_cote) {
+            self.piece(c, i, piece, p, 1.0);
+        }
+    }
+
+    fn page(&self, c: &mut Frame, p: &Palette) {
+        let vue = self.0;
         let (mut rang, mut dernier) = (0, f64::MIN);
         let vu = vue.defil.valeur() - 60.0..vue.defil.valeur() + vue.taille.1 + 60.0;
         for (i, piece) in vue.pieces.iter().enumerate().skip(vue.n_cote) {
@@ -610,11 +625,9 @@ impl<F: Fenetre> Peinture<'_, F> {
             let avance = self.entree(rang);
             c.push_transform();
             c.translate(Vector::new(0.0, (1.0 - avance) * 16.0));
-            self.piece(&mut c, i, piece, p, avance);
+            self.piece(c, i, piece, p, avance);
             c.pop_transform();
         }
-        couches.push(c.into_geometry());
-        couches
     }
 }
 
@@ -722,7 +735,9 @@ impl<F: Fenetre> canvas::Program<Interne<F::Message>, cosmic::Theme, cosmic::Ren
         _: mouse::Cursor,
     ) -> Vec<Geometry> {
         match self.1 {
-            Plan::Fond => vec![self.dessous(rendu, bords.size())],
+            Plan::Fond => {
+                vec![self.0.toiles.fond.draw(rendu, bords.size(), |c| self.dessous(c, bords.size()))]
+            }
             Plan::Corps => self.corps(rendu, bords.size()),
             Plan::Menu if self.0.menu.is_some() => {
                 let mut c = Frame::new(rendu, bords.size());

@@ -5,13 +5,15 @@
 //! temps attendent dans la file au lieu de partir à la fenêtre d'avant (REC-001).
 use std::time::{Duration, Instant};
 
+use cctk::cosmic_protocols::keyboard_layout::v1::client::zcosmic_keyboard_layout_v1::ZcosmicKeyboardLayoutV1;
+use cctk::keyboard_layout::{KeyboardLayoutHandler, KeyboardLayoutState};
 use cctk::sctk::compositor::{CompositorHandler, CompositorState, Region};
 use cctk::sctk::output::{OutputHandler, OutputState};
 use cctk::sctk::reexports::calloop::channel::{Channel, Event};
 use cctk::sctk::reexports::calloop::{EventLoop, LoopHandle};
 use cctk::sctk::reexports::calloop_wayland_source::WaylandSource;
 use cctk::sctk::registry::{ProvidesRegistryState, RegistryState};
-use cctk::sctk::seat::keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers};
+use cctk::sctk::seat::keyboard::{KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RawModifiers};
 use cctk::sctk::seat::{Capability, SeatHandler, SeatState};
 use cctk::sctk::shell::WaylandSurface;
 use cctk::sctk::shell::wlr_layer::{
@@ -25,6 +27,9 @@ use cctk::wayland_client::protocol::{
 };
 use cctk::wayland_client::{Connection, QueueHandle};
 use cosmic::cctk;
+use xkbcommon::xkb;
+
+use crate::carte::{self, Carte};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Frappe {
@@ -54,6 +59,10 @@ pub enum Nouvelle {
     Ordre(String),
     Frappe(Frappe),
     Tenu(bool),
+    /// L'agencement ou les touches tenues ont changé.
+    Carte(Box<Carte>),
+    /// Le nom Linux de l'agencement qui vient de devenir actif (SAI-006).
+    Agencement(String),
 }
 
 pub const ORDRES_QUI_OUVRENT: [&str; 9] =
@@ -74,6 +83,12 @@ struct Clavier {
     surface: Option<LayerSurface>,
     demande: Option<Instant>,
     maj: bool,
+    agencements: KeyboardLayoutState,
+    agencement: Option<xkb::Keymap>,
+    tenues: u32,
+    groupe: u32,
+    /// Le dernier nom dit. Vide au démarrage : personne n'a rien changé.
+    nom: String,
     dire: Box<dyn FnMut(Nouvelle)>,
 }
 
@@ -130,6 +145,22 @@ impl Clavier {
         }
     }
 
+    fn cartographier(&mut self) {
+        if let (Some(a), Some(_)) = (&self.agencement, &self.surface) {
+            let carte = carte::lire(a, self.tenues, self.groupe);
+            (self.dire)(Nouvelle::Carte(Box::new(carte)));
+        }
+    }
+
+    fn activer(&mut self, groupe: u32) {
+        self.groupe = groupe;
+        let Some(a) = &self.agencement else { return };
+        let nom = a.layout_get_name(groupe).to_owned();
+        if nom != self.nom && !std::mem::replace(&mut self.nom, nom.clone()).is_empty() {
+            (self.dire)(Nouvelle::Agencement(nom));
+        }
+    }
+
     fn frapper(&mut self, touche: KeyEvent) {
         if self.maj && matches!(touche.keysym, Keysym::Return | Keysym::KP_Enter) {
             (self.dire)(Nouvelle::Frappe(Frappe::Moment));
@@ -155,6 +186,7 @@ impl KeyboardHandler for Clavier {
                 println!("clavier_ms {:.1}", debut.elapsed().as_secs_f64() * 1000.0);
             }
             (self.dire)(Nouvelle::Tenu(true));
+            self.cartographier();
         }
     }
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, surface: &WlSurface, _: u32) {
@@ -183,10 +215,33 @@ impl KeyboardHandler for Clavier {
         _: &WlKeyboard,
         _: u32,
         touches: Modifiers,
-        _: RawModifiers,
-        _: u32,
+        brutes: RawModifiers,
+        groupe: u32,
     ) {
         self.maj = touches.shift;
+        self.tenues = brutes.depressed | brutes.latched | brutes.locked;
+        self.activer(groupe);
+        self.cartographier();
+    }
+    fn update_keymap(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, neuf: Keymap<'_>) {
+        let contexte = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let (format, rien) = (xkb::KEYMAP_FORMAT_TEXT_V1, xkb::KEYMAP_COMPILE_NO_FLAGS);
+        self.agencement = xkb::Keymap::new_from_string(&contexte, neuf.as_string(), format, rien);
+        self.activer(self.groupe);
+        self.cartographier();
+    }
+}
+
+impl KeyboardLayoutHandler for Clavier {
+    fn group(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: &ZcosmicKeyboardLayoutV1,
+        groupe: u32,
+    ) {
+        self.activer(groupe);
     }
 }
 
@@ -206,7 +261,11 @@ impl SeatHandler for Clavier {
             let repetition = Box::new(|etat: &mut Self, _: &WlKeyboard, touche| etat.frapper(touche));
             match self.sieges.get_keyboard_with_repeat(poignee, &siege, None, self.boucle.clone(), repetition)
             {
-                Ok(clavier) => self.clavier = Some(clavier),
+                Ok(clavier) => {
+                    // Le compositeur dit l'agencement actif même quand la Barre n'a pas le clavier.
+                    let _ = self.agencements.get_keyboard_layout(&clavier, poignee);
+                    self.clavier = Some(clavier);
+                }
                 Err(erreur) => eprintln!("clavier refusé : {erreur}"),
             }
         }
@@ -278,6 +337,7 @@ impl ProvidesRegistryState for Clavier {
 
 cctk::sctk::delegate_compositor!(Clavier);
 cctk::sctk::delegate_keyboard!(Clavier);
+cctk::delegate_keyboard_layout!(Clavier);
 cctk::sctk::delegate_layer!(Clavier);
 cctk::sctk::delegate_output!(Clavier);
 cctk::sctk::delegate_registry!(Clavier);
@@ -303,8 +363,10 @@ pub fn tenir(
         })
         .map_err(|erreur| erreur.error)?;
     let memoire = Shm::bind(&globaux, &poignee)?;
+    let registre = RegistryState::new(&globaux);
     let mut etat = Clavier {
-        registre: RegistryState::new(&globaux),
+        agencements: KeyboardLayoutState::new(&registre, &poignee),
+        registre,
         ecrans: OutputState::new(&globaux, &poignee),
         sieges: SeatState::new(&globaux, &poignee),
         compositeur: CompositorState::bind(&globaux, &poignee)?,
@@ -317,6 +379,10 @@ pub fn tenir(
         surface: None,
         demande: None,
         maj: false,
+        agencement: None,
+        tenues: 0,
+        groupe: 0,
+        nom: String::new(),
         dire: Box::new(dire),
     };
     loop {

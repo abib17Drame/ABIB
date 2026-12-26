@@ -367,6 +367,51 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 ## Gabarit
 
 ```text
+## ADR-043 : la carte du clavier vient du compositeur, et `fr(oss)` par défaut
+
+Date : 26 décembre 2026. Statut : décidé par délégation.
+
+- **`xkbcommon` devient une dépendance directe** de la Barre. Elle est déjà dans l'image et dans `smithay-client-toolkit`. La carte se calcule depuis le clavier actif reçu du compositeur, jamais depuis un tableau écrit à la main.
+- **`fr(oss)` par défaut** (SAI-001). ABIB posait `fr`, qui ne sait pas écrire É, À, Ç ni Œ. La spec demandait déjà `fr(oss)`.
+- **Un second clavier au choix**, avec `Super+Espace`. Sans choix, un seul clavier.
+- **Limite dite** : le changement de groupe n'a été vu qu'avec un compositeur d'essai.
+
+## ADR-044 : tout clair ou tout sombre, et des couleurs d'une même famille
+
+Date : 26 décembre 2026. Statut : décidé par le fondateur pour l'unité du thème, par délégation pour les valeurs.
+
+**Choix.** Le thème choisi vaut pour toutes les surfaces : fenêtres, colonne, Barre, volets, panneaux. Une colonne noire dans une fenêtre claire mélangeait deux thèmes.
+
+| Valeur ADR-044 | Jour | Nuit |
+|---|---|---|
+| `barre` | `#E6EDF0` | `#0C151C` |
+| `barre-texte` | `#0C1820` | `#F2F6F8` |
+| `barre-sort` | `#1A57C9` | `#7DB0FF` |
+| `barre-forme` | `#FFFFFF` | `#1B2D39` |
+| `ombre` | `#061018` | `#061018` |
+
+| Contraste élevé ADR-044 | Jour | Nuit |
+|---|---|---|
+| `barre-sort` | `#07327F` | `#7DB0FF` |
+
+- **Le décor change de matière.** L'aube, le jour, le soir et la nuit sont la même ardoise sous quatre lumières. Le turquoise, le saumon et le rouge vif partent : ils se battaient avec le soufre.
+- **Le soufre reste seul de sa famille.** Dans une fenêtre, le disque du décor est ardoise. Il ne garde le soufre que sur le bureau.
+- **Une progression est encre, des hachures sont `trait`.** Le soufre ne dit que « tu es ici ».
+- **Rien ne saute.** Le thème change en 220 ms, le survol en 90 ms. Un texte sous le soufre qui glisse change avec lui. « Réduire les mouvements » coupe tout cela.
+- **Sur un plein écran**, le panneau suit le ciel : sombre la nuit, clair quand le jour se lève.
+
+**Remplace.** Dans `direction.md` : « La Barre est encre, de jour comme de nuit ». Dans l'ADR-016 : la laque toujours sombre et les couleurs du décor.
+
+## ADR-045 : la souris d'ABIB
+
+Date : 26 décembre 2026. Statut : décidé par le fondateur pour le principe, par délégation pour le dessin.
+
+- **Une forme à nous.** Une lame d'encre bordée de clair, et le demi-disque soufre du Cran dans son encoche. Le bord clair la garde visible sur tout fond : le thème ne la change pas.
+- **Le mouvement dit quelque chose.** Le demi-disque tourne quand une application s'ouvre. Le Cran s'ouvre et se referme quand il faut attendre.
+- **Un dessin, un programme.** Les formes vivent dans `design/curseurs/formes.js`. `outils/curseurs.js` écrit le thème Xcursor, sans dépendance de plus dans l'image. Une forme absente vient d'Adwaita.
+- **Coût accepté.** 6 Mo dans l'image, pour six tailles nettes de 100 à 300 %.
+- **Limite dite.** Le format anime même avec « Réduire les mouvements ».
+
 ## ADR-0NN : titre
 Choix. Raison. Écarté. Coût accepté. On change d'avis si.
 ```

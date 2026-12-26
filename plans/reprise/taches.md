@@ -46,8 +46,8 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 ## D. Claviers et saisie (SAI)
 
-- [ ] **D1. La carte du clavier** (`Super+?`, `Super+,`). Lire l'agencement actif par xkbcommon, le dessiner, changer quand on tient `AltGr`, montrer comment faire `É Ç Œ « » €`. Raccourcis : `image/etapes/raccourcis.ron`.
-- [ ] **D2.** `Super+Espace` affiche le nom de l'agencement. Le raccourci figure déjà dans la liste : vérifier ce qu'il fait.
+- [x] **D1. La carte du clavier** (`Super+?`, `Super+,`). Lire l'agencement actif par xkbcommon, le dessiner, changer quand on tient `AltGr`, montrer comment faire `É Ç Œ « » €`. Raccourcis : `image/etapes/raccourcis.ron`.
+- [x] **D2.** `Super+Espace` affiche le nom de l'agencement. Le raccourci figure déjà dans la liste : vérifier ce qu'il fait.
 - [ ] **D3.** L'écran de connexion nomme l'agencement employé (SAI-005). Limiter la phrase du disque aux signes saisissables au démarrage.
 - [ ] **D4.** Clavier à l'écran au toucher d'un champ, accents par appui long (SAI-008). Regarder d'abord ce que l'amont offre.
 - [ ] **D5.** Fcitx dans les Flatpak (SAI-007). Historique du presse-papiers, éteint d'origine (SAI-010).

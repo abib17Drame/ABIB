@@ -371,3 +371,27 @@ ech-oublier = Oublier
 
 # Une proposition acceptée a échoué. 80.
 proposition-ratee = Rien n'a changé. Ce geste n'a pas marché, essaie de nouveau.
+
+# Titre avant de connaître le clavier. 40.
+carte-titre = Ton clavier
+
+# Sous le nom du clavier. 70.
+carte-sous = Tiens AltGr ou Maj : les touches changent
+
+# Sous le nom, clavier américain. 70.
+carte-compose = Tape Alt droite, puis les deux touches
+
+# Deux gestes de suite. $un, $deux. 24.
+carte-puis = { $un } puis { $deux }
+
+# Un signe que ce clavier n'a pas. 24.
+carte-absent = Pas sur ce clavier
+
+# Nom d'un agencement. 30.
+clavier-azerty = Français AZERTY
+
+# Nom d'un agencement. 30.
+clavier-qwerty = Anglais QWERTY
+
+# Nom d'un agencement. 30.
+clavier-accents = QWERTY avec accents

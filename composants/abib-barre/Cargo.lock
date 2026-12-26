@@ -34,6 +34,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "xkbcommon 0.8.0",
  "zbus 6.8.0",
 ]
 

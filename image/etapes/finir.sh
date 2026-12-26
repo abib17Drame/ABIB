@@ -21,6 +21,9 @@ grep -qx 'DefaultZone=abib' /etc/firewalld/firewalld.conf
 firewall-offline-cmd --check-config
 chmod 0600 /usr/lib/NetworkManager/system-connections/*.nmconnection
 
+# La souris d'ABIB pour les applications GTK (ADR-045).
+glib-compile-schemas /usr/share/glib-2.0/schemas
+
 # IMG-009 : tous les claviers dans l'initramfs, qui est générique.
 noyau=$(ls /usr/lib/modules)
 DRACUT_NO_XATTR=1 dracut --force --no-hostonly --reproducible --kver "$noyau" "/usr/lib/modules/$noyau/initramfs.img"

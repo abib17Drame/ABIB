@@ -51,6 +51,8 @@ accesskit_unix.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tokio = { version = "1", features = ["time", "sync", "rt", "macros"] }
 zbus = { version = "6.8", default-features = false, features = ["tokio"] }
+# La même que celle de smithay-client-toolkit : la carte du clavier (ADR-043).
+xkbcommon = "0.8"
 
 [profile.dev]
 debug = 0

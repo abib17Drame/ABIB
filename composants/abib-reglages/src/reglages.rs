@@ -175,8 +175,11 @@ fn sans_accents(texte: &str) -> String {
 }
 
 pub(crate) fn cle_valeur(d: &Definition, valeur: &str) -> String {
-    let prefixe =
-        if matches!(d.id, "ecran-noir" | "veille-batterie" | "veille-secteur") { "attente" } else { d.id };
+    let prefixe = match d.id {
+        "ecran-noir" | "veille-batterie" | "veille-secteur" => "attente",
+        "clavier-second" => "clavier",
+        id => id,
+    };
     format!("v-{prefixe}-{}", valeur.split('.').next().unwrap_or(valeur)).to_lowercase().replace('_', "-")
 }
 

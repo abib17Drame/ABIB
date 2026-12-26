@@ -372,6 +372,21 @@ impl Barre {
         self.viser();
     }
 
+    /// Tout clair ou tout sombre, en fondu avec l'interrupteur « Nuit » (ADR-044).
+    pub fn palette(&self) -> abib_jetons::Palette {
+        use abib_jetons::{Ambiance, Contraste, palette};
+        let part = crate::dessin::px(self.tiroir.allumees[Bascule::Nuit as usize].valeur() / 100.0);
+        let jour = palette(Ambiance::Jour, Contraste::Normal);
+        jour.vers(palette(Ambiance::Nuit, Contraste::Normal), part)
+    }
+
+    /// Le thème a changé ailleurs. `d_un_coup` : à l'ouverture, sans éclair de l'autre thème.
+    pub fn nuit(&mut self, sombre: bool, d_un_coup: bool) {
+        self.tiroir.systeme.nuit = sombre;
+        let voulu = if d_un_coup { Mouvements::Reduits } else { self.mouvements };
+        self.tiroir.allumees[Bascule::Nuit as usize].viser(if sombre { 100.0 } else { 0.0 }, voulu);
+    }
+
     pub fn recevoir(&mut self, systeme: crate::systeme::Systeme) {
         self.mouvements = if systeme.calme { Mouvements::Reduits } else { Mouvements::Vivants };
         self.tiroir.recevoir(systeme, self.mouvements);

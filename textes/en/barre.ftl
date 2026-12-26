@@ -371,3 +371,27 @@ ech-oublier = Forget
 
 # An accepted suggestion failed. 80.
 proposition-ratee = Nothing changed. That did not work, try again.
+
+# Titre avant de connaître le clavier. 40.
+carte-titre = Your keyboard
+
+# Sous le nom du clavier. 70.
+carte-sous = Hold AltGr or Shift: the keys change
+
+# Sous le nom, clavier américain. 70.
+carte-compose = Press right Alt, then the two keys
+
+# Deux gestes de suite. $un, $deux. 24.
+carte-puis = { $un } then { $deux }
+
+# Un signe que ce clavier n'a pas. 24.
+carte-absent = Not on this keyboard
+
+# Nom d'un agencement. 30.
+clavier-azerty = French AZERTY
+
+# Nom d'un agencement. 30.
+clavier-qwerty = English QWERTY
+
+# Nom d'un agencement. 30.
+clavier-accents = QWERTY with accents

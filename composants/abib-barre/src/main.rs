@@ -8,6 +8,7 @@ mod affichage;
 mod barre;
 mod calcul;
 mod captures;
+mod carte;
 mod clavier;
 mod dessin;
 mod etats;

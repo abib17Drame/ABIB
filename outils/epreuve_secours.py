@@ -169,7 +169,7 @@ def main():
         m.couper()
         m.cle = cle
         allumer(m)
-        vu = dire(m, ouvrir, {"Reinstaller": {"secret": phrase, "langue": "fr_FR.UTF-8", "clavier": "fr"}}, delai=1800)
+        vu = dire(m, ouvrir, {"Reinstaller": {"secret": phrase, "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}}, delai=1800)
         if vu[1] != "Fait":
             print(m.executer("tail -n 80 /tmp/anaconda.log /tmp/storage.log; journalctl -b --no-pager -u 'abib-secours@*' | tail -80", 60)[1])
         exiger("SEC-S4 réinstallation", vu[1] == "Fait", vu)

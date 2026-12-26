@@ -344,7 +344,7 @@ impl Fenetre for Installateur {
             t: textes("fr"),
             etape: Etape::Langue,
             langue: "fr_FR.UTF-8",
-            clavier: "fr".into(),
+            clavier: "fr-oss".into(),
             essai: String::new(),
             disques: None,
             choisi: None,
@@ -395,7 +395,7 @@ impl Fenetre for Installateur {
             Etape::Langue => {
                 page.titre(&self.t("bonjour"));
                 let francais = self.langue.starts_with("fr");
-                let fr = Quoi::Langue("fr_FR.UTF-8", "fr");
+                let fr = Quoi::Langue("fr_FR.UTF-8", "fr-oss");
                 let en = Quoi::Langue("en_US.UTF-8", "us");
                 page.option(&self.t("francais"), &self.t("francais-clavier"), francais, fr);
                 page.option(&self.t("anglais"), &self.t("anglais-clavier"), !francais, en);

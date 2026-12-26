@@ -292,7 +292,7 @@ r-trouver-pointeur = Secouer pour trouver le pointeur
 m-trouver-pointeur = curseur souris perdu
 
 # Valeur de Clavier. 24.
-v-clavier-fr = Français AZERTY
+v-clavier-fr-oss = Français AZERTY
 
 # Valeur de Clavier. 24.
 v-clavier-fr-bepo = Français BÉPO
@@ -301,7 +301,7 @@ v-clavier-fr-bepo = Français BÉPO
 v-clavier-us = Américain QWERTY
 
 # Valeur de Clavier. 24.
-v-clavier-us-intl = QWERTY avec accents
+v-clavier-us-altgr-intl = QWERTY avec accents
 
 # Valeur de Clavier. 24.
 v-clavier-gb = Britannique
@@ -794,3 +794,12 @@ m-rub-aide = panne probleme lent bloque aide secours pourquoi diagnostic
 
 # Titre d'une partie. 40.
 internet-section = Internet
+
+# Nom d'un réglage. 40.
+r-clavier-second = Second clavier
+
+# Mots de recherche, jamais montrés.
+m-clavier-second = deuxième disposition super espace changer
+
+# Valeur de Second clavier. 24.
+v-clavier-aucun = Aucun

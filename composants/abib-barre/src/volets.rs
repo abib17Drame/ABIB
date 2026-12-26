@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Réglages rapides, agenda et arrêt : ce qu'on y touche et ce qu'on y voit.
-use abib_jetons::{Ambiance, Contraste, Palette, Rayon, Style, palette};
+use abib_jetons::{Palette, Rayon, Style};
 use cosmic::app::Task;
 use cosmic::iced::advanced::svg;
 use cosmic::iced::widget::canvas::{self, Frame, Path};
@@ -11,7 +11,7 @@ use crate::barre::{Barre, Comprise, Mode, Zone};
 use crate::clavier::Frappe;
 pub use abib_widgets::dessin::{centre, tenir};
 
-use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
+use crate::dessin::{Peinture, arrondi, ecrit, fondre, mesurer, px, teinte};
 use crate::feuille::{Demande, Onglet};
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
 use crate::textes::TEXTES;
@@ -240,7 +240,7 @@ pub fn poser(cadre: &mut Frame, quoi: Option<&'static [u8]>, ou: Rectangle, coul
 impl Peinture<'_> {
     /// `dans` : la taille de la Barre pendant qu'elle se transforme. Le volet reste centré dedans.
     pub fn volet(&self, cadre: &mut Frame, dans: Size, mode: Mode, opacite: f32) {
-        let p = palette(Ambiance::Jour, Contraste::Normal);
+        let p = &self.barre.palette();
         let tiroir = &self.barre.tiroir;
         let (large, haut) = tiroir.taille(mode);
         let glisse = (dans.width - px(large)) / 2.0;
@@ -285,9 +285,14 @@ impl Peinture<'_> {
                 }
             }
             if tiroir.vise == Some(i) {
-                let anneau = canvas::Stroke::default().with_width(3.0).with_color(teinte(p.ici, opacite));
                 let rayon = if matches!(zone, Zone::Curseur(_) | Zone::Bascule(_)) { 22.0 } else { h / 2.0 };
-                cadre.stroke(&arrondi(x + 1.5, y + 1.5, l - 3.0, h - 3.0, rayon.min(24.0)), anneau);
+                // Doublé d'encre : le soufre seul ne se voit pas sur le clair.
+                for (large, couleur) in [(5.0, p.barre_texte), (3.0, p.ici)] {
+                    let anneau =
+                        canvas::Stroke::default().with_width(large).with_color(teinte(couleur, opacite));
+                    let forme = arrondi(x + 2.5, y + 2.5, l - 5.0, h - 5.0, rayon.min(24.0) - 2.5);
+                    cadre.stroke(&forme, anneau);
+                }
             }
         }
         let discret = teinte(p.barre_texte, 0.65 * opacite);
@@ -353,7 +358,7 @@ impl Peinture<'_> {
         let tiroir = &self.barre.tiroir;
         let part = px(tiroir.allumees[quoi as usize].valeur() / 100.0).clamp(0.0, 1.0);
         cadre.fill(&arrondi(x, y, l, h, 22.0), teinte(p.barre_texte, (0.08 + 0.92 * part) * opacite));
-        let encre = teinte(if part > 0.5 { p.barre } else { p.barre_texte }, opacite);
+        let encre = fondre(teinte(p.barre_texte, opacite), teinte(p.barre, opacite), part);
         let zone = Zone::Bascule(quoi);
         let ou = Rectangle::new(Point::new(x + 15.0, y + 13.0), Size::new(22.0, 22.0));
         poser(cadre, dessin(zone, tiroir.allumee(quoi)), ou, encre);
