@@ -8,12 +8,12 @@ Coche une tâche dans le commit qui la termine. Une tâche finie a son code, ses
   - Corrigé par `image/racine/usr/share/selinux/abib/abib.cil`, chargé par `image/etapes/selinux.sh`. La règle compile avec la politique d'Ubuntu. Reste à la voir marcher sur Fedora.
   - Vu marcher sur Fedora dans l'épreuve [51980209508](https://github.com/abib17Drame/ABIB/actions/runs/51980209508) : compte créé, session ouverte, 200 ouvertures de la Recherche sans une frappe perdue.
   - Lis la dernière épreuve `bureau` avec `outils/atelier/suivre.sh`. Si un autre refus paraît, ajoute une permission nommée au même fichier, jamais un mode permissif (MEN-004).
-- [ ] **A1. Installation complète.** Lis la dernière épreuve `installation` avec `outils/atelier/suivre.sh`.
+- [x] **A1. Installation complète.** Vue réussir dans l'épreuve [52021880460](https://github.com/abib17Drame/ABIB/actions/runs/52021880460) : copie sans réseau en 193 s, phrase tapée, accueil à l'écran. Il manquait `xconfig --startxonboot`.
   - Réussie : l'ISO se télécharge en bas de la page, sous le nom `abib-iso-essai`. Donne le lien au fondateur et rappelle que l'image n'est pas signée.
   - Ratée : le robot lit l'écran et arrive jusqu'à Anaconda. L'essai 7 s'est arrêté là, car `--liveinst` faisait ignorer nos ordres (ADR-047). L'essai 8 est lancé avec la correction. Trouve la cause suivante, corrige, change la dernière ligne de `essais/lancements/installation.txt`.
-- [ ] **A2. Le Secours.** `outils/epreuve_secours.py` n'a jamais tourné. Le lancer par `essais/lancements/disque.txt`.
+- [ ] **A2. Le Secours.** Il suit l'installation dans la même épreuve. Premier passage dans [52021880460](https://github.com/abib17Drame/ABIB/actions/runs/52021880460) : ouverture, copie des fichiers et refus sans la phrase, tenus. L'empreinte du disque avait changé. L'épreuve dit maintenant où, et ses blocs sont alignés : les bords des trous du fichier suffisaient à la fausser. Reste : la suite, jusqu'à la réinstallation.
 - [x] **A3. Installateur, restes.** Santé du disque par SMART avant d'écrire, taille exacte des fichiers NTFS, écrans qui suivent l'affichage de la clé de récupération (INS).
-- [ ] **A4. Refaire `image` et `bureau`** avec tout ce qui a été ajouté : batterie, USB, impression, son, écrans, famille.
+- [x] **A4. Refaire `image` et `bureau`** (vues réussir : [52019084689](https://github.com/abib17Drame/ABIB/actions/runs/52019084689), [52023699865](https://github.com/abib17Drame/ABIB/actions/runs/52023699865)) avec tout ce qui a été ajouté : batterie, USB, impression, son, écrans, famille.
 
 ## B. L'Assistant (ASS, lot 5)
 
@@ -85,7 +85,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 ## H. La Barre
 
-- [ ] **H1. Mémoire : 122 Mio mesurés, 60 visés** (BUR-009). C'est le plus grand écart de performance connu. Fait : 45 Mio au lieu de 71 sur l'atelier (ADR-054). Reste : la mesure de l'épreuve `bureau`.
+- [x] **H1. Mémoire : 54 Mio mesurés, 60 visés** (BUR-009, épreuve [52023699865](https://github.com/abib17Drame/ABIB/actions/runs/52023699865)). Le noyau nomme la carte virtuelle `virtio-pci` : la Barre croyait avoir une vraie puce et chargeait un moteur 3D. Avec une vraie puce, la mesure reste à faire.
 - [x] **H2.** Hachures de la session Invité. Entrées « prêter », « éjecter » et « VPN » dans la Recherche.
 - [x] **H3.** Passer les textes de `textes.rs` en Fluent.
 - [x] **H4.** Nos icônes dans les fenêtres COSMIC réutilisées. C'est promis au fondateur.

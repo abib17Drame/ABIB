@@ -149,5 +149,6 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Poids du Fil sur un vrai Btrfs | Le poids affiché suit `btrfs filesystem du`, et des photos plus grosses que la part ne chassent aucun point | Machine installée |
 | Ancien disque Linux mal arrêté | ext4, XFS et Btrfs s'ouvrent, et l'empreinte du disque entier ne change pas | Machine virtuelle |
 | Reprendre une installation à côté de Windows, coupée | La reprise est proposée, Windows démarre encore, ABIB aussi | Machine avec Windows, ou machine virtuelle |
+| Mémoire de la Barre avec une vraie puce graphique (BUR-009) | `MemoryCurrent` sous 60 Mio, et le moteur choisi | Machine réelle |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

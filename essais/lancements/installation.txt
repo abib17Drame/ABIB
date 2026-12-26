@@ -9,3 +9,4 @@
 11 : /mnt est un vrai dossier sur la clé, l'installation se fait sans aucune carte réseau
 12 : sans console série la phrase se demande à l'écran, et l'installateur porte ses corrections (clé abîmée, installation coupée)
 13 : la machine installée démarre sur son écran, et un échec se raconte en entier
+14 : le disque du Secours comparé bloc par bloc, politique de la clé réglée au démarrage

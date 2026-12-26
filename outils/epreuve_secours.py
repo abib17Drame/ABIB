@@ -18,7 +18,8 @@ from machine import Echec, Machine, exiger_jetable
 from registre import lancer
 
 ICI = RACINE / "sortie" / "secours"
-MESURES = {}
+MESURES, FAUTES = {}, []
+MIO = 1 << 20
 # Parle au programme en root comme le fait l'écran : une demande, puis ses réponses jusqu'à la dernière.
 CLIENT = r'''
 import json, socket, sys
@@ -46,22 +47,39 @@ def exiger(nom, vrai, vu):
 
 
 def empreinte(disque):
-    """Tout ce qui est écrit dans le fichier, trous sautés mais comptés à leur place."""
-    h, position = hashlib.sha256(), 0
+    """L'empreinte de chaque Mio qui n'est pas vide. Les blocs sont alignés : le système hôte peut déplacer les bords des
+    trous du fichier, ou changer un trou en zéros, sans que le disque ait changé."""
+    vus, position = {}, 0
     with open(disque, "rb") as f:
         while True:
             try:
-                debut = os.lseek(f.fileno(), position, os.SEEK_DATA)
+                debut = os.lseek(f.fileno(), position * MIO, os.SEEK_DATA) // MIO
             except OSError:
-                return h.hexdigest()
-            position = os.lseek(f.fileno(), debut, os.SEEK_HOLE)
-            f.seek(debut)
-            while debut < position:
-                bloc = f.read(min(1 << 24, position - debut))
-                # Un bloc de zéros vaut un trou : le système hôte peut changer l'un en l'autre.
+                return vus
+            position = max(os.lseek(f.fileno(), max(debut, position) * MIO, os.SEEK_HOLE) // MIO + 1, debut + 1)
+            f.seek(debut * MIO)
+            for n in range(debut, position):
+                bloc = f.read(MIO)
                 if bloc.strip(b"\0"):
-                    h.update(debut.to_bytes(8, "little") + bloc)
-                debut += len(bloc)
+                    vus[n] = hashlib.sha256(bloc).digest()
+
+
+def intact(nom, disque, avant):
+    """Compare, et dit où le disque a changé. La suite de l'épreuve n'en dépend pas : l'échec se rend à la fin."""
+    apres = empreinte(disque)
+    changes = sorted(n for n in avant.keys() | apres.keys() if avant.get(n) != apres.get(n))
+    etape(nom, "tenu" if not changes else f"RATÉ : {len(changes)} Mio changés, aux places {changes[:20]}")
+    if changes:
+        FAUTES.append(nom)
+        print(subprocess.run(["sfdisk", "-l", disque], check=False, capture_output=True, text=True).stdout, flush=True)
+    return apres
+
+
+def ecritures(m):
+    """Les écritures reçues par le disque malade depuis le démarrage, selon le noyau de la machine."""
+    etape("écritures sur le disque malade", m.executer(
+        "for d in /sys/class/block/vda*; do echo $(basename $d) $(awk '{print $5, $7}' $d/stat) $(cat $d/ro); done; "
+        "journalctl -b --no-pager | grep -iE 'vda|btrfs|ext4|recover' | tail -30")[1])
 
 
 def dire(m, *demandes, delai=600):
@@ -130,8 +148,9 @@ def main():
         etape("ouverture et vérification", vu[:2])
         exiger("SEC-S2 copie", "Copie" in vu[2] and vu[2]["Copie"]["illisibles"] == 0 and vu[2]["Copie"]["fichiers"] >= 402, vu[2])
         etape("ce que le noyau a refusé", m.executer("journalctl -k -b --no-pager | grep -iE 'read-only|write' | tail -5")[1])
+        ecritures(m)
         m.couper()
-        exiger("SEC-S1 aucun octet changé, depuis la clé", empreinte(disque) == avant, "le disque a changé")
+        avant = intact("SEC-S1 aucun octet changé, depuis la clé", disque, avant)
 
         # Le même Secours, choisi au menu de démarrage du disque.
         m.cle = m.usb = None
@@ -141,8 +160,9 @@ def main():
         m.photo(ICI / "ecran-secours-menu.png")
         etape("Secours du menu", dire(m, {"Ouvrir": {"volume": volume, "secret": ""}}, "Verifier"))
         etape("services en échec", m.executer("systemctl --failed --no-legend --plain")[1])
+        ecritures(m)
         m.couper()
-        exiger("SEC-S1 aucun octet changé, depuis le menu", empreinte(disque) == avant, "le disque a changé")
+        intact("SEC-S1 aucun octet changé, depuis le menu", disque, avant)
 
         # Un autre système a pris la place : plus d'entrée dans le micrologiciel, plus de fichiers sur l'ESP.
         m.cle = cle
@@ -191,6 +211,8 @@ def main():
                and vu[3]["Vue"]["volumes"] == [], vu)
         ecouter(m)
         attendre_ecran(m, "Bonjour", 120)
+        if FAUTES:
+            raise Echec(" ; ".join(FAUTES))
     except Echec:
         if m.processus and m.processus.poll() is None:
             m.photo(ICI / "ecran-rate.png")
