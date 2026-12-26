@@ -70,14 +70,14 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 ## G. Le quotidien, restes
 
-- [ ] **G1. Fichiers.** Copie vérifiée et reprise, conflit de nom avec les deux aperçus, noms refusés par exFAT, partage local fermé d'origine (FIC-001, 002, 010, 011).
+- [x] **G1. Fichiers.** Copie vérifiée et reprise, conflit de nom avec les deux aperçus, noms refusés par exFAT, partage local fermé d'origine (FIC-001, 002, 010, 011).
 - [x] **G2. Écrans.** Lumière chaude le soir avec échéance (AFF-007), mention du flou X11 (AFF-006), nouvelle détection si aucun écran ne répond (AFF-009, SES-003).
 - [x] **G3. Réseau.** Compléter le diagnostic (RES-005).
 - [x] **G4. Énergie.** Consommation par application, annoncée comme estimation (ENE-008).
-- [ ] **G5. Applications.** Ouvrir un fichier sans application propose trois choix libres (APP-007). Aucun changement d'application par défaut par une mise à jour (APP-005).
-- [ ] **G6. Migration.** Conduire vers l'import des navigateurs, sans déchiffrer de mot de passe (MIG-003).
-- [ ] **G7. Impression.** Aperçu recto verso (IMP-006). Imprimantes à application (IMP-002).
-- [ ] **G8. Accueil.** Chaque explication en situation une fois au plus, coupée en bloc (ACC-006).
+- [x] **G5. Applications.** Ouvrir un fichier sans application propose trois choix libres (APP-007). Aucun changement d'application par défaut par une mise à jour (APP-005).
+- [x] **G6. Migration.** Conduire vers l'import des navigateurs, sans déchiffrer de mot de passe (MIG-003).
+- [x] **G7. Impression.** Aperçu recto verso (IMP-006). Imprimantes à application (IMP-002).
+- [x] **G8. Accueil.** Chaque explication en situation une fois au plus, coupée en bloc (ACC-006).
 - [x] **G9. Session.** Priorités sous manque de mémoire (SES-005). À la fermeture, nommer l'application qui bloque (SES-007).
 - [x] **G10. Entretien.** Vérification Btrfs chaque mois, sur secteur, fichier nommé (STO-004). Rien n'existe encore.
 - [x] **G11. Micrologiciels.** `fwupd` est dans l'image. Il manque la page, le secteur et les 30 % exigés (MAJ-012), et le certificat de 2023 (CHI-008).
@@ -93,10 +93,10 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 ## I. Sécurité et publication
 
-- [ ] **I1.** Miniatures et aperçus dans un bac sans réseau (MEN-002).
+- [x] **I1.** Miniatures et aperçus dans un bac sans réseau (MEN-002).
 - [x] **I2.** Portail : aucune réponse avant 500 ms (ISO-008), reste de l'écran assombri (ISO-009).
-- [ ] **I3.** Liste de confiance et état des versions, signés et datés (PUB-004, 011, 012). Avec des clés d'essai seulement.
-- [ ] **I4.** Contrôle des dépendances et vulnérabilités à chaque construction (PUB-009, VUL-002).
+- [x] **I3.** Liste de confiance et état des versions, signés et datés (PUB-004, 011, 012). Avec des clés d'essai seulement.
+- [x] **I4.** Contrôle des dépendances et vulnérabilités à chaque construction (PUB-009, VUL-002).
 
 ## J. Écrits
 

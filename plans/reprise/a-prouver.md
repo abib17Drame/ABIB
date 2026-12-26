@@ -123,5 +123,15 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Installation coupée (INS-006) | Débranchée en pleine copie, la machine redémarre sur la clé et l'installateur nomme le disque inachevé | Machine virtuelle, puis vrai ordinateur |
 | Clé abîmée (INS-008) | Un octet changé sur la clé : l'écran s'arrête avant le choix du disque | Machine virtuelle |
 | Mémoire soudée (eMMC) | Elle est rangée avec les disques internes, une carte SD avec les externes | Petit portable |
+| Miniatures (I1) | Fichiers prend nos miniatures et les unités surveillent les dossiers. Limite connue : Fichiers décode lui-même une image de moins de 1 Mo sur une clé | Session réelle |
+| Avis de sécurité (I4) | `vulnerabilites.yml` lit les avis de Fedora 45 et l'image de base, l'inventaire porte l'époque des paquets | GitHub Actions |
+| Versions signées (I3) | bootc accepte la politique écrite, refuse après une rotation, SELinux laisse `abib-majd` l'écrire, `ostree admin undeploy 0` retire une version échangée | Machine virtuelle, registre d'essai |
+| Liste de confiance (I3) | Le téléchargement depuis l'adresse prévue. Aucune clé racine n'existe encore | Après la première publication |
+| Application par défaut (G5) | Identifiants Flathub, comportement dans Fichiers, liens vers la boutique | Session réelle |
+| Copie vérifiée (G1) | Clé retirée en pleine copie, menu dans Fichiers | Vraie clé USB |
+| Import des navigateurs (G6) | L'import de Firefox s'ouvre, les menus des anciens navigateurs sont bien nommés | Session réelle |
+| Aperçu d'impression (G7) | Papier, marges, pilote USB ancien, bouton « Préparer cette imprimante » | Vraie imprimante |
+| Accueil en situation (G8) | La phrase « des données partent » | Vrai Témoin |
+| Casque Bluetooth (F2) | Vraie radio, expiration à 3 minutes, casque qui se reconnecte | Machine réelle |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.
