@@ -19,7 +19,7 @@ ABIB est bâti sur Fedora bootc et le bureau COSMIC. L'image se construit et dé
 | Lot | État |
 |---|---|
 | 0 Faisabilité | fait en virtuel. Le matériel réel attend une personne |
-| 1 Socle | codé. L'ISO démarre. **Bloquant : le premier compte ne se crée pas sur l'image réelle** (tâche A0). L'installation complète n'est pas encore prouvée |
+| 1 Socle | codé. L'ISO démarre. Le premier compte était refusé par SELinux : corrigé, à confirmer (tâche A0). L'installation complète n'est pas encore prouvée |
 | 2 Quotidien | codé en grande partie. Manquent la saisie, une part des périphériques et des fichiers, les captures |
 | 3 Signature : Fil, Témoin, Échéances | codé |
 | 4 Confiance : Sauvegarde, Diagnostic, Migration, Famille | codé. L'audit extérieur attend une personne |
