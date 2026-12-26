@@ -78,7 +78,7 @@ fn ulid(instant: Horodatage) -> io::Result<String> {
 }
 
 /// Un autre programme du compte tient-il ce fichier ?
-fn ouvert(cible: &fs::Metadata) -> bool {
+fn vu_ouvert(cible: &fs::Metadata) -> bool {
     let nous = std::process::id().to_string();
     fs::read_dir("/proc").into_iter().flatten().flatten().any(|p| {
         let nom = p.file_name();
@@ -92,6 +92,15 @@ fn ouvert(cible: &fs::Metadata) -> bool {
                 .filter_map(|d| fs::metadata(d.path()).ok())
                 .any(|m| m.ino() == cible.ino() && m.dev() == cible.dev())
     })
+}
+
+/// Ouvert par un autre programme, et pour de bon. Un programme qui démarre tient un instant nos fichiers : on regarde
+/// deux fois avant de refuser une restauration.
+fn ouvert(cible: &fs::Metadata) -> bool {
+    vu_ouvert(cible) && {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        vu_ouvert(cible)
+    }
 }
 
 /// Ce qui change quand on écrit dans un fichier.
