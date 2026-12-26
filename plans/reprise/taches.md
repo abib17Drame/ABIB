@@ -18,7 +18,7 @@ Coche une tâche dans le commit qui la termine. Une tâche finie a son code, ses
 
 Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonctions/assistant.md). Le service `abib-assistant` existe déjà pour le diagnostic.
 
-- [ ] **B1. Niveau 0, sans modèle.** Nouveau fichier `composants/abib-assistant/src/demande.rs`.
+- [x] **B1. Niveau 0, sans modèle.** Nouveau fichier `composants/abib-assistant/src/demande.rs`.
   - Un type fermé `Demande`, avec `serde(deny_unknown_fields)` : `regler`, `ouvrir`, `chercher`, `diagnostiquer`, `restaurer`, `couper`, `rappeler`. Rien d'autre n'existe.
   - `comprendre(texte, applications, moment)` : plier le texte (`domaine::plier`), extraire la fin (« jusqu'à 18 h », « pendant 2 heures », « dans 10 minutes », « until 6 pm », « demain à 9 h »), puis le verbe et l'objet. La fin prend la forme du contrat Échéances : `duree:3600`, `heure:18:00`, `session`.
   - « Baisse la lumière » vaut 20 points de moins. Les réglages sont ceux de `abib_machine::Reglage`.
@@ -27,7 +27,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
   - Deux méthodes D-Bus : `Comprendre(texte)` rend un numéro, l'effet exact en toutes lettres et « s'annule » ou non. `Faire(numero)` agit. L'interface ne transmet jamais la demande elle-même : elle ne peut donc rien injecter.
   - Effets : `Echeance1.Appliquer` pour un réglage, `Temoin1.Couper(cle, secondes)` pour le réseau. Le Fil n'accepte pas de point venu d'un autre service : ajouter la méthode, ou écrire dans un ADR pourquoi non.
   - Rappels : une liste gardée par `abib-echeance` (`rappels.json`), qui survit au redémarrage. Prévoir la méthode au contrat.
-- [ ] **B2. Dans la Recherche.** Une nouvelle sorte de résultat dans `trouve.rs`, près du champ : « Couper le réseau de Firefox jusqu'à 18:00 », avec « s'annule » à droite. Entrée confirme, Échap écarte, continuer à taper corrige. Un geste chacun (ASS-012). L'appel est asynchrone et ne retarde aucune lettre (REC-002).
+- [x] **B2. Dans la Recherche.** Une nouvelle sorte de résultat dans `trouve.rs`, près du champ : « Couper le réseau de Firefox jusqu'à 18:00 », avec « s'annule » à droite. Entrée confirme, Échap écarte, continuer à taper corrige. Un geste chacun (ASS-012). L'appel est asynchrone et ne retarde aucune lettre (REC-002).
 - [ ] **B3. Niveau 1, le moteur isolé.** Aucun modèle n'est livré tant que l'épreuve de la spec n'est pas passée. On écrit le bac et le contrat :
   - Un moteur `/usr/libexec/abib-moteur`, qui lit la demande sur son entrée et répond sur sa sortie, selon une grammaire produite depuis `Demande`.
   - Lancé par `systemd-run --user` avec réseau privé, racine vide, seuls `/usr` et les poids montés en lecture, sans D-Bus, mémoire bornée. Une exécution par demande : rien ne reste en mémoire (ASS-001). L'arrêter si `/proc/pressure/memory` monte.

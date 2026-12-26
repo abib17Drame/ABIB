@@ -87,6 +87,17 @@ pub struct Place {
     pub epinglee: bool,
 }
 
+/// La réponse de l'Assistant à la phrase tapée.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Comprise {
+    /// Un mot seul est une recherche, pas une demande.
+    #[default]
+    Rien,
+    Attendue,
+    /// Numéro, effet exact, et ce que cela change : écrits par le service, jamais par un modèle.
+    Sue(u32, String, String),
+}
+
 #[derive(Debug)]
 pub struct Ligne {
     pub quoi: Trouve,
@@ -102,6 +113,7 @@ pub struct Barre {
     pub requete: String,
     /// Le résultat du calcul tapé, s'il y en a un.
     pub resultat: Option<String>,
+    pub comprise: Comprise,
     pub choix: usize,
     pub survol: Option<Zone>,
     pub active: Option<usize>,
@@ -190,6 +202,7 @@ impl Barre {
             mode: Mode::Applications,
             requete: String::new(),
             resultat: None,
+            comprise: Comprise::Rien,
             choix: 0,
             survol: None,
             active: None,
@@ -381,6 +394,31 @@ impl Barre {
     }
 
     pub fn chercher(&mut self) {
+        let phrase = self.requete.split_whitespace().count() > 1;
+        self.comprise = if phrase { Comprise::Attendue } else { Comprise::Rien };
+        self.composer();
+        self.choix = 0;
+        self.montrer_choix();
+    }
+
+    /// La réponse à une phrase qui n'est plus tapée ne sert à rien. Les lignes déjà là gardent leur place (REC-003).
+    pub fn comprendre(&mut self, texte: &str, sue: Option<(u32, String, String)>) {
+        if self.comprise != Comprise::Attendue || self.requete != texte {
+            return;
+        }
+        self.comprise = sue.map_or(Comprise::Rien, |(n, effet, change)| Comprise::Sue(n, effet, change));
+        if self.mode == Mode::Recherche {
+            self.composer();
+            self.montrer_choix();
+        }
+    }
+
+    /// L'Assistant lit encore la phrase.
+    pub fn attend(&self) -> bool {
+        self.comprise == Comprise::Attendue
+    }
+
+    fn composer(&mut self) {
         let mots: Vec<String> = plier(&self.requete).split_whitespace().map(String::from).collect();
         self.resultat = crate::calcul::calculer(&self.requete, TEXTES.virgule);
         let mut trouves: Vec<(u8, Trouve)> = if mots.is_empty() {
@@ -425,8 +463,13 @@ impl Barre {
         trouves.sort_by_key(|(note, _)| std::cmp::Reverse(*note));
         // Le web, toujours le plus loin du champ (REC-004).
         let web = self.web && !mots.is_empty() && self.resultat.is_none();
-        trouves.truncate(LIGNES - usize::from(web));
-        if web {
+        let phrase = self.comprise != Comprise::Rien;
+        trouves.truncate(LIGNES - usize::from(web) - usize::from(phrase));
+        if matches!(self.comprise, Comprise::Sue(..)) {
+            trouves.push((0, Trouve::Proposition));
+        }
+        // La ligne du web attend la proposition : arrivée avant, elle devrait lui céder sa place.
+        if web && self.comprise != Comprise::Attendue {
             trouves.push((0, Trouve::Web));
         }
         let nombre = trouves.len();
@@ -448,8 +491,6 @@ impl Barre {
             ligne.y.viser(y, self.mouvements);
             self.lignes.push(ligne);
         }
-        self.choix = 0;
-        self.montrer_choix();
         self.viser();
     }
 
@@ -480,13 +521,20 @@ impl Barre {
             Trouve::Fenetre(i) => self.titres.get(i).map(|(_, titre)| titre.clone()).unwrap_or_default(),
             Trouve::Fichier(i) => self.index.fichiers.get(i).map(|f| f.nom.to_string()).unwrap_or_default(),
             Trouve::Calcul => format!("= {}", self.resultat.as_deref().unwrap_or_default()),
+            Trouve::Proposition => match &self.comprise {
+                Comprise::Sue(_, effet, _) => effet.clone(),
+                _ => String::new(),
+            },
             autre => trouve::nom(autre, &self.tiroir),
         }
     }
 
     /// « Rien pour … », quand la machine n'a rien. La ligne du web ne compte pas.
     pub fn rien(&self) -> Option<String> {
-        let vide = !self.requete.trim().is_empty() && self.lignes.iter().all(|l| l.quoi == Trouve::Web);
+        // Tant que l'Assistant lit la phrase, « rien » serait peut-être faux.
+        let vide = self.comprise != Comprise::Attendue
+            && !self.requete.trim().is_empty()
+            && self.lignes.iter().all(|l| l.quoi == Trouve::Web);
         vide.then(|| format!("{} «\u{a0}{}\u{a0}»", TEXTES.rien, self.requete.trim()))
     }
 
@@ -494,6 +542,10 @@ impl Barre {
     pub fn nature(&self, quoi: Trouve) -> String {
         match quoi {
             Trouve::Fichier(i) => self.index.ou(i),
+            Trouve::Proposition => match &self.comprise {
+                Comprise::Sue(.., change) => change.clone(),
+                _ => String::new(),
+            },
             autre => trouve::nature(autre, &self.tiroir),
         }
     }
@@ -687,6 +739,36 @@ mod essais {
         b.taper("e");
         let bas = b.lignes.iter().map(|l| l.y.cible()).fold(0.0, f64::max);
         assert_eq!(b.lignes[0].y.cible(), bas);
+    }
+
+    /// REC-S2 et ASS-012 : la proposition s'ajoute à la suite, et ne répond qu'à la phrase encore tapée.
+    #[test]
+    fn une_proposition_s_ajoute_sans_rien_deplacer() {
+        let mut b = barre();
+        b.web = true;
+        b.basculer();
+        b.taper("editeur de");
+        assert_eq!((b.comprise.clone(), b.lignes.len()), (Comprise::Attendue, 1));
+        b.comprendre("editeur", Some((1, "périmée".into(), String::new())));
+        assert_eq!(b.comprise, Comprise::Attendue);
+        b.comprendre("editeur de", Some((2, "Couper le réseau de Firefox".into(), "s'annule".into())));
+        let ordre: Vec<_> = b.lignes.iter().map(|l| l.quoi).collect();
+        assert_eq!(ordre, [Trouve::Application(1), Trouve::Proposition, Trouve::Web]);
+        assert_eq!(b.choisie(), Some(Trouve::Application(1)));
+        assert_eq!(b.nom(Trouve::Proposition), "Couper le réseau de Firefox");
+        // Une phrase que rien d'autre ne trouve : Entrée confirme la proposition.
+        b.requete.clear();
+        b.taper("coupe firefox");
+        assert!(b.lignes.is_empty() && b.rien().is_none());
+        b.comprendre("coupe firefox", Some((3, "x".into(), String::new())));
+        assert_eq!(b.choisie(), Some(Trouve::Proposition));
+        b.taper(" z");
+        assert_eq!(b.choisie(), None, "continuer à taper retire la proposition");
+        b.comprendre("coupe firefox z", None);
+        assert!(b.rien().is_some());
+        b.requete.clear();
+        b.taper("firefox");
+        assert_eq!(b.comprise, Comprise::Rien, "un mot seul est une recherche");
     }
 
     #[test]

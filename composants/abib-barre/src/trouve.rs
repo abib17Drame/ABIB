@@ -18,6 +18,8 @@ pub enum Trouve {
     Calcul,
     Fenetre(usize),
     Fichier(usize),
+    /// Ce que l'Assistant a compris de la phrase, à confirmer (ASS-004).
+    Proposition,
     Web,
 }
 
@@ -133,6 +135,7 @@ impl Trouve {
             Self::Fenetre(i) => 100_000 + i,
             Self::Fichier(i) => 200_000 + i,
             Self::Page(i) => 1000 + i,
+            Self::Proposition => 96,
             Self::Web => 97,
             Self::Calcul => 99,
             Self::Curseur(quoi, _) => usize::from(quoi == Curseur::Son),
@@ -237,7 +240,11 @@ pub fn nom(quoi: Trouve, tiroir: &Tiroir) -> String {
         Trouve::Page(i) => {
             PAGES.get(i).map(|(_, cle, _)| crate::services::textes().dire(cle, &[])).unwrap_or_default()
         }
-        Trouve::Application(_) | Trouve::Calcul | Trouve::Fenetre(_) | Trouve::Fichier(_) => String::new(),
+        Trouve::Application(_)
+        | Trouve::Calcul
+        | Trouve::Fenetre(_)
+        | Trouve::Fichier(_)
+        | Trouve::Proposition => String::new(),
     }
 }
 
@@ -247,7 +254,7 @@ pub fn nature(quoi: Trouve, tiroir: &Tiroir) -> String {
     match quoi {
         Trouve::Application(_) => t.application.to_owned(),
         Trouve::Fenetre(_) => t.fenetre.to_owned(),
-        Trouve::Fichier(_) => String::new(),
+        Trouve::Fichier(_) | Trouve::Proposition => String::new(),
         Trouve::Web => format!("{} ↗", t.sort),
         Trouve::Calcul => t.calcul.to_owned(),
         Trouve::Page(_) => t.reglage.to_owned(),

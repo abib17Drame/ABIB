@@ -362,3 +362,12 @@ panne-imprimante = Find out why nothing prints
 
 # Un résultat de la Recherche. 40.
 panne-ecran = Find out why the screen is black
+
+# A row in the timed list. 24.
+ech-rappel = Reminder
+
+# Button: removes a reminder. 24.
+ech-oublier = Forget
+
+# An accepted suggestion failed. 80.
+proposition-ratee = Nothing changed. That did not work, try again.

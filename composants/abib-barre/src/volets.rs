@@ -7,12 +7,12 @@ use cosmic::iced::widget::canvas::{self, Frame, Path};
 use cosmic::iced::{Point, Rectangle, Size};
 
 use crate::affichage::{Bureau, Message};
-use crate::barre::{Barre, Mode, Zone};
+use crate::barre::{Barre, Comprise, Mode, Zone};
 use crate::clavier::Frappe;
 pub use abib_widgets::dessin::{centre, tenir};
 
 use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
-use crate::feuille::Onglet;
+use crate::feuille::{Demande, Onglet};
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
 use crate::textes::TEXTES;
 use crate::tiroir::{Cadre, MARGE};
@@ -63,7 +63,13 @@ impl Bureau {
             }
             Trouve::Page(i) => {
                 if let Some((mots, ..)) = PAGES.get(i) {
-                    self.commander(Ordre::Reglages(mots));
+                    self.commander(Ordre::Reglages(mots.iter().map(|m| (*m).to_owned()).collect()));
+                }
+                self.barre.refermer();
+            }
+            Trouve::Proposition => {
+                if let Comprise::Sue(numero, ..) = self.barre.comprise {
+                    self.demander(Demande::Faire(numero));
                 }
                 self.barre.refermer();
             }
@@ -216,6 +222,7 @@ pub fn glyphe(cadre: &mut Frame, barre: &Barre, quoi: Trouve, milieu: Point, cou
         Trouve::Fichier(i) if barre.index.fichiers.get(i).is_some_and(|f| f.dossier) => Zone::Cran,
         Trouve::Fichier(_) => Zone::Champ,
         Trouve::Web => Zone::Vide,
+        Trouve::Proposition => return centre(cadre, "?", milieu, Style::Titre, couleur),
         Trouve::Calcul | Trouve::Application(_) => return centre(cadre, "=", milieu, Style::Titre, couleur),
     };
     let ou = Rectangle::new(Point::new(milieu.x - 10.0, milieu.y - 10.0), Size::new(20.0, 20.0));

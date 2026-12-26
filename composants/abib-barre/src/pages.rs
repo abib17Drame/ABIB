@@ -8,13 +8,13 @@ use cosmic::iced::widget::canvas::{Frame, Path, Stroke};
 use cosmic::iced::{Color, Point, Rectangle, Size, Vector};
 
 use crate::affichage::{Bureau, Message};
-use crate::barre::{Mode, Zone};
+use crate::barre::{Mode, Zone, plier};
 use crate::clavier::Frappe;
 use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
 use crate::feuille::{Demande, Feuille, Onglet, RANGEE};
 use crate::menu::Geste;
 use crate::services::{Recu, textes};
-use crate::systeme::{Bascule, Curseur};
+use crate::systeme::{Bascule, Curseur, Ordre};
 use crate::volets::{centre, dessin, poser, tenir};
 
 const MONTREE: Duration = Duration::from_secs(6);
@@ -72,7 +72,7 @@ pub fn nom_onglet(onglet: Onglet) -> String {
 }
 
 impl Bureau {
-    fn demander(&self, quoi: Demande) {
+    pub fn demander(&self, quoi: Demande) {
         if let Some(voie) = &self.services {
             let _ = voie.send(quoi);
         }
@@ -164,8 +164,38 @@ impl Bureau {
             }
             Recu::Annonce(annonce) => return self.annoncer(annonce),
             Recu::Signes(signes) => self.barre.signaler(signes),
+            Recu::Comprise(texte, sue) => self.barre.comprendre(&texte, sue),
+            Recu::Ouvrir(genre, cible) => return self.ouvrir_proposition(&genre, &cible),
         }
         self.reveiller();
+        self.accorder()
+    }
+
+    /// Ce qu'une proposition acceptée ouvre. La liste est celle du contrat, un genre inconnu ne fait rien.
+    fn ouvrir_proposition(&mut self, genre: &str, cible: &str) -> Task<Message> {
+        match genre {
+            "application" => {
+                if let Some(i) = self.trouver(cible) {
+                    return self.toucher_ou_ouvrir(i);
+                }
+            }
+            "page" => self.commander(Ordre::Reglages(vec![cible.to_owned()])),
+            "aide" => self.commander(Ordre::Reglages(vec!["aide".to_owned(), cible.to_owned()])),
+            "chercher" => {
+                if self.barre.mode != Mode::Recherche {
+                    self.barre.basculer();
+                }
+                self.barre.requete.clear();
+                self.barre.taper(cible);
+            }
+            "fil" => {
+                let mots: Vec<String> = plier(cible).split_whitespace().map(String::from).collect();
+                let meilleur = self.barre.index.chercher(&mots, 1).first().map(|(_, i)| *i);
+                let document = meilleur.and_then(|i| self.barre.index.chemin(i));
+                return self.ouvrir_feuille(Onglet::Fil, Demande::MontrerFil(document));
+            }
+            _ => {}
+        }
         self.accorder()
     }
 

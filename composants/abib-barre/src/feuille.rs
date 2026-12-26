@@ -49,6 +49,11 @@ pub enum Demande {
     RetirerAvis(u32),
     CouperAvis(String),
     Relancer(&'static str),
+    OublierRappel(u32),
+    /// Une phrase tapée dans la Recherche.
+    Comprendre(String),
+    /// Le numéro d'une proposition que la personne accepte.
+    Faire(u32),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

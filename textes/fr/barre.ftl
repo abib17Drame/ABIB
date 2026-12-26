@@ -362,3 +362,12 @@ panne-imprimante = Chercher pourquoi rien ne s'imprime
 
 # Un résultat de la Recherche. 40.
 panne-ecran = Chercher pourquoi l'écran reste noir
+
+# Une rangée des échéances. 24.
+ech-rappel = Rappel
+
+# Bouton : retire un rappel. 24.
+ech-oublier = Oublier
+
+# Une proposition acceptée a échoué. 80.
+proposition-ratee = Rien n'a changé. Ce geste n'a pas marché, essaie de nouveau.

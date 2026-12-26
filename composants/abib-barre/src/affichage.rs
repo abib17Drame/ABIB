@@ -240,6 +240,15 @@ impl Bureau {
         set_input_zone(self.id, Some(vec![zone]))
     }
 
+    /// Une fois par lettre, sans retarder ce qui s'affiche déjà (REC-002).
+    fn faire_comprendre(&mut self) {
+        let texte = self.barre.requete.clone();
+        let demande = Demande::Comprendre(texte.clone());
+        if !self.services.as_ref().is_some_and(|voie| voie.send(demande).is_ok()) {
+            self.barre.comprendre(&texte, None);
+        }
+    }
+
     fn agir(&mut self) -> Task<Message> {
         if let Some(quoi) = self.barre.choisie() {
             return self.faire(quoi);
@@ -322,8 +331,11 @@ impl Bureau {
             }
             Message::Clavier(Nouvelle::Frappe(frappe)) if self.barre.mode == Mode::Recherche => {
                 self.parcouru = matches!(frappe, Frappe::Haut | Frappe::Bas);
+                let ecrite = matches!(frappe, Frappe::Effacer | Frappe::Texte(_));
                 match frappe {
                     Frappe::Echap => self.barre.refermer(),
+                    // La phrase est encore lue : agir avant d'en montrer l'effet serait deviner (ASS-004).
+                    Frappe::Valider if self.barre.lignes.is_empty() && self.barre.attend() => {}
                     Frappe::Valider => return self.agir(),
                     Frappe::Haut => self.barre.deplacer(false),
                     Frappe::Bas => self.barre.deplacer(true),
@@ -332,6 +344,9 @@ impl Bureau {
                     // Vers la droite : le menu du résultat choisi, comme un clic secondaire.
                     Frappe::Droite => return self.ouvrir_menu(Some(Zone::Ligne(self.barre.choix))),
                     Frappe::Gauche | Frappe::Suivant | Frappe::Precedent | Frappe::Moment => {}
+                }
+                if ecrite && self.barre.attend() {
+                    self.faire_comprendre();
                 }
                 return self.accorder();
             }

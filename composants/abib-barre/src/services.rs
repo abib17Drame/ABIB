@@ -21,6 +21,10 @@ pub enum Recu {
     Phrase(String),
     Annonce(Annonce),
     Signes(Signes),
+    /// La phrase, puis la proposition : numéro, effet, ce que cela change.
+    Comprise(String, Option<(u32, String, String)>),
+    /// Une proposition acceptée ouvre quelque chose : genre et cible.
+    Ouvrir(String, String),
 }
 
 struct Services {
@@ -120,7 +124,35 @@ impl Services {
                 });
             }
         }
+        let rappels: Vec<(u32, String, i64)> =
+            appeler(&self.session, "Echeance1", "Rappels", &()).await.unwrap_or_default();
+        for (id, texte, reste) in rappels {
+            // Le service rend des secondes entières : sans cette seconde, 9:00 se lirait 8:59.
+            let quand = Local::now() + chrono::TimeDelta::seconds(reste.max(0).saturating_add(1));
+            feuille.rangees.push(Rangee {
+                gauche: t.dire("ech-rappel", &[]),
+                milieu: texte,
+                droite: t.quand(quand, Local::now().date_naive()),
+                actes: vec![Acte::nouveau(t.dire("ech-oublier", &[]), Demande::OublierRappel(id))],
+                ..Rangee::default()
+            });
+        }
         feuille
+    }
+
+    /// Pas plus d'une seconde : la ligne du web attend cette réponse.
+    async fn comprendre(&self, texte: String) -> Recu {
+        let appel = appeler::<_, (u32, String, String)>(&self.session, "Assistant1", "Comprendre", &texte);
+        let sue = tokio::time::timeout(Duration::from_secs(1), appel).await;
+        Recu::Comprise(texte, sue.ok().and_then(Result::ok).filter(|(numero, ..)| *numero != 0))
+    }
+
+    async fn faire(&self, numero: u32) -> Recu {
+        match appeler::<_, (String, String)>(&self.session, "Assistant1", "Faire", &numero).await {
+            Ok((genre, dit)) if genre == "dit" => Recu::Phrase(dit),
+            Ok((genre, cible)) => Recu::Ouvrir(genre, cible),
+            Err(_) => Recu::Phrase(textes().dire("proposition-ratee", &[])),
+        }
     }
 
     async fn envois(&self) -> Issue<Vec<Envoi>> {
@@ -256,9 +288,12 @@ impl Services {
         let t = textes();
         let bus = &self.session;
         let issue: Issue<()> = match demande {
-            Demande::Montrer(_) | Demande::MontrerFil(_) | Demande::Fermer | Demande::Apercu(_) => {
-                return None;
-            }
+            Demande::Montrer(_)
+            | Demande::MontrerFil(_)
+            | Demande::Fermer
+            | Demande::Apercu(_)
+            | Demande::Comprendre(_)
+            | Demande::Faire(_) => return None,
             Demande::Restaurer(point, mode, date) => {
                 let mut mode = mode;
                 let mut issue = appeler::<_, String>(bus, "Fil1", "Restaurer", &(&point, mode)).await;
@@ -283,6 +318,7 @@ impl Services {
             }
             Demande::Oublier(point) => appeler(bus, "Fil1", "Oublier", &format!("point:{point}")).await,
             Demande::Garder(id) => appeler(bus, "Echeance1", "Garder", &id).await,
+            Demande::OublierRappel(id) => appeler(bus, "Echeance1", "OublierRappel", &id).await,
             Demande::Retablir(id) => appeler(bus, "Echeance1", "Retablir", &id).await,
             Demande::Prolonger(id) => appeler(bus, "Echeance1", "Prolonger", &(id, "duree:3600")).await,
             Demande::Appliquer(reglage, valeur, condition) => {
@@ -526,6 +562,17 @@ pub async fn servir(
                         if let Some(texte) = s.apercu(&point).await {
                             dire(Recu::Apercu(point, texte));
                         }
+                        continue;
+                    }
+                    Demande::Comprendre(texte) => {
+                        dire(s.comprendre(texte).await);
+                        continue;
+                    }
+                    Demande::Faire(numero) => {
+                        let recu = s.faire(numero).await;
+                        s.compter().await;
+                        dire(Recu::Signes(s.signes.clone()));
+                        dire(recu);
                         continue;
                     }
                     Demande::Fermer => { s.ouverte = None; continue; }

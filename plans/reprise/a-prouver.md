@@ -18,6 +18,7 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Réseau | DNS chiffré, fenêtre du portail d'hôtel, rejoindre un Wi-Fi | `connexions.rs`, `abib-portail` |
 | Clés USB | NTFS et règles udev, éjection sans perte | `cles.rs` |
 | Applications | Retrait réel, paquet étranger, fermeture forcée | `applis.rs` |
+| Assistant | « Coupe Firefox » coupe vraiment le réseau, un rappel paraît après un redémarrage | `proposition.rs`, `rappels.rs` |
 | Diagnostic | « Agir » puis « Défaire » sur la vraie machine | `abib-assistant` |
 | Secours | Les six actions | `epreuve_secours.py` |
 | Sauvegarde | Un stockage S3 | `sauvegarde` |
