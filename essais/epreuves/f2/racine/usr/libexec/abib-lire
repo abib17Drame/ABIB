@@ -1,0 +1,34 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Épreuve F3 : écrit ce qu'un lecteur d'écran reçoit. Un argument filtre le nom de l'application."""
+import sys
+
+import gi
+
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi  # noqa: E402
+
+LIMITE = 60
+
+
+def lire(noeud, profondeur=0, vus=None):
+    vus = [0] if vus is None else vus
+    if noeud is None or vus[0] >= LIMITE:
+        return
+    vus[0] += 1
+    etats = noeud.get_state_set()
+    marques = [m for m in ("FOCUSED", "SELECTED") if etats.contains(getattr(Atspi.StateType, m))]
+    texte = ""
+    if noeud.get_text_iface():
+        texte = f" valeur={Atspi.Text.get_text(noeud, 0, -1)!r}"
+    print("  " * profondeur + noeud.get_role_name(), repr(noeud.get_name()), noeud.get_description() or "", *marques, texte)
+    for i in range(noeud.get_child_count()):
+        lire(noeud.get_child_at_index(i), profondeur + 1, vus)
+
+
+Atspi.init()
+bureau = Atspi.get_desktop(0)
+for i in range(bureau.get_child_count()):
+    application = bureau.get_child_at_index(i)
+    if application and (len(sys.argv) < 2 or sys.argv[1] in (application.get_name() or "")):
+        lire(application)

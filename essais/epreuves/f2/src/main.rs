@@ -3,6 +3,7 @@
 //!
 //!     epreuve-f2             affiche la Barre
 //!     epreuve-f2 basculer    ouvre ou ferme la Recherche de la Barre en marche
+mod acces;
 mod affichage;
 mod barre;
 mod dessin;

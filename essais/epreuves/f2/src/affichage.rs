@@ -22,6 +22,7 @@ use cosmic::iced::platform_specific::shell::commands::layer_surface::{
 use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
 
+use crate::acces::{self, Demande};
 use crate::barre::{Application, Barre, HAUTEUR_SURFACE, LARGEUR_SURFACE, Mode, Zone, plier};
 use crate::dessin::{Icone, Peinture, charger_polices, largeur_nom};
 use crate::fenetres::{Fenetre, Gestes, suivre};
@@ -50,6 +51,8 @@ pub enum Message {
     Ordre(String),
     Fenetres(Vec<Fenetre>, Gestes),
     Seconde,
+    Acces(Demande),
+    AccesPret(mpsc::Sender<Message>),
     Focus(bool),
     FocusPerdu(u32),
 }
@@ -68,6 +71,9 @@ struct Bureau {
     images: u32,
     /// Change à chaque prise ou perte de focus.
     focus: u32,
+    lecteur: Option<accesskit_unix::Adapter>,
+    /// La personne a bougé dans la liste depuis sa dernière frappe.
+    parcouru: bool,
 }
 
 pub fn lancer() -> cosmic::iced::Result {
@@ -159,115 +165,8 @@ impl Bureau {
             None => self.lancer_application(i),
         }
     }
-}
 
-fn depuis_un_fil(
-    travail: impl FnOnce(mpsc::Sender<Message>) + Send + 'static,
-) -> impl Stream<Item = Message> {
-    stream::channel(32, move |sortie| async move {
-        std::thread::spawn(move || travail(sortie));
-        std::future::pending::<()>().await;
-    })
-}
-
-fn dire(sortie: &mut mpsc::Sender<Message>, message: Message) {
-    let _ = cosmic::iced::futures::executor::block_on(sortie.send(message));
-}
-
-fn flux_ordres() -> impl Stream<Item = Message> {
-    depuis_un_fil(|mut sortie| {
-        if let Err(erreur) = signal::ecouter(|ordre| dire(&mut sortie, Message::Ordre(ordre))) {
-            eprintln!("ordres : {erreur}");
-            std::process::exit(1);
-        }
-    })
-}
-
-fn flux_fenetres() -> impl Stream<Item = Message> {
-    depuis_un_fil(|mut sortie| {
-        if let Err(erreur) = suivre(|liste, gestes| dire(&mut sortie, Message::Fenetres(liste, gestes))) {
-            eprintln!("fenêtres : {erreur}");
-        }
-    })
-}
-
-/// L'heure ne réveille la Barre qu'au changement de minute (BUR-009).
-fn flux_heure() -> impl Stream<Item = Message> {
-    depuis_un_fil(|mut sortie| {
-        loop {
-            let seconde = chrono::Timelike::second(&chrono::Local::now());
-            std::thread::sleep(Duration::from_secs(u64::from(60 - seconde.min(59))));
-            dire(&mut sortie, Message::Seconde);
-        }
-    })
-}
-
-impl cosmic::Application for Bureau {
-    type Executor = cosmic::executor::Default;
-    type Flags = ();
-    type Message = Message;
-    const APP_ID: &'static str = "io.github.abib17drame.Abib.Barre";
-
-    fn core(&self) -> &Core {
-        &self.core
-    }
-
-    fn core_mut(&mut self) -> &mut Core {
-        &mut self.core
-    }
-
-    fn init(core: Core, (): ()) -> (Self, Task<Message>) {
-        let langues = fde::get_languages_from_env();
-        let mut entrees: Vec<_> = load_applications(&langues, false, Some("COSMIC")).collect();
-        entrees.sort_by_key(|e| plier(&e.name));
-        let applications = entrees
-            .iter()
-            .map(|e| Application {
-                id: e.id.clone(),
-                nom: e.name.clone(),
-                cherche: plier(&format!("{} {}", e.id, e.categories.join(" "))),
-            })
-            .collect::<Vec<_>>();
-        let epinglees: Vec<_> =
-            EPINGLEES.iter().filter_map(|id| applications.iter().position(|a| a.id == *id)).collect();
-        let icones = entrees.iter().map(icone).collect();
-        let id = window::Id::unique();
-        let bureau = Self {
-            core,
-            id,
-            barre: Barre::nouvelle(applications, &epinglees, largeur_nom),
-            entrees,
-            icones,
-            fenetres: Vec::new(),
-            gestes: None,
-            heure: heure(),
-            avant: None,
-            demande: None,
-            images: 0,
-            focus: 0,
-        };
-        let surface = get_layer_surface(SctkLayerSurfaceSettings {
-            id,
-            layer: Layer::Top,
-            keyboard_interactivity: KeyboardInteractivity::None,
-            input_zone: None,
-            anchor: Anchor::BOTTOM,
-            output: IcedOutput::Active,
-            namespace: "abib-barre".into(),
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "constantes positives"
-            )]
-            size: Some((Some(LARGEUR_SURFACE as u32), Some(HAUTEUR_SURFACE as u32))),
-            exclusive_zone: 64 + i32::from(MARGE_BARRE) + 8,
-            size_limits: Limits::NONE,
-            ..Default::default()
-        });
-        (bureau, surface)
-    }
-
-    fn update(&mut self, message: Message) -> Task<Message> {
+    fn traiter(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Image(maintenant) => {
                 if let Some(debut) = self.demande.take() {
@@ -308,6 +207,7 @@ impl cosmic::Application for Bureau {
                 }
             }
             Message::Touche(touche, texte) if self.barre.mode == Mode::Recherche => {
+                self.parcouru = matches!(touche, Key::Named(Named::ArrowUp | Named::ArrowDown));
                 match touche {
                     Key::Named(Named::Escape) => self.barre.refermer(),
                     Key::Named(Named::Enter) => return self.agir(),
@@ -359,9 +259,155 @@ impl cosmic::Application for Bureau {
                 return self.accorder();
             }
             Message::Seconde => self.heure = heure(),
+            Message::AccesPret(mut sortie) => {
+                self.lecteur = Some(acces::brancher(move |demande| {
+                    let _ = sortie.try_send(Message::Acces(demande));
+                }));
+            }
+            Message::Acces(Demande::Lire) => {}
+            Message::Acces(Demande::Toucher(cible)) => {
+                let zone = acces::zone(&self.barre, cible);
+                return self.traiter(Message::Clic(zone));
+            }
             Message::Touche(..) | Message::FocusPerdu(_) => {}
         }
         Task::none()
+    }
+
+    /// Ne construit l'arbre que si un lecteur d'écran écoute.
+    fn dire_a_voix(&mut self) {
+        let (barre, parcouru) = (&self.barre, self.parcouru);
+        if let Some(lecteur) = &mut self.lecteur {
+            lecteur.update_if_active(|| acces::arbre(barre, parcouru));
+            lecteur.update_window_focus_state(barre.mode == Mode::Recherche);
+        }
+    }
+}
+
+fn depuis_un_fil(
+    travail: impl FnOnce(mpsc::Sender<Message>) + Send + 'static,
+) -> impl Stream<Item = Message> {
+    stream::channel(32, move |sortie| async move {
+        std::thread::spawn(move || travail(sortie));
+        std::future::pending::<()>().await;
+    })
+}
+
+fn dire(sortie: &mut mpsc::Sender<Message>, message: Message) {
+    let _ = cosmic::iced::futures::executor::block_on(sortie.send(message));
+}
+
+fn flux_ordres() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        if let Err(erreur) = signal::ecouter(|ordre| dire(&mut sortie, Message::Ordre(ordre))) {
+            eprintln!("ordres : {erreur}");
+            std::process::exit(1);
+        }
+    })
+}
+
+fn flux_fenetres() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        if let Err(erreur) = suivre(|liste, gestes| dire(&mut sortie, Message::Fenetres(liste, gestes))) {
+            eprintln!("fenêtres : {erreur}");
+        }
+    })
+}
+
+/// L'heure ne réveille la Barre qu'au changement de minute (BUR-009).
+fn flux_heure() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        loop {
+            let seconde = chrono::Timelike::second(&chrono::Local::now());
+            std::thread::sleep(Duration::from_secs(u64::from(60 - seconde.min(59))));
+            dire(&mut sortie, Message::Seconde);
+        }
+    })
+}
+
+/// Garde ouverte la voie par laquelle le lecteur d'écran parle à la Barre.
+fn flux_acces() -> impl Stream<Item = Message> {
+    stream::channel(32, |mut sortie: mpsc::Sender<Message>| async move {
+        let voie = sortie.clone();
+        let _ = sortie.send(Message::AccesPret(voie)).await;
+        std::future::pending::<()>().await;
+    })
+}
+
+impl cosmic::Application for Bureau {
+    type Executor = cosmic::executor::Default;
+    type Flags = ();
+    type Message = Message;
+    const APP_ID: &'static str = "io.github.abib17drame.Abib.Barre";
+
+    fn core(&self) -> &Core {
+        &self.core
+    }
+
+    fn core_mut(&mut self) -> &mut Core {
+        &mut self.core
+    }
+
+    fn init(core: Core, (): ()) -> (Self, Task<Message>) {
+        let langues = fde::get_languages_from_env();
+        let mut entrees: Vec<_> = load_applications(&langues, false, Some("COSMIC")).collect();
+        entrees.sort_by_key(|e| plier(&e.name));
+        let applications = entrees
+            .iter()
+            .map(|e| Application {
+                id: e.id.clone(),
+                nom: e.name.clone(),
+                cherche: plier(&format!("{} {}", e.id, e.categories.join(" "))),
+            })
+            .collect::<Vec<_>>();
+        let epinglees: Vec<_> =
+            EPINGLEES.iter().filter_map(|id| applications.iter().position(|a| a.id == *id)).collect();
+        let icones = entrees.iter().map(icone).collect();
+        let id = window::Id::unique();
+        let bureau = Self {
+            core,
+            id,
+            barre: Barre::nouvelle(applications, &epinglees, largeur_nom),
+            entrees,
+            icones,
+            fenetres: Vec::new(),
+            gestes: None,
+            heure: heure(),
+            avant: None,
+            demande: None,
+            images: 0,
+            focus: 0,
+            lecteur: None,
+            parcouru: false,
+        };
+        let surface = get_layer_surface(SctkLayerSurfaceSettings {
+            id,
+            layer: Layer::Top,
+            keyboard_interactivity: KeyboardInteractivity::None,
+            input_zone: None,
+            anchor: Anchor::BOTTOM,
+            output: IcedOutput::Active,
+            namespace: "abib-barre".into(),
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "constantes positives"
+            )]
+            size: Some((Some(LARGEUR_SURFACE as u32), Some(HAUTEUR_SURFACE as u32))),
+            exclusive_zone: 64 + i32::from(MARGE_BARRE) + 8,
+            size_limits: Limits::NONE,
+            ..Default::default()
+        });
+        (bureau, surface)
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        let change = !matches!(message, Message::Image(_) | Message::Survol(_) | Message::Seconde);
+        let suite = self.traiter(message);
+        if change {
+            self.dire_a_voix();
+        }
+        suite
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -382,6 +428,7 @@ impl cosmic::Application for Bureau {
             Subscription::run(flux_ordres),
             Subscription::run(flux_fenetres),
             Subscription::run(flux_heure),
+            Subscription::run(flux_acces),
         ];
         if self.avant.is_some() {
             tout.push(window::frames().map(|(_, instant)| Message::Image(instant)));

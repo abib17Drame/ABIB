@@ -17,7 +17,7 @@ from machine import Echec, Machine, exiger_jetable
 
 ICI = RACINE / "sortie" / "f2"
 JOURNAL = "/home/essai/barre.log"
-SESSION = "runuser -u essai -- env XDG_RUNTIME_DIR=/run/user/$(id -u essai) WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=COSMIC LANG=fr_FR.UTF-8"
+SESSION = "runuser -u essai -- env XDG_RUNTIME_DIR=/run/user/$(id -u essai) WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=COSMIC LANG=fr_FR.UTF-8 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u essai)/bus"
 OUVERTURES, BRANCHEMENTS = 200, 50
 MESURES = {}
 
@@ -94,6 +94,31 @@ def parcours(m):
     etape("parcours au clavier", "Super, trois lettres, Entrée : le terminal s'ouvre et la Barre le montre")
 
 
+def lecteur(m):
+    """F3 : ce que reçoit un lecteur d'écran, puis ce qu'Orca dit."""
+    m.executer(f"{SESSION} gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled true; "
+               f"nohup {SESSION} orca --replace --debug --debug-file=/home/essai/orca.txt > /home/essai/orca.err 2>&1 &")
+    time.sleep(12)
+    m.touches("meta_l")
+    time.sleep(1.5)
+    m.taper("ter")
+    time.sleep(2)
+    code, sortie = m.executer(f"timeout 30 {SESSION} /usr/bin/python3 /usr/libexec/abib-lire epreuve")
+    etape("lecteur d'écran, Barre", sortie if code == 0 else f"échec : {sortie[-600:]}")
+    m.touches("up")
+    time.sleep(2)
+    m.touches("esc")
+    for nom in ("cosmic-settings", "cosmic-files"):
+        m.executer(f"nohup {SESSION} {nom} > /dev/null 2>&1 &")
+        time.sleep(8)
+        etape(f"lecteur d'écran, {nom}", m.executer(f"timeout 30 {SESSION} /usr/bin/python3 /usr/libexec/abib-lire {nom}")[1])
+        m.photo(ICI / f"ecran-6-{nom}.png")
+        m.executer(f"pkill -x {nom}")
+    etape("phrases d'Orca", m.executer("grep -a 'SPEECH OUTPUT' /home/essai/orca*.txt | tail -40; tail -c 600 /home/essai/orca.err")[1])
+    m.executer("pkill -f orca")
+    time.sleep(2)
+
+
 def ouvertures(m):
     avant = len(journal(m))
     rates = []
@@ -153,6 +178,7 @@ def main(version):
         m.attendre(480)
         ouvrir_session(m)
         parcours(m)
+        lecteur(m)
         ouvertures(m)
         repos(m)
         ecrans(m)

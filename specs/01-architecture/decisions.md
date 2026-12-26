@@ -125,6 +125,15 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Coût accepté.** Un décor à calculer, donc dessiné seulement quand il bouge et en image fixe sur la machine Plancher. Des captures de référence à refaire. Les jetons Rust à aligner avant F2.
 **On change d'avis si** la mesure MOU-005 échoue sur la machine Plancher, ou si l'épreuve « Grammaire » descend sous son seuil.
 
+## ADR-017 : la Barre parle elle-même au lecteur d'écran
+
+**Choix.** Les surfaces ABIB construisent leur arbre d'accessibilité et l'envoient par `accesskit` et `accesskit_unix` (MIT ou Apache-2.0). La fonction `a11y` de libcosmic reste éteinte chez nous.
+**Raison.** Mesuré le 26 décembre 2026 : libcosmic `be7937d` déclare une fenêtre à AT-SPI, mais son moteur n'envoie jamais le contenu des écrans. Un lecteur d'écran y trouve une fenêtre sans nom et vide. La révision `ea55b48` du 23 décembre a le même code. Avec notre arbre, les boutons, le champ, la frappe, les résultats et l'annonce sont lus.
+**Écarté.** Corriger libcosmic dans un fork permanent (C5). Attendre l'amont.
+**Coût accepté.** Chaque surface maison décrit deux fois ce qu'elle montre : en pixels et en mots. Un test vérifie que tout élément annoncé existe et porte un nom.
+**Limite.** Les applications COSMIC restent dépendantes de l'amont. L'épreuve F3 mesure lesquelles sont lisibles et décide si le socle tient (C8).
+**On change d'avis si** libcosmic envoie son arbre et passe les mêmes tests.
+
 ## Gabarit
 
 ```text

@@ -32,6 +32,12 @@ dependencies = [
 [[package]]
 name = "accesskit"
 version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3eca13c82f9a5cd813120b2e9b6a5d10532c6e4cd140c295cebd1f770095c8a5"
+
+[[package]]
+name = "accesskit"
+version = "0.22.0"
 source = "git+https://github.com/wash2/accesskit?rev=6c20249#6c20249d3b9fd45e7002efad9f6b6171a9257912"
 dependencies = [
  "uuid",
@@ -40,10 +46,23 @@ dependencies = [
 [[package]]
 name = "accesskit_atspi_common"
 version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3eb9cc46b7fb6987c4f891f0301b230b29d9e69b4854f060a0cf41fbc407ab77"
+dependencies = [
+ "accesskit 0.22.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "accesskit_consumer 0.32.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "atspi-common",
+ "serde",
+ "zvariant",
+]
+
+[[package]]
+name = "accesskit_atspi_common"
+version = "0.15.0"
 source = "git+https://github.com/wash2/accesskit?rev=6c20249#6c20249d3b9fd45e7002efad9f6b6171a9257912"
 dependencies = [
- "accesskit",
- "accesskit_consumer",
+ "accesskit 0.22.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
+ "accesskit_consumer 0.32.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
  "atspi-common",
  "serde",
  "zvariant",
@@ -52,9 +71,19 @@ dependencies = [
 [[package]]
 name = "accesskit_consumer"
 version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69d880a613f29621c90e801feec40f5dd61d837d7e20bf9b67676d45e7364a36"
+dependencies = [
+ "accesskit 0.22.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "hashbrown 0.16.1",
+]
+
+[[package]]
+name = "accesskit_consumer"
+version = "0.32.0"
 source = "git+https://github.com/wash2/accesskit?rev=6c20249#6c20249d3b9fd45e7002efad9f6b6171a9257912"
 dependencies = [
- "accesskit",
+ "accesskit 0.22.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
  "hashbrown 0.16.1",
 ]
 
@@ -63,8 +92,8 @@ name = "accesskit_macos"
 version = "0.23.0"
 source = "git+https://github.com/wash2/accesskit?rev=6c20249#6c20249d3b9fd45e7002efad9f6b6171a9257912"
 dependencies = [
- "accesskit",
- "accesskit_consumer",
+ "accesskit 0.22.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
+ "accesskit_consumer 0.32.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
  "hashbrown 0.16.1",
  "objc2 0.5.3",
  "objc2-app-kit 0.2.2",
@@ -74,10 +103,26 @@ dependencies = [
 [[package]]
 name = "accesskit_unix"
 version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d5d552169ef018149966ed139bb0311c6947b3343e9140d1b9f88d69da9528fd"
+dependencies = [
+ "accesskit 0.22.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "accesskit_atspi_common 0.15.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "atspi",
+ "futures-lite",
+ "serde",
+ "tokio",
+ "tokio-stream",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "accesskit_unix"
+version = "0.18.0"
 source = "git+https://github.com/wash2/accesskit?rev=6c20249#6c20249d3b9fd45e7002efad9f6b6171a9257912"
 dependencies = [
- "accesskit",
- "accesskit_atspi_common",
+ "accesskit 0.22.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
+ "accesskit_atspi_common 0.15.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
  "atspi",
  "futures-lite",
  "serde",
@@ -91,8 +136,8 @@ name = "accesskit_windows"
 version = "0.30.0"
 source = "git+https://github.com/wash2/accesskit?rev=6c20249#6c20249d3b9fd45e7002efad9f6b6171a9257912"
 dependencies = [
- "accesskit",
- "accesskit_consumer",
+ "accesskit 0.22.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
+ "accesskit_consumer 0.32.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
  "hashbrown 0.16.1",
  "static_assertions",
  "windows 0.61.3",
@@ -104,9 +149,9 @@ name = "accesskit_winit"
 version = "0.30.0"
 source = "git+https://github.com/wash2/accesskit?rev=6c20249#6c20249d3b9fd45e7002efad9f6b6171a9257912"
 dependencies = [
- "accesskit",
+ "accesskit 0.22.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
  "accesskit_macos",
- "accesskit_unix",
+ "accesskit_unix 0.18.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
  "accesskit_windows",
  "raw-window-handle",
  "winit",
@@ -1438,6 +1483,8 @@ version = "0.0.0"
 dependencies = [
  "abib-jetons",
  "abib-mouvement",
+ "accesskit 0.22.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "accesskit_unix 0.18.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "chrono",
  "cosmic-launch",
  "libcosmic",
@@ -2210,7 +2257,7 @@ name = "iced_accessibility"
 version = "0.1.0"
 source = "git+https://github.com/pop-os/libcosmic/?rev=be7937d5c2495d002311709d0e68c3f8f845265a#be7937d5c2495d002311709d0e68c3f8f845265a"
 dependencies = [
- "accesskit",
+ "accesskit 0.22.0 (git+https://github.com/wash2/accesskit?rev=6c20249)",
  "accesskit_winit",
 ]
 
@@ -2225,7 +2272,6 @@ dependencies = [
  "cosmic-client-toolkit",
  "dnd",
  "glam",
- "iced_accessibility",
  "lilt",
  "log",
  "mime 0.1.0",
@@ -2353,7 +2399,6 @@ dependencies = [
  "bytes",
  "cosmic-client-toolkit",
  "dnd",
- "iced_accessibility",
  "iced_core 0.14.0 (git+https://github.com/pop-os/libcosmic/?rev=be7937d5c2495d002311709d0e68c3f8f845265a)",
  "iced_futures 0.14.0 (git+https://github.com/pop-os/libcosmic/?rev=be7937d5c2495d002311709d0e68c3f8f845265a)",
  "raw-window-handle",
@@ -2418,7 +2463,6 @@ dependencies = [
  "build_helpers 0.14.0 (git+https://github.com/pop-os/libcosmic/?rev=be7937d5c2495d002311709d0e68c3f8f845265a)",
  "cosmic-client-toolkit",
  "dnd",
- "iced_accessibility",
  "iced_renderer",
  "iced_runtime",
  "log",
@@ -2439,7 +2483,6 @@ dependencies = [
  "cosmic-client-toolkit",
  "cursor-icon",
  "dnd",
- "iced_accessibility",
  "iced_debug",
  "iced_futures 0.14.0 (git+https://github.com/pop-os/libcosmic/?rev=be7937d5c2495d002311709d0e68c3f8f845265a)",
  "iced_graphics",
@@ -2988,7 +3031,6 @@ dependencies = [
  "i18n-embed",
  "i18n-embed-fl",
  "iced",
- "iced_accessibility",
  "iced_core 0.14.0 (git+https://github.com/pop-os/libcosmic/?rev=be7937d5c2495d002311709d0e68c3f8f845265a)",
  "iced_futures 0.14.0 (git+https://github.com/pop-os/libcosmic/?rev=be7937d5c2495d002311709d0e68c3f8f845265a)",
  "iced_renderer",

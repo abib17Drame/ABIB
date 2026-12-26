@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Ce que la Barre dit à un lecteur d'écran.
+//!
+//! libcosmic ouvre une liaison AT-SPI mais n'y envoie jamais le contenu des écrans (constat F3).
+//! La Barre parle donc elle-même à AccessKit, et sa fonction `a11y` reste éteinte dans libcosmic.
+use accesskit::{
+    Action, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Live, Node, NodeId, Role,
+    TextPosition, TextSelection, Tree, TreeUpdate,
+};
+use accesskit_unix::Adapter;
+
+use crate::barre::{Barre, Mode, Zone};
+
+const RACINE: NodeId = NodeId(1);
+const CRAN: NodeId = NodeId(2);
+const CHAMP: NodeId = NodeId(3);
+const FRAPPE: NodeId = NodeId(4);
+const LISTE: NodeId = NodeId(5);
+const ANNONCE: NodeId = NodeId(6);
+const PLACES: u64 = 1_000;
+const LIGNES: u64 = 1_000_000;
+
+fn numero(base: u64, application: usize) -> NodeId {
+    NodeId(base + u64::try_from(application).unwrap_or(0))
+}
+
+fn bouton(nom: &str) -> Node {
+    let mut noeud = Node::new(Role::Button);
+    noeud.set_label(nom);
+    noeud.add_action(Action::Click);
+    noeud
+}
+
+fn champ(requete: &str) -> [(NodeId, Node); 2] {
+    let longueurs: Vec<u8> = requete.chars().map(|c| u8::try_from(c.len_utf8()).unwrap_or(4)).collect();
+    let fin = TextPosition { node: FRAPPE, character_index: longueurs.len() };
+    let mut champ = Node::new(Role::SearchInput);
+    champ.set_label("Recherche");
+    champ.set_placeholder("Que cherches-tu\u{a0}?");
+    champ.set_text_selection(TextSelection { anchor: fin, focus: fin });
+    champ.set_children([FRAPPE]);
+    champ.set_controls([LISTE]);
+    let mut frappe = Node::new(Role::TextRun);
+    frappe.set_value(requete);
+    frappe.set_character_lengths(longueurs);
+    [(CHAMP, champ), (FRAPPE, frappe)]
+}
+
+/// `parcouru` : la personne a bougé dans la liste, le choix se lit à la place du champ.
+pub fn arbre(barre: &Barre, parcouru: bool) -> TreeUpdate {
+    let nom = |i: usize| barre.applications[i].nom.as_str();
+    let mut noeuds = Vec::new();
+    let mut racine = Node::new(Role::Window);
+    let focus = match barre.mode {
+        Mode::Applications => {
+            racine.set_label("Barre");
+            let mut enfants = vec![CRAN];
+            noeuds.push((CRAN, bouton("Ouvrir la Recherche")));
+            for place in &barre.places {
+                let mut noeud = bouton(nom(place.application));
+                let fenetres = match place.fenetres {
+                    0 => String::from("fermée"),
+                    1 => String::from("ouverte"),
+                    n => format!("{n} fenêtres"),
+                };
+                noeud.set_description(if barre.active == Some(place.application) {
+                    format!("{fenetres}, au premier plan")
+                } else {
+                    fenetres
+                });
+                enfants.push(numero(PLACES, place.application));
+                noeuds.push((numero(PLACES, place.application), noeud));
+            }
+            racine.set_children(enfants);
+            RACINE
+        }
+        Mode::Recherche => {
+            racine.set_label("Recherche");
+            racine.set_children([CHAMP, LISTE, ANNONCE]);
+            noeuds.extend(champ(&barre.requete));
+            let mut liste = Node::new(Role::ListBox);
+            liste.set_label("Résultats");
+            liste.set_size_of_set(barre.lignes.len());
+            liste
+                .set_children(barre.lignes.iter().map(|l| numero(LIGNES, l.application)).collect::<Vec<_>>());
+            noeuds.push((LISTE, liste));
+            for (rang, ligne) in barre.lignes.iter().enumerate() {
+                let mut noeud = Node::new(Role::ListBoxOption);
+                noeud.set_label(nom(ligne.application));
+                noeud.set_selected(rang == barre.choix);
+                noeud.set_position_in_set(rang);
+                noeud.add_action(Action::Click);
+                noeuds.push((numero(LIGNES, ligne.application), noeud));
+            }
+            let mut annonce = Node::new(Role::Status);
+            annonce.set_live(Live::Polite);
+            annonce.set_label(match (barre.choisie(), barre.lignes.len()) {
+                (None, _) => String::from("Aucun résultat"),
+                (Some(premier), 1) => format!("Un résultat, {}", nom(premier)),
+                (Some(_), n) => format!("{n} résultats, {} en premier", nom(barre.lignes[0].application)),
+            });
+            noeuds.push((ANNONCE, annonce));
+            barre.choisie().filter(|_| parcouru).map_or(CHAMP, |i| numero(LIGNES, i))
+        }
+    };
+    noeuds.push((RACINE, racine));
+    TreeUpdate { nodes: noeuds, tree: Some(Tree::new(RACINE)), focus }
+}
+
+/// La zone visée par une action du lecteur d'écran.
+pub fn zone(barre: &Barre, cible: NodeId) -> Option<Zone> {
+    if cible == CRAN {
+        return Some(Zone::Cran);
+    }
+    barre
+        .places
+        .iter()
+        .position(|p| numero(PLACES, p.application) == cible)
+        .map(Zone::Place)
+        .or_else(|| barre.lignes.iter().position(|l| numero(LIGNES, l.application) == cible).map(Zone::Ligne))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Demande {
+    /// Un lecteur d'écran vient d'arriver : il faut lui envoyer l'arbre.
+    Lire,
+    Toucher(NodeId),
+}
+
+struct Relais<F>(F);
+
+impl<F: FnMut(Demande)> ActivationHandler for Relais<F> {
+    fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+        (self.0)(Demande::Lire);
+        None
+    }
+}
+
+impl<F: FnMut(Demande)> ActionHandler for Relais<F> {
+    fn do_action(&mut self, demande: ActionRequest) {
+        if demande.action == Action::Click {
+            (self.0)(Demande::Toucher(demande.target));
+        }
+    }
+}
+
+impl<F> DeactivationHandler for Relais<F> {
+    fn deactivate_accessibility(&mut self) {}
+}
+
+pub fn brancher(dire: impl FnMut(Demande) + Clone + Send + 'static) -> Adapter {
+    Adapter::new(Relais(dire.clone()), Relais(dire), Relais(()))
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use crate::barre::{Application, plier};
+
+    fn barre() -> Barre {
+        let applications = ["Fichiers", "Réglages", "Terminal"]
+            .map(|n| Application { id: n.into(), nom: n.into(), cherche: plier(n) })
+            .to_vec();
+        Barre::nouvelle(applications, &[0, 1], |_| 60.0)
+    }
+
+    fn trouver(arbre: &TreeUpdate, id: NodeId) -> &Node {
+        &arbre.nodes.iter().find(|(n, _)| *n == id).expect("nœud présent").1
+    }
+
+    #[test]
+    fn chaque_enfant_annonce_existe_et_porte_un_nom() {
+        let mut b = barre();
+        for _ in 0..2 {
+            let a = arbre(&b, false);
+            for (_, noeud) in &a.nodes {
+                for enfant in noeud.children() {
+                    trouver(&a, *enfant);
+                }
+                assert!(noeud.role() == Role::TextRun || noeud.label().is_some_and(|l| !l.is_empty()));
+            }
+            trouver(&a, a.focus);
+            b.basculer();
+        }
+    }
+
+    #[test]
+    fn la_frappe_se_lit_puis_le_choix_au_clavier() {
+        let mut b = barre();
+        b.basculer();
+        b.taper("ré");
+        let a = arbre(&b, false);
+        assert_eq!(a.focus, CHAMP);
+        assert_eq!(trouver(&a, FRAPPE).value(), Some("ré"));
+        assert_eq!(trouver(&a, FRAPPE).character_lengths(), &[1, 2]);
+        assert_eq!(trouver(&a, ANNONCE).label(), Some("Un résultat, Réglages"));
+        assert_eq!(zone(&b, arbre(&b, true).focus), Some(Zone::Ligne(0)));
+    }
+}
