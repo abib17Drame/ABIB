@@ -19,6 +19,7 @@ accesskit = "0.22"
 accesskit_unix = { version = "0.18", default-features = false, features = ["tokio"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tokio = { version = "1", features = ["time"] }
+zbus = { version = "6.8", default-features = false, features = ["tokio"] }
 
 [profile.dev]
 debug = 0

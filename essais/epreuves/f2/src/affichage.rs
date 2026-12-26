@@ -23,8 +23,9 @@ use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
 
 use crate::acces::{self, Demande};
-use crate::barre::{Application, Barre, HAUTEUR_SURFACE, LARGEUR_SURFACE, Mode, Zone, plier};
+use crate::barre::{Application, Barre, HAUTEUR_SURFACE, Mode, Zone, plier};
 use crate::dessin::{Icone, Peinture, charger_polices, largeur_nom};
+use crate::etats::Etats;
 use crate::fenetres::{Fenetre, Gestes, suivre};
 use crate::signal;
 
@@ -51,6 +52,7 @@ pub enum Message {
     Ordre(String),
     Fenetres(Vec<Fenetre>, Gestes),
     Seconde,
+    Largeur(f32),
     Acces(Demande),
     AccesPret(mpsc::Sender<Message>),
     Focus(bool),
@@ -66,6 +68,7 @@ struct Bureau {
     fenetres: Vec<Fenetre>,
     gestes: Option<Gestes>,
     heure: String,
+    etats: Etats,
     avant: Option<Instant>,
     demande: Option<Instant>,
     images: u32,
@@ -99,6 +102,19 @@ fn icone(entree: &DesktopEntryData) -> Option<Icone> {
     Some(Icone::lire(chemin))
 }
 
+/// Une unité systemd par application : c'est ce que le Témoin compte et coupe (F5).
+async fn ouvrir(entree: &DesktopEntryData, chemins: &[&str]) -> Result<(), String> {
+    let lancement = cosmic_launch::Launcher::new(entree);
+    let issue = match zbus::Connection::session().await {
+        Ok(session) => lancement.spawn(&session, chemins).await,
+        Err(erreur) => {
+            eprintln!("session D-Bus absente, lancement direct : {erreur}");
+            lancement.spawn_detached(chemins).await
+        }
+    };
+    issue.map_err(|erreur| format!("{erreur:?}"))
+}
+
 impl Bureau {
     fn trouver(&self, application: &str) -> Option<usize> {
         let voulue = application.to_lowercase();
@@ -112,7 +128,7 @@ impl Bureau {
         Task::perform(
             async move {
                 let vide: &[&str] = &[];
-                if let Err(erreur) = cosmic_launch::Launcher::new(&entree).spawn_detached(vide).await {
+                if let Err(erreur) = ouvrir(&entree, vide).await {
                     eprintln!("{} ne démarre pas : {erreur:?}", entree.name);
                 }
             },
@@ -137,7 +153,9 @@ impl Bureau {
 
     /// Après chaque changement de forme : la souris traverse tout ce qui n'est pas la Barre.
     fn accorder(&mut self) -> Task<Message> {
-        self.avant.get_or_insert_with(Instant::now);
+        if !self.barre.au_repos() {
+            self.avant.get_or_insert_with(Instant::now);
+        }
         let (x, y, l, h) = self.barre.cadre_vise();
         #[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran")]
         let zone = Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 };
@@ -194,7 +212,7 @@ impl Bureau {
                 self.barre.appuyer(None);
                 self.avant.get_or_insert_with(Instant::now);
                 match zone {
-                    Some(Zone::Cran) => {
+                    Some(Zone::Cran | Zone::Suite) => {
                         self.barre.basculer();
                         return self.accorder();
                     }
@@ -258,7 +276,16 @@ impl Bureau {
                 self.gestes = Some(gestes);
                 return self.accorder();
             }
-            Message::Seconde => self.heure = heure(),
+            Message::Seconde => {
+                self.heure = heure();
+                self.etats = Etats::lire();
+            }
+            // Le compositeur répète la taille à chaque réglage de la surface : y répondre ferait une boucle.
+            Message::Largeur(largeur) if (f64::from(largeur) - self.barre.ecran).abs() < 0.5 => {}
+            Message::Largeur(largeur) => {
+                self.barre.mesurer_ecran(largeur.into());
+                return self.accorder();
+            }
             Message::AccesPret(mut sortie) => {
                 self.lecteur = Some(acces::brancher(move |demande| {
                     let _ = sortie.try_send(Message::Acces(demande));
@@ -373,6 +400,7 @@ impl cosmic::Application for Bureau {
             fenetres: Vec::new(),
             gestes: None,
             heure: heure(),
+            etats: Etats::lire(),
             avant: None,
             demande: None,
             images: 0,
@@ -385,7 +413,7 @@ impl cosmic::Application for Bureau {
             layer: Layer::Top,
             keyboard_interactivity: KeyboardInteractivity::None,
             input_zone: None,
-            anchor: Anchor::BOTTOM,
+            anchor: Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
             output: IcedOutput::Active,
             namespace: "abib-barre".into(),
             #[allow(
@@ -393,7 +421,7 @@ impl cosmic::Application for Bureau {
                 clippy::cast_sign_loss,
                 reason = "constantes positives"
             )]
-            size: Some((Some(LARGEUR_SURFACE as u32), Some(HAUTEUR_SURFACE as u32))),
+            size: Some((None, Some(HAUTEUR_SURFACE as u32))),
             exclusive_zone: 64 + i32::from(MARGE_BARRE) + 8,
             size_limits: Limits::NONE,
             ..Default::default()
@@ -414,6 +442,9 @@ impl cosmic::Application for Bureau {
         let clavier = event::listen_with(|evenement, _, _| match evenement {
             Event::Keyboard(keyboard::Event::KeyPressed { key, text, .. }) => {
                 Some(Message::Touche(key, text.map(|t| t.to_string())))
+            }
+            Event::Window(window::Event::Opened { size, .. } | window::Event::Resized(size)) => {
+                Some(Message::Largeur(size.width))
             }
             Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Layer(quoi, ..))) => match quoi
             {
@@ -451,9 +482,14 @@ impl cosmic::Application for Bureau {
     }
 
     fn view_window(&self, _: window::Id) -> Element<'_, Message> {
-        Canvas::new(Peinture { barre: &self.barre, icones: &self.icones, heure: &self.heure })
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        Canvas::new(Peinture {
+            barre: &self.barre,
+            icones: &self.icones,
+            heure: &self.heure,
+            etats: &self.etats,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
     }
 }

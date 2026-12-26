@@ -5,14 +5,17 @@ use std::time::Duration;
 use abib_jetons::{MARGE_BARRE, Ressort};
 use abib_mouvement::{Coulee, Mobile, Mouvements, cascade};
 
-pub const LARGEUR_SURFACE: f32 = 760.0;
+/// Avant que le compositeur ait dit la largeur de l'écran.
+pub const LARGEUR_PREVUE: f64 = 1366.0;
 pub const HAUTEUR_SURFACE: f32 = 460.0;
 pub const TUILE: f64 = 40.0;
 pub const LIGNE: f64 = 60.0;
 pub const CHAMP: f64 = 72.0;
 const PLACE: f64 = 54.0;
+/// Largeur sous laquelle une icône ne se reconnaît plus.
+const PLACE_MIN: f64 = 32.0;
 const DEBUT: f64 = 64.0;
-const ETATS: f64 = 86.0;
+pub const ETATS: f64 = 146.0;
 const LARGEUR_RECHERCHE: f64 = 640.0;
 pub const LIGNES: usize = 5;
 
@@ -35,6 +38,8 @@ pub enum Zone {
     Place(usize),
     Ligne(usize),
     Champ,
+    /// Les applications qui ne tiennent pas : ouvre la Recherche.
+    Suite,
 }
 
 #[derive(Debug)]
@@ -68,6 +73,9 @@ pub struct Barre {
     pub soufre: Coulee,
     pub soufre_lignes: Coulee,
     pub mouvements: Mouvements,
+    pub ecran: f64,
+    /// Nombre d'applications qui ne tiennent pas.
+    pub reste: usize,
     /// Largeur du nom de l'application active, mesurée par l'affichage.
     pub largeur_nom: fn(&str) -> f64,
 }
@@ -119,6 +127,8 @@ impl Barre {
             soufre: Coulee::pose(DEBUT, DEBUT),
             soufre_lignes: Coulee::pose(0.0, LIGNE),
             mouvements: Mouvements::Vivants,
+            ecran: LARGEUR_PREVUE,
+            reste: 0,
             largeur_nom,
         };
         barre.viser();
@@ -126,25 +136,47 @@ impl Barre {
         barre
     }
 
-    fn largeur_visee(&self, place: &Place) -> f64 {
-        if Some(place.application) == self.active {
-            let nom = &self.applications[place.application].nom;
-            62.0 + (self.largeur_nom)(nom) + 6.0
-        } else {
-            PLACE
-        }
+    fn largeur_active(&self, application: usize) -> f64 {
+        62.0 + (self.largeur_nom)(&self.applications[application].nom) + 6.0
+    }
+
+    pub fn mesurer_ecran(&mut self, largeur: f64) {
+        self.ecran = largeur.max(320.0);
+        self.viser();
     }
 
     fn viser(&mut self) {
+        let active = self.active.filter(|a| self.places.iter().any(|p| p.application == *a));
+        let nom = active.map_or(0.0, |a| self.largeur_active(a));
+        let nombre = |n: usize| f64::from(u32::try_from(n).unwrap_or(u32::MAX));
+        let autres = self.places.len() - usize::from(active.is_some());
+        let libre = self.ecran - 2.0 * f64::from(MARGE_BARRE) - DEBUT - ETATS - nom;
+        // Les noms se resserrent d'abord, puis une dernière place dit combien manquent (BUR-006).
+        let place = (libre / nombre(autres.max(1))).clamp(PLACE_MIN, PLACE);
+        let mut montrables = autres;
+        while montrables > 0
+            && nombre(montrables) * place + if montrables < autres { PLACE } else { 0.0 } > libre + 0.5
+        {
+            montrables -= 1;
+        }
+        self.reste = autres - montrables;
         let mut x = DEBUT;
         let mut allume = None;
-        for i in 0..self.places.len() {
-            let largeur = self.largeur_visee(&self.places[i]);
-            if Some(self.places[i].application) == self.active {
-                allume = Some((x, x + largeur - 6.0));
-            }
-            self.places[i].largeur.viser(largeur, self.mouvements);
+        for p in &mut self.places {
+            let largeur = if Some(p.application) == active {
+                allume = Some((x, x + nom - 6.0));
+                nom
+            } else if montrables > 0 {
+                montrables -= 1;
+                place
+            } else {
+                0.0
+            };
+            p.largeur.viser(largeur, self.mouvements);
             x += largeur;
+        }
+        if self.reste > 0 {
+            x += PLACE;
         }
         if let Some((debut, fin)) = allume {
             self.soufre.couler_vers(debut, fin, self.mouvements);
@@ -321,23 +353,13 @@ impl Barre {
     /// Gauche, haut, largeur et hauteur dans la surface.
     pub fn cadre(&self) -> (f64, f64, f64, f64) {
         let (l, h) = (self.largeur.valeur().max(64.0), self.hauteur.valeur().max(40.0));
-        (
-            (f64::from(LARGEUR_SURFACE) - l) / 2.0,
-            f64::from(HAUTEUR_SURFACE) - f64::from(MARGE_BARRE) - h,
-            l,
-            h,
-        )
+        ((self.ecran - l) / 2.0, f64::from(HAUTEUR_SURFACE) - f64::from(MARGE_BARRE) - h, l, h)
     }
 
     /// Le cadre d'arrivée : seul endroit où la surface reçoit la souris.
     pub fn cadre_vise(&self) -> (f64, f64, f64, f64) {
         let (l, h) = (self.largeur.cible(), self.hauteur.cible());
-        (
-            (f64::from(LARGEUR_SURFACE) - l) / 2.0,
-            f64::from(HAUTEUR_SURFACE) - f64::from(MARGE_BARRE) - h,
-            l,
-            h,
-        )
+        ((self.ecran - l) / 2.0, f64::from(HAUTEUR_SURFACE) - f64::from(MARGE_BARRE) - h, l, h)
     }
 
     pub fn zone(&self, x: f64, y: f64) -> Option<Zone> {
@@ -364,7 +386,7 @@ impl Barre {
                 return Some(Zone::Place(i));
             }
         }
-        None
+        (self.reste > 0 && x < debut + PLACE).then_some(Zone::Suite)
     }
 
     pub const DEBUT: f64 = DEBUT;
@@ -437,7 +459,29 @@ mod essais {
         while !b.au_repos() {
             b.avancer(Duration::from_micros(16_667));
             let (x, y, l, _) = b.cadre();
-            assert!(x >= 0.0 && y >= 0.0 && x + l <= f64::from(LARGEUR_SURFACE));
+            assert!(x >= 0.0 && y >= 0.0 && x + l <= b.ecran);
+        }
+    }
+
+    #[test]
+    fn trente_applications_tiennent_a_1366_et_soixante_disent_leur_reste() {
+        for (nombre, reste) in [(30, false), (60, true)] {
+            let applications = (0..nombre)
+                .map(|i| Application {
+                    id: i.to_string(),
+                    nom: format!("Application {i}"),
+                    cherche: String::new(),
+                })
+                .collect();
+            let mut b = Barre::nouvelle(applications, &[], |_| 90.0);
+            b.fenetres(&(0..nombre).map(|i| (i, 1)).collect::<Vec<_>>(), Some(27));
+            poser(&mut b);
+            let (x, _, l, _) = b.cadre();
+            assert!(x >= f64::from(MARGE_BARRE) - 0.5 && x + l <= b.ecran, "{nombre} : {x} {l}");
+            assert_eq!(b.reste > 0, reste);
+            let visibles = b.places.iter().filter(|p| p.largeur.valeur() > 1.0).count();
+            assert_eq!(visibles + b.reste, nombre);
+            assert!(b.places[27].largeur.valeur() > 100.0, "l'application active reste visible");
         }
     }
 

@@ -1489,6 +1489,7 @@ dependencies = [
  "cosmic-launch",
  "libcosmic",
  "tokio",
+ "zbus 6.8.0",
 ]
 
 [[package]]

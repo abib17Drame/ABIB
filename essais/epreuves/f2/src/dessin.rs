@@ -11,7 +11,8 @@ use cosmic::iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, T
 use cosmic::iced::{Color, Font, Point, Rectangle, Size, Vector, mouse};
 
 use crate::affichage::Message;
-use crate::barre::{Barre, CHAMP, LIGNE, Mode, TUILE, Zone};
+use crate::barre::{Barre, CHAMP, ETATS, LIGNE, Mode, TUILE, Zone};
+use crate::etats::{Etats, Reseau};
 
 const POLICES: [&[u8]; 4] = [
     include_bytes!("../polices/MonaSans-Regular.ttf"),
@@ -108,6 +109,7 @@ pub struct Peinture<'a> {
     pub barre: &'a Barre,
     pub icones: &'a [Option<Icone>],
     pub heure: &'a str,
+    pub etats: &'a Etats,
 }
 
 fn ecrit(cadre: &mut Frame, texte: &str, position: Point, style: Style, couleur: Color) {
@@ -177,6 +179,32 @@ impl Peinture<'_> {
         }
     }
 
+    fn etats(&self, cadre: &mut Frame, a: Point, p: &Palette, opacite: f32) {
+        let blanc = teinte(p.barre_texte, opacite);
+        let reseau: &'static [u8] = match self.etats.reseau {
+            Reseau::Fil => include_bytes!("../../../../design/icones/cable.svg"),
+            Reseau::Sans => include_bytes!("../../../../design/icones/wifi.svg"),
+            Reseau::Coupe => include_bytes!("../../../../design/icones/wifi-coupe.svg"),
+        };
+        let ou = Rectangle::new(Point::new(a.x, a.y - 9.0), Size::new(18.0, 18.0));
+        cadre.draw_svg(
+            ou,
+            svg::Svg::new(svg::Handle::from_memory(reseau))
+                .color(teinte(p.barre_texte, 1.0))
+                .opacity(opacite),
+        );
+        if let Some((pour_cent, charge)) = self.etats.batterie {
+            let trait_ = canvas::Stroke::default().with_width(1.5).with_color(blanc);
+            cadre.stroke(&arrondi(a.x + 30.0, a.y - 6.0, 23.0, 12.0, 3.5), trait_);
+            cadre.fill(&arrondi(a.x + 54.5, a.y - 2.5, 2.0, 5.0, 1.0), blanc);
+            let plein = 19.0 * f32::from(pour_cent.min(100)) / 100.0;
+            cadre.fill(
+                &arrondi(a.x + 32.0, a.y - 4.0, plein.max(2.0), 8.0, 2.0),
+                if charge { teinte(p.ici, opacite) } else { blanc },
+            );
+        }
+    }
+
     /// Rend les noms, rognés chacun dans sa place.
     fn applications(
         &self,
@@ -198,8 +226,9 @@ impl Peinture<'_> {
         let mut x = Barre::DEBUT;
         for place in &self.barre.places {
             let large = place.largeur.valeur();
-            let taille = px(TUILE * place.appui.valeur() / 100.0 * (large / 54.0).min(1.0));
-            let centre = Point::new(px(x) + 24.0, bas + 32.0 - px(place.leve.valeur()));
+            let taille = px(TUILE * place.appui.valeur() / 100.0 * (large / 54.0).clamp(0.0, 1.0));
+            let centre =
+                Point::new(px(x) + 24.0 * px((large / 54.0).min(1.0)), bas + 32.0 - px(place.leve.valeur()));
             self.icone(cadre, place.application, centre, taille, opacite);
             if large > 70.0 {
                 let nom = &self.barre.applications[place.application].nom;
@@ -218,16 +247,27 @@ impl Peinture<'_> {
                 noms.push(c.into_geometry());
             } else if place.fenetres > 0 {
                 cadre.fill(
-                    &arrondi(px(x) + 21.0, bas + 57.0, 6.0, 3.0, 1.5),
+                    &arrondi(centre.x - 3.0, bas + 57.0, 6.0, 3.0, 1.5),
                     teinte(p.barre_texte, 0.7 * opacite),
                 );
             }
             x += large;
         }
+        if self.barre.reste > 0 {
+            let texte = format!("+{}", self.barre.reste);
+            ecrit(
+                cadre,
+                &texte,
+                Point::new(px(x) + 12.0, bas + 32.0),
+                Style::Barre,
+                teinte(p.barre_texte, opacite),
+            );
+        }
+        self.etats(cadre, Point::new(l - px(ETATS) + 16.0, bas + 32.0), p, opacite);
         ecrit(
             cadre,
             self.heure,
-            Point::new(l - 64.0, bas + 32.0),
+            Point::new(l - 60.0, bas + 32.0),
             Style::Barre,
             teinte(p.barre_texte, opacite),
         );
