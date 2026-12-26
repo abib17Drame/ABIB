@@ -30,6 +30,9 @@ fil-raison-suspendu = suspendu par toi
 # Raison d'une période sans état. 24.
 fil-raison-sature = trop de changements
 
+# Raison d'une période sans état : des dossiers sans surveillance. 24.
+fil-raison-limite = dossiers trop nombreux
+
 # Raison d'une période sans état. 24.
 fil-raison-place = disque plein
 

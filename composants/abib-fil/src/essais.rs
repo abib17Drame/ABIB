@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #![cfg(test)]
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "essai")]
+use std::collections::{BTreeSet, VecDeque};
 use std::fs::{self, File};
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use crate::depot::{Depot, Echec};
 use crate::domaine::{JOUR, SECONDE};
@@ -51,7 +51,11 @@ impl Lieu {
 
     /// Enregistre puis capture, deux minutes plus tard que la fois d'avant.
     fn enregistrer(&mut self, texte: &str) -> String {
-        passer(120 * SECONDE);
+        self.enregistrer_apres(120, texte)
+    }
+
+    fn enregistrer_apres(&mut self, secondes: i64, texte: &str) -> String {
+        passer(secondes * SECONDE);
         fs::write(&self.document, texte).unwrap();
         let date = std::time::UNIX_EPOCH + Duration::from_micros(u64::try_from(heure()).unwrap());
         File::options().write(true).open(&self.document).unwrap().set_modified(date).unwrap();
@@ -123,35 +127,122 @@ fn fil_s5_oublier() {
     assert!(l.depot.capturer(&l.document).unwrap().is_none(), "un fichier privé n'est jamais suivi");
 }
 
+/// Un vrai programme à part, qui réécrit le document sans arrêt. Chaque numéro n'est écrit qu'une fois.
+fn ecrivain(document: &std::path::Path) -> std::process::Child {
+    let script = r#"n=0; while :; do n=$((n + 1)); printf %08d "$n" > "$1"; done"#;
+    std::process::Command::new("/bin/bash").args(["-c", script, "_"]).arg(document).spawn().unwrap()
+}
+
 #[test]
 fn fil_s7_ecriture_concurrente() {
     let mut l = Lieu::nouveau();
     let voulu = l.enregistrer("v");
-    let (chemin, fin) = (l.document.clone(), Arc::new(AtomicBool::new(false)));
-    let arret = Arc::clone(&fin);
-    // Un autre processus serait plus juste, mais un fil suffit : la course porte sur les fichiers, pas la mémoire.
-    let ecrivain = std::thread::spawn(move || {
-        let mut n = 0_u32;
-        while !arret.load(Ordering::Relaxed) {
-            n += 1;
-            fs::write(&chemin, format!("{n:08}")).unwrap();
-            std::thread::sleep(Duration::from_micros(200));
-        }
-    });
-    let mut faites = 0;
+    let mut autre = ecrivain(&l.document);
+    let (mut faites, mut tenus, mut derniers) = (0, VecDeque::new(), Vec::new());
+    let lire = |mut f: File| {
+        let mut texte = String::new();
+        io::Read::read_to_string(&mut f, &mut texte).unwrap();
+        texte
+    };
     for _ in 0..1000 {
+        // Tenu par nous : après l'échange, on lit encore ce que le fichier retiré contenait en dernier.
+        let retire = File::open(&l.document).unwrap();
         match l.depot.restaurer(&voulu) {
             Ok(_) => faites += 1,
-            Err(Echec::Ouvert) => {}
+            Err(Echec::Ouvert) => continue,
             Err(e) => panic!("{e:?}"),
+        }
+        tenus.push_back((Instant::now(), retire));
+        while tenus.front().is_some_and(|(quand, _)| quand.elapsed() > Duration::from_secs(2)) {
+            derniers.extend(tenus.pop_front().map(|(_, f)| lire(f)));
         }
         let lu = fs::read_to_string(&l.document).unwrap();
         assert!(matches!(lu.len(), 0 | 1 | 8), "tronqué : {lu}");
     }
-    fin.store(true, Ordering::Relaxed);
-    ecrivain.join().unwrap();
-    assert!(faites > 500, "{faites}");
-    assert!(l.contenus().iter().all(|c| matches!(c.len(), 0 | 1 | 8)));
+    autre.kill().unwrap();
+    autre.wait().unwrap();
+    assert!(faites > 300, "{faites}");
+    std::thread::sleep(Duration::from_millis(1100));
+    l.depot.relever().unwrap();
+    derniers.extend(tenus.into_iter().map(|(_, f)| lire(f)));
+    let gardes: BTreeSet<String> = l.contenus().into_iter().collect();
+    let perdues: Vec<_> = derniers.iter().filter(|d| !gardes.contains(*d)).collect();
+    assert!(perdues.is_empty(), "{perdues:?} sur {faites} restaurations");
+    assert_eq!(fs::read_dir(l.document.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[test]
+fn un_fichier_prive_le_reste_sous_un_autre_nom() {
+    let mut l = Lieu::nouveau();
+    l.enregistrer("secret");
+    l.depot.oublier(&l.document.clone(), true).unwrap();
+    // Le service était arrêté : personne ne lui a dit que le fichier a changé de nom.
+    let neuf = l.racine.join("Documents/autre.odt");
+    fs::rename(&l.document, &neuf).unwrap();
+    assert!(l.depot.capturer(&neuf).unwrap().is_none(), "ce support porte-t-il les attributs étendus ?");
+    // Une application pose un fichier neuf par-dessus : la marque du fichier est partie, le nom reste connu.
+    fs::remove_file(&neuf).unwrap();
+    fs::write(&neuf, "secret encore").unwrap();
+    assert!(l.depot.capturer(&neuf).unwrap().is_none());
+    assert_eq!(fs::read_dir(l.racine.join("fil/points")).unwrap().count(), 0);
+}
+
+#[test]
+fn un_dossier_renomme_garde_histoires_et_secrets() {
+    let mut l = Lieu::nouveau();
+    l.enregistrer("un");
+    let secret = l.racine.join("Documents/secret.txt");
+    l.depot.base.interdire(&secret).unwrap();
+    let (avant, apres) = (l.racine.join("Documents"), l.racine.join("Papiers"));
+    fs::write(&secret, "x").unwrap();
+    fs::rename(&avant, &apres).unwrap();
+    l.depot.base.renommer_dossier(&avant, &apres).unwrap();
+    l.document = apres.join("Mémoire.odt");
+    assert_eq!(l.contenus(), ["un"]);
+    assert!(l.depot.capturer(&apres.join("secret.txt")).unwrap().is_none());
+}
+
+#[test]
+fn un_clone_deja_absent_n_arrete_pas_l_oubli() {
+    let mut l = Lieu::nouveau();
+    let ids: Vec<String> = (0..5).map(|i| l.enregistrer(&format!("mot de passe {i}"))).collect();
+    fs::remove_file(l.depot.du_point(&ids[4])).unwrap();
+    l.depot.oublier(&l.document.clone(), false).unwrap();
+    assert_eq!(fs::read_dir(l.racine.join("fil/points")).unwrap().count(), 0);
+}
+
+#[test]
+fn enregistrer_sans_cesse_laisse_une_histoire() {
+    let mut l = Lieu::nouveau();
+    l.enregistrer("départ");
+    for i in 0..18 {
+        l.enregistrer_apres(20, &format!("état {i:03}"));
+    }
+    assert!(l.contenus().len() >= 8, "{:?}", l.contenus());
+}
+
+#[test]
+fn fil_s6_un_arret_du_service_se_dit_meme_apres_un_redemarrage() {
+    let l = Lieu::nouveau();
+    let base = &l.depot.base;
+    let poser = |il_y_a: i64| {
+        base.noter("demarrage", "ancien").unwrap();
+        base.noter("battement", &(l.depot.maintenant() - il_y_a).to_string()).unwrap();
+    };
+    // Arrêté une heure avant que la machine ne s'éteigne.
+    poser(3600 * SECONDE);
+    crate::absence(&l.depot, "neuf", |_| Some(heure() - 60 * SECONDE)).unwrap();
+    let trous = base.trous(0).unwrap();
+    assert_eq!(trous.len(), 1);
+    assert!(trous[0].fin - trous[0].debut > 3500 * SECONDE && trous[0].raison == "arret");
+    // Machine éteinte juste après le dernier battement : aucun trou.
+    poser(3600 * SECONDE);
+    crate::absence(&l.depot, "neuf", |_| Some(heure() - 3590 * SECONDE)).unwrap();
+    assert_eq!(base.trous(0).unwrap().len(), 1);
+    // Rien ne dit quand elle s'est éteinte : le doute se dit.
+    poser(3600 * SECONDE);
+    crate::absence(&l.depot, "neuf", |_| None).unwrap();
+    assert_eq!(base.trous(0).unwrap().len(), 2);
 }
 
 #[test]

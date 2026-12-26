@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Les points sur le disque : les prendre, les rendre, les oublier.
+use std::collections::HashMap;
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use rustix::fs::{CWD, RenameFlags, renameat_with, statvfs};
 
@@ -17,6 +19,11 @@ use crate::domaine::{self, Horodatage, JOUR, Point, SECONDE};
 pub(crate) type Cloner = fn(&File, &File) -> io::Result<()>;
 
 const COPIABLE: u64 = 16 << 20;
+/// « Privé », écrit sur le fichier lui-même : la marque le suit quand on le renomme, même sans nous (FIL-006).
+const MARQUE: &str = "user.abib.prive";
+/// Deux écritures dans ce délai peuvent porter la même date : l'horloge des fichiers avance par sauts.
+const GRAIN: Duration = Duration::from_millis(20);
+const RETARD: Duration = Duration::from_secs(1);
 
 pub(crate) fn cloner(source: &File, but: &File) -> io::Result<()> {
     match rustix::fs::ioctl_ficlone(but, source) {
@@ -54,12 +61,23 @@ impl From<rusqlite::Error> for Echec {
     }
 }
 
+/// Un fichier remplacé, gardé ouvert un moment. Une application arrêtée en pleine ouverture peut encore y écrire.
+struct Retire {
+    source: File,
+    fichier: i64,
+    dernier: String,
+    depuis: Instant,
+}
+
 pub(crate) struct Depot {
     pub(crate) base: Base,
     racine: PathBuf,
     cloner: Cloner,
     horloge: fn() -> Horodatage,
     pub(crate) taille_max: u64,
+    /// Quand a commencé le groupe d'enregistrements en cours de chaque fichier.
+    groupes: HashMap<i64, Horodatage>,
+    retires: Vec<Retire>,
 }
 
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -94,6 +112,30 @@ fn vu_ouvert(cible: &fs::Metadata) -> bool {
     })
 }
 
+/// Les mêmes octets ?
+pub(crate) fn identiques(a: &Path, b: &Path) -> io::Result<bool> {
+    let (mut a, mut b) = (io::BufReader::new(File::open(a)?), io::BufReader::new(File::open(b)?));
+    let (mut x, mut y) = (vec![0; 65_536], vec![0; 65_536]);
+    loop {
+        let n = a.read(&mut x)?;
+        if n == 0 {
+            return Ok(b.read(&mut y)? == 0);
+        }
+        let Some(autant) = y.get_mut(..n) else { return Ok(false) };
+        if b.read_exact(autant).is_err() || x.get(..n) != Some(&*autant) {
+            return Ok(false);
+        }
+    }
+}
+
+/// Plus aucun programme ne le tient, et aucun ne vient de le lâcher.
+fn libre(cible: &fs::Metadata) -> bool {
+    !vu_ouvert(cible) && {
+        std::thread::sleep(Duration::from_millis(5));
+        !vu_ouvert(cible)
+    }
+}
+
 /// Ouvert par un autre programme, et pour de bon. Un programme qui démarre tient un instant nos fichiers : on regarde
 /// deux fois avant de refuser une restauration.
 fn ouvert(cible: &fs::Metadata) -> bool {
@@ -103,9 +145,25 @@ fn ouvert(cible: &fs::Metadata) -> bool {
     }
 }
 
-/// Ce qui change quand on écrit dans un fichier.
-fn trace(m: &fs::Metadata) -> (u64, i64, i64, u64) {
-    (m.ino(), m.ctime(), m.ctime_nsec(), m.len())
+/// Ce qui change quand on écrit dans un fichier. Pas la date d'état : l'échange de noms la change aussi.
+fn trace(m: &fs::Metadata) -> (i64, i64, u64) {
+    (m.mtime(), m.mtime_nsec(), m.len())
+}
+
+/// Écrit à l'instant : une écriture de plus pourrait garder la même date.
+fn frais(m: &fs::Metadata, vers: SystemTime) -> bool {
+    let Ok(date) = m.modified() else { return true };
+    let ecart = vers.duration_since(date).unwrap_or_else(|e| e.duration());
+    ecart < GRAIN
+}
+
+fn marque(fichier: &File) -> bool {
+    rustix::fs::fgetxattr(fichier, MARQUE, &mut [0_u8; 1]).is_ok()
+}
+
+/// Un support qui ne sait pas porter la marque garde celle de la base, au nom du fichier.
+fn marquer(fichier: &File) {
+    let _ = rustix::fs::fsetxattr(fichier, MARQUE, b"1", rustix::fs::XattrFlags::empty());
 }
 
 impl Depot {
@@ -127,7 +185,15 @@ impl Depot {
             return Err(Echec::Disque(ErrorKind::PermissionDenied.into()));
         }
         let base = Base::ouvrir(&racine.join("fil.sqlite"))?;
-        let depot = Self { base, racine, cloner, horloge, taille_max: 200_000_000 };
+        let depot = Self {
+            base,
+            racine,
+            cloner,
+            horloge,
+            taille_max: 200_000_000,
+            groupes: HashMap::new(),
+            retires: Vec::new(),
+        };
         depot.verifier()?;
         Ok(depot)
     }
@@ -166,7 +232,11 @@ impl Depot {
         let id = ulid(instant)?;
         let chemin = self.du_point(&id);
         let but = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&chemin)?;
-        if let Err(e) = (self.cloner)(source, &but) {
+        // La ligne en base promet ces octets : ils sont sur le disque avant elle, et leur nom aussi (FIL-001).
+        let pose = (self.cloner)(source, &but)
+            .and_then(|()| but.sync_all())
+            .and_then(|()| File::open(self.racine.join("points"))?.sync_all());
+        if let Err(e) = pose {
             let _ = fs::remove_file(chemin);
             return Err(e.into());
         }
@@ -192,12 +262,21 @@ impl Depot {
         };
         let etat = source.metadata()?;
         let nom = chemin.file_name().unwrap_or_default().to_string_lossy();
-        if !etat.is_file()
-            || etat.len() > self.taille_max
-            || domaine::ignore(&nom)
-            || self.base.prive(chemin)?
-        {
+        if !etat.is_file() || etat.len() > self.taille_max || domaine::ignore(&nom) {
             return Ok(None);
+        }
+        match (self.base.prive(chemin)?, marque(&source)) {
+            (false, false) => {}
+            (connu, porte) => {
+                // Renommé, ou réécrit par une application qui pose un fichier neuf : l'autre marque manquait.
+                if !connu {
+                    self.base.interdire(chemin)?;
+                }
+                if !porte {
+                    marquer(&source);
+                }
+                return Ok(None);
+            }
         }
         let fichier = self.base.fichier(chemin)?;
         let dernier = self.base.points(fichier, i64::MIN, 1)?.into_iter().next();
@@ -209,33 +288,43 @@ impl Depot {
         }
         let point = self.prendre(&source, etat.len(), fichier, false)?;
         // Le neuf est confirmé avant que l'ancien parte.
-        if let Some(d) = dernier.filter(|d| domaine::remplace(d, point.instant)) {
+        let debut = |d: &Point| self.groupes.get(&fichier).copied().unwrap_or(d.instant);
+        if let Some(d) = dernier.filter(|d| domaine::remplace(d, debut(d), point.instant)) {
             self.effacer(&d.id)?;
+        } else {
+            self.groupes.insert(fichier, point.instant);
         }
         Ok(Some(point))
     }
 
     fn effacer(&self, id: &str) -> Result<(), Echec> {
         self.base.retirer(id)?;
+        self.jeter(id)
+    }
+
+    pub(crate) fn oublier(&mut self, chemin: &Path, prive: bool) -> Result<(), Echec> {
+        let fichier = if prive { Some(self.base.fichier(chemin)?) } else { self.base.connu(chemin)? };
+        if let Some(ouvert) = prive.then(|| File::open(chemin).ok()).flatten() {
+            marquer(&ouvert);
+        }
+        let mut premiere = Ok(());
+        // Un clone déjà absent, ou un échec, ne protège pas les suivants.
+        for id in fichier.map(|f| self.base.oublier(f, prive)).transpose()?.unwrap_or_default() {
+            premiere = premiere.and(self.jeter(&id));
+        }
+        premiere
+    }
+
+    fn jeter(&self, id: &str) -> Result<(), Echec> {
         match fs::remove_file(self.du_point(id)) {
             Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
         }
     }
 
-    pub(crate) fn oublier(&mut self, chemin: &Path, prive: bool) -> Result<(), Echec> {
-        let fichier = if prive { Some(self.base.fichier(chemin)?) } else { self.base.connu(chemin)? };
-        for id in fichier.map(|f| self.base.oublier(f, prive)).transpose()?.unwrap_or_default() {
-            fs::remove_file(self.du_point(&id))?;
-        }
-        Ok(())
-    }
-
     pub(crate) fn oublier_un(&mut self, id: &str) -> Result<(), Echec> {
         self.trouver(id)?;
-        self.base.retirer(id)?;
-        fs::remove_file(self.du_point(id))?;
-        Ok(())
+        self.effacer(id)
     }
 
     /// Prépare le contenu d'un point dans un fichier neuf, à côté de la cible.
@@ -255,6 +344,7 @@ impl Depot {
 
     /// Remplace le fichier par un état passé. L'état actuel devient un point protégé un jour. Rend ce point.
     pub(crate) fn restaurer(&mut self, id: &str) -> Result<Option<Point>, Echec> {
+        self.relever()?;
         let (point, chemin) = self.trouver(id)?;
         let provisoire = chemin.with_file_name(format!(".abib-{}", ulid(self.maintenant())?));
         let Ok(actuel) = File::open(&chemin) else {
@@ -271,6 +361,7 @@ impl Depot {
         if ouvert(&etat) {
             return Err(Echec::Ouvert);
         }
+        let doute = frais(&etat, SystemTime::now());
         let avant = self.prendre(&actuel, etat.len(), point.fichier, true)?;
         let pose = self.poser(&point, &provisoire).and_then(|()| {
             fs::set_permissions(&provisoire, etat.permissions())?;
@@ -283,27 +374,78 @@ impl Depot {
             return Err(e);
         }
         // L'ancien fichier est maintenant à la place du provisoire. Une écriture arrivée entre-temps y est.
-        let mut vue = trace(&etat);
-        for _ in 0..100 {
-            let retire = File::open(&provisoire)?;
-            let m = retire.metadata()?;
-            // L'échange lui-même change la date d'état : comparer le contenu par la date d'écriture et la taille.
-            let change =
-                (m.mtime(), m.mtime_nsec(), m.len()) != (etat.mtime(), etat.mtime_nsec(), etat.len());
-            if change && trace(&m) != vue {
-                self.prendre(&retire, m.len(), point.fichier, true)?;
-                vue = trace(&m);
+        match self.recueillir(&provisoire, &etat, doute, &avant) {
+            Ok(retire) => self.retires.push(retire),
+            Err(e) => {
+                self.defaire(&point, &provisoire, &chemin)?;
+                return Err(e);
             }
-            if !ouvert(&m) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
         }
         fs::remove_file(&provisoire)?;
         if let Some(dossier) = chemin.parent() {
             File::open(dossier)?.sync_all()?;
         }
         Ok(Some(avant))
+    }
+
+    /// Le fichier retiré n'a plus de nom que nous. Dès que personne ne le tient, son contenu ne bouge plus : s'il a
+    /// changé depuis le point « avant », il devient un point à son tour (FIL-011).
+    fn recueillir(
+        &self,
+        retire: &Path,
+        etat: &fs::Metadata,
+        doute: bool,
+        avant: &Point,
+    ) -> Result<Retire, Echec> {
+        for _ in 0..100 {
+            let ouvert = File::open(retire)?;
+            if libre(&ouvert.metadata()?) {
+                // Lu après la dernière fermeture, jamais avant.
+                let m = ouvert.metadata()?;
+                let change = doute || trace(&m) != trace(etat);
+                let neuf = change.then(|| self.prendre(&ouvert, m.len(), avant.fichier, true)).transpose()?;
+                let dernier = neuf.map_or_else(|| avant.id.clone(), |p| p.id);
+                return Ok(Retire {
+                    source: ouvert,
+                    fichier: avant.fichier,
+                    dernier,
+                    depuis: Instant::now(),
+                });
+            }
+            std::thread::sleep(GRAIN);
+        }
+        Err(Echec::Ouvert)
+    }
+
+    /// Une seconde plus tard, une ouverture commencée avant l'échange est finie. Ce qu'elle a écrit devient un point.
+    pub(crate) fn relever(&mut self) -> Result<(), Echec> {
+        let (murs, verts): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.retires).into_iter().partition(|r| r.depuis.elapsed() >= RETARD);
+        self.retires = verts;
+        let mut premiere = Ok(());
+        for r in murs {
+            let chemin = PathBuf::from(format!("/proc/self/fd/{}", r.source.as_raw_fd()));
+            // Un point oublié ou purgé entre-temps ne se compare plus : la personne l'a voulu.
+            if identiques(&chemin, &self.du_point(&r.dernier)).is_ok_and(|b| !b) {
+                let taille = r.source.metadata().map_or(0, |m| m.len());
+                premiere = premiere.and(self.prendre(&r.source, taille, r.fichier, true).map(drop));
+            }
+        }
+        premiere
+    }
+
+    /// Une application écrit encore dans le fichier retiré : il reprend sa place, comme si l'on n'avait rien fait.
+    fn defaire(&self, point: &Point, provisoire: &Path, chemin: &Path) -> Result<(), Echec> {
+        renameat_with(CWD, provisoire, CWD, chemin, RenameFlags::EXCHANGE).map_err(io::Error::from)?;
+        // Quelqu'un a déjà écrit dans l'état restauré : ce travail reste, sous un nom visible.
+        if identiques(provisoire, &self.du_point(&point.id))? {
+            fs::remove_file(provisoire)?;
+        } else {
+            let nom = chemin.file_name().unwrap_or_default().to_string_lossy();
+            let but = chemin.with_file_name(format!("{} {nom}", point.id));
+            renameat_with(CWD, provisoire, CWD, &but, RenameFlags::NOREPLACE).map_err(io::Error::from)?;
+        }
+        Ok(())
     }
 
     /// Une copie datée à côté. L'original n'est pas touché.

@@ -30,6 +30,9 @@ fil-raison-suspendu = paused by you
 # Raison d'une période sans état. 24.
 fil-raison-sature = too many changes
 
+# Raison d'une période sans état : des dossiers sans surveillance. 24.
+fil-raison-limite = too many folders
+
 # Raison d'une période sans état. 24.
 fil-raison-place = disk full
 

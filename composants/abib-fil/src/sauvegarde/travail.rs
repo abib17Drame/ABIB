@@ -2,12 +2,13 @@
 //! Sauvegarder, relire, restaurer. Une opération à la fois, chacune arrêtable.
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use rustix::fs::Advice;
 use serde_json::Value;
+
+use crate::depot::identiques;
 
 use super::domaine::{self, Destination, GROS, Tirage};
 use super::restic::Depot;
@@ -175,21 +176,6 @@ fn oublier(dossier: &Path) {
                 let _ = fichier.sync_data();
                 let _ = rustix::fs::fadvise(&fichier, 0, None, Advice::DontNeed);
             }
-        }
-    }
-}
-
-fn identiques(a: &Path, b: &Path) -> std::io::Result<bool> {
-    let (mut a, mut b) = (BufReader::new(File::open(a)?), BufReader::new(File::open(b)?));
-    let (mut x, mut y) = (vec![0; 65_536], vec![0; 65_536]);
-    loop {
-        let n = a.read(&mut x)?;
-        if n == 0 {
-            return Ok(b.read(&mut y)? == 0);
-        }
-        let Some(autant) = y.get_mut(..n) else { return Ok(false) };
-        if b.read_exact(autant).is_err() || x.get(..n) != Some(&*autant) {
-            return Ok(false);
         }
     }
 }
