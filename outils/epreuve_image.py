@@ -86,6 +86,8 @@ def mettre_a_jour(m, attendue):
         raise Echec(f"mise à jour vers {attendue} : {sortie}")
     redemarrer(m)
     if marque(m) != attendue:
+        print(m.executer("journalctl --list-boots --no-pager; bootc status 2>&1; journalctl -b -1 --no-pager | tail -60; "
+                         "journalctl --no-pager -u ostree-finalize-staged -u 'greenboot*' | tail -40; findmnt /boot; df -h /boot")[1], flush=True)
         raise Echec(f"attendu {attendue}, trouvé {marque(m)}")
     etape(f"mise à jour vers {attendue}", f"{time.monotonic() - debut:.0f} s")
 
