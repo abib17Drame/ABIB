@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Construit l'image sans réseau, puis joue l'épreuve F1 dans une machine virtuelle. Ne publie rien.
 name: image
+# Sur demande seulement : ces minutes sont payées. Lancer une fois par lot de changements, pas à chaque commit.
 on:
   workflow_dispatch:
-  push:
-    paths: ["image/**", "essais/machine/**", outils/image.py, outils/machine.py, outils/registre.py, outils/epreuve_image.py, .github/workflows/image.yml]
 permissions:
   contents: read
 concurrency:

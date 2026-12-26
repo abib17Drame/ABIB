@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Épreuve F4 virtuelle : cent coupures rejouées sur un Btrfs presque plein. Fichiers en boucle, rien d'autre.
 name: disque
+# Sur demande seulement : ces minutes sont payées. Lancer une fois par lot de changements, pas à chaque commit.
 on:
   workflow_dispatch:
-  push:
-    paths: [outils/epreuve_disque.py, .github/workflows/disque.yml]
 permissions:
   contents: read
 concurrency:

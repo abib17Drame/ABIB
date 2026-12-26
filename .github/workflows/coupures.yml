@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # MAJ-S1 : cent coupures de courant pendant une mise à jour. STO-S4 : trente allers-retours. Sept machines jetables.
 name: coupures
+# Sur demande seulement : ces minutes sont payées. Lancer une fois par lot de changements, pas à chaque commit.
 on:
   workflow_dispatch:
-  push:
-    paths: [.github/workflows/coupures.yml, outils/epreuve_image.py, outils/machine.py, outils/registre.py, "essais/machine/**", "image/racine/usr/libexec/**", "image/racine/usr/lib/greenboot/**", "image/racine/usr/lib/systemd/**", image/etapes/finir.sh]
 permissions:
   contents: read
 concurrency:

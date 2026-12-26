@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Construit l'image, puis joue l'épreuve F2 : la vraie Barre dans une vraie session COSMIC. Ne publie rien.
 name: bureau
+# Sur demande seulement : ces minutes sont payées. Lancer une fois par lot de changements, pas à chaque commit.
 on:
   workflow_dispatch:
-  push:
-    paths: [image/verrous/systeme.txt, image/Containerfile, "image/etapes/**", "image/racine/**", "image/paquets.txt", "essais/machine/**", "essais/epreuves/f2/**", "bibliotheques/**", outils/machine.py, outils/registre.py, outils/epreuve_bureau.py, .github/workflows/bureau.yml]
 permissions:
   contents: read
 concurrency:
