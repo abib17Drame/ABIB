@@ -168,7 +168,19 @@ impl Bureau {
                 return self.annoncer(annonce);
             }
             Recu::Annonce(annonce) => return self.annoncer(annonce),
-            Recu::Signes(signes) => self.barre.signaler(signes),
+            Recu::Explication(idee) => {
+                if let Some(tache) = self.expliquer(idee, String::new()) {
+                    return tache;
+                }
+            }
+            Recu::Signes(signes) => {
+                self.barre.signaler(signes);
+                if let Some((idee, application)) = crate::expliquer::selon(&self.barre.signes)
+                    && let Some(tache) = self.expliquer(idee, application)
+                {
+                    return tache;
+                }
+            }
             Recu::Comprise(texte, sue) => self.barre.comprendre(&texte, sue),
             Recu::Ouvrir(genre, cible) => return self.ouvrir_proposition(&genre, &cible),
         }
@@ -202,6 +214,15 @@ impl Bureau {
             _ => {}
         }
         self.accorder()
+    }
+
+    /// Une idée ne se dit qu'une fois : elle attend que la Barre soit libre pour la montrer (ACC-006).
+    fn expliquer(&mut self, idee: crate::expliquer::Idee, application: String) -> Option<Task<Message>> {
+        let libre = self.barre.mode == Mode::Applications
+            && self.barre.annonce.is_none()
+            && !self.barre.signes.ecran_partage;
+        let annonce = if libre { crate::expliquer::dire(idee, application) } else { None };
+        annonce.map(|a| self.annoncer(a))
     }
 
     fn annoncer(&mut self, annonce: crate::feuille::Annonce) -> Task<Message> {

@@ -244,6 +244,12 @@ r-avis-verrou = Cacher le contenu au verrou
 m-avis-verrou = privé verrouillage notification
 
 # Nom d'un réglage. 40.
+r-explications = Expliquer une fois ce qui est nouveau
+
+# Mots de recherche, jamais montrés.
+m-explications = aide explication astuce conseil début
+
+# Nom d'un réglage. 40.
 r-nuit = Fenêtres sombres
 
 # Mots de recherche, jamais montrés.

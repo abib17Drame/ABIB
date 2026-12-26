@@ -12,6 +12,7 @@ mod carte;
 mod clavier;
 mod dessin;
 mod etats;
+mod expliquer;
 mod fenetres;
 mod feuille;
 mod fichiers;

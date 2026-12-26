@@ -9,6 +9,7 @@ use cosmic::iced::futures::StreamExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use zbus::{Connection, MatchRule, MessageStream};
 
+use crate::expliquer::{self, Idee};
 use crate::feuille::{Acte, Annonce, Demande, Feuille, Onglet, Rangee, Signes};
 
 abib_textes::textes!("barre");
@@ -20,6 +21,7 @@ pub enum Recu {
     Apercu(String, String),
     Phrase(String),
     Annonce(Annonce),
+    Explication(Idee),
     Signes(Signes),
     /// La phrase, puis la proposition : numéro, effet, ce que cela change.
     Comprise(String, Option<(u32, String, String)>),
@@ -93,6 +95,13 @@ impl Services {
             };
         feuille.rangees = points.into_iter().map(|p| rangee_du_fil(t, p)).collect();
         feuille
+    }
+
+    /// Un premier état seul ne donne rien où revenir (ACC-S2).
+    async fn un_etat_passe(&self) -> bool {
+        let points: Issue<Vec<Point>> =
+            appeler(&self.session, "Fil1", "Lister", &("recents", 0_i64, 20_u32)).await;
+        points.is_ok_and(|p| p.iter().any(|p| p.4 > 1))
     }
 
     async fn echeances(&self) -> Feuille {
@@ -608,6 +617,9 @@ pub async fn servir(
                     && let Some(annonce) = s.annonce(id).await
                 {
                     dire(Recu::Annonce(annonce));
+                }
+                if nom == "PointAjoute" && expliquer::attend(Idee::Fil) && s.un_etat_passe().await {
+                    dire(Recu::Explication(Idee::Fil));
                 }
                 if nom != "PointAjoute" {
                     s.compter().await;
