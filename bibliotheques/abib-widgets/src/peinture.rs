@@ -515,8 +515,11 @@ impl<F: Fenetre> Peinture<'_, F> {
         let encre = teinte(p.encre, avance);
         if ouvert > 0.0 {
             let decale = (1.0 - avance) * 14.0;
-            let nom = tenir(&tete.nom, place, Style::Page);
-            ecrit(c, &nom, Point::new(gauche - decale, bas - 60.0), Style::Page, pale(encre, ouvert));
+            // Un titre long prend l'écriture étroite plutôt que d'être coupé.
+            let large = crate::dessin::mesurer(&tete.nom, Style::Page) > place;
+            let style = if large { Style::Titre } else { Style::Page };
+            let nom = tenir(&tete.nom, place, style);
+            ecrit(c, &nom, Point::new(gauche - decale, bas - 60.0), style, pale(encre, ouvert));
             let etat = tenir(&tete.detail, place, Style::TexteFort);
             ecrit(
                 c,

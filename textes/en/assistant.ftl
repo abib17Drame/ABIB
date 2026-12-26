@@ -671,3 +671,90 @@ valeur-erreur-maj-reseau = no network
 
 # Valeur lue, dans une phrase. 15.
 valeur-erreur-maj-inconnue = unknown cause
+
+# Titre. 40.
+aide-titre = Help and diagnosis
+
+# Sous le titre. 60.
+aide-sous-titre = Measured on this computer, nothing sent
+
+# Sous le titre. 60.
+aide-ici = Measured on this computer
+
+# Champ. 60.
+aide-demande = What is happening?
+
+# Exemple dans le champ. 60.
+aide-indice = my computer is slow
+
+# Titre de liste. 40.
+aide-pannes = Known problems
+
+# Sous un résultat. 40.
+aide-genre-panne = Look for the cause
+
+# Sous un résultat. 40.
+aide-genre-page = Help page
+
+# Pendant les mesures. 80.
+aide-mesure = Measuring. This takes a few seconds.
+
+# Pendant l'observation. 140.
+aide-observe = Watching for 10 min at most. Use your computer as usual.
+
+# Bouton. 40.
+aide-arreter = Stop measuring
+
+# Lien. 50.
+aide-autres = See other possible causes
+
+# Titre de liste. 40.
+aide-controles = What was checked
+
+# Au-dessus d'un bouton. 40.
+aide-annulable = This can be undone.
+
+# Au-dessus d'un bouton. 60.
+aide-definitif = This cannot be undone. Save your work first.
+
+# Bouton. 40.
+aide-defaire = Undo this
+
+# Fait. 60.
+aide-faite = Done. See whether the problem is gone.
+
+# Fait. 60.
+aide-defaite = Undone. Everything is as before.
+
+# Bouton. 40.
+aide-lire = Read the help page
+
+# Bouton. 40.
+aide-chercher = Look for the cause here
+
+# Bouton. 40.
+aide-rapport = Prepare a report
+
+# Titre. 40.
+aide-rapport-titre = Report to share
+
+# Sous le titre. 160.
+aide-rapport-dit = This is everything in it. Nothing is sent on its own.
+
+# Bouton. 40.
+aide-copier = Copy the report
+
+# Fait. 80.
+aide-copie = Report copied. Read it again before sending.
+
+# Lien. 15.
+aide-retour = Back
+
+# Indication. 90.
+aide-redemarrer = Save your work, then restart from the start of the Bar.
+
+# Service absent. 80.
+aide-absente = The diagnosis does not answer. Close this window, then open it again.
+
+# Échec. 80.
+aide-ratee = That did not work. Nothing changed.

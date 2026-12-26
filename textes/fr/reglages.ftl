@@ -806,3 +806,9 @@ resume-copie = Résumé copié, sans numéro de série.
 
 # Origine des composants. 160.
 licences = ABIB est un logiciel libre, bâti sur Fedora et COSMIC. Les licences sont dans /usr/share/licenses.
+
+# Rubrique. 24.
+rub-aide = Aide et diagnostic
+
+# Mots de recherche. 120.
+m-rub-aide = panne probleme lent bloque aide secours pourquoi diagnostic

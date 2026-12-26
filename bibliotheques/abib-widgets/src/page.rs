@@ -160,6 +160,21 @@ impl<Q> Page<Q> {
         Self { pieces: Vec::new(), large, haut: 8.0, mesure }
     }
 
+    /// Laisse une page qui a ses propres mots poser ses pièces dans celle-ci.
+    pub fn dans<R>(&mut self, en: impl Fn(R) -> Q, poser: impl FnOnce(&mut Page<R>)) {
+        let mut dedans = Page { pieces: Vec::new(), large: self.large, haut: self.haut, mesure: self.mesure };
+        poser(&mut dedans);
+        self.haut = dedans.haut;
+        self.pieces.extend(dedans.pieces.into_iter().map(|p| Piece {
+            forme: p.forme,
+            nom: p.nom,
+            detail: p.detail,
+            cadre: p.cadre,
+            quoi: p.quoi.map(&en),
+            eteint: p.eteint,
+        }));
+    }
+
     fn piece(&mut self, forme: Forme, nom: String, cadre: Cadre, quoi: Option<Q>) -> &mut Piece<Q> {
         self.pieces.push_mut(Piece { forme, nom, detail: String::new(), cadre, quoi, eteint: None })
     }

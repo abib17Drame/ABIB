@@ -3,12 +3,15 @@
 //!
 //!     abib-reglages             ouvre la première rubrique
 //!     abib-reglages versions    ouvre celle-là
+//!     abib-reglages aide lenteur  cherche la cause d'une panne
 //!     abib-reglages accueil     le premier démarrage
 //!     abib-reglages installer   l'installateur, sur la clé
 //!     abib-reglages poser       pose les choix de l'accueil dans la session neuve
 mod accueil;
+mod aide;
 mod catalogue;
 mod communs;
+mod copies;
 mod ecran;
 mod greetd;
 mod installateur;

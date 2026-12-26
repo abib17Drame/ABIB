@@ -11,11 +11,12 @@ use abib_widgets::Dire;
 use serde::{Deserialize, Serialize};
 
 use crate::catalogue::{CATALOGUE, Definition, Rubrique, Valeur, definition};
+use crate::copies::Copie;
 use crate::ecran::{self, Affichage};
 use crate::machine;
 use crate::reglages::Message;
 use crate::services::{Provisoire, Reseau, Secret, Services, Version};
-use crate::textes;
+use crate::{aide, copies, textes};
 
 /// REG-007 : un changement fait ailleurs se voit en moins d'une seconde.
 const RELECTURE: Duration = Duration::from_millis(900);
@@ -40,6 +41,8 @@ pub(crate) struct Etat {
     pub(crate) place: Option<(u64, u64)>,
     pub(crate) batterie: Option<u8>,
     pub(crate) fil: Option<u64>,
+    /// Les destinations de sauvegarde. `None` : le service ne répond pas.
+    pub(crate) copies: Option<Vec<Copie>>,
     pub(crate) fiche: machine::Lignes,
     pub(crate) compte: (String, bool),
 }
@@ -66,6 +69,8 @@ pub(crate) enum Ordre {
     Exporter,
     Importer,
     Ouvrir(&'static str),
+    Copies(copies::Demande),
+    Aide(aide::Demande),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -126,6 +131,7 @@ impl Etat {
             Rubrique::Stockage => {
                 self.place = machine::place("/var");
                 self.fil = services.poids_du_fil();
+                self.copies = services.copies();
             }
             Rubrique::Machine => self.fiche = machine::fiche(textes()),
             Rubrique::Comptes => self.compte = machine::compte(),
@@ -189,7 +195,17 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
     std::thread::spawn(move || {
         let services = Services::ouvrir();
         let (vers, progres) = channel();
-        services.suivre_telechargement(vers);
+        services.suivre("Maj1", move |_, _, part| {
+            let _ = vers.send(part);
+        });
+        let voix = dire.clone();
+        services.suivre("Sauvegarde1", move |op, etape, part| {
+            voix.dire(Message::Copies(copies::Reponse::Progression(op, etape, part)));
+        });
+        let voix = dire.clone();
+        services.suivre("Assistant1", move |op, etape, part| {
+            voix.dire(Message::Aide(aide::Reponse::Progression(op, etape, part)));
+        });
         let mut ici = depart;
         let mut etat = Etat::default();
         let mut envoye = Etat::default();
@@ -259,6 +275,8 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
                     Ok(refuses) => dire.dire(Message::Importe(refuses)),
                     Err(cle) => dire.dire(Message::Fait(cle.to_owned(), false)),
                 },
+                Ok(Ordre::Copies(demande)) => copies::servir(demande, dire.clone(), Message::Copies),
+                Ok(Ordre::Aide(demande)) => aide::servir(demande, dire.clone(), Message::Aide),
                 Ok(Ordre::Ouvrir(page)) => fait(ouvrir_page(page), "", "rate-ouvrir"),
             }
             etat.relire(&services, ici, false);

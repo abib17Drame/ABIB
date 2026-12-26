@@ -95,6 +95,19 @@ pub enum Suite<Q> {
     Proposer(Q, Vec<String>),
 }
 
+impl<Q> Suite<Q> {
+    /// La même suite, dans les mots de la fenêtre qui contient cette page.
+    pub fn vers<R>(self, en: impl FnOnce(Q) -> R) -> Suite<R> {
+        match self {
+            Self::Rien => Suite::Rien,
+            Self::Fermer => Suite::Fermer,
+            Self::Tenir(q) => Suite::Tenir(en(q)),
+            Self::Copier(texte) => Suite::Copier(texte),
+            Self::Proposer(q, choix) => Suite::Proposer(en(q), choix),
+        }
+    }
+}
+
 pub trait Fenetre: Sized + 'static {
     type Quoi: Clone + PartialEq + Debug + Send + 'static;
     type Message: Clone + Debug + Send + 'static;

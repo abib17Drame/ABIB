@@ -5,7 +5,10 @@ use std::collections::HashMap;
 use abib_machine::Outil;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant};
 
+use crate::copies::Copie;
+
 pub(crate) type Issue<R> = Result<R, String>;
+type Acces = HashMap<String, String>;
 
 #[derive(Debug)]
 pub(crate) struct Services {
@@ -273,22 +276,137 @@ impl Services {
         u64::try_from(i64::try_from(lu).ok()?).ok()
     }
 
-    /// Dit chaque progression d'un téléchargement, sur son propre fil.
-    pub(crate) fn suivre_telechargement(&self, vers: std::sync::mpsc::Sender<u8>) {
-        let Some((bus, moteur)) = self.systeme.clone().zip(self.moteur.as_ref()) else { return };
+    /// Dit chaque `Progression` d'un service, sur son propre fil : opération, étape, part.
+    pub(crate) fn suivre(&self, service: &'static str, dire: impl Fn(u32, String, u8) + Send + 'static) {
+        let bus = if service == "Maj1" { &self.systeme } else { &self.session };
+        let Some((bus, moteur)) = bus.clone().zip(self.moteur.as_ref()) else { return };
         moteur.spawn(async move {
             let regle = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal);
-            let Ok(regle) = regle.interface("sn.abib.Maj1").member("Progression").build() else { return };
+            let Ok(regle) = regle.interface(format!("sn.abib.{service}")).member("Progression").build()
+            else {
+                return;
+            };
             let place = std::num::NonZeroUsize::new(16);
             let Ok(mut flux) = zbus::MessageStream::for_match_rule(regle, &bus, place).await else { return };
             while let Some(Ok(message)) = futures_util::StreamExt::next(&mut flux).await {
-                if let Ok((_, _, part)) = message.body().deserialize::<(u32, String, u8)>()
-                    && vers.send(part).is_err()
-                {
-                    return;
+                if let Ok((op, etape, part)) = message.body().deserialize::<(u32, String, u8)>() {
+                    dire(op, etape, part);
                 }
             }
         });
+    }
+
+    fn copie<C, R>(&self, methode: &str, corps: &C) -> Issue<R>
+    where
+        C: serde::Serialize + zbus::Type + Sync,
+        R: serde::de::DeserializeOwned + zbus::Type,
+    {
+        self.appeler(self.session.as_ref(), "Sauvegarde1", methode, corps)
+    }
+
+    pub(crate) fn copies(&self) -> Option<Vec<Copie>> {
+        type Brut = Vec<(String, String, String, String, String, i64, i64, i64, u32)>;
+        let lues: Brut = self.copie("Etat", &()).ok()?;
+        let copie = |(id, nom, _, presence, cause, terminee, echantillon, complete, echecs)| Copie {
+            id,
+            nom,
+            presence,
+            cause,
+            terminee,
+            echantillon,
+            complete,
+            echecs,
+        };
+        Some(lues.into_iter().map(copie).collect())
+    }
+
+    pub(crate) fn disques_de_copie(&self) -> Issue<Vec<(String, String, u64)>> {
+        self.copie("Disques", &())
+    }
+
+    pub(crate) fn ajouter_copie(
+        &self,
+        genre: &str,
+        nom: &str,
+        lieu: &str,
+        acces: &Acces,
+    ) -> Issue<(String, String)> {
+        self.copie("Ajouter", &(genre, nom, lieu, acces))
+    }
+
+    pub(crate) fn rouvrir_copie(
+        &self,
+        genre: &str,
+        nom: &str,
+        lieu: &str,
+        acces: &Acces,
+        cle: &str,
+    ) -> Issue<String> {
+        self.copie("Rouvrir", &(genre, nom, lieu, acces, cle))
+    }
+
+    pub(crate) fn confirmer_cle(&self, id: &str, cle: &str) -> Issue<()> {
+        self.copie("ConfirmerCle", &(id, cle))
+    }
+
+    pub(crate) fn sauvegarder(&self, id: &str) -> Issue<u32> {
+        self.copie("Sauvegarder", &id)
+    }
+
+    pub(crate) fn verifier_copie(&self, id: &str) -> Issue<u32> {
+        self.copie("Verifier", &id)
+    }
+
+    pub(crate) fn annuler_copie(&self, op: u32) -> Issue<()> {
+        self.copie("Annuler", &op)
+    }
+
+    pub(crate) fn versions_de_copie(&self, id: &str) -> Issue<Vec<(String, i64, u64, u64)>> {
+        self.copie("Versions", &id)
+    }
+
+    pub(crate) fn contenu_de_copie(
+        &self,
+        id: &str,
+        version: &str,
+        dossier: &str,
+    ) -> Issue<Vec<(String, String, u64, i64)>> {
+        self.copie("Contenu", &(id, version, dossier))
+    }
+
+    pub(crate) fn restaurer(
+        &self,
+        id: &str,
+        version: &str,
+        chemins: &[String],
+        facon: &str,
+    ) -> Issue<(u32, String)> {
+        self.copie("Restaurer", &(id, version, chemins, facon))
+    }
+
+    pub(crate) fn retirer_copie(&self, id: &str) -> Issue<()> {
+        self.copie("Retirer", &id)
+    }
+
+    pub(crate) fn laisses(&self) -> Issue<Vec<(String, String)>> {
+        self.copie("NonSauvegarde", &())
+    }
+
+    pub(crate) fn procedure(&self, id: &str) -> Issue<String> {
+        self.copie("Procedure", &id)
+    }
+
+    /// Une méthode du diagnostic.
+    pub(crate) fn aide<C, R>(&self, methode: &str, corps: &C) -> Issue<R>
+    where
+        C: serde::Serialize + zbus::Type + Sync,
+        R: serde::de::DeserializeOwned + zbus::Type,
+    {
+        self.appeler(self.session.as_ref(), "Assistant1", methode, corps)
+    }
+
+    pub(crate) fn adresse_du_portail(&self) -> Option<String> {
+        self.lire_nm("/org/freedesktop/NetworkManager", NM, "ConnectivityCheckUri")
     }
 
     pub(crate) fn version(&self) -> Issue<Version> {

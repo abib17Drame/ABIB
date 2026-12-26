@@ -85,3 +85,303 @@ sauvegarde-procedure =
     restic -r "{ $lieu }" check --read-data
 
     Without the key, nobody can open these files, not even us.
+
+# Titre. 30.
+copie-titre = Backup
+
+# Service absent. 90.
+copie-arretee = The backup service does not answer. Your existing backups are intact.
+
+# Une autre opération tourne. 80.
+copie-occupee = A copy is already running. Wait for it to finish, then try again.
+
+# Travail en cours. 40.
+copie-attente = One moment…
+
+# Date qui n'existe pas. 20.
+copie-jamais = never
+
+# Aucune destination. 200.
+copie-aucune = Your documents exist only here. One external drive is enough to get them back after a theft or a failure.
+
+# Bouton. 40.
+copie-commencer = Choose where to back up
+
+# Bouton et titre. 40.
+copie-rouvrir = Reopen a backup
+
+# Bouton. 40.
+copie-autre = Add a destination
+
+# Bouton. 40.
+copie-laisses = What is not backed up
+
+# Lien. 15.
+copie-retour = Back
+
+# État sous le nom. 40.
+copie-etat-prete = Ready
+
+# État sous le nom. 60.
+copie-etat-absente = Not connected. The copy starts by itself on return.
+
+# État sous le nom. 40.
+copie-etat-en-cours = Copy in progress
+
+# État sous le nom. 60.
+copie-etat-cle-a-confirmer = The key is not copied back yet. Nothing starts before.
+
+# Première date. $terminee : date. 80.
+copie-date-terminee = Last backup finished: { $terminee }
+
+# Deuxième date. $echantillon : date. 80.
+copie-date-echantillon = Sample read back and compared: { $echantillon }
+
+# Troisième date, la seule qui dise « vérifiée ». $complete : date. 80.
+copie-date-complete = Backup verified in full: { $complete }
+
+# Échecs depuis le dernier succès. $n : nombre, $cause : phrase. 180.
+copie-echecs = { $n ->
+    [one] The last attempt failed.
+   *[other] The last { $n } attempts failed.
+} { $cause }
+
+# Bouton. 30.
+copie-faire = Back up now
+
+# Bouton. 30.
+copie-retrouver = Get files back
+
+# Bouton. 30.
+copie-verifier = Read everything back
+
+# Bouton. 30.
+copie-arreter = Stop the copy
+
+# Étape. $part : nombre de 0 à 100. 60.
+copie-etape-copie = Copying your documents, { $part }%
+
+# Étape. $part : nombre de 0 à 100. 60.
+copie-etape-relecture = Reading a sample back, { $part }%
+
+# Étape. $part : nombre de 0 à 100. 60.
+copie-etape-allegement = Tidying old versions, { $part }%
+
+# Étape. $part : nombre de 0 à 100. 60.
+copie-etape-verification = Reading the whole backup back, { $part }%
+
+# Étape. $part : nombre de 0 à 100. 60.
+copie-etape-restauration = Bringing your files back, { $part }%
+
+# Fin. 60.
+copie-fin-prete = Done. The dates are up to date.
+
+# Fin. 90.
+copie-fin-echec = The operation stopped. The cause is written below. Earlier copies are intact.
+
+# Fin. 90.
+copie-fin-annulee = Stopped. Earlier copies are intact.
+
+# Fin d'une restauration. $ou : dossier. 160.
+copie-reprise-ici = Your files are back in “{ $ou }”.
+
+# Lien. 30.
+copie-retirer = Forget
+
+# Avant de retirer. 200.
+copie-retirer-dit = The copies already made stay on the drive. Without your written key, nobody can reopen them, not even you.
+
+# Bouton. 30.
+copie-garder = Keep this backup
+
+# Bouton. 30.
+copie-retirer-oui = I have the key, forget it
+
+# Fait. 60.
+copie-retiree = This computer forgot the destination.
+
+# Titre. 40.
+copie-choisir-titre = Where to keep the copy
+
+# Sous le titre. 200.
+copie-choisir-dit = The copy is encrypted, then read back. Pick a place you keep away from the computer.
+
+# Sous le titre. 200.
+copie-rouvrir-dit = Say where the backup from your old computer is. You need its key.
+
+# Sous le nom d'un disque. $taille : taille. 40.
+copie-libre = { $taille } free
+
+# Sous le nom d'un partage. 40.
+copie-partage = Network share
+
+# Rien de branché. 140.
+copie-aucun-disque = Plug in an external drive, or open a share in Files. It will show up here.
+
+# Choix. 40.
+copie-service = An online storage
+
+# Sous le choix. 90.
+copie-service-detail = S3 compatible, with the provider you choose. It cannot read your files.
+
+# Sous le titre. 160.
+copie-service-dit = Your provider gives these three lines. ABIB has no storage of its own.
+
+# Champ. 30.
+copie-adresse = Address
+
+# Exemple dans le champ. 60.
+copie-adresse-indice = https://server/folder
+
+# Champ. 30.
+copie-acces = Access key ID
+
+# Champ. 30.
+copie-secret = Secret access key
+
+# Bouton. 40.
+copie-service-suite = Use this storage
+
+# Refus. 90.
+copie-service-manque = The address starts with https:// and the two other lines are required.
+
+# Champ. 30.
+copie-cle = Backup key
+
+# Aide du champ. 60.
+copie-cle-indice = Six groups of five characters
+
+# Sous le titre. 160.
+copie-lire-dit = Type the key from your paper. Dashes and capitals do not matter.
+
+# Bouton. 40.
+copie-ouvrir = Open the backup
+
+# Fait. 80.
+copie-rouverte = Backup open. You can get your files back.
+
+# Titre. 40.
+copie-cle-titre = Write this key down
+
+# Sous le titre. 200.
+copie-cle-dit = It alone opens your backup after a theft. ABIB shows it once. Keep it away from the computer.
+
+# Bouton. 40.
+copie-cle-notee = I wrote it down
+
+# Bouton. 40.
+copie-imprimer = Print the sheet
+
+# Lien. 30.
+copie-copier = Copy the key
+
+# Fait. 90.
+copie-copiee = Key copied. Paste it into a password manager, on another device.
+
+# Limite. 140.
+copie-cle-perdue = Lost key, lost backup. Nobody can recover it.
+
+# Fin de la feuille imprimée. $cle : clé. 80.
+copie-cle-feuille = Key of this backup: { $cle }
+
+# Fait. 80.
+copie-imprimee = Sheet sent to the printer. Check that it is readable.
+
+# Échec. 90.
+copie-impression-ratee = The printer did not take the sheet. Write the key by hand.
+
+# Titre et bouton. 40.
+copie-retaper-titre = Copy the key back
+
+# Sous le titre. 160.
+copie-retaper-dit = Type it from your paper. This proves it is written correctly.
+
+# Bouton. 40.
+copie-confirmer = Check the key
+
+# Fait. 120.
+copie-confirmee = Key checked. The first copy starts on the next pass, or right away if you press.
+
+# Titre. 40.
+copie-versions-titre = Which date to go back to
+
+# Liste vide. 60.
+copie-versions-vide = No finished copy here.
+
+# Lien. 30.
+copie-versions-retour = Other dates
+
+# Sous une date. $n : nombre. 40.
+copie-fichiers = { $n ->
+    [one] { $n } file
+   *[other] { $n } files
+}
+
+# Titre. 40.
+copie-dossier-titre = Pick what comes back
+
+# Sous un nom. 20.
+copie-dossier = Folder
+
+# Liste vide. 40.
+copie-dossier-vide = This folder was empty.
+
+# Rangée. 40.
+copie-remonter = Folder above
+
+# Bouton. 40.
+copie-tout-reprendre = Get everything back
+
+# Bouton. 40.
+copie-reprendre-dossier = Get this folder back
+
+# Titre. 40.
+copie-facon-titre = Where to put these files
+
+# Choix. 40.
+copie-a-cote = In a new folder
+
+# Sous le choix. 90.
+copie-a-cote-dit = Nothing is touched. You compare, then keep what you want.
+
+# Choix. 40.
+copie-manquants = Only what is missing
+
+# Sous le choix. 90.
+copie-manquants-dit = Files already there stay as they are.
+
+# Choix. 40.
+copie-remplacer = Replace what is there
+
+# Sous le choix. 120.
+copie-remplacer-dit = Today's state is first added to the backup, then overwritten.
+
+# Bouton. 40.
+copie-restaurer = Bring these files back
+
+# Titre. 40.
+copie-laisses-titre = What is not backed up
+
+# Sous le titre. 160.
+copie-laisses-dit = Everything else in your home folder goes into the copy, settings included.
+
+# Raison, sous un chemin. 70.
+copie-laisse-caches = Temporary files, rebuilt on their own
+
+# Raison, sous un chemin. 70.
+copie-laisse-corbeille = Trash
+
+# Raison, sous un chemin. 70.
+copie-laisse-applications = Apps, to install again
+
+# Raison, sous un chemin. 70.
+copie-laisse-cle = The key of this backup
+
+# Raison, sous un chemin. 70.
+copie-laisse-machine-allumee = Virtual machine running. Shut it down to copy it
+
+# Raison, sous un chemin. 70.
+copie-laisse-autre-disque = Another drive is mounted here
+
+# Raison, sous un chemin. 70.
+copie-laisse-illisible = File the system could not read

@@ -9,7 +9,9 @@ use abib_mouvement::Mouvements;
 use abib_widgets::page::Bouton;
 use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite};
 
+use crate::aide::{self, Aide};
 use crate::catalogue::{CATALOGUE, Definition, Genre, RUBRIQUES, Rubrique, Valeur, definition};
+use crate::copies::{self, Copies};
 use crate::ecran::Affichage;
 use crate::ouvrier::{self, Etat, Ordre};
 use crate::services::{Cle, Reseau, Secret};
@@ -54,6 +56,8 @@ pub(crate) enum Quoi {
     Importer,
     Ailleurs(&'static str),
     Confirmer(Box<Quoi>),
+    Copies(copies::Quoi),
+    Aide(aide::Quoi),
 }
 
 /// Un réglage risqué, tant que la personne n'a pas dit qu'elle voit encore son écran.
@@ -73,6 +77,11 @@ struct Entree {
 
 pub(crate) struct Reglages {
     voie: Sender<Ordre>,
+    /// La même voie, pour chaque page qui a la sienne.
+    vers_copies: Sender<copies::Demande>,
+    vers_aide: Sender<aide::Demande>,
+    copies: Copies,
+    aide: Aide,
     ici: Rubrique,
     cherche: String,
     etat: Etat,
@@ -93,6 +102,16 @@ pub(crate) enum Message {
     /// Le compte à rebours d'un essai.
     Seconde,
     Importe(Vec<String>),
+    Copies(copies::Reponse),
+    Aide(aide::Reponse),
+}
+
+/// Fait passer les demandes d'une page dans la voie commune.
+fn relier<D: Send + 'static>(voie: &Sender<Ordre>, en: fn(D) -> Ordre) -> Sender<D> {
+    let (vers, demandes) = std::sync::mpsc::channel();
+    let voie = voie.clone();
+    std::thread::spawn(move || demandes.iter().all(|d| voie.send(en(d)).is_ok()));
+    vers
 }
 
 fn sans_accents(texte: &str) -> String {
@@ -225,6 +244,7 @@ impl Reglages {
             Rubrique::Versions => {
                 self.etat.version.as_ref().and_then(|v| v.as_ref().ok()).map(|v| v.courante.clone())
             }
+            Rubrique::Aide => None,
             Rubrique::Assistant => Some(t.dire("assistant-absent", &[])),
             Rubrique::Machine => fiche(0),
             Rubrique::Modifies => {
@@ -429,6 +449,9 @@ impl Reglages {
 
     fn stockage(&self, page: &mut Page<Quoi>) {
         let t = textes();
+        if self.copies.occupe() {
+            return page.dans(Quoi::Copies, |p| self.copies.page(p, self.etat.copies.as_deref()));
+        }
         if let Some((total, libre)) = self.etat.place {
             #[allow(clippy::cast_precision_loss, reason = "une part de disque à l'écran")]
             let part = (total.saturating_sub(libre)) as f32 / total.max(1) as f32;
@@ -440,6 +463,7 @@ impl Reglages {
             Some(poids) => page.note(&t.dire("stockage-fil", &[("taille", t.taille(poids).into())])),
             None => page.note(&t.dire("fil-arrete", &[])),
         }
+        page.dans(Quoi::Copies, |p| self.copies.page(p, self.etat.copies.as_deref()));
         page.section(&t.dire("mes-reglages", &[]));
         page.note(&t.dire("export-dit", &[]));
         page.boutons([
@@ -494,7 +518,12 @@ impl Reglages {
         self.entree = None;
         self.a_confirmer = None;
         self.mot.clear();
+        self.copies = Copies::default();
+        self.aide = Aide::default();
         self.ordonner(Ordre::Voir(ici));
+        if ici == Rubrique::Aide {
+            self.ordonner(Ordre::Aide(aide::Demande::Pannes));
+        }
     }
 
     fn rejoindre(&mut self) {
@@ -645,6 +674,8 @@ impl Reglages {
             | Quoi::Serveur
             | Quoi::Passe
             | Quoi::AvisDe(_)
+            | Quoi::Copies(_)
+            | Quoi::Aide(_)
             | Quoi::Oublier(_) => {}
         }
         Suite::Rien
@@ -667,6 +698,7 @@ fn icone(rubrique: Rubrique) -> &'static [u8] {
         Rubrique::Comptes => icone!("compte"),
         Rubrique::Stockage => icone!("fil"),
         Rubrique::Versions => icone!("version"),
+        Rubrique::Aide => icone!("secours"),
         Rubrique::Assistant => icone!("suivant"),
         Rubrique::Machine => icone!("disque"),
         Rubrique::Modifies => icone!("reglages"),
@@ -689,6 +721,8 @@ impl Fenetre for Reglages {
     type Quoi = Quoi;
     type Message = Message;
     const ID: &'static str = "io.github.abib17drame.Abib.Reglages";
+    /// Toutes les rubriques se voient sans défiler.
+    const TAILLE: (f64, f64) = (960.0, 740.0);
 
     fn ouvrir(dire: Dire<Message>) -> Self {
         let demandee = std::env::args().nth(1).and_then(|voulue| {
@@ -699,8 +733,21 @@ impl Fenetre for Reglages {
         });
         let ici = demandee.unwrap_or(Rubrique::Reseau);
         let voie = ouvrier::lancer(ici, dire);
+        let (vers_copies, vers_aide) = (relier(&voie, Ordre::Copies), relier(&voie, Ordre::Aide));
+        let mut aide = Aide::default();
+        if ici == Rubrique::Aide {
+            let _ = vers_aide.send(aide::Demande::Pannes);
+            // La Recherche ouvre une panne par son nom.
+            if let Some(panne) = std::env::args().nth(2) {
+                aide.chercher(panne, &vers_aide);
+            }
+        }
         Self {
             voie,
+            vers_copies,
+            vers_aide,
+            copies: Copies::default(),
+            aide,
             ici,
             cherche: String::new(),
             etat: Etat::vite(),
@@ -722,7 +769,12 @@ impl Fenetre for Reglages {
 
     fn lieu(&self) -> usize {
         let cherche = usize::from(!self.cherche.is_empty()) * 100;
-        cherche + RUBRIQUES.iter().position(|(r, _)| *r == self.ici).unwrap_or(99)
+        let etape = match self.ici {
+            Rubrique::Stockage => self.copies.lieu(),
+            Rubrique::Aide => self.aide.lieu(),
+            _ => 0,
+        };
+        cherche + etape * 1000 + RUBRIQUES.iter().position(|(r, _)| *r == self.ici).unwrap_or(99)
     }
 
     fn rubriques(&self) -> Vec<abib_widgets::Rubrique<Quoi>> {
@@ -798,6 +850,12 @@ impl Fenetre for Reglages {
             }
             return;
         }
+        if self.ici == Rubrique::Aide {
+            return page.dans(Quoi::Aide, |p| self.aide.page(p));
+        }
+        if self.ici == Rubrique::Stockage && self.copies.occupe() {
+            return self.stockage(page);
+        }
         let cle = RUBRIQUES.iter().find(|(r, _)| *r == self.ici).map_or("modifies-titre", |(_, cle)| cle);
         page.tete(&t.dire(cle, &[]), &self.resume());
         if !self.mot.is_empty() {
@@ -868,12 +926,23 @@ impl Fenetre for Reglages {
             let reste = essai.fin.saturating_duration_since(Instant::now()).as_secs();
             return textes().dire(if reste > 5 { "essai" } else { "essai-bientot" }, &[]);
         }
-        self.mot.clone()
+        match self.ici {
+            Rubrique::Aide => self.aide.annonce(),
+            Rubrique::Stockage if self.mot.is_empty() => self.copies.annonce().to_owned(),
+            _ => self.mot.clone(),
+        }
     }
 
     fn geste(&mut self, quoi: Quoi, geste: Geste) -> Suite<Quoi> {
         match (quoi, geste) {
             (Quoi::Recherche, Geste::Ecrire(texte)) => self.cherche = texte,
+            (Quoi::Copies(quoi), geste) => {
+                return self.copies.geste(quoi, geste, &self.vers_copies).vers(Quoi::Copies);
+            }
+            (Quoi::Aide(quoi), geste) => match self.aide.geste(quoi, geste, &self.vers_aide) {
+                Suite::Tenir(aide::Quoi::Aller(r)) => self.aller(r),
+                suite => return suite.vers(Quoi::Aide),
+            },
             (Quoi::Reglage(id), geste) => {
                 if let Some(d) = definition(id) {
                     return self.geste_reglage(d, geste);
@@ -908,6 +977,19 @@ impl Fenetre for Reglages {
     fn recevoir(&mut self, message: Message) -> Suite<Quoi> {
         match message {
             Message::Etat(etat) => self.etat = *etat,
+            Message::Copies(reponse) => {
+                let confirmee = matches!(reponse, copies::Reponse::Confirmee);
+                let suite = self.copies.recevoir(reponse);
+                // La relecture du service suit d'une seconde : le bouton doit exister pour prendre le clavier.
+                if let Suite::Tenir(copies::Quoi::Faire(id)) = &suite
+                    && confirmee
+                    && let Some(c) = self.etat.copies.iter_mut().flatten().find(|c| c.id == *id)
+                {
+                    "prete".clone_into(&mut c.presence);
+                }
+                return suite.vers(Quoi::Copies);
+            }
+            Message::Aide(reponse) => self.aide.recevoir(reponse, &self.vers_aide),
             Message::Fait(cle, bien) => self.annoncer(&cle, !bien),
             Message::Entre(Ok(())) => {
                 self.entree = None;

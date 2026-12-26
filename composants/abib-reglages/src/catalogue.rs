@@ -20,11 +20,12 @@ pub(crate) enum Rubrique {
     Comptes,
     Stockage,
     Versions,
+    Aide,
     Assistant,
     Machine,
 }
 
-pub(crate) const RUBRIQUES: [(Rubrique, &str); 15] = [
+pub(crate) const RUBRIQUES: [(Rubrique, &str); 16] = [
     (Rubrique::Reseau, "rub-reseau"),
     (Rubrique::Ecran, "rub-ecran"),
     (Rubrique::Son, "rub-son"),
@@ -38,6 +39,7 @@ pub(crate) const RUBRIQUES: [(Rubrique, &str); 15] = [
     (Rubrique::Comptes, "rub-comptes"),
     (Rubrique::Stockage, "rub-stockage"),
     (Rubrique::Versions, "rub-versions"),
+    (Rubrique::Aide, "rub-aide"),
     (Rubrique::Assistant, "rub-assistant"),
     (Rubrique::Machine, "rub-machine"),
 ];

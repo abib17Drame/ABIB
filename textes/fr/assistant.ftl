@@ -671,3 +671,90 @@ valeur-erreur-maj-reseau = réseau absent
 
 # Valeur lue, dans une phrase. 15.
 valeur-erreur-maj-inconnue = cause inconnue
+
+# Titre. 40.
+aide-titre = Aide et diagnostic
+
+# Sous le titre. 60.
+aide-sous-titre = Mesuré sur cette machine, sans rien envoyer
+
+# Sous le titre. 60.
+aide-ici = Mesuré sur cette machine
+
+# Champ. 60.
+aide-demande = Que se passe-t-il ?
+
+# Exemple dans le champ. 60.
+aide-indice = mon ordinateur est lent
+
+# Titre de liste. 40.
+aide-pannes = Les pannes connues
+
+# Sous un résultat. 40.
+aide-genre-panne = Chercher la cause
+
+# Sous un résultat. 40.
+aide-genre-page = Page d'aide
+
+# Pendant les mesures. 80.
+aide-mesure = Je mesure. Cela prend quelques secondes.
+
+# Pendant l'observation. 140.
+aide-observe = J'observe pendant 10 min au plus. Utilise ta machine comme d'habitude.
+
+# Bouton. 40.
+aide-arreter = Arrêter les mesures
+
+# Lien. 50.
+aide-autres = Voir les autres causes possibles
+
+# Titre de liste. 40.
+aide-controles = Ce qui a été vérifié
+
+# Au-dessus d'un bouton. 40.
+aide-annulable = Ce geste s'annule.
+
+# Au-dessus d'un bouton. 60.
+aide-definitif = Ce geste ne s'annule pas. Enregistre ton travail avant.
+
+# Bouton. 40.
+aide-defaire = Annuler ce geste
+
+# Fait. 60.
+aide-faite = C'est fait. Regarde si la panne est partie.
+
+# Fait. 60.
+aide-defaite = C'est annulé. Tout est comme avant.
+
+# Bouton. 40.
+aide-lire = Lire la page d'aide
+
+# Bouton. 40.
+aide-chercher = Chercher la cause ici
+
+# Bouton. 40.
+aide-rapport = Préparer un rapport
+
+# Titre. 40.
+aide-rapport-titre = Rapport à partager
+
+# Sous le titre. 160.
+aide-rapport-dit = Voici tout ce qu'il contient. Rien ne part tout seul.
+
+# Bouton. 40.
+aide-copier = Copier le rapport
+
+# Fait. 80.
+aide-copie = Rapport copié. Relis-le avant de l'envoyer.
+
+# Lien. 15.
+aide-retour = Retour
+
+# Indication. 90.
+aide-redemarrer = Enregistre ton travail, puis redémarre depuis l'entrée de la Barre.
+
+# Service absent. 80.
+aide-absente = Le diagnostic ne répond pas. Ferme cette fenêtre, puis rouvre-la.
+
+# Échec. 80.
+aide-ratee = Ce geste n'a pas marché. Rien n'a changé.
