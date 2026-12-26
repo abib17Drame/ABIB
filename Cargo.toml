@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [workspace]
 resolver = "3"
-members = ["bibliotheques/abib-jetons", "bibliotheques/abib-mouvement"]
+members = ["bibliotheques/*", "composants/*"]
+exclude = ["essais/epreuves"]
 
 [workspace.package]
 version = "0.0.0"
@@ -36,3 +37,13 @@ strip = "debuginfo"
 
 [workspace.dependencies]
 abib-jetons = { path = "bibliotheques/abib-jetons" }
+abib-etat = { path = "bibliotheques/abib-etat" }
+abib-machine = { path = "bibliotheques/abib-machine" }
+# ADR-020
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+zbus = { version = "6.8", default-features = false, features = ["default-rt", "proxy", "service"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+rustix = { version = "1", features = ["fs", "process", "rand"] }
+miniz_oxide = "0.8"

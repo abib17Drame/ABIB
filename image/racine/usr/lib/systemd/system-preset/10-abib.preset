@@ -17,3 +17,4 @@ disable sshd.service
 disable sshd.socket
 disable systemd-resolved-llmnr.socket
 disable cups.service
+enable abib-majd.service

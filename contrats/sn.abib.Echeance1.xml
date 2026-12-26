@@ -1,0 +1,27 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<node>
+  <interface name="sn.abib.Echeance1">
+    <method name="Appliquer">
+      <arg name="reglages" type="a(ss)" direction="in"/>
+      <arg name="condition" type="s" direction="in"/>
+      <arg type="u" direction="out"/>
+    </method>
+    <method name="Lister">
+      <arg type="a(usxa(sss))" direction="out"/>
+    </method>
+    <method name="Prolonger">
+      <arg name="id" type="u" direction="in"/>
+      <arg name="condition" type="s" direction="in"/>
+    </method>
+    <method name="Garder">
+      <arg name="id" type="u" direction="in"/>
+    </method>
+    <method name="Retablir">
+      <arg name="id" type="u" direction="in"/>
+    </method>
+    <signal name="Change">
+      <arg name="id" type="u"/>
+      <arg name="etat" type="s"/>
+    </signal>
+  </interface>
+</node>

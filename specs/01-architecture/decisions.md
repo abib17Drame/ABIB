@@ -151,6 +151,22 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Coût accepté.** Une bascule s'explique moins bien qu'une ligne : chacune porte donc son état en toutes lettres.
 **On change d'avis si** l'épreuve « Grammaire » échoue ou si REG-009 n'est pas tenue.
 
+## ADR-020 : dépendances des services
+
+**Choix.** `zbus` (D-Bus, MIT), `serde` et `serde_json` (fichiers d'état, MIT ou Apache-2.0), `chrono` (heure locale, MIT ou Apache-2.0), `rusqlite` avec SQLite inclus (base du Fil et du Témoin, MIT et domaine public), `miniz_oxide` (lire le texte d’un ODT ou DOCX, MIT, Zlib ou Apache-2.0), `rustix` (clone Btrfs, échange de fichiers, `inotify`, MIT ou Apache-2.0).
+**Raison.** Toutes sauf SQLite sont déjà dans la Barre par libcosmic : elles n'ajoutent rien à auditer. `rustix` évite tout `unsafe` chez nous (COD-004). SQLite est la base la plus éprouvée contre les coupures, et le Fil en dépend.
+**Taille.** Mesurée à la construction de l'image. Non vérifiée ici.
+**Écarté.** Écrire notre propre D-Bus ou notre propre base : contraire à C5.
+**Retrait.** `chrono` peut laisser place à `jiff`. `serde_json` ne sert qu'à `abib-etat`. SQLite se lit avec n'importe quel outil.
+**On change d'avis si** une de ces bibliothèques n'est plus maintenue pendant six mois avec une faille ouverte.
+
+## ADR-021 : les points du Fil vivent hors du dossier personnel
+
+**Choix.** `/var/lib/abib/fil/<uid>`, dossier en mode 0700 créé par le service de chaque compte dans un dossier commun collant. Le service refuse un dossier qui n'est pas à lui.
+**Raison.** Un Flatpak à qui l'on donne le dossier personnel verrait des points rangés dedans (FIL-005). Il ne voit pas `/var/lib`. Le clone Btrfs reste possible : c'est le même système de fichiers.
+**Écarté.** `~/.local/share` avec un nom discret : cacher n'est pas interdire.
+**À prouver.** FIL-S4 sur l'image, avec un vrai Flatpak. Le clone entre sous-volumes aussi. Non vérifiés.
+
 ## Gabarit
 
 ```text

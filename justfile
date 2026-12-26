@@ -14,6 +14,8 @@ verifier: specs
 # Tout, sauf image et matériel
 controler: verifier trace
     cargo test --workspace --locked
+    cargo build --workspace --locked
+    python3 outils/contrats.py
     python3 -m unittest discover -q -s outils/essais
 
 # Confirme qu'un test échoue pour la bonne raison : just rouge MAJ-S3

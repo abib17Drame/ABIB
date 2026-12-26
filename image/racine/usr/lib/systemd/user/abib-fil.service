@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Le Fil : états passés des documents
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=dbus
+BusName=sn.abib.Fil1
+ExecStart=/usr/libexec/abib-fil
+Restart=on-failure
+RestartSec=2
+Nice=10
+IOSchedulingClass=idle
+MemoryHigh=100M
+NoNewPrivileges=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=graphical-session.target

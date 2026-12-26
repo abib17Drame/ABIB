@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "abib-echeance"
+description = "Applique un réglage pour un moment, puis le rétablit"
+license = "GPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+abib-etat.workspace = true
+abib-machine.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zbus.workspace = true
