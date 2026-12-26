@@ -295,6 +295,9 @@ rac-capture = Screen capture
 rac-lecteur = Screen reader
 
 # Effet d'un raccourci. 40.
+rac-ecran-noir = Black screen: look for it
+
+# Effet d'un raccourci. 40.
 rac-couper = Cut network, microphone and camera
 
 # Effet d'un raccourci. 40.

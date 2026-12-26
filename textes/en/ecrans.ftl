@@ -53,3 +53,24 @@ interne-dit = The other displays turn off.
 
 # Nom d'un réglage. 60.
 echelle = Size on { $nom }
+
+# Avis après une image de secours. 40.
+simple = Simple display mode
+
+# Texte de cet avis. 160.
+simple-dit = No picture was coming, so a common resolution is now set. Choose yours in Settings, Display.
+
+# Titre d'une partie. 30.
+soir = In the evening
+
+# Ce qui manque, dit franchement. 160.
+soir-dit = The desktop cannot warm the colours yet. It can switch to dark and lower the brightness.
+
+# Bouton. 40.
+assombrir = Darken until 7:00
+
+# Réussite. 120.
+assombri = Done. Everything comes back at 7:00, or earlier from “For a while” in the Bar.
+
+# Refus. 80.
+assombrir-rate = Timed settings do not answer. Nothing changed.

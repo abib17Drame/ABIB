@@ -11,6 +11,7 @@ use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite
 
 use crate::aide::{self, Aide};
 use crate::applis::{self, Applis};
+use crate::bluetooth::{self, Bluetooth};
 use crate::catalogue::{CATALOGUE, Definition, Genre, RUBRIQUES, Rubrique, Valeur, definition};
 use crate::chiffre::{self, Chiffre};
 use crate::cles::{self, Cles};
@@ -72,6 +73,7 @@ pub(crate) enum Quoi {
     Copies(copies::Quoi),
     Reprise(reprise::Quoi),
     Applis(applis::Quoi),
+    Bluetooth(bluetooth::Quoi),
     Connexions(connexions::Quoi),
     Comptes(comptes::Quoi),
     Chiffre(chiffre::Quoi),
@@ -109,6 +111,7 @@ pub(crate) struct Reglages {
     copies: Copies,
     reprise: Reprise,
     applis: Applis,
+    bluetooth: Bluetooth,
     connexions: Connexions,
     comptes: Comptes,
     chiffre: Chiffre,
@@ -149,6 +152,7 @@ pub(crate) enum Message {
     Reprise(reprise::Reponse),
     Applis(applis::Reponse),
     Windows(crate::windows::Reponse),
+    Bluetooth(bluetooth::Reponse),
     Connexions(connexions::Reponse),
     Comptes(comptes::Reponse),
     Chiffre(chiffre::Reponse),
@@ -632,8 +636,11 @@ impl Reglages {
         if ici == Rubrique::Energie {
             Energie::suivre(&self.voix);
         }
+        // L'ancienne page rend la radio invisible en partant.
+        self.bluetooth = Bluetooth::default();
         if ici == Rubrique::Reseau {
             Connexions::lire(&self.voix);
+            self.bluetooth = Bluetooth::suivre(&self.voix);
         }
         if ici == Rubrique::Applications {
             self.applis = Applis::nouvelles(None);
@@ -797,6 +804,7 @@ impl Reglages {
             | Quoi::Copies(_)
             | Quoi::Reprise(_)
             | Quoi::Applis(_)
+            | Quoi::Bluetooth(_)
             | Quoi::Connexions(_)
             | Quoi::Comptes(_)
             | Quoi::Chiffre(_)
@@ -903,6 +911,7 @@ impl Fenetre for Reglages {
         if ici == Rubrique::Imprimantes {
             Impression::suivre(&dire);
         }
+        let bluetooth = if ici == Rubrique::Reseau { Bluetooth::suivre(&dire) } else { Bluetooth::default() };
         let applis = if ici == Rubrique::Applications {
             Applis::lire(&dire);
             Applis::nouvelles(etranger.as_deref())
@@ -926,6 +935,7 @@ impl Fenetre for Reglages {
             copies: Copies::default(),
             reprise: Reprise::default(),
             applis,
+            bluetooth,
             connexions: Connexions::default(),
             comptes: Comptes::default(),
             chiffre: Chiffre::default(),
@@ -967,6 +977,7 @@ impl Fenetre for Reglages {
             Rubrique::Stockage => self.copies.lieu(),
             Rubrique::Aide => self.aide.lieu(),
             Rubrique::Applications => self.applis.lieu(),
+            Rubrique::Reseau if self.bluetooth.occupe() => self.bluetooth.lieu(),
             Rubrique::Reseau => self.connexions.lieu(),
             Rubrique::Comptes => self.comptes.lieu(),
             _ => 0,
@@ -1056,6 +1067,9 @@ impl Fenetre for Reglages {
         if self.ici == Rubrique::Comptes && self.comptes.occupe() {
             return page.dans(Quoi::Comptes, |p| self.comptes.page(p));
         }
+        if self.ici == Rubrique::Reseau && self.bluetooth.occupe() {
+            return page.dans(Quoi::Bluetooth, |p| self.bluetooth.page(p));
+        }
         if self.ici == Rubrique::Reseau && self.connexions.occupe() {
             return page.dans(Quoi::Connexions, |p| self.connexions.page(p));
         }
@@ -1092,7 +1106,12 @@ impl Fenetre for Reglages {
             Rubrique::Reseau if vide && !self.etat.valeurs.contains_key("reseau") => {
                 page.note(&t.dire("reseau-absent", &[]))
             }
-            Rubrique::Reseau => self.reseaux(page),
+            Rubrique::Reseau => {
+                self.reseaux(page);
+                if self.entree.is_none() {
+                    page.dans(Quoi::Bluetooth, |p| self.bluetooth.liste(p));
+                }
+            }
             Rubrique::Ecran => {
                 page.dans(Quoi::Ecrans, |p| self.ecrans.page(p));
                 page.espace(8.0);
@@ -1138,6 +1157,7 @@ impl Fenetre for Reglages {
                 self.famille.annonce().to_owned()
             }
             Rubrique::Comptes if self.mot.is_empty() => self.comptes.annonce().to_owned(),
+            Rubrique::Reseau if !self.bluetooth.annonce().is_empty() => self.bluetooth.annonce(),
             Rubrique::Reseau if self.mot.is_empty() => self.connexions.annonce().to_owned(),
             Rubrique::Applications if self.mot.is_empty() => self.applis.annonce().to_owned(),
             Rubrique::Versions if !self.micrologiciels.annonce().is_empty() => {
@@ -1187,6 +1207,9 @@ impl Fenetre for Reglages {
             }
             (Quoi::Comptes(quoi), geste) => {
                 return self.comptes.geste(quoi, geste, &self.voix).vers(Quoi::Comptes);
+            }
+            (Quoi::Bluetooth(quoi), geste) => {
+                return self.bluetooth.geste(quoi, geste).vers(Quoi::Bluetooth);
             }
             (Quoi::Connexions(quoi), geste) => {
                 return self.connexions.geste(quoi, &geste, &self.voix).vers(Quoi::Connexions);
@@ -1263,6 +1286,7 @@ impl Fenetre for Reglages {
             Message::Chiffre(reponse) => return self.chiffre.recevoir(reponse).vers(Quoi::Chiffre),
             Message::Cles(reponse) => return self.cles.recevoir(reponse).vers(Quoi::Cles),
             Message::Comptes(reponse) => return self.comptes.recevoir(reponse).vers(Quoi::Comptes),
+            Message::Bluetooth(reponse) => return self.bluetooth.recevoir(reponse).vers(Quoi::Bluetooth),
             Message::Connexions(reponse) => {
                 return self.connexions.recevoir(reponse).vers(Quoi::Connexions);
             }

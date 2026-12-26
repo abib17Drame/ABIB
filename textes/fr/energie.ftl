@@ -44,3 +44,18 @@ oui = oui
 
 # État. 10.
 non = non
+
+# Titre d'une partie. 40.
+activite = Qui fait travailler la machine
+
+# Sous le titre. Dit que c'est une estimation. 220.
+activite-dit = Une estimation, d'après le temps de calcul depuis l'ouverture de cette page. L'écran, le réseau et la carte graphique n'y sont pas comptés.
+
+# En attendant assez de mesures. 80.
+activite-attend = Première mesure dans une dizaine de secondes.
+
+# Part d'une application, à droite. 12.
+activite-part = environ { $n } %
+
+# Dernière ligne de la liste. 40.
+activite-reste = Le système et le reste

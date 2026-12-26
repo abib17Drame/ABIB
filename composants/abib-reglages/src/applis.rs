@@ -433,7 +433,15 @@ fn acces(page: &mut Page<Quoi>, a: &Application) {
         }
         page.ligne(ligne);
     }
+    if floue(a) {
+        page.note(&dire("floue"));
+    }
     page.note(&dire("acces-dit"));
+}
+
+/// AFF-006 : une application qui ne connaît que X11 se fait agrandir par le bureau.
+fn floue(a: &Application) -> bool {
+    a.acces.contains("sockets=x11") && !a.acces.contains("sockets=wayland")
 }
 
 fn page_etrangere(page: &mut Page<Quoi>, nom: &str) {
@@ -472,6 +480,17 @@ pub(crate) fn passer() {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn aff_006_seule_une_application_sans_wayland_peut_etre_floue() {
+        let avec = |acces: &[&str]| Application {
+            acces: acces.iter().map(|a| (*a).to_owned()).collect(),
+            ..Application::default()
+        };
+        assert!(floue(&avec(&["sockets=x11"])));
+        assert!(!floue(&avec(&["sockets=x11", "sockets=wayland"])));
+        assert!(!floue(&avec(&["sockets=fallback-x11", "sockets=wayland"])));
+    }
 
     #[test]
     fn un_paquet_d_ailleurs_a_son_mot_et_son_equivalent() {

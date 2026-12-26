@@ -278,3 +278,6 @@ reponses-oubliees = Forgotten. It will ask again.
 
 # Échec. 80.
 reponses-rate = The answers could not be forgotten.
+
+# Fiche d'une application X11 (AFF-006). 160.
+floue = This app uses an older display method. When the screen is at 125, 150 or 175%, it may look blurry.

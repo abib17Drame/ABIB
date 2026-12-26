@@ -241,7 +241,12 @@ impl Services {
     }
 
     pub(crate) fn appliquer(&self, reglage: &str, valeur: &str, condition: &str) -> Issue<()> {
-        let corps = (vec![(reglage, valeur)], condition);
+        self.appliquer_ensemble(&[(reglage, valeur)], condition)
+    }
+
+    /// Une seule échéance pour tous : ils reviennent ensemble.
+    pub(crate) fn appliquer_ensemble(&self, reglages: &[(&str, &str)], condition: &str) -> Issue<()> {
+        let corps = (reglages, condition);
         self.appeler::<_, u32>(self.session.as_ref(), "Echeance1", "Appliquer", &corps).map(drop)
     }
 

@@ -126,6 +126,7 @@ Plug the cable in again at both ends, then choose the right input on the display
 2. Press the source button of the display.
 3. Try another cable or another adapter.
 4. Turn the display on in Settings, Display.
+5. If everything is black, press Super+Ctrl+Shift+B. Press again for a simple picture.
 
 A USB-C port does not always carry a picture. Look for the DP symbol next to it.
 

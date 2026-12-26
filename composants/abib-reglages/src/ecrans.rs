@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Plusieurs écrans : étendre, dupliquer, un seul. Sans confirmation, tout revient après 15 s (AFF-003, AFF-004).
+//! Et le soir, plus sombre pour un moment (AFF-007, ADR-055).
 use std::time::{Duration, Instant};
 
+use abib_machine::Reglage;
 use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Dire, Geste, Page, Suite};
 
 use crate::ecran::randr;
 use crate::reglages::Message;
+use crate::services::Services;
 
 abib_textes::textes!("ecrans");
 
 const ESSAI: Duration = Duration::from_secs(15);
+/// Assez bas pour une pièce sombre, assez haut pour lire.
+const LUMIERE_DU_SOIR: u8 = 40;
+const MATIN: &str = "heure:07:00";
 const ECHELLES: [u32; 5] = [100, 125, 150, 175, 200];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +31,7 @@ pub(crate) enum Disposition {
 pub(crate) enum Quoi {
     Disposer(Disposition),
     Echelle(String),
+    Assombrir,
     Garder,
     Revenir,
 }
@@ -72,6 +79,7 @@ impl Sortie {
 pub(crate) enum Reponse {
     Lu(Vec<Sortie>),
     Rate,
+    Assombri(bool),
     /// Vingt fois par essai : le compte à rebours, puis le retour.
     Battre(Instant),
 }
@@ -82,6 +90,8 @@ pub(crate) struct Ecrans {
     /// Ce qu'il y avait avant, et depuis quand on essaie.
     essai: Option<(Vec<Sortie>, Instant)>,
     rate: bool,
+    /// Vrai si le soir est posé, faux s'il a été refusé.
+    soir: Option<bool>,
 }
 
 fn dire(cle: &str) -> String {
@@ -201,6 +211,15 @@ fn faire(ordres: &[Vec<String>]) -> bool {
     bien
 }
 
+/// Le sombre, et une lumière basse si l'écran la règle. Jamais plus vive qu'avant.
+fn du_soir(lumiere: Option<&str>) -> Vec<(&'static str, String)> {
+    let mut reglages = vec![(Reglage::Nuit.nom(), "true".to_owned())];
+    if let Some(n) = lumiere.and_then(|l| l.parse::<u8>().ok()) {
+        reglages.push((Reglage::Lumiere.nom(), n.min(LUMIERE_DU_SOIR).to_string()));
+    }
+    reglages
+}
+
 impl Ecrans {
     pub(crate) fn lancer(voix: &Dire<Message>) {
         let voix = voix.clone();
@@ -251,6 +270,20 @@ impl Ecrans {
                 (dire("revenir"), Bouton::Simple, Quoi::Revenir),
             ]);
         }
+        self.disposition(page);
+        page.section(&dire("soir"));
+        match self.soir {
+            Some(true) => page.note(&dire("assombri")),
+            Some(false) => page.erreur(&dire("assombrir-rate")),
+            None => page.note(&dire("soir-dit")),
+        }
+        if self.soir != Some(true) {
+            page.boutons([(dire("assombrir"), Bouton::Simple, Quoi::Assombrir)]);
+        }
+    }
+
+    fn disposition(&self, page: &mut Page<Quoi>) {
+        let t = textes();
         let Some((premiere, autres)) = self.sorties.split_first().filter(|(_, a)| !a.is_empty()) else {
             return page.note(&dire("un-seul"));
         };
@@ -297,6 +330,16 @@ impl Ecrans {
                 let suite = s.ordre(s.place).into_iter().collect();
                 self.essayer(suite, voix)
             }
+            (Quoi::Assombrir, Geste::Toucher) => {
+                let voix = voix.clone();
+                std::thread::spawn(move || {
+                    let reglages = du_soir(Reglage::Lumiere.lire().as_deref());
+                    let reglages: Vec<_> = reglages.iter().map(|(r, v)| (*r, v.as_str())).collect();
+                    let issue = Services::ouvrir().appliquer_ensemble(&reglages, MATIN);
+                    voix.dire(Message::Ecrans(Reponse::Assombri(issue.is_ok())));
+                });
+                Suite::Rien
+            }
             (Quoi::Garder, Geste::Toucher) => {
                 self.essai = None;
                 Suite::Rien
@@ -313,6 +356,7 @@ impl Ecrans {
         match reponse {
             Reponse::Lu(sorties) => self.sorties = sorties,
             Reponse::Rate => self.rate = true,
+            Reponse::Assombri(bien) => self.soir = Some(bien),
             Reponse::Battre(debut) => {
                 if self.essai.as_ref().is_some_and(|(_, d)| *d == debut) && debut.elapsed() >= ESSAI {
                     self.revenir();
@@ -337,6 +381,13 @@ mod essais {
         let dits: Vec<String> = ordres(&lus, Disposition::Etendre).iter().map(|o| o.join(" ")).collect();
         assert_eq!(dits[2], "enable HDMI-A-1");
         assert_eq!(dits[3], "mode --refresh 60.000 --scale 1.00 --pos-x=1536 --pos-y=0 HDMI-A-1 1280 800");
+    }
+
+    #[test]
+    fn aff_007_le_soir_ne_rend_jamais_plus_clair() {
+        assert_eq!(du_soir(Some("80")), [("nuit", "true".to_owned()), ("lumiere", "40".to_owned())]);
+        assert_eq!(du_soir(Some("20")).last().unwrap().1, "20");
+        assert_eq!(du_soir(None).len(), 1, "un écran de bureau ne se règle pas d'ici");
     }
 
     #[test]

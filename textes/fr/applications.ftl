@@ -278,3 +278,6 @@ reponses-oubliees = Oublié. Elle redemandera.
 
 # Échec. 80.
 reponses-rate = Les réponses n'ont pas pu être oubliées.
+
+# Fiche d'une application X11 (AFF-006). 160.
+floue = Cette application utilise un affichage ancien. Quand l'écran est à 125, 150 ou 175 %, elle peut paraître floue.

@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Interroger les prises vidéo ne change rien à la machine : la personne assise devant suffit (AFF-009).
+polkit.addRule(function (action, subject) {
+  if (subject.local && subject.active && action.id === "org.freedesktop.systemd1.manage-units" &&
+      action.lookup("unit") === "abib-detecter-ecrans.service" && action.lookup("verb") === "start") {
+    return polkit.Result.YES;
+  }
+});

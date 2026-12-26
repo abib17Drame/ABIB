@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Interroge de nouveau les prises vidéo (AFF-009)
+# Une touche martelée ne lance pas cent détections.
+StartLimitIntervalSec=30
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-detecter-ecrans
+TimeoutStartSec=20
+MemoryMax=30M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+SystemCallArchitectures=native
