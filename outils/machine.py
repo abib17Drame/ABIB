@@ -50,15 +50,20 @@ class Machine:
 
     def executer(self, script, delai=120):
         """Rend (code, sortie). Lève Echec si la machine ne répond pas à temps."""
-        fin = time.monotonic() + delai
+        fin, numero = time.monotonic() + delai, os.urandom(6).hex()
         with socket.socket(socket.AF_UNIX) as s:
             s.settimeout(delai)
             s.connect(str(self.dossier / "commande"))
-            s.sendall(base64.b64encode(script.encode()) + b"\n")
+            s.sendall(f"{numero} ".encode() + base64.b64encode(script.encode()) + b"\n")
             recu = b""
-            while not recu.endswith(b"\n"):
-                if time.monotonic() > fin:
-                    raise Echec("pas de réponse")
+            while True:
+                # Une réponse à une demande abandonnée peut encore arriver : son numéro la trahit.
+                *lignes, recu = recu.split(b"\n")
+                for ligne in lignes:
+                    mots = ligne.decode(errors="replace").split(" ")
+                    if mots[0] == numero and len(mots) == 3:
+                        return int(mots[1]), base64.b64decode(mots[2]).decode(errors="replace").strip()
+                s.settimeout(max(fin - time.monotonic(), 0.01))
                 try:
                     morceau = s.recv(65536)
                 except TimeoutError as e:
@@ -66,8 +71,6 @@ class Machine:
                 if not morceau:
                     raise Echec("liaison fermée")
                 recu += morceau
-        code, texte = recu.decode().strip().split(" ", 1)
-        return int(code), base64.b64decode(texte).decode(errors="replace").strip()
 
     def attendre(self, delai=300):
         fin = time.monotonic() + delai
@@ -75,9 +78,7 @@ class Machine:
             if self.processus.poll() is not None:
                 raise Echec(f"QEMU s'est arrêté : {self.processus.returncode}")
             try:
-                # Une réponse d'un démarrage précédent ne doit pas être prise pour celle-ci.
-                jeton = os.urandom(6).hex()
-                if self.executer(f"echo {jeton}", 5)[1].endswith(jeton):
+                if self.executer("true", 5)[0] == 0:
                     return
             except (Echec, OSError, ValueError):
                 time.sleep(2)

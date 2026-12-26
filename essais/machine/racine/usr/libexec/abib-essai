@@ -1,8 +1,11 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Une ligne reçue : un script en base64. Une ligne rendue : code de sortie, puis sortie en base64.
-exec 3<>/dev/virtio-ports/abib.essai
-while read -r ligne <&3; do
-  sortie=$(base64 -d <<< "$ligne" | bash 2>&1); code=$?
-  printf '%s %s\n' "$code" "$(base64 -w0 <<< "$sortie")" >&3
+# Une ligne reçue : numéro, puis script en base64. Une ligne rendue : numéro, code de sortie, sortie en base64.
+# Le port rend une fin de fichier quand le banc se débranche : on le rouvre au lieu de mourir.
+while true; do
+  while read -r numero ligne <&3; do
+    sortie=$(base64 -d <<< "$ligne" | bash 2>&1 3>&-); code=$?
+    printf '%s %s %s\n' "$numero" "$code" "$(base64 -w0 <<< "$sortie")" >&3
+  done 3<>/dev/virtio-ports/abib.essai
+  sleep 0.2
 done
