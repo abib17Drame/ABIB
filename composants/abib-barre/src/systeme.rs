@@ -363,7 +363,8 @@ fn proteger(application: &str, protegees: &mut Vec<String>) {
 
 /// Lance sans attendre la fin, puis ramasse le programme quand il s'arrête.
 fn laisser(commande: &mut Command) {
-    match commande.spawn() {
+    // Les polices réduites de la Barre ne sont que pour elle.
+    match commande.env_remove("FONTCONFIG_FILE").spawn() {
         Ok(mut enfant) => drop(std::thread::spawn(move || enfant.wait())),
         Err(erreur) => eprintln!("ouverture refusée : {erreur}"),
     }

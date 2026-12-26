@@ -9,10 +9,10 @@ COPY image/racine/ /
 COPY image/verrous/flathub.flatpakrepo /usr/share/flatpak/remotes.d/flathub.flatpakrepo
 COPY textes/fr/portail.ftl /usr/share/abib/textes/fr/
 COPY textes/en/portail.ftl /usr/share/abib/textes/en/
-COPY image/etapes/finir.sh image/etapes/var.sh image/etapes/selinux.sh image/etapes/applications.py image/etapes/session.py image/etapes/icones.py image/etapes/raccourcis.ron /etapes/
+COPY image/etapes/finir.sh image/etapes/var.sh image/etapes/selinux.sh image/etapes/polices.sh image/etapes/applications.py image/etapes/session.py image/etapes/icones.py image/etapes/raccourcis.ron /etapes/
 COPY design/icones/ /etapes/icones/
 RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /run/rpms/*.rpm /run/identite/*.rpm \
- && install -m 0755 -t /usr/libexec /run/composants/* && python3 /etapes/applications.py && python3 /etapes/session.py && bash /etapes/selinux.sh && bash /etapes/finir.sh && bash /etapes/var.sh && rm -r /etapes
+ && install -m 0755 -t /usr/libexec /run/composants/* && python3 /etapes/applications.py && python3 /etapes/session.py && bash /etapes/polices.sh && bash /etapes/selinux.sh && bash /etapes/finir.sh && bash /etapes/var.sh && rm -r /etapes
 # Les outils de l'amont appelés par leur chemin. Un absent se découvre ici, pas chez quelqu'un.
 RUN cd /usr/bin && test -x bwrap && test -x curl && test -x pdftotext && test -x pdftoppm && test -x pdfinfo && test -x lp && test -x gio && test -x openssl && test -x ostree && test -x nmcli && test -x systemd-run
 RUN bootc container lint

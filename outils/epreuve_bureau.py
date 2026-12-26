@@ -262,7 +262,11 @@ def repos(m):
     code, sortie = m.executer(
         f"p=$(pgrep -x abib-barre); a=$({calcul}); sleep 20; b=$({calcul}); echo processeur $((b-a)); "
         "g=/sys/fs/cgroup$(cut -d: -f3 /proc/$p/cgroup); echo unité $g; echo MemoryCurrent $(($(cat $g/memory.current) / 1048576)) Mio; "
-        "grep -E '^(anon|file|shmem|kernel) ' $g/memory.stat; grep -E 'VmRSS|RssAnon' /proc/$p/status", 60)
+        "grep -E '^(anon|file|shmem|kernel) ' $g/memory.stat; grep -E 'VmRSS|RssAnon|Threads' /proc/$p/status; "
+        "for q in $(cat $g/cgroup.procs); do echo \"$(cat /proc/$q/comm) $(grep RssAnon /proc/$q/status)\"; done; "
+        # Ce qui pèse, par origine : sans ce détail, un écart entre deux bancs ne s'explique pas.
+        "awk '/^[0-9a-f]+-/{n=$6?$6:\"[anonyme]\"} /^Rss:/{r[n]+=$2} /^Anonymous:/{a[n]+=$2} END{for(n in r) print r[n], a[n], n}' "
+        "/proc/$p/smaps | sort -nr | head -15", 60)
     etape("processeur au repos (centièmes de seconde sur 20 s) et mémoire", sortie if code == 0 else f"non mesuré : {sortie}")
 
 

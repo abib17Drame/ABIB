@@ -12,6 +12,8 @@ Conflicts=abib-secours-barre.service
 
 [Service]
 ExecStart=/usr/libexec/abib-barre
+# Les polices de secours, et pas toutes celles de la machine (BUR-009). Les applications lancées d'ici n'en héritent pas.
+Environment=FONTCONFIG_FILE=/usr/share/abib/polices-barre.conf
 Slice=session.slice
 Restart=on-failure
 RestartSec=200ms
