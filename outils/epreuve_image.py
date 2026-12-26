@@ -72,6 +72,13 @@ def bilan(m):
         etape(nom, m.executer(f"timeout 60 bash -c {shlex.quote(script)}")[1])
 
 
+def sans_boucle(m):
+    """systemd casse une boucle d'ordre en supprimant une étape du démarrage, sans aucune unité en échec."""
+    boucles = m.executer("journalctl -b --no-pager -o cat | grep -i 'ordering cycle'")[1]
+    if boucles:
+        raise Echec(f"boucle d'ordre au démarrage : {boucles[:600]}")
+
+
 def mettre_a_jour(m, attendue):
     debut = time.monotonic()
     code, sortie = m.executer("bootc upgrade 2>&1 | tail -5; exit ${PIPESTATUS[0]}", 900)
@@ -90,6 +97,11 @@ def refus(m, nom):
     etape(f"refus, {nom}", sortie[-300:])
 
 
+def enquete(m):
+    return m.executer("cat /etc/abib-identites; ls -lZ /var/lib/abib/identites /etc/passwd; systemctl --no-pager status abib-identites-appliquer abib-identites-noter.path; "
+                      "journalctl --no-pager -b -u 'abib-identites*' | tail -30; journalctl --no-pager -b | grep -iE 'cycle|avc.*(passwd|shadow|abib)' | tail -20")[1]
+
+
 def identites(m):
     """STO-S5 : compte supprimé et mot de passe changé, puis retour à la version d'avant."""
     m.executer("useradd -m partant; echo 'root:premier' | chpasswd; sleep 3")
@@ -106,6 +118,7 @@ def identites(m):
     garde = m.executer("grep '^root:' /etc/shadow")[1] == attendu
     etape("retour choisi, comptes", {"version": revenu, "compte supprimé absent": absent, "nouveau mot de passe gardé": garde})
     if revenu != avant or not absent or not garde:
+        etape("journal des comptes", enquete(m))
         raise Echec("le retour a ramené d'anciens comptes")
 
 
@@ -146,6 +159,7 @@ def casser(m):
     garde = bool(attendu) and m.executer("grep '^root:' /etc/shadow")[1] == attendu
     etape("retour automatique, comptes", {"changés sous E": bool(attendu), "compte supprimé absent": absent, "nouveau mot de passe gardé": garde})
     if not absent or not garde:
+        etape("journal des comptes", enquete(m))
         raise Echec("le retour automatique a ramené d'anciens comptes")
 
 
@@ -242,6 +256,7 @@ def main(version, mode="", nombre="20", graine="1"):
             {"coupures": coupures, "allers": allers}[mode](m, version, int(nombre), int(graine))
             return
         bilan(m)
+        sans_boucle(m)
         time.sleep(15)
         m.photo(ESSAI / "ecran-A.png")
         for suivante in "BC":
