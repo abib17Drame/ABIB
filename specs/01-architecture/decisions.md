@@ -722,3 +722,31 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Complète les ADR-
 **La partition `/boot` reconnue, jamais devinée.** Un voisin chiffré a souvent la sienne, du même nom. Le `fstab` du système dit laquelle est la nôtre. Avant de la refaire, le Secours note son `PARTUUID` dans le coffre : une pose coupée la retrouve ainsi. La note garde aussi les `UUID` donnés à cette partition. Elle ne vaut que si la partition est vide, porte le nom provisoire `abib-refaite`, ou l'un de ces `UUID`, et elle part avec la fin de la pose. Un menu illisible dans le dossier commun fait refuser, réparation comprise. Sans `fstab` ni note, elle n'est admise que seule avec le coffre sur le disque. Sinon, le Secours refuse (C1).
 
 **Écarté.** Poser le système nous-mêmes : c'est l'endroit où un défaut détruit des données.
+
+## ADR-070 : une version sûre est une version où une session a tenu
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Précise MAJ-007 et MAJ-014.
+
+**Constat.** `greenboot` juge une version sur son écran de connexion. Une version peut l'afficher et ne jamais ouvrir de bureau.
+
+**Choix.** `abib-majd` suit les sessions graphiques par `logind`. Quand la Barre, ou ce qui la remplace, a tenu 60 s, la version est notée sûre et ce guet s'arrête. Une session fermée avant compte pour un échec. Au deuxième, l'écran de connexion propose la version d'avant et le menu de démarrage attend 30 s au lieu de 2.
+
+**La version sûre se garde.** Tant que la version en cours n'a ouvert aucune session, aucune autre ne se prépare : la poser effacerait la dernière où l'on peut travailler.
+
+**Sans mot de passe, dans ce seul cas.** Aucune session ne s'ouvre, donc personne ne peut s'identifier. Le service vérifie lui-même les deux échecs, et n'accepte que le compte de l'écran de connexion. Revenir ne change pas les documents (MAJ-008).
+
+**Limite dite.** Fermer deux fois sa session en moins d'une minute, juste après une mise à jour, montre la proposition à tort. « Réessayer » passe outre.
+
+**Épingler.** Les Réglages appellent `ostree admin pin`. La version reste au menu de démarrage tant qu'elle est gardée.
+
+## ADR-071 : réductions d'accès livrées, et accès d'une application oubliée
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Précise ISO-003 et ISO-005.
+
+**Réductions.** Une fiche par application, dans `/usr/share/abib/acces`, liée dans les règles système de Flatpak avant l'installation. LibreOffice et Loupe ne voient plus tout le disque, Papers perd le micro, Thunderbird perd X11. La personne garde le dernier mot dans la fiche de l'application.
+
+**Firefox n'est pas réduit.** Il demande tous les appareils pour les clés de sécurité et les manettes. Le lui retirer casserait une connexion protégée. Cela reste à essayer sur du matériel, avec ISO-S2.
+
+**Oubliée.** Linux ne dit pas quel accès sert, ni quand. ABIB retient donc le dernier jour où chaque application a été ouverte : une marque vide par application, sur la machine, sans heure ni durée. Après 90 jours, la fiche propose de couper ses accès. Rien ne se coupe seul.
+
+**Écarté.** Surveiller chaque fichier ouvert : ce serait un journal de la vie de la personne, pour un gain faible.

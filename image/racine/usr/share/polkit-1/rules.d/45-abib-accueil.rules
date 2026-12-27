@@ -5,3 +5,11 @@ polkit.addRule(function (action, subject) {
     return polkit.Result.YES;
   }
 });
+
+// MAJ-S6 : aucune session ne s'ouvre, donc personne ne peut taper son mot de passe ailleurs. Le service vérifie lui-même
+// que deux sessions ont échoué. Hors de ce cas, il refuse.
+polkit.addRule(function (action, subject) {
+  if (subject.user === "cosmic-greeter" && subject.local && action.id === "sn.abib.maj.secourir") {
+    return polkit.Result.YES;
+  }
+});

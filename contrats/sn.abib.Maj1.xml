@@ -13,6 +13,16 @@
     <method name="ChoisirDemarrage">
       <arg name="version" type="s" direction="in"/>
     </method>
+    <method name="AccepterRetour">
+    </method>
+    <method name="Epingler">
+      <arg name="oui" type="b" direction="in"/>
+    </method>
+    <method name="Gardes">
+      <arg type="b" direction="out"/>
+      <arg type="s" direction="out"/>
+      <arg type="b" direction="out"/>
+    </method>
     <method name="Etat">
       <arg type="(sssssxs)" direction="out"/>
     </method>

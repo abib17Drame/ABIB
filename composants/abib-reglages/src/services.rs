@@ -38,6 +38,15 @@ pub(crate) struct Version {
     pub erreur: String,
 }
 
+/// Ce que le système garde pour revenir en arrière.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Gardes {
+    /// Deux sessions ont échoué : l'écran de connexion propose de revenir (MAJ-S6).
+    pub propose: bool,
+    pub precedente: String,
+    pub epinglee: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cle {
     Aucune,
@@ -461,6 +470,20 @@ impl Services {
         self.appeler::<_, u32>(self.systeme.as_ref(), "Maj1", "Preparer", &()).map(drop)
     }
 
+    pub(crate) fn gardes(&self) -> Issue<Gardes> {
+        let (propose, precedente, epinglee) = self.appeler(self.systeme.as_ref(), "Maj1", "Gardes", &())?;
+        Ok(Gardes { propose, precedente, epinglee })
+    }
+
+    pub(crate) fn accepter_retour(&self) -> Issue<()> {
+        self.appeler(self.systeme.as_ref(), "Maj1", "AccepterRetour", &())
+    }
+
+    pub(crate) fn epingler(&self, oui: bool) -> Issue<()> {
+        self.appeler(self.systeme.as_ref(), "Maj1", "Epingler", &oui)
+    }
+
+    /// `precedente` ou `courante` : les deux seuls mots que le service connaît.
     pub(crate) fn choisir_demarrage(&self, version: &str) -> Issue<()> {
         self.appeler(self.systeme.as_ref(), "Maj1", "ChoisirDemarrage", &version)
     }

@@ -6,6 +6,8 @@ use serde_json::{Map, Value};
 /// Sans cette place, on ne commence pas (MAJ-011).
 pub(crate) const PLACE: u64 = 10_000_000_000;
 pub(crate) const JOUR: i64 = 86_400;
+/// Sessions ratées avant de proposer la version précédente (MAJ-014).
+pub(crate) const ECHECS: u8 = 2;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Version {
@@ -26,6 +28,8 @@ pub(crate) struct Machine {
     /// Ce que le registre propose.
     pub(crate) proposee: Option<Version>,
     pub(crate) retour_choisi: bool,
+    /// La version en cours reste sur le disque quoi qu'il arrive (MAJ-007).
+    pub(crate) epinglee: bool,
 }
 
 /// Ce que `bootc upgrade` a laissé en attente du prochain démarrage.
@@ -60,6 +64,12 @@ pub(crate) struct Memoire {
     pub(crate) refusees: Vec<Version>,
     /// À lire par la personne, une fois.
     pub(crate) a_dire: Option<Version>,
+    /// La dernière version où une session a tenu : son empreinte.
+    #[serde(default)]
+    pub(crate) ouverte: String,
+    /// La version dont les sessions échouent, et combien de fois.
+    #[serde(default)]
+    pub(crate) ratees: (String, u8),
     #[serde(flatten)]
     pub(crate) autres: Map<String, Value>,
 }
@@ -98,6 +108,50 @@ impl Memoire {
             self.attendue = None;
         }
         Bilan::Rien
+    }
+
+    /// Une session a déjà tenu avec cette version.
+    pub(crate) fn a_ouvert(&self, version: &Version) -> bool {
+        !version.empreinte.is_empty() && self.ouverte == version.empreinte
+    }
+
+    /// Rend le nombre d'échecs de cette version, le nouveau compris.
+    pub(crate) fn session_ratee(&mut self, version: &Version) -> u8 {
+        if self.ratees.0 != version.empreinte {
+            self.ratees = (version.empreinte.clone(), 0);
+        }
+        self.ratees.1 = self.ratees.1.saturating_add(1);
+        self.ratees.1
+    }
+
+    /// Vrai si un retour était proposé, et ne l'est donc plus.
+    pub(crate) fn session_tenue(&mut self, version: &Version) -> bool {
+        self.ouverte.clone_from(&version.empreinte);
+        std::mem::take(&mut self.ratees).1 >= ECHECS
+    }
+
+    /// Deux sessions ratées, et une version où aller : l'écran de connexion la propose (MAJ-S6).
+    pub(crate) fn retour_propose(&self, machine: &Machine) -> bool {
+        machine.precedente.is_some()
+            && !machine.retour_choisi
+            && !self.a_ouvert(&machine.courante)
+            && self.ratees.0 == machine.courante.empreinte
+            && self.ratees.1 >= ECHECS
+    }
+
+    /// La personne accepte : la version fautive ne se propose plus, et l'écran des versions le dit.
+    pub(crate) fn quitter(&mut self, fautive: Version) {
+        self.attendue = None;
+        self.ratees = Default::default();
+        if !self.refusees.contains(&fautive) {
+            self.refusees.push(fautive.clone());
+        }
+        self.a_dire = Some(fautive);
+    }
+
+    /// Poser une version de plus effacerait la seule où l'on est sûr de pouvoir travailler (MAJ-014).
+    pub(crate) fn doit_attendre(&self, machine: &Machine) -> bool {
+        !self.a_ouvert(&machine.courante) && machine.precedente.as_ref().is_some_and(|p| self.a_ouvert(p))
     }
 
     /// La version à proposer, s'il y en a une.
@@ -148,6 +202,7 @@ pub(crate) fn lire_statut(texte: &str) -> Option<Machine> {
         prete: place("staged").and_then(version),
         precedente: place("rollback").and_then(version),
         proposee: cache.map(|c| Version { nom: texte(c, "version"), empreinte: texte(c, "imageDigest") }),
+        epinglee: cours.get("pinned").and_then(Value::as_bool).unwrap_or(false),
         retour_choisi: statut.get("rollbackQueued").and_then(Value::as_bool).unwrap_or(false),
     })
 }
@@ -197,6 +252,41 @@ mod essais {
     }
 
     #[test]
+    fn maj_s6_deux_sessions_ratees_proposent_la_version_d_avant() {
+        let mut m = Memoire::default();
+        let ancienne = Machine { courante: v("1"), ..Machine::default() };
+        assert!(!m.session_tenue(&ancienne.courante) && !m.doit_attendre(&ancienne));
+        let neuve = Machine { courante: v("2"), precedente: Some(v("1")), ..Machine::default() };
+        assert!(m.doit_attendre(&neuve), "la seule version sûre se garde");
+        assert_eq!(m.session_ratee(&neuve.courante), 1);
+        assert!(!m.retour_propose(&neuve));
+        assert_eq!(m.session_ratee(&neuve.courante), ECHECS);
+        assert!(m.retour_propose(&neuve));
+        assert!(!m.retour_propose(&Machine { precedente: None, ..neuve.clone() }), "nulle part où aller");
+        assert!(!m.retour_propose(&Machine { retour_choisi: true, ..neuve.clone() }), "déjà choisi");
+        // Relue après un redémarrage, elle n'a rien oublié.
+        let mut m: Memoire = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert!(m.retour_propose(&neuve));
+        m.quitter(neuve.courante.clone());
+        assert_eq!(m.a_dire, Some(v("2")));
+        let revenue = Machine { courante: v("1"), precedente: Some(v("2")), proposee: Some(v("2")), ..neuve };
+        assert_eq!(m.proposition(&revenue), None, "jamais reproposée ici");
+        assert!(!m.doit_attendre(&revenue));
+    }
+
+    #[test]
+    fn maj_s6_une_session_qui_tient_efface_les_echecs() {
+        let neuve = Machine { courante: v("2"), precedente: Some(v("1")), ..Machine::default() };
+        let mut m = Memoire { ouverte: v("1").empreinte, ..Memoire::default() };
+        m.session_ratee(&neuve.courante);
+        m.session_ratee(&neuve.courante);
+        assert!(m.session_tenue(&neuve.courante), "le menu peut reprendre sa hâte");
+        assert!(!m.retour_propose(&neuve) && !m.doit_attendre(&neuve));
+        // Les échecs d'une version ne comptent pas pour la suivante.
+        assert_eq!(m.session_ratee(&v("3")), 1);
+    }
+
+    #[test]
     fn maj_s3_un_telechargement_rate_ne_retire_pas_la_version_prete() {
         let (deux, trois, autre) = (v("2027.01.2"), v("2027.01.3"), v("2027.01.9"));
         assert_eq!(pose(Some(&deux), Some(&deux), &trois), Pose::Inchangee);
@@ -214,6 +304,7 @@ mod essais {
             precedente: precedente.map(v),
             proposee: None,
             retour_choisi: false,
+            epinglee: false,
         }
     }
 

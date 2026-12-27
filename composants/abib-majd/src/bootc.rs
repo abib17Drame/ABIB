@@ -67,6 +67,13 @@ pub(crate) fn retirer_prete() -> Result<(), String> {
     finir(Command::new("/usr/bin/ostree").env_clear().args(["admin", "undeploy", "0"])).map(drop)
 }
 
+/// Une version épinglée survit aux mises à jour. Elle reste au menu de démarrage.
+pub(crate) fn epingler(oui: bool) -> Result<(), String> {
+    let mots: &[&str] =
+        if oui { &["admin", "pin", "booted"] } else { &["admin", "pin", "--unpin", "booted"] };
+    finir(Command::new("/usr/bin/ostree").env_clear().args(mots)).map(drop)
+}
+
 /// La précédente sera la prochaine à démarrer. Rien ne redémarre ici.
 pub(crate) fn revenir() -> Result<(), String> {
     finir(bootc().arg("rollback")).map(drop)

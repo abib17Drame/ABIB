@@ -4,6 +4,7 @@ mod bootc;
 mod confiance;
 mod domaine;
 mod gardien;
+mod session;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -191,6 +192,42 @@ impl Service {
         if bascule { bootc::revenir().map_err(|e| refus(&e)) } else { Ok(()) }
     }
 
+    /// Le retour que l'écran de connexion propose après deux sessions ratées. Refusé dans tout autre cas (MAJ-S6).
+    async fn accepter_retour(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] entete: zbus::message::Header<'_>,
+    ) -> Result<(), Erreur> {
+        autoriser(bus, &entete, "sn.abib.maj.secourir").await?;
+        let machine = bootc::statut().map_err(|e| refus(&e))?;
+        let mut etat = prendre(&self.0);
+        if !etat.memoire.retour_propose(&machine) {
+            return Err(Erreur::VersionInconnue(String::new()));
+        }
+        bootc::revenir().map_err(|e| refus(&e))?;
+        etat.memoire.quitter(machine.courante);
+        garder(&etat.memoire);
+        Ok(())
+    }
+
+    /// Garde la version en cours sur le disque, ou la rend au cycle normal (MAJ-007).
+    async fn epingler(
+        &self,
+        oui: bool,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] entete: zbus::message::Header<'_>,
+    ) -> Result<(), Erreur> {
+        autoriser(bus, &entete, "sn.abib.maj.preparer").await?;
+        bootc::epingler(oui).map_err(|e| refus(&e))
+    }
+
+    /// Un retour est-il proposé, vers quelle version, et celle en cours est-elle épinglée ?
+    fn gardes(&self) -> Result<(bool, String, bool), Erreur> {
+        let machine = bootc::statut().map_err(|e| refus(&e))?;
+        let propose = prendre(&self.0).memoire.retour_propose(&machine);
+        Ok((propose, machine.precedente.map(|v| v.nom).unwrap_or_default(), machine.epinglee))
+    }
+
     /// Étape (`a-jour`, `proposee`, `telechargement`, `prete`, `retour`), version courante, version visée, version
     /// précédente, version qui n'a pas démarré ici, semaines d'attente, clé de la dernière erreur.
     fn etat(&self) -> Result<Resume, Erreur> {
@@ -255,6 +292,9 @@ fn preparer(partage: &Partage, bus: &zbus::Connection) -> Result<u32, Erreur> {
         journal(&technique);
         Erreur::Refusee(cle.into())
     })?;
+    if etat.memoire.doit_attendre(&machine) {
+        return Err(Erreur::Refusee("erreur-maj-essai".into()));
+    }
     if let Some((op, _)) = etat.operation {
         return Err(Erreur::DejaEnCours(op.to_string()));
     }
@@ -376,6 +416,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .name("sn.abib.Maj1")
             .build(),
     )?;
+    let (guet, voie) = (Arc::clone(&partage), bus.clone());
+    std::thread::spawn(move || session::guetter(&guet, &voie));
     planifier(&partage, &bus);
     Ok(())
 }

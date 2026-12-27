@@ -17,6 +17,7 @@
 //!     abib-reglages accueil     le premier démarrage
 //!     abib-reglages installer   l'installateur, sur la clé
 //!     abib-reglages secours     quand plus rien ne démarre, sur la clé ou au menu de démarrage
+//!     abib-reglages retour      propose la version d'avant, `retour-propose` dit s'il le faut (MAJ-S6)
 //!     abib-reglages poser       pose les choix de l'accueil dans la session neuve
 mod accord;
 mod accueil;
@@ -54,6 +55,7 @@ mod ouvrier;
 mod ouvrir;
 mod reglages;
 mod reprise;
+mod retour;
 mod ron;
 mod secours;
 mod services;
@@ -75,6 +77,8 @@ fn main() -> abib_widgets::Resultat {
             }
             Ok(())
         }
+        Some("retour") => abib_widgets::lancer::<retour::Retour>(),
+        Some("retour-propose") => std::process::exit(i32::from(!retour::propose())),
         Some("secours") => abib_widgets::lancer::<secours::Secours>(),
         Some("mettre-a-jour-applications") => {
             applis::passer();

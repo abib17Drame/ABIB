@@ -727,7 +727,7 @@ version-courante = en service
 version-precedente = gardée, prête
 
 # Une version écartée. $nom. 100.
-version-refusee = La version { $nom } n'a pas démarré ici. ABIB est revenu à la précédente et ne la proposera plus.
+version-refusee = La version { $nom } ne marchait pas sur cet ordinateur. Tu es revenu à la précédente. ABIB ne la proposera plus.
 
 # Le service ne répond pas. 90.
 maj-absente = Les mises à jour sont arrêtées. La version en service continue.
@@ -878,3 +878,36 @@ fil-part-perd = Des états anciens vont partir dans l'heure, jusqu'à tenir dans
 
 # Bouton irréversible. 40.
 fil-part-oui = Effacer ces états anciens
+
+# Titre plein écran, avant la connexion. 60.
+retour-titre = Ta session ne s'ouvre pas
+
+# Sous le titre. $nom : la version d'avant. 160.
+retour-dit = Deux essais ont échoué avec la version installée en dernier. La version { $nom } marchait sur cet ordinateur.
+
+# Bouton. $nom : la version d'avant. 50.
+retour-oui = Revenir à { $nom } et redémarrer
+
+# Bouton discret : l'écran de connexion suit. 40.
+retour-non = Réessayer de se connecter
+
+# Pendant le retour. 60.
+retour-cours = Retour en cours, puis redémarrage.
+
+# Le service a refusé. 120.
+retour-rate = Le retour n'a pas marché. Au démarrage, choisis la deuxième ligne du menu.
+
+# La version en cours n'a encore ouvert aucune session. 120.
+erreur-maj-essai = Cette version vient d'arriver. ABIB attend qu'une session ait tenu une minute.
+
+# Réglage. 40.
+epingle = Garder cette version
+
+# Sous ce réglage. 140.
+epingle-dit = Les mises à jour suivantes ne l'effaceront pas. Elle restera au menu de démarrage.
+
+# État du réglage. 20.
+epingle-oui = gardée
+
+# État du réglage. 20.
+epingle-non = non

@@ -727,7 +727,7 @@ version-courante = running
 version-precedente = kept, ready
 
 # A version set aside. $nom. 100.
-version-refusee = Version { $nom } did not start here. ABIB went back to the previous one and will not offer it again.
+version-refusee = Version { $nom } did not work on this computer. You are back on the previous one. ABIB will not offer it again.
 
 # The service does not answer. 90.
 maj-absente = Updates are stopped. The running version keeps going.
@@ -878,3 +878,36 @@ fil-part-perd = Older states will go within the hour, until they fit in { $taill
 
 # Bouton irréversible. 40.
 fil-part-oui = Delete these older states
+
+# Titre plein écran, avant la connexion. 60.
+retour-titre = Your session does not open
+
+# Sous le titre. $nom : la version d'avant. 160.
+retour-dit = Two attempts failed with the latest version. Version { $nom } worked on this computer.
+
+# Bouton. $nom : la version d'avant. 50.
+retour-oui = Go back to { $nom } and restart
+
+# Bouton discret : l'écran de connexion suit. 40.
+retour-non = Try to log in again
+
+# Pendant le retour. 60.
+retour-cours = Going back, then restarting.
+
+# Le service a refusé. 120.
+retour-rate = Going back did not work. At startup, choose the second line of the menu.
+
+# La version en cours n'a encore ouvert aucune session. 120.
+erreur-maj-essai = This version has just arrived. ABIB waits until a session has held for one minute.
+
+# Réglage. 40.
+epingle = Keep this version
+
+# Sous ce réglage. 140.
+epingle-dit = Later updates will not delete it. It will stay in the startup menu.
+
+# État du réglage. 20.
+epingle-oui = kept
+
+# État du réglage. 20.
+epingle-non = no

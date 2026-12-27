@@ -15,7 +15,7 @@ use crate::copies::Copie;
 use crate::ecran::{self, Affichage};
 use crate::machine;
 use crate::reglages::Message;
-use crate::services::{Provisoire, Reseau, Secret, Services, Version};
+use crate::services::{Gardes, Provisoire, Reseau, Secret, Services, Version};
 use crate::{aide, copies, flatpak, textes};
 
 /// REG-007 : un changement fait ailleurs se voit en moins d'une seconde.
@@ -38,6 +38,7 @@ pub(crate) struct Etat {
     /// Les applications ouvertes, la plus lourde d'abord.
     pub(crate) ouvertes: Vec<flatpak::Ouverte>,
     pub(crate) version: Option<Result<Version, String>>,
+    pub(crate) gardes: Gardes,
     pub(crate) progression: Option<u8>,
     pub(crate) place: Option<(u64, u64)>,
     pub(crate) entretien: crate::entretien::Etat,
@@ -70,7 +71,9 @@ pub(crate) enum Ordre {
     Avis(String, &'static str),
     Verifier,
     Preparer,
-    Demarrer(String),
+    /// `precedente` ou `courante`.
+    Demarrer(&'static str),
+    Epingler(bool),
     Exporter,
     Importer,
     Ouvrir(&'static str),
@@ -134,6 +137,7 @@ impl Etat {
             }
             Rubrique::Versions => {
                 self.version = Some(services.version());
+                self.gardes = services.gardes().unwrap_or_default();
                 if !matches!(&self.version, Some(Ok(v)) if v.etape == "telechargement") {
                     self.progression = None;
                 }
@@ -305,7 +309,8 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
                 Ok(Ordre::Avis(id, etat)) => fait(services.regler_avis(&id, etat), "", "rate-avis"),
                 Ok(Ordre::Verifier) => fait(services.verifier(), "maj-cherchee", "erreur-maj-reseau"),
                 Ok(Ordre::Preparer) => fait(services.preparer(), "", "erreur-maj-inconnue"),
-                Ok(Ordre::Demarrer(v)) => fait(services.choisir_demarrage(&v), "", "erreur-maj-inconnue"),
+                Ok(Ordre::Demarrer(v)) => fait(services.choisir_demarrage(v), "", "erreur-maj-inconnue"),
+                Ok(Ordre::Epingler(oui)) => fait(services.epingler(oui), "", "rate-reglage"),
                 Ok(Ordre::Exporter) => fait(exporter(&services), "exporte", "export-rate"),
                 Ok(Ordre::Importer) => match importer(&services) {
                     Ok(refuses) => dire.dire(Message::Importe(refuses)),

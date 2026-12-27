@@ -65,7 +65,8 @@ pub(crate) enum Quoi {
     PartDuFil(u32),
     Verifier,
     Preparer,
-    Demarrer(String),
+    Demarrer(&'static str),
+    Epingler,
     Copier,
     Exporter,
     Importer,
@@ -500,16 +501,18 @@ impl Reglages {
                 page.boutons([(t.dire("maj-verifier", &[]), Bouton::Principal, Quoi::Verifier)]);
             }
         }
+        let epinglee = self.etat.gardes.epinglee;
+        let mot = t.dire(if epinglee { "epingle-oui" } else { "epingle-non" }, &[]);
+        let mut ligne =
+            Ligne::nouvelle(t.dire("epingle", &[]), Controle::Bascule(epinglee, mot), Quoi::Epingler);
+        ligne.detail = t.dire("epingle-dit", &[]);
+        page.ligne(ligne);
         if v.etape == "retour" {
-            page.boutons([(t.dire("maj-rester", &[]), Bouton::Simple, Quoi::Demarrer(v.courante.clone()))]);
+            page.boutons([(t.dire("maj-rester", &[]), Bouton::Simple, Quoi::Demarrer("courante"))]);
         } else if !v.precedente.is_empty() {
             page.section(&t.dire("maj-revenir-titre", &[]));
             page.note(&t.dire("maj-revenir-dit", &[]));
-            page.boutons([(
-                t.dire("maj-revenir", &[]),
-                Bouton::Simple,
-                Quoi::Demarrer(v.precedente.clone()),
-            )]);
+            page.boutons([(t.dire("maj-revenir", &[]), Bouton::Simple, Quoi::Demarrer("precedente"))]);
         }
     }
 
@@ -862,6 +865,7 @@ impl Reglages {
                 self.ordonner(Ordre::Verifier);
             }
             Quoi::Preparer => self.ordonner(Ordre::Preparer),
+            Quoi::Epingler => self.ordonner(Ordre::Epingler(!self.etat.gardes.epinglee)),
             Quoi::Demarrer(version) => self.ordonner(Ordre::Demarrer(version)),
             Quoi::Copier => {
                 self.annoncer("resume-copie", false);

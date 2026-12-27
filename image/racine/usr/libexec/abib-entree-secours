@@ -41,6 +41,9 @@ fi
 if [ "${{timeout}}" = "1" ]; then
   set timeout=2
 fi
+if [ "${{abib_retour}}" = "1" ]; then
+  set timeout=30
+fi
 menuentry "Secours ABIB / ABIB Rescue" --id abib-secours --hotkey=s {{
   search --no-floppy --fs-uuid --set=root {uuid}
   linux {entree["linux"]} {" ".join(options)} {AJOUTS}
