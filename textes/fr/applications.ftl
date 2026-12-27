@@ -335,3 +335,18 @@ genre-torrent = un téléchargement partagé
 
 # Après « C'est ». 40.
 genre-courrier = un message ou un agenda
+
+# Détail dans la liste, et titre dans la fiche. 40.
+inutilisee = Plus ouverte depuis longtemps
+
+# Sous ce titre. $jours : un nombre, 90 au moins. 160.
+inutilisee-dit = Tu ne l'as pas ouverte depuis { $jours } jours. Elle garde pourtant ses accès. Tu peux les couper, et les rendre plus tard.
+
+# Bouton. 30.
+inutilisee-couper = Couper ses accès
+
+# Après ce bouton. 90.
+inutilisee-coupee = Ses accès sont coupés. Chacun peut se rendre ci-dessous.
+
+# Fiche d'une application X11 (ISO-007). 160.
+ancienne = Cette application utilise un affichage ancien. Celles de ce genre peuvent s'observer entre elles, frappes comprises.

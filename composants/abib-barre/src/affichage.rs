@@ -590,7 +590,11 @@ fn flux_clavier() -> impl Stream<Item = Message> {
 
 fn flux_fenetres() -> impl Stream<Item = Message> {
     depuis_un_fil(|mut sortie| {
-        if let Err(erreur) = suivre(|liste, gestes| dire(&mut sortie, Message::Fenetres(liste, gestes))) {
+        let suivi = suivre(|liste, gestes| {
+            dire(&mut sortie, Message::Fenetres(liste, gestes));
+            abib_machine::vues::noter_ouvertes();
+        });
+        if let Err(erreur) = suivi {
             eprintln!("fenêtres : {erreur}");
             dire(&mut sortie, Message::SansFenetres);
         }

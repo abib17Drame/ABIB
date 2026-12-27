@@ -335,3 +335,18 @@ genre-torrent = a shared download
 
 # Après « This is ». 40.
 genre-courrier = a message or a calendar
+
+# Détail dans la liste, et titre dans la fiche. 40.
+inutilisee = Not opened for a long time
+
+# Sous ce titre. $jours : un nombre, 90 au moins. 160.
+inutilisee-dit = You have not opened it for { $jours } days. It still keeps its access. You can cut it and give it back later.
+
+# Bouton. 30.
+inutilisee-couper = Cut its access
+
+# Après ce bouton. 90.
+inutilisee-coupee = Its access is cut. Each one can be given back below.
+
+# Fiche d'une application X11 (ISO-007). 160.
+ancienne = This app uses an older display method. Apps of this kind can watch each other, including what you type.

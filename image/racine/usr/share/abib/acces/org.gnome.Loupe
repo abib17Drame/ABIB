@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Demandait tout le disque. Une image rangée ailleurs s'ouvre depuis Fichiers (ISO-003).
+[Context]
+filesystems=!host;xdg-pictures;xdg-download;xdg-documents;xdg-desktop;xdg-videos;/run/media;

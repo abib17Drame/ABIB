@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Les réglages de la session, lus et changés par les outils du système. Aucun privilège (ARC-006).
+pub mod vues;
+
 use std::fs::{File, create_dir_all, read_dir, read_to_string, rename};
 use std::io::Write;
 use std::path::{Path, PathBuf};

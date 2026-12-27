@@ -24,6 +24,8 @@ pub(crate) struct Application {
     /// Ce que la nouvelle version demande en plus et attend (APP-003).
     pub(crate) en_plus: Permissions,
     pub(crate) donnees: u64,
+    /// Jours depuis la dernière ouverture (ISO-005).
+    pub(crate) sans_ouvrir: u64,
 }
 
 /// Du plus grave au moins grave. Le début de l'accès, puis la clé de sa phrase (ISO-002, ISO-010).
@@ -276,14 +278,30 @@ pub(crate) fn lire() -> Result<Vec<Application>, String> {
     let mut applications = liste(&texte);
     let mut attentes = en_attente();
     for a in &mut applications {
-        a.acces =
+        let demandes =
             permissions(&flatpak(&["info", "--show-metadata", ou(a.a_soi), &a.id]).unwrap_or_default()).0;
-        a.retires = permissions(&flatpak(&["override", "--user", "--show", &a.id]).unwrap_or_default()).1;
+        let regles = |ou| permissions(&flatpak(&["override", ou, "--show", &a.id]).unwrap_or_default());
+        (a.acces, a.retires) = en_vigueur(demandes, regles("--system"), regles("--user"));
+        a.sans_ouvrir = abib_machine::vues::jours_sans_ouvrir(&a.id);
         a.en_plus = attentes.remove(&a.id).unwrap_or_default();
         a.donnees = poids(&donnees(&a.id));
     }
     applications.sort_by_key(|a| a.nom.to_lowercase());
     Ok(applications)
+}
+
+/// Ce que l'application demande, corrigé par ABIB (ISO-003), puis par la personne, qui a le dernier mot.
+fn en_vigueur(
+    demandes: Permissions,
+    (mut donnes, mut retires): (Permissions, Permissions),
+    (rendus, coupes): (Permissions, Permissions),
+) -> (Permissions, Permissions) {
+    let nu = |a: &str| a.split(':').next().unwrap_or(a).to_owned();
+    let rendus_nus: BTreeSet<String> = rendus.iter().map(|a| nu(a)).collect();
+    retires.retain(|a| !rendus_nus.contains(&nu(a)));
+    retires.extend(coupes);
+    donnes.extend(demandes);
+    (donnes, retires)
 }
 
 /// `flatpak override` écrit `!home`. La base écrit `home` ou `home:ro` : les deux sont retirés par le même mot.
@@ -394,15 +412,8 @@ pub(crate) fn mettre_a_jour() -> Result<Vec<String>, String> {
 /// Une application ouverte : identifiant, unités, mémoire.
 pub(crate) type Ouverte = (String, Vec<String>, u64);
 
-/// L'arbre des processus de la session, rangé par application.
-fn app_slice() -> Option<PathBuf> {
-    let sien = std::fs::read_to_string("/proc/self/cgroup").ok()?;
-    let (avant, _) = sien.trim().trim_start_matches("0::").split_once("/app.slice")?;
-    Some(PathBuf::from(format!("/sys/fs/cgroup{avant}/app.slice")))
-}
-
 pub(crate) fn ouvertes() -> Vec<Ouverte> {
-    app_slice().map(|racine| ouvertes_dans(&racine)).unwrap_or_default()
+    abib_machine::vues::app_slice().map(|racine| ouvertes_dans(&racine)).unwrap_or_default()
 }
 
 /// Microsecondes de calcul : la machine entière, puis chaque unité avec son application (ENE-008).
@@ -414,7 +425,7 @@ pub(crate) struct Calcul {
 
 pub(crate) fn calcul() -> Calcul {
     let racine = Path::new("/sys/fs/cgroup");
-    app_slice().map(|apps| calcul_dans(racine, &apps)).unwrap_or_default()
+    abib_machine::vues::app_slice().map(|apps| calcul_dans(racine, &apps)).unwrap_or_default()
 }
 
 fn calcul_dans(machine: &Path, apps: &Path) -> Calcul {
@@ -474,6 +485,34 @@ mod essais {
             p(&["shared=network", "shared=ipc", "filesystems=home:ro", "talk=org.freedesktop.secrets"])
         );
         assert_eq!(retires, p(&["filesystems=host", "talk=org.x"]));
+    }
+
+    /// Chaque réduction livrée vise une application d'origine, et retire bien un accès grave.
+    #[test]
+    fn iso_003_les_reductions_livrees_retirent_ce_qu_elles_annoncent() {
+        let racine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../image/racine/usr/share/abib");
+        let origine = std::fs::read_to_string(racine.join("applications-origine")).unwrap();
+        let mut vues = 0;
+        for fiche in std::fs::read_dir(racine.join("acces")).unwrap().flatten() {
+            let id = fiche.file_name().to_string_lossy().into_owned();
+            assert!(origine.lines().any(|l| l == id), "{id} n'est pas installée d'origine");
+            let (donnes, retires) = permissions(&std::fs::read_to_string(fiche.path()).unwrap());
+            assert!(!retires.is_empty() && retires.iter().all(|a| grave(a)), "{id} : {retires:?}");
+            assert!(!donnes.iter().any(|a| grave(a)), "{id} rend un accès grave : {donnes:?}");
+            vues += 1;
+        }
+        assert!(vues >= 4);
+    }
+
+    #[test]
+    fn iso_003_la_personne_a_le_dernier_mot_sur_nos_reductions() {
+        let abib = || (p(&["filesystems=xdg-documents"]), p(&["filesystems=host"]));
+        let demandes = || p(&["filesystems=host", "sockets=x11"]);
+        let (acces, retires) = en_vigueur(demandes(), abib(), (p(&[]), p(&["sockets=x11"])));
+        assert_eq!(acces, p(&["filesystems=host", "filesystems=xdg-documents", "sockets=x11"]));
+        assert_eq!(retires, p(&["filesystems=host", "sockets=x11"]));
+        let (_, retires) = en_vigueur(demandes(), abib(), (p(&["filesystems=host:ro"]), p(&[])));
+        assert_eq!(retires, p(&[]), "rendu par la personne");
     }
 
     #[test]

@@ -42,6 +42,8 @@ pub(crate) enum Quoi {
     Acces(String),
     Accepter,
     Oublier,
+    /// Tous les accès d'une application que l'on n'ouvre plus.
+    Couper,
     Fermer,
     FermerOui,
     Retirer,
@@ -84,6 +86,9 @@ pub(crate) struct Applis {
     mot: String,
     rate: bool,
 }
+
+/// Trois mois sans l'ouvrir : ses accès ne servent plus à personne (ISO-005).
+const INUTILE: u64 = 90;
 
 fn dire(cle: &str) -> String {
     textes().dire(cle, &[])
@@ -202,6 +207,8 @@ impl Applis {
                         dire("attend-accord")
                     } else if a.finie.is_some() {
                         dire("finie")
+                    } else if !inutiles(a).is_empty() {
+                        dire("inutilisee")
                     } else {
                         a.version.clone()
                     };
@@ -273,6 +280,11 @@ impl Applis {
             } else if !unites.is_empty() {
                 page.boutons([(dire("fermer"), Bouton::Simple, Quoi::Fermer)]);
             }
+        }
+        if let Some(a) = lue.filter(|a| ouverte.is_none() && !inutiles(a).is_empty()) {
+            page.section(&dire("inutilisee"));
+            page.note(&t.dire("inutilisee-dit", &[("jours", a.sans_ouvrir.into())]));
+            page.boutons([(dire("inutilisee-couper"), Bouton::Simple, Quoi::Couper)]);
         }
         page.section(&dire("acces"));
         let Some(a) = lue else {
@@ -375,6 +387,16 @@ impl Applis {
                     Err(_) => Reponse::Fait("acces-rate", false),
                 });
             }
+            (Quoi::Couper, Some(a)) => {
+                travailler(voix, move || {
+                    let coupes: Result<(), String> =
+                        inutiles(&a).iter().try_for_each(|x| flatpak::permettre(&a.id, x, false));
+                    match coupes {
+                        Ok(()) => Reponse::Fait("inutilisee-coupee", true),
+                        Err(_) => Reponse::Fait("acces-rate", false),
+                    }
+                });
+            }
             (Quoi::Oublier, Some(a)) => {
                 travailler(voix, move || match flatpak::oublier_les_reponses(&a.id) {
                     Ok(()) => Reponse::Fait("reponses-oubliees", true),
@@ -461,10 +483,30 @@ fn acces(page: &mut Page<Quoi>, a: &Application) {
         }
         page.ligne(ligne);
     }
+    // ISO-007 : même coupé, l'accès dit sur quel affichage elle a été faite.
+    if ancienne(a) {
+        page.note(&dire("ancienne"));
+    }
     if floue(a) {
         page.note(&dire("floue"));
     }
     page.note(&dire("acces-dit"));
+}
+
+/// Les accès qu'une application oubliée garde encore, et que l'on sait couper.
+fn inutiles(a: &Application) -> Vec<&String> {
+    if a.sans_ouvrir < INUTILE {
+        return Vec::new();
+    }
+    let coupable = |x: &&String| {
+        flatpak::phrase(x).is_some() && flatpak::option(x, false).is_some() && !flatpak::retire(a, x)
+    };
+    a.acces.iter().filter(coupable).collect()
+}
+
+/// ISO-007 : deux applications X11 peuvent s'observer. `fallback-x11` ne sert que sans Wayland : ABIB en a toujours.
+fn ancienne(a: &Application) -> bool {
+    a.acces.contains("sockets=x11") && !flatpak::retire(a, "sockets=x11")
 }
 
 /// AFF-006 : une application qui ne connaît que X11 se fait agrandir par le bureau.
@@ -540,6 +582,39 @@ mod essais {
         assert!(floue(&avec(&["sockets=x11"])));
         assert!(!floue(&avec(&["sockets=x11", "sockets=wayland"])));
         assert!(!floue(&avec(&["sockets=fallback-x11", "sockets=wayland"])));
+    }
+
+    #[test]
+    fn iso_007_une_application_x11_se_signale_dans_sa_fiche() {
+        let acces = |liste: &[&str]| liste.iter().map(|a| (*a).to_owned()).collect();
+        let mut a =
+            Application { acces: acces(&["sockets=x11", "sockets=wayland"]), ..Application::default() };
+        assert!(ancienne(&a));
+        a.retires = acces(&["sockets=x11"]);
+        assert!(!ancienne(&a), "coupé, elle ne voit plus rien");
+        a = Application { acces: acces(&["sockets=fallback-x11", "sockets=wayland"]), ..a };
+        assert!(!ancienne(&a));
+    }
+
+    #[test]
+    fn iso_005_trois_mois_sans_l_ouvrir_proposent_de_couper_sans_rien_couper() {
+        let acces = |liste: &[&str]| liste.iter().map(|a| (*a).to_owned()).collect();
+        let mut a = Application {
+            id: "org.exemple.App".into(),
+            acces: acces(&["shared=network", "sockets=wayland", "filesystems=home"]),
+            retires: acces(&["filesystems=home"]),
+            sans_ouvrir: 89,
+            ..Application::default()
+        };
+        assert!(inutiles(&a).is_empty());
+        a.sans_ouvrir = 90;
+        assert_eq!(inutiles(&a), ["shared=network"], "ni Wayland, ni ce qui est déjà coupé");
+        let applis =
+            Applis { lues: Some(vec![a]), fiche: Some("org.exemple.App".into()), ..Applis::default() };
+        let mut page = Page::nouvelle(700.0, |t, _| t.chars().count() as f64 * 8.0);
+        applis.page(&mut page, &[]);
+        assert!(page.pieces.iter().any(|p| p.quoi == Some(Quoi::Couper)));
+        assert!(page.pieces.iter().any(|p| p.nom.contains("90")));
     }
 
     #[test]
