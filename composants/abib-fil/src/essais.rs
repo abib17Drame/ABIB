@@ -157,6 +157,24 @@ fn fil_011_une_restauration_coupee_s_acheve_au_demarrage() {
     assert_eq!(fs::read_to_string(dossier.join("X2 Mémoire.odt")).unwrap(), "un travail neuf");
 }
 
+/// ARC-004 : un nom de 240 octets n'arrête pas le Fil. Le travail se montre, sous un nom raccourci.
+#[test]
+fn fil_011_un_nom_tres_long_n_empeche_pas_de_redemarrer() {
+    let mut lieu = Lieu::nouveau();
+    let id = lieu.enregistrer("un");
+    let long = lieu.document.with_file_name(format!("{}.odt", "é".repeat(118)));
+    fs::rename(&lieu.document, &long).unwrap();
+    lieu.depot.base.renommer(&lieu.document, &long).unwrap();
+    lieu.depot.base.noter("restauration", &format!("01JGZ0000000000000000000X1 {id} {id}")).unwrap();
+    fs::write(long.with_file_name(".abib-01JGZ0000000000000000000X1"), "un travail neuf").unwrap();
+    lieu.depot = Depot::ouvrir(lieu.racine.join("fil"), copier, heure).unwrap();
+    let noms = fs::read_dir(long.parent().unwrap()).unwrap().map(|e| e.unwrap().path());
+    let montre = noms.filter(|p| *p != long).collect::<Vec<_>>();
+    assert_eq!(montre.len(), 1);
+    assert_eq!(fs::read_to_string(&montre[0]).unwrap(), "un travail neuf");
+    assert!(montre[0].extension().is_some_and(|e| e == "odt"));
+}
+
 /// Ce qui change pendant une pause se lit à la reprise, sans attendre un nouvel enregistrement.
 #[test]
 fn une_pause_ne_perd_pas_les_fichiers_changes() {

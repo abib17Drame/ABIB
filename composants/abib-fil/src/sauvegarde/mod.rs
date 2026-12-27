@@ -75,7 +75,7 @@ fn prendre(partage: &Partage) -> MutexGuard<'_, Etat> {
 }
 
 #[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
-fn journal(texte: &str) {
+pub(crate) fn journal(texte: &str) {
     eprintln!("{texte}");
 }
 

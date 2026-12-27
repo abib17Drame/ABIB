@@ -199,7 +199,10 @@ impl Depot {
             retires: Vec::new(),
         };
         depot.verifier()?;
-        depot.achever()?;
+        // Un reste que l'on ne sait pas ranger se garde pour la fois d'après : les autres documents continuent (ARC-004).
+        if let Err(e) = depot.achever() {
+            crate::sauvegarde::journal(&format!("restauration coupée, non achevée : {e:?}"));
+        }
         Ok(depot)
     }
 
@@ -381,7 +384,10 @@ impl Depot {
     /// Un travail caché prend un nom visible, à côté du document.
     fn montrer(&self, id: &str, provisoire: &Path, chemin: &Path) -> Result<(), Echec> {
         let nom = chemin.file_name().unwrap_or_default().to_string_lossy();
-        let but = chemin.with_file_name(format!("{id} {nom}"));
+        // Un nom a 255 octets au plus : trop long, il se coupe par le début et garde son extension.
+        let trop = (id.len() + 1 + nom.len()).saturating_sub(255);
+        let debut = (trop..=nom.len()).find(|i| nom.is_char_boundary(*i)).unwrap_or(nom.len());
+        let but = chemin.with_file_name(format!("{id} {}", nom.get(debut..).unwrap_or_default()));
         Ok(renameat_with(CWD, provisoire, CWD, &but, RenameFlags::NOREPLACE).map_err(io::Error::from)?)
     }
 
