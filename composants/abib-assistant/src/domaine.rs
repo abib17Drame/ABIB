@@ -70,7 +70,7 @@ pub(crate) struct Regle {
     si: Vec<Condition>,
     /// `aide`, `ouvrir`, `regler`, `relancer` ou `fermer`. La liste est fermée.
     pub(crate) action: String,
-    /// `$mesure` prend la valeur lue.
+    /// `$mesure` prend la valeur lue, seule ou après un `=` : « imprimante=$imprimante ».
     cible: String,
     pub(crate) annulable: bool,
 }
@@ -152,7 +152,7 @@ impl Savoir {
 impl Panne {
     /// Tout ce qu'il faut mesurer pour juger cette panne.
     pub(crate) fn besoins(&self) -> Vec<&str> {
-        let cibles = self.regles.iter().filter_map(|r| r.cible.strip_prefix('$'));
+        let cibles = self.regles.iter().filter_map(|r| r.cible.split_once('$')).map(|(_, m)| m);
         let conditions = self.regles.iter().flat_map(|r| r.si.iter().map(Condition::mesure));
         let mut noms: Vec<&str> =
             self.controles.iter().map(String::as_str).chain(conditions).chain(cibles).collect();
@@ -161,13 +161,21 @@ impl Panne {
         noms
     }
 
+    /// Ce qu'il faut remesurer avant d'agir sur cette seule cause.
+    pub(crate) fn besoins_de(&self, cause: &Cause) -> Vec<&str> {
+        let regle = self.regles.iter().filter(|r| r.id == cause.regle);
+        regle
+            .flat_map(|r| r.si.iter().map(Condition::mesure).chain(r.cible.split_once('$').map(|(_, m)| m)))
+            .collect()
+    }
+
     /// Les causes, dans l'ordre des règles. Une action sans cible connue devient une aide.
     pub(crate) fn juger(&self, mesures: &Mesures) -> Vec<Cause> {
         let cause = |r: &Regle| {
-            let cible = match r.cible.strip_prefix('$') {
+            let cible = match r.cible.split_once('$') {
                 None => Some(r.cible.clone()),
-                Some(m) => match mesures.get(m) {
-                    Some(Valeur::Mot(v)) => Some(v.clone()),
+                Some((debut, m)) => match mesures.get(m) {
+                    Some(Valeur::Mot(v)) => Some(format!("{debut}{v}")),
                     _ => None,
                 },
             };

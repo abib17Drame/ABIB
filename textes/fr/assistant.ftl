@@ -40,6 +40,9 @@ cause-lenteur-chaleur = La machine est à { $temperature }. Elle ralentit exprè
 cause-lenteur-processeur = Le processeur est occupé à { $processeur }. { $premier-processeur-nom } en prend { $premier-processeur }.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
+cause-lenteur-processeur-diffus = Le processeur est occupé à { $processeur }. Aucune application ouverte ne l'explique seule.
+
+# Conclusion du diagnostic. Les variables sont les mesures citées. 140.
 cause-lenteur-disque = Les applications attendent le disque { $attente-disque } du temps. Il est lent, ou très demandé.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
@@ -302,6 +305,9 @@ mesure-premier-processeur-nom = Application la plus active
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-premier-memoire = Mémoire de la plus grosse application
+
+# Nom d'une mesure dans la liste des contrôles. 40.
+mesure-premier-memoire-part = Part de la plus grosse application
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-premier-memoire-nom = Application la plus grosse
@@ -776,6 +782,12 @@ aide-redemarrer = Enregistre ton travail, puis redémarre depuis l'entrée de la
 
 # Service absent. 80.
 aide-absente = Le diagnostic ne répond pas. Ferme cette fenêtre, puis rouvre-la.
+
+# Avis sous le titre. Une action n'est plus utile. 100.
+aide-changee = La situation a changé. Rien n'a été fait : relance le contrôle.
+
+# Avis sous le titre. Une application ne s'est pas fermée. 100.
+aide-reste-ouverte = L'application est encore ouverte. Elle attend peut-être que tu enregistres.
 
 # Échec. 80.
 aide-ratee = Ce geste n'a pas marché. Rien n'a changé.

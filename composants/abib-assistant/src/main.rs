@@ -27,6 +27,8 @@ abib_textes::textes!("assistant");
 const CHEMIN: &str = "/sn/abib/Assistant1";
 const OBSERVATION: Duration = Duration::from_mins(10);
 const PAS: Duration = Duration::from_secs(20);
+/// Ce qu'une application a pour se fermer. Au-delà, elle attend sans doute une réponse.
+const FERMETURE: Duration = Duration::from_secs(8);
 /// Les conclusions gardées, en mémoire seulement.
 const GARDEES: usize = 8;
 
@@ -164,6 +166,37 @@ fn rapport(textes: &Textes, savoir: &Savoir, o: &Operation) -> String {
     lignes.join("\n")
 }
 
+/// La même cause, remesurée à l'instant d'agir. Le monde a changé depuis la lecture : on ne fait rien (C4).
+fn tient_encore(monde: &impl releve::Monde, panne: &Panne, cause: &Cause) -> bool {
+    let mut releve = Releve::nouveau(monde);
+    panne.besoins_de(cause).iter().for_each(|n| releve.demander(n));
+    panne.juger(&releve.lues).contains(cause)
+}
+
+/// Demande à l'application de se fermer, comme sa croix : elle propose d'enregistrer. Elle n'est jamais tuée (C1).
+fn fermer(unite: &str) -> Result<(), String> {
+    use std::io::Write;
+    let application = abib_machine::application_de(unite).ok_or("unité inconnue")?;
+    let passage = std::env::var_os("XDG_RUNTIME_DIR").ok_or("aucune session")?;
+    let barre = std::path::Path::new(&passage).join("abib-barre.sock");
+    let mut barre = std::os::unix::net::UnixStream::connect(barre).map_err(|e| e.to_string())?;
+    writeln!(barre, "fermer {application}").map_err(|e| e.to_string())?;
+    let limite = Instant::now() + FERMETURE;
+    while ouverte(unite) {
+        if Instant::now() > limite {
+            return Err("reste-ouverte".into());
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Ok(())
+}
+
+/// Vrai aussi quand systemd ne répond pas : on n'annonce pas une fermeture sans preuve.
+fn ouverte(unite: &str) -> bool {
+    let etat = Outil::Systemctl.lire(&["--user", "show", "-P", "ActiveState", "--", unite]);
+    etat.is_none_or(|e| !matches!(e.trim(), "inactive" | "failed"))
+}
+
 /// Fait ce que la règle propose. La liste est fermée : aucune commande libre (C6).
 fn agir(action: &str, cible: &str) -> Result<Option<(String, String)>, String> {
     match action {
@@ -174,9 +207,7 @@ fn agir(action: &str, cible: &str) -> Result<Option<(String, String)>, String> {
             reglage.ecrire(valeur)?;
             Ok(Some((nom.to_owned(), avant)))
         }
-        "fermer" if cible.starts_with("app-") => {
-            Outil::Systemctl.faire(&["--user", "stop", "--", cible]).map(|()| None)
-        }
+        "fermer" => fermer(cible).map(|()| None),
         "relancer" => match cible {
             "son" => {
                 let unites = ["pipewire.service", "pipewire-pulse.service", "wireplumber.service"];
@@ -193,13 +224,11 @@ fn agir(action: &str, cible: &str) -> Result<Option<(String, String)>, String> {
                     active.lines().next().filter(|u| !u.is_empty()).ok_or("aucune connexion à relancer")?;
                 Outil::Nmcli.faire(&["connection", "up", "uuid", uuid]).map(|()| None)
             }
-            "imprimante" => {
-                let liste = Outil::Lpstat.lire(&["-p"]).unwrap_or_default();
-                let arretee =
-                    liste.lines().filter(|l| l.contains(" disabled ")).find_map(|l| l.split(' ').nth(1));
-                Outil::Cupsenable.faire(&["--", arretee.ok_or("aucune imprimante en pause")?]).map(|()| None)
+            // La file diagnostiquée, et aucune autre : une autre imprimerait peut-être ailleurs.
+            _ => {
+                let file = cible.strip_prefix("imprimante=").ok_or("action inconnue")?;
+                Outil::Cupsenable.faire(&["--", file]).map(|()| None)
             }
-            _ => Err("action inconnue".into()),
         },
         _ => Err("action inconnue".into()),
     }
@@ -249,10 +278,16 @@ impl Service {
 
     /// Fait l'action d'une cause. La personne vient de la demander. Rend vrai si `Defaire` peut l'annuler.
     fn agir(&self, op: u32, rang: u32) -> Result<bool, Erreur> {
-        let cause = self.finie(op, |o| usize::try_from(rang).ok().and_then(|r| o.causes.get(r)).cloned())?;
-        let cause = cause.ok_or_else(|| Erreur::OperationInconnue(format!("{op}/{rang}")))?;
+        let (id, cause) = self.finie(op, |o| {
+            (o.panne.clone(), usize::try_from(rang).ok().and_then(|r| o.causes.get(r)).cloned())
+        })?;
+        let inconnue = || Erreur::OperationInconnue(format!("{op}/{rang}"));
+        let (panne, cause) = self.savoir.panne(&id).zip(cause).ok_or_else(inconnue)?;
         if ["aide", "ouvrir"].contains(&cause.action.as_str()) {
             return Err(Erreur::ActionDeLInterface(cause.action));
+        }
+        if !tient_encore(&Local, panne, &cause) {
+            return Err(Erreur::ActionRefusee("cause-partie".into()));
         }
         let avant = agir(&cause.action, &cause.cible).map_err(Erreur::ActionRefusee)?;
         let annulable = avant.is_some();

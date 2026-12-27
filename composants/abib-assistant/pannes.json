@@ -14,6 +14,7 @@
   "casque-batterie": "%",
   "lumiere": "%",
   "premier-processeur": "%",
+  "premier-memoire-part": "%",
   "temperature": "°C",
   "place-octets": "octets",
   "corbeille": "octets",
@@ -35,7 +36,8 @@
      "id": "memoire",
      "si": [
       ["memoire-libre", "<", 10],
-      ["premier-memoire-nom", "present"]
+      ["premier-memoire-nom", "present"],
+      ["premier-memoire-part", ">", 25]
      ],
      "action": "fermer",
      "cible": "$premier-memoire-unite",
@@ -72,11 +74,22 @@
      "id": "processeur",
      "si": [
       ["processeur", ">", 85],
-      ["premier-processeur-nom", "present"]
+      ["premier-processeur-nom", "present"],
+      ["premier-processeur", ">", 40]
      ],
      "action": "fermer",
      "cible": "$premier-processeur-unite",
      "annulable": false
+    },
+    {
+     "id": "processeur-diffus",
+     "si": [
+      ["processeur", ">", 85],
+      ["premier-processeur", "<", 41]
+     ],
+     "action": "aide",
+     "cible": "lenteur",
+     "annulable": true
     },
     {
      "id": "disque",
@@ -118,7 +131,8 @@
      "si": [
       ["temperature", ">", 75],
       ["processeur", ">", 60],
-      ["premier-processeur-nom", "present"]
+      ["premier-processeur-nom", "present"],
+      ["premier-processeur", ">", 30]
      ],
      "action": "fermer",
      "cible": "$premier-processeur-unite",
@@ -235,7 +249,8 @@
      "si": [
       ["consommation", ">", 12],
       ["processeur", ">", 50],
-      ["premier-processeur-nom", "present"]
+      ["premier-processeur-nom", "present"],
+      ["premier-processeur", ">", 25]
      ],
      "action": "fermer",
      "cible": "$premier-processeur-unite",
@@ -509,6 +524,7 @@
     {
      "id": "muet",
      "si": [
+      ["tout-coupe", "=", "non"],
       ["micro-muet", "=", "oui"]
      ],
      "action": "relancer",
@@ -626,7 +642,7 @@
       ["imprimante-etat", "=", "disabled"]
      ],
      "action": "relancer",
-     "cible": "imprimante",
+     "cible": "imprimante=$imprimante",
      "annulable": false
     }
    ]
@@ -761,7 +777,8 @@
      "id": "memoire",
      "si": [
       ["memoire-libre", "<", 20],
-      ["premier-memoire", ">", 1500000000.0]
+      ["premier-memoire", ">", 1500000000.0],
+      ["premier-memoire-part", ">", 25]
      ],
      "action": "fermer",
      "cible": "$premier-memoire-unite",

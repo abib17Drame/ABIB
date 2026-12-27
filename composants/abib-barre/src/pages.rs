@@ -142,6 +142,11 @@ impl Bureau {
                 self.demander(Demande::ToutCouper);
                 Task::none()
             }
+            // L'assistant a trouvé la gourmande et la personne a dit oui : comme la croix, sans rien forcer.
+            autre if autre.starts_with("fermer ") => {
+                self.prier_de_fermer(autre.trim_start_matches("fermer ").trim());
+                Task::none()
+            }
             autre => {
                 let rang = autre.strip_prefix("rang-").and_then(|n| n.parse::<usize>().ok());
                 match rang.and_then(|n| self.barre.places.get(n.checked_sub(1)?)) {
@@ -150,6 +155,15 @@ impl Bureau {
                 }
             }
         }
+    }
+
+    fn prier_de_fermer(&self, application: &str) {
+        let (Some(gestes), voulue) = (&self.gestes, self.trouver(application)) else { return };
+        let sienne = |f: &&crate::fenetres::Fenetre| {
+            f.application.eq_ignore_ascii_case(application)
+                || (voulue.is_some() && self.trouver(&f.application) == voulue)
+        };
+        self.fenetres.iter().filter(sienne).for_each(|f| gestes.fermer(f));
     }
 
     pub fn recevoir(&mut self, recu: Recu) -> Task<Message> {

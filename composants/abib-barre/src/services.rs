@@ -474,7 +474,8 @@ impl Services {
         let mut restes = Vec::new();
         if let Err(erreur) = self.temoin("ToutCouper", &!coupe).await {
             // Le réseau tient parfois sans la caméra. L'inverse ne se sait pas : on nomme les deux.
-            let camera = matches!(&erreur, zbus::Error::MethodError(nom, ..) if nom.ends_with(".CameraRestante"));
+            let camera =
+                matches!(&erreur, zbus::Error::MethodError(nom, ..) if nom.ends_with(".CameraRestante"));
             if !camera {
                 restes.push(t.dire("reglage-reseau", &[]));
             }

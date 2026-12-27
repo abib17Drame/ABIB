@@ -493,3 +493,57 @@ fn le_rapport_ne_nomme_personne() {
         assert!(texte.lines().count() > 6);
     }
 }
+
+/// Un document non enregistré ne se perd pas pour une charge qui vient d'ailleurs.
+#[test]
+fn une_application_presque_au_repos_n_est_jamais_accusee() {
+    for (panne, fermee) in
+        [("lenteur", "processeur"), ("chaleur", "application"), ("batterie-faible", "application")]
+    {
+        let mut m = Machine::saine();
+        m.occupee();
+        m.ecrit("/sys/class/thermal/thermal_zone0/temp", "80000");
+        m.ecrit("/sys/class/power_supply/BAT0/power_now", "20000000");
+        assert!(mesurer(&m, panne).causes.iter().any(|c| c.regle == fermee), "{panne} : le vrai coupable");
+        m.application(900_000_000, 40_000);
+        let causes = mesurer(&m, panne).causes;
+        assert!(causes.iter().all(|c| c.action != "fermer"), "{panne} : {causes:?}");
+    }
+    let mut m = Machine::saine();
+    m.ecrit("/proc/meminfo", "MemTotal: 4000000 kB\nMemAvailable: 200000 kB");
+    assert_eq!(mesurer(&m, "lenteur").causes.first().map(|c| c.regle.as_str()), Some("memoire-diffuse"));
+}
+
+/// « Tout couper » l'emporte : le micro ne se rouvre pas d'ici, même si la coupure arrive après la conclusion.
+#[test]
+fn le_micro_reste_muet_sous_tout_couper() {
+    let mut m = Machine::saine();
+    m.repond(Outil::Wpctl, "get-volume @DEFAULT_AUDIO_SOURCE@", "Volume: 0.80 [MUTED]");
+    let s = savoir().unwrap();
+    let panne = s.panne("micro-muet").unwrap();
+    let causes = mesurer(&m, "micro-muet").causes;
+    let rouvrir = causes.iter().find(|c| c.action == "relancer").unwrap();
+    assert!(crate::tient_encore(&m, panne, rouvrir));
+    m.marques.push("/run/user/1000/abib-tout-coupe");
+    assert!(!crate::tient_encore(&m, panne, rouvrir));
+    assert!(mesurer(&m, "micro-muet").causes.iter().all(|c| c.action != "relancer"));
+}
+
+/// Deux imprimantes arrêtées : seule celle du diagnostic repart.
+#[test]
+fn l_imprimante_relancee_est_celle_du_diagnostic() {
+    let mut m = Machine::saine();
+    let liste = |salon: &str| {
+        format!(
+            "printer Bureau disabled since Mon -\n\tAlerts: none\nprinter Salon {salon} since Mon -\n\tAlerts: none\nsystem default destination: Salon"
+        )
+    };
+    m.repond(Outil::Lpstat, "-p", &liste("disabled"));
+    let s = savoir().unwrap();
+    let panne = s.panne("imprimante").unwrap();
+    let causes = mesurer(&m, "imprimante").causes;
+    assert_eq!(causes.iter().map(|c| c.cible.as_str()).collect::<Vec<_>>(), ["imprimante=Salon"]);
+    assert!(crate::tient_encore(&m, panne, &causes[0]));
+    m.repond(Outil::Lpstat, "-p", &liste("is idle.  enabled"));
+    assert!(!crate::tient_encore(&m, panne, &causes[0]));
+}

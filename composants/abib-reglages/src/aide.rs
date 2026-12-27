@@ -435,6 +435,10 @@ impl Aide {
                     "aide-absente"
                 } else if e.contains("assistant-inconnue") {
                     "assistant-inconnue"
+                } else if e.contains("cause-partie") {
+                    "aide-changee"
+                } else if e.contains("reste-ouverte") {
+                    "aide-reste-ouverte"
                 } else {
                     "aide-ratee"
                 };
