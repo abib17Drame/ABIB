@@ -800,3 +800,13 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Complète l'ADR-06
 **Choix.** Avant la première copie, l'installation donne au coffre une étiquette LUKS2 qui porte le `PARTUUID` de sa partition de démarrage. Sans cette étiquette, aucune reprise n'est proposée. Les critères de l'ADR-064 restent, en second avis. Un disque dont une partition ne dit pas où elle commence est refusé en entier.
 
 **Limite dite.** Coupée entre la création des partitions et cette étiquette, l'installation à côté ne se reprend plus seule. La personne supprime alors les partitions laissées. Durée de ce moment : non mesurée.
+
+## ADR-076 : l'ancien système ne part qu'après trois preuves
+
+Date : 27 décembre 2026. Statut : décidé par délégation.
+
+**Constat.** Une réinstallation marquait le système neuf comme définitif avant d'avoir relu les documents et rendu les comptes. `/boot` était refaite sans copie : une pose ratée laissait l'ancien système incapable de démarrer (SEC-004, C1).
+
+**Choix.** L'ancien système part quand ces trois points sont vrais : le neuf est posé, les documents sont prouvés identiques, les comptes sont relus sur place. `/boot` est copiée dans le coffre avant d'être refaite. Si la pose échoue, elle est refaite avec son ancien `UUID` et son contenu, puis vérifiée. L'écran distingue « l'ancien système est revenu » de « il peut ne plus démarrer ».
+
+**Limite dite.** Une coupure de courant pendant la pose laisse l'ancien système de côté. La machine ne démarre alors qu'avec la clé, et la réinstallation se relance. Un `/boot` déjà abîmé avant de commencer n'est pas copié. Sans la place pour la copie, la réinstallation refuse avant toute écriture.

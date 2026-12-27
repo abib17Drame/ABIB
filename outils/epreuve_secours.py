@@ -214,6 +214,24 @@ lsblk -Jbo NAME,SIZE,START,MODEL,SERIAL,ROTA /dev/vda""", 180)
     m.executer(bouger.format(boot, "ailleurs", "loader"))
     refaire = [{"Ouvrir": {"volume": noyau, "secret": phrase}},
                {"Reinstaller": {"secret": phrase, "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}}]
+    # Anaconda échoue une fois notre partition reformatée : l'ancien système revient, et il démarre sans la clé (C1).
+    tenue = "for i in $(seq 240); do [ -e /run/abib-support-sain ] && exit 0; sleep 5; done; exit 1"
+    exiger("la clé relue", m.executer(tenue, 1250)[0] == 0, "la clé ne se dit pas saine")
+    identite = m.executer(f"blkid -p -s UUID -o value {boot}")[1]
+    code, lu = m.executer(f"""cat > /run/client.py <<'FIN'\n{CLIENT}\nFIN
+systemd-run --quiet --unit=essai-echec -p StandardOutput=file:/run/echec.txt python3 /run/client.py '{json.dumps(refaire)}'
+for i in $(seq 1200); do [ "$(blkid -p -s LABEL -o value {boot})" = abib-refaite ] && break; sleep 0.5; done
+for i in $(seq 240); do pkill -KILL -f '[o]stree.*container.*deploy' && break; sleep 0.5; done || exit 1
+for i in $(seq 600); do systemctl is-active --quiet essai-echec || break; sleep 1; done; tail -n 1 /run/echec.txt""", 1300)
+    if '"rate-reinstaller"' not in lu:
+        print(m.executer(PANNE, 60)[1])
+    exiger("SEC-004 une pose ratée se dit, et l'ancien système revient", code == 0 and '"rate-reinstaller"' in lu, lu)
+    exiger("SEC-004 le démarrage d'avant est revenu", m.executer(f"blkid -p -s UUID -o value {boot}")[1] == identite, "autre identité")
+    demarrer("SEC-004 ABIB démarre encore après une pose ratée")
+    exiger("SEC-004 le document est resté", m.executer("cat /var/home/awa/note")[1] == "garde", "note absente")
+    m.couper()
+    m.cle = cle
+    allumer(m)
     # Le courant part pendant la pose, une fois notre partition reformatée. Puis on recommence.
     code, lu = m.executer(f"""cat > /run/client.py <<'FIN'\n{CLIENT}\nFIN
 systemd-run --quiet --unit=essai-coupure python3 /run/client.py '{json.dumps(refaire)}'

@@ -20,7 +20,7 @@ use serde_json::Value;
 
 use self::copie::{Arret, Copie};
 use self::outils::{dev, faire, lancer, verrouiller};
-use crate::{installation, journal, kickstart};
+use crate::{domaine, installation, journal, kickstart};
 
 const LIEU: &str = "/run/abib-secours";
 const CLAIR: &str = "abib-secours";
@@ -604,6 +604,7 @@ impl Secours {
         attendre_support(Path::new(SUPPORT_SAIN), Path::new(SUPPORT_ABIME), RELECTURE)?;
         let (boot, esp) = (m.boot().map_err(|_| "refus-boot")?, m.esp()?);
         let libre = m.libre()?;
+        let demarrait = m.demarrable();
         let v = &m.volume;
         let texte = kickstart::reinstaller(&v.disque, &esp.noyau, &boot.noyau, &v.noyau, langue, clavier)
             .ok_or("rate")?;
@@ -638,7 +639,7 @@ impl Secours {
             .is_ok()
         });
         let bon = cle.or(bon).ok_or("rate-phrase")?;
-        let coffre = Coffre { noyau, partition, secret: bon, boot, _libre: libre };
+        let coffre = Coffre { noyau, partition, secret: bon, boot, esp: esp.noyau.clone(), demarrait, libre };
         let issue = Self::remplacer(&texte, avant, &comptes, &coffre);
         degager(&coffre.noyau);
         issue
@@ -652,7 +653,14 @@ impl Secours {
         let anciens = {
             let m = ouvrir(coffre.ouvrir()?)?;
             finir_la_pose(&m.0, comptes, &jeter).map_err(ecriture)?;
-            let anciens = identites(&vrai_systeme(&m.0).ok_or("refus-abime")?);
+            // Un compte illisible arrête tout ici, avant la première écriture (C1).
+            let anciens = identites(&vrai_systeme(&m.0).ok_or("refus-abime")?).map_err(|e| {
+                journal(&format!("comptes d'avant : {e}"));
+                "refus-abime"
+            })?;
+            if coffre.demarrait {
+                garder_le_demarrage(&m.0, &coffre.boot)?;
+            }
             noter_et_ecarter(&m.0, &coffre.boot, &jeter).map_err(ecriture)?;
             anciens
         };
@@ -665,12 +673,13 @@ impl Secours {
         degager(&coffre.noyau);
         let m = ouvrir(coffre.ouvrir()?)?;
         if pose.is_err() {
-            // L'ancien système reprend sa place. Les documents n'ont pas été touchés.
-            let _ = revenir(&m.0, &jeter).map_err(ecriture);
-            return Err("rate-reinstaller");
+            // L'ancien système reprend sa place, et son démarrage. Les documents n'ont pas été touchés.
+            let place = revenir(&m.0, &jeter).map_err(ecriture);
+            let demarre = rendre_le_demarrage(&m.0, coffre);
+            return Err(if place.and(demarre).is_ok() { "rate-reinstaller" } else { "rate-retour" });
         }
-        // Dès ici, le neuf est le vrai : une coupure ne doit plus jamais faire revenir l'ancien.
-        demarrage::poser(&m.0.join(POSEE), b"").map_err(ecriture)?;
+        // Dès ici, la machine démarre sur le neuf. L'ancien attend, tant que les documents ne sont pas prouvés.
+        demarrage::poser(&m.0.join(POSEE), A_PROUVER.as_bytes()).map_err(ecriture)?;
         dire(&Reponse::Etape("garder-apres".into(), None));
         let apres = garder::prouver(&m.0.join("home"), &mut |_| {}).map_err(|e| {
             journal(&format!("empreintes : {e}"));
@@ -680,6 +689,7 @@ impl Secours {
         if apres != avant {
             return Err("rate-preuve");
         }
+        demarrage::poser(&m.0.join(POSEE), b"").map_err(ecriture)?;
         let neuf = deploiement(&m.0.join("racine")).ok_or("rate-comptes")?;
         remettre(&neuf, comptes, &anciens).map_err(|e| {
             journal(&format!("comptes : {e}"));
@@ -696,8 +706,11 @@ struct Coffre {
     secret: String,
     /// Notre partition de démarrage, qu'Anaconda va refaire.
     boot: Part,
+    esp: String,
+    /// Le système d'avant savait démarrer : il doit le savoir encore si la pose échoue.
+    demarrait: bool,
     /// Sans cette preuve, rien ne se réinstalle.
-    _libre: demarrage::Libre,
+    libre: demarrage::Libre,
 }
 
 impl Coffre {
@@ -763,8 +776,12 @@ fn attendre_support(sain: &Path, abime: &Path, limite: Duration) -> Issue<()> {
 /// Le système et ses données, et où les anciens attendent pendant une réinstallation.
 const PAIRES: [(&str, &str); 2] = [("racine", "racine-avant"), ("var", "var-avant")];
 
-/// Posé quand un système neuf est complet, retiré quand l'ancien est parti.
+/// Posé quand un système neuf est complet, retiré quand l'ancien est parti. Vide : les documents sont prouvés identiques.
 const POSEE: &str = "abib-systeme-pose";
+/// Le contenu de [`POSEE`] tant que les documents ne sont pas relus. L'ancien système ne part pas dans cet état.
+const A_PROUVER: &str = "a prouver";
+/// La copie de `/boot` d'avant, pour l'ancien système si la pose échoue.
+const DEMARRAGE: &str = "demarrage-avant";
 
 /// Celui dont la personne se sert. Une pose coupée a laissé l'ancien de côté ; une pose finie l'a remplacé.
 fn vrai_systeme(lieu: &Path) -> Option<PathBuf> {
@@ -773,25 +790,121 @@ fn vrai_systeme(lieu: &Path) -> Option<PathBuf> {
     if lieu.join(POSEE).exists() { neuf().or_else(ancien) } else { ancien().or_else(neuf) }
 }
 
-fn identites(systeme: &Path) -> [String; 3] {
-    ["passwd", "shadow", "group"].map(|f| read_to_string(systeme.join("etc").join(f)).unwrap_or_default())
+/// `passwd`, `shadow` et `group`. Un fichier illisible, ou une personne sans mot de passe, est une erreur : jamais un
+/// système sans comptes (C1).
+fn identites(systeme: &Path) -> std::io::Result<[String; 3]> {
+    let lire = |f: &str| read_to_string(systeme.join("etc").join(f));
+    let lues = [lire("passwd")?, lire("shadow")?, lire("group")?];
+    let [passwd, shadow, _] = &lues;
+    let connue = |nom: &str| shadow.lines().any(|l| l.split(':').next() == Some(nom));
+    if domaine::comptes(passwd).iter().any(|(nom, n)| domaine::personne(*n) && !connue(nom)) {
+        return Err(std::io::Error::other("un compte n'a pas de ligne dans shadow"));
+    }
+    Ok(lues)
+}
+
+/// Quelqu'un a un compte sur ce système : il a servi.
+fn a_servi(systeme: &Path) -> std::io::Result<bool> {
+    let passwd = read_to_string(systeme.join("etc/passwd"))?;
+    Ok(domaine::comptes(&passwd).iter().any(|(_, n)| domaine::personne(*n)))
 }
 
 /// Une réinstallation coupée après la pose : le neuf a pu servir depuis. Il reçoit les comptes qui lui manquent, et
-/// l'ancien part.
+/// l'ancien part. Mais si les documents n'ont jamais été prouvés et que personne n'a servi du neuf, l'ancien reste la
+/// référence : la pose recommence.
 fn finir_la_pose(lieu: &Path, comptes: &[String], jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
     let marque = lieu.join(POSEE);
-    if !marque.exists() {
-        return Ok(());
-    }
+    let etat = match read_to_string(&marque) {
+        Ok(etat) => etat,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
     let [(ici, la), _] = PAIRES;
     if let Some(neuf) = deploiement(&lieu.join(ici)) {
         if let Some(ancien) = deploiement(&lieu.join(la)) {
-            remettre(&neuf, comptes, &identites(&ancien))?;
+            if etat == A_PROUVER && !a_servi(&neuf)? {
+                return std::fs::remove_file(marque);
+            }
+            remettre(&neuf, comptes, &identites(&ancien)?)?;
         }
         return oublier(lieu, jeter);
     }
     std::fs::remove_file(marque)
+}
+
+/// Copie `/boot` dans le coffre avant qu'Anaconda la refasse. Une copie déjà là, avec l'ancien système de côté, vient
+/// d'une réinstallation coupée : `/boot` a pu changer depuis, la copie reste la bonne.
+fn garder_le_demarrage(lieu: &Path, boot: &Part) -> Issue<()> {
+    let [(_, ancien), _] = PAIRES;
+    let copie = lieu.join(DEMARRAGE);
+    if copie.is_dir() && lieu.join(ancien).is_dir() {
+        return Ok(());
+    }
+    let montage = Montage::nouveau(&dev(&boot.noyau).ok_or("rate")?, "boot", "ro,nosuid,nodev,noexec")
+        .ok_or("rate-boot")?;
+    copier_le_demarrage(&montage.0, &copie).map_err(ecriture)
+}
+
+/// Entière ou absente : le nom définitif vient en dernier.
+fn copier_le_demarrage(boot: &Path, copie: &Path) -> std::io::Result<()> {
+    let neuve = copie.with_extension("abib-neuf");
+    for vieux in [neuve.as_path(), copie] {
+        match std::fs::remove_dir_all(vieux) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    DirBuilder::new().mode(0o700).create(&neuve)?;
+    recopier(boot, &neuve)?;
+    std::fs::rename(&neuve, copie)
+}
+
+/// Tout le contenu d'un dossier, avec ses droits, ses liens et son contexte, puis sur le disque.
+fn recopier(source: &Path, cible: &Path) -> std::io::Result<()> {
+    let (Some(source), Some(cible)) = (source.join(".").to_str().map(str::to_owned), cible.to_str()) else {
+        return Err(std::io::Error::other("chemin étrange"));
+    };
+    let rate = |_| std::io::Error::other("copie de /boot");
+    faire(Command::new("/usr/bin/cp"), &["--archive", "--", &source, cible]).map_err(rate)?;
+    faire(Command::new("/usr/bin/sync"), &["--file-system", cible]).map(drop).map_err(rate)
+}
+
+/// Le système revenu retrouve la partition qu'il attend : son contenu, et l'`UUID` que dit son `fstab`. Anaconda arrêté
+/// avant de la refaire, elle est encore bonne : rien ne change.
+fn rendre_le_demarrage(lieu: &Path, coffre: &Coffre) -> Issue<()> {
+    if !coffre.demarrait {
+        return Ok(());
+    }
+    let [(ici, _), _] = PAIRES;
+    let racine = lieu.join(ici);
+    let systeme = deploiement(&racine).ok_or("rate-retour")?;
+    let fstab = read_to_string(systeme.join("etc/fstab")).unwrap_or_default();
+    let uuid = demarrages(&fstab).next().ok_or("rate-retour")?;
+    let part = dev(&coffre.boot.noyau).ok_or("rate")?;
+    let bonne = || {
+        let lu = faire(Command::new("/usr/sbin/blkid"), &["-p", "-s", "UUID", "-o", "value", &part]);
+        lu.is_ok_and(|u| u.trim() == uuid)
+            && Montage::nouveau(&part, "boot", "ro,nosuid,nodev,noexec")
+                .is_some_and(|m| demarre(&systeme, &m.0, uuid))
+    };
+    if !bonne() {
+        let copie = lieu.join(DEMARRAGE);
+        if !demarrage::demarrable(&copie, Some(&racine)) {
+            return Err("rate-retour");
+        }
+        let refaire = ["-F", "-q", "-L", "boot", "-U", uuid, &part];
+        faire(Command::new("/usr/sbin/mkfs.ext4"), &refaire).map_err(|_| "rate-retour")?;
+        let montage = Montage::nouveau(&part, "boot", "rw,nosuid,nodev,noexec").ok_or("rate-retour")?;
+        recopier(&copie, &montage.0).map_err(ecriture)?;
+        drop(montage);
+        if !bonne() {
+            return Err("rate-retour");
+        }
+    }
+    // Anaconda a pu écrire sur la partition EFI aussi : le menu y vise de nouveau l'ancienne partition.
+    let esp = Montage::nouveau(&dev(&coffre.esp).ok_or("rate")?, "esp", "rw,nosuid,nodev,noexec")
+        .ok_or("rate-esp")?;
+    demarrage::esp(&systeme, &esp.0, uuid, &coffre.libre).map(drop)
 }
 
 fn ecriture(e: std::io::Error) -> &'static str {
@@ -855,6 +968,10 @@ fn oublier(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
     for (_, ancien) in PAIRES {
         jeter(&lieu.join(fini(ancien)));
     }
+    match std::fs::remove_dir_all(lieu.join(DEMARRAGE)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
     for marque in [NOTEE, POSEE] {
         match std::fs::remove_file(lieu.join(marque)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
@@ -887,7 +1004,12 @@ fn remettre(
     let ici = read_to_string(&chemin)?;
     let ici = format!("{ici}{}", garder::personnes(group, &ici, comptes));
     std::fs::write(&chemin, garder::groupes(group, &ici, comptes))?;
-    File::open(&etc)?.sync_all()
+    File::open(&etc)?.sync_all()?;
+    // Relus sur place : l'ancien système ne part qu'avec des comptes vraiment revenus.
+    let [passwd_ici, shadow_ici, _] = identites(systeme)?;
+    let manque =
+        garder::personnes(passwd, &passwd_ici, comptes) + &garder::personnes(shadow, &shadow_ici, comptes);
+    if manque.is_empty() { Ok(()) } else { Err(std::io::Error::other("un compte n'est pas revenu")) }
 }
 
 impl Drop for Secours {
@@ -1202,7 +1324,7 @@ mod essais {
         std::fs::write(lieu.join(POSEE), "").unwrap();
         assert!(vrai_systeme(&lieu).unwrap().starts_with(lieu.join("racine")));
         finir_la_pose(&lieu, &comptes, &jeter).unwrap();
-        let [passwd, ..] = identites(&vrai_systeme(&lieu).unwrap());
+        let [passwd, ..] = identites(&vrai_systeme(&lieu).unwrap()).unwrap();
         assert_eq!(passwd, "root:x:0:\nmoussa:x:1001:\nawa:x:1000:\n");
         assert!(!lieu.join("racine-avant").exists() && !lieu.join("var-avant").exists());
         assert!(!lieu.join(POSEE).exists() && var("var") == "actuel");
@@ -1217,6 +1339,72 @@ mod essais {
         revenir(&lieu, &jeter).unwrap();
         assert_eq!(var("var"), "actuel");
         assert!(vrai_systeme(&lieu).unwrap().starts_with(lieu.join("racine")));
+        std::fs::remove_dir_all(&lieu).unwrap();
+    }
+
+    /// C1 : les documents ne sont pas prouvés, ou un compte ne se lit pas. L'ancien système reste disponible.
+    #[test]
+    fn sec_004_l_ancien_systeme_ne_part_que_sur_des_preuves() {
+        let lieu = std::env::temp_dir().join(format!("abib-preuves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lieu);
+        let jeter = |p: &Path| {
+            let _ = std::fs::remove_dir_all(p);
+        };
+        let etc = |nom: &str| lieu.join(nom).join("ostree/deploy/default/deploy/a.0/etc");
+        let poser = |nom: &str, comptes: &str| {
+            std::fs::create_dir_all(etc(nom)).unwrap();
+            for f in ["passwd", "shadow", "group"] {
+                std::fs::write(etc(nom).join(f), comptes).unwrap();
+            }
+        };
+        let comptes = ["awa".to_owned()];
+        poser("racine-avant", "root:x:0:\nawa:x:1000:\n");
+        poser("racine", "root:x:0:\n");
+        std::fs::create_dir_all(lieu.join("var-avant")).unwrap();
+
+        // Les documents ont changé pendant la pose : au nouvel essai, l'ancien est toujours là, et c'est lui le vrai.
+        std::fs::write(lieu.join(POSEE), A_PROUVER).unwrap();
+        finir_la_pose(&lieu, &comptes, &jeter).unwrap();
+        assert!(vrai_systeme(&lieu).unwrap().starts_with(lieu.join("racine-avant")));
+        assert!(lieu.join("var-avant").is_dir() && !lieu.join(POSEE).exists());
+
+        // `shadow` ne se lit plus : ni compte sans mot de passe, ni ancien système supprimé.
+        std::fs::write(lieu.join(POSEE), "").unwrap();
+        for casse in ["absent", "vide"] {
+            match casse {
+                "absent" => std::fs::remove_file(etc("racine-avant").join("shadow")).unwrap(),
+                _ => std::fs::write(etc("racine-avant").join("shadow"), "").unwrap(),
+            }
+            assert!(identites(&etc("racine-avant").join("..")).is_err(), "{casse}");
+            assert!(finir_la_pose(&lieu, &comptes, &jeter).is_err(), "{casse}");
+            assert!(etc("racine-avant").is_dir() && lieu.join(POSEE).exists());
+            assert_eq!(read_to_string(etc("racine").join("passwd")).unwrap(), "root:x:0:\n");
+        }
+        std::fs::remove_dir_all(&lieu).unwrap();
+    }
+
+    /// C1 : la copie de `/boot` est entière ou absente, et une réinstallation reprise ne l'écrase pas.
+    #[test]
+    fn sec_004_le_demarrage_d_avant_se_garde_en_entier() {
+        let lieu = std::env::temp_dir().join(format!("abib-boot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lieu);
+        let (boot, copie) = (lieu.join("boot"), lieu.join(DEMARRAGE));
+        std::fs::create_dir_all(boot.join("loader.1/entries")).unwrap();
+        std::fs::write(boot.join("loader.1/entries/a.conf"), "title ABIB 1\n").unwrap();
+        std::os::unix::fs::symlink("loader.1", boot.join("loader")).unwrap();
+        // Le reste d'une copie coupée ne compte pas.
+        std::fs::create_dir_all(copie.with_extension("abib-neuf").join("moitie")).unwrap();
+        copier_le_demarrage(&boot, &copie).unwrap();
+        assert_eq!(read_to_string(copie.join("loader/entries/a.conf")).unwrap(), "title ABIB 1\n");
+        assert!(copie.join("loader").is_symlink() && !copie.join("moitie").exists());
+        assert!(copier_le_demarrage(&lieu.join("absent"), &copie).is_err());
+        assert!(!copie.exists(), "une copie ratée ne passe pas pour bonne");
+
+        let json = r#"{"blockdevices":[{"children":[{"name":"absent0","partuuid":"p","uuid":"u"}]}]}"#;
+        let part = parts(json).unwrap().remove(0);
+        std::fs::create_dir_all(&copie).unwrap();
+        std::fs::create_dir_all(lieu.join("racine-avant")).unwrap();
+        assert_eq!(garder_le_demarrage(&lieu, &part), Ok(()), "déjà gardé avant la coupure");
         std::fs::remove_dir_all(&lieu).unwrap();
     }
 
