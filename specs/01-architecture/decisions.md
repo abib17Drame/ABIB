@@ -809,7 +809,7 @@ Date : 27 décembre 2026. Statut : décidé par délégation.
 
 **Choix.** L'ancien système part quand ces trois points sont vrais : le neuf est posé, les documents sont prouvés identiques, les comptes sont relus sur place. `/boot` est copiée dans le coffre avant d'être refaite. Si la pose échoue, elle est refaite avec son ancien `UUID` et son contenu, puis vérifiée. L'écran distingue « l'ancien système est revenu » de « il peut ne plus démarrer ».
 
-**Limite dite.** Une coupure de courant pendant la pose laisse l'ancien système de côté. La machine ne démarre alors qu'avec la clé, et la réinstallation se relance. Un `/boot` déjà abîmé avant de commencer n'est pas copié. Sans la place pour la copie, la réinstallation refuse avant toute écriture.
+**Limite dite.** Une coupure de courant pendant la pose laisse l'ancien système de côté. La machine ne démarre alors qu'avec la clé, et la réinstallation se relance. Un `/boot` déjà abîmé avant de commencer n'est pas copié : si la pose échoue, l'écran dit que la machine peut ne plus démarrer. Sans la place pour la copie, la réinstallation refuse et retire ce qu'elle a commencé. Coupée avant la preuve des documents, mais le neuf déjà utilisé, la reprise garde le neuf : l'ancien système part sans cette preuve. Les documents n'en faisaient pas partie.
 
 ## ADR-077 : le système pose le dossier du Fil, pas le compte
 

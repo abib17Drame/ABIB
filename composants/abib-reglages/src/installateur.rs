@@ -660,7 +660,8 @@ impl Fenetre for Installateur {
                 self.examens = examens;
                 // La santé arrive après la liste : un disque déjà choisi se revoit, sauf si la personne a insisté.
                 let mourant = self.choisi.as_ref().and_then(|d| self.examen(d)).is_some_and(|e| e.mourant);
-                let avant_l_ecriture = !matches!(self.etape, Etape::Copie | Etape::Fin | Etape::Mourant);
+                let avant_l_ecriture =
+                    !matches!(self.etape, Etape::Copie | Etape::Fin | Etape::Mourant | Etape::CleAbimee);
                 if mourant && avant_l_ecriture && !self.malgre_panne {
                     let _ = self.aller(Etape::Mourant);
                     return Suite::Tenir(Quoi::Retour);
@@ -961,6 +962,12 @@ mod essais {
         assert!(dit(&i).contains("Recrée-la"));
         let gestes: Vec<_> = lue(&i).pieces.into_iter().filter_map(|p| p.quoi).collect();
         assert_eq!(gestes, [Quoi::Eteindre], "aucun chemin vers l'installation");
+        // La santé des disques arrive après : elle ne rouvre pas le chemin.
+        let mut i = devant(vec![interne()]);
+        i.toucher(Quoi::Disque(0));
+        i.recevoir(Message::SupportAbime);
+        i.recevoir(Message::Examens(vec![Examen { noyau: interne().noyau, mourant: true, creux: 0 }]));
+        assert_eq!(i.etape, Etape::CleAbimee);
     }
 
     #[test]

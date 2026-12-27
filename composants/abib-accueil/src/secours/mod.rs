@@ -838,8 +838,16 @@ fn finir_la_pose(lieu: &Path, comptes: &[String], jeter: &dyn Fn(&Path)) -> std:
         Err(e) => return Err(e),
     };
     let [(ici, la), _] = PAIRES;
-    if let Some(neuf) = deploiement(&lieu.join(ici)) {
-        if let Some(ancien) = deploiement(&lieu.join(la)) {
+    // Un système présent, mais que l'on ne sait pas lire, n'est pas un système absent : rien ne part (C1).
+    let lire = |nom: &str| {
+        let systeme = deploiement(&lieu.join(nom));
+        if systeme.is_none() && lieu.join(nom).is_dir() {
+            return Err(std::io::Error::other(format!("{nom} ne se lit pas")));
+        }
+        Ok(systeme)
+    };
+    if let Some(neuf) = lire(ici)? {
+        if let Some(ancien) = lire(la)? {
             if etat == A_PROUVER && !a_servi(&neuf)? {
                 return std::fs::remove_file(marque);
             }
@@ -873,8 +881,12 @@ fn copier_le_demarrage(boot: &Path, copie: &Path) -> std::io::Result<()> {
         }
     }
     DirBuilder::new().mode(0o700).create(&neuve)?;
-    recopier(boot, &neuve)?;
-    std::fs::rename(&neuve, copie)
+    let issue = recopier(boot, &neuve).and_then(|()| std::fs::rename(&neuve, copie));
+    if issue.is_err() {
+        // Disque plein : la place reprise ne reste pas prise.
+        let _ = std::fs::remove_dir_all(&neuve);
+    }
+    issue
 }
 
 /// Tout le contenu d'un dossier, avec ses droits, ses liens et son contexte, puis sur le disque.
@@ -888,11 +900,9 @@ fn recopier(source: &Path, cible: &Path) -> std::io::Result<()> {
 }
 
 /// Le système revenu retrouve la partition qu'il attend : son contenu, et l'`UUID` que dit son `fstab`. Anaconda arrêté
-/// avant de la refaire, elle est encore bonne : rien ne change.
+/// avant de la refaire, elle est encore bonne : rien ne change. Sinon la copie sert, même gardée par un essai d'avant,
+/// et sans copie l'écran dit que la machine peut ne plus démarrer.
 fn rendre_le_demarrage(lieu: &Path, coffre: &Coffre) -> Issue<()> {
-    if !coffre.demarrait {
-        return Ok(());
-    }
     let [(ici, _), _] = PAIRES;
     let racine = lieu.join(ici);
     let systeme = deploiement(&racine).ok_or("rate-retour")?;
@@ -922,7 +932,10 @@ fn rendre_le_demarrage(lieu: &Path, coffre: &Coffre) -> Issue<()> {
     // Anaconda a pu écrire sur la partition EFI aussi : le menu y vise de nouveau l'ancienne partition.
     let esp = Montage::nouveau(&dev(&coffre.esp).ok_or("rate")?, "esp", "rw,nosuid,nodev,noexec")
         .ok_or("rate-esp")?;
-    demarrage::esp(&systeme, &esp.0, uuid, &coffre.libre).map(drop)
+    demarrage::esp(&systeme, &esp.0, uuid, &coffre.libre)?;
+    // Elle prend la place de la personne, et le démarrage est revenu.
+    let _ = std::fs::remove_dir_all(lieu.join(DEMARRAGE));
+    Ok(())
 }
 
 fn ecriture(e: std::io::Error) -> &'static str {
@@ -1022,7 +1035,9 @@ fn remettre(
     let ici = read_to_string(&chemin)?;
     let ici = format!("{ici}{}", garder::personnes(group, &ici, comptes));
     std::fs::write(&chemin, garder::groupes(group, &ici, comptes))?;
-    File::open(&etc)?.sync_all()?;
+    for nom in ["passwd", "shadow", "group", "."] {
+        File::open(etc.join(nom))?.sync_all()?;
+    }
     // Relus sur place : l'ancien système ne part qu'avec des comptes vraiment revenus.
     let [passwd_ici, shadow_ici, _] = identites(systeme)?;
     let manque =
@@ -1406,6 +1421,13 @@ mod essais {
             assert!(etc("racine-avant").is_dir() && lieu.join(POSEE).exists());
             assert_eq!(read_to_string(etc("racine").join("passwd")).unwrap(), "root:x:0:\n");
         }
+        // L'ancien est là, et son `passwd` ne se lit plus : ce n'est pas un ancien système absent.
+        std::fs::remove_file(etc("racine-avant").join("passwd")).unwrap();
+        for etat in [A_PROUVER, ""] {
+            std::fs::write(lieu.join(POSEE), etat).unwrap();
+            assert!(finir_la_pose(&lieu, &comptes, &jeter).is_err(), "{etat}");
+            assert!(etc("racine-avant").is_dir() && lieu.join(POSEE).exists());
+        }
         std::fs::remove_dir_all(&lieu).unwrap();
     }
 
@@ -1425,6 +1447,7 @@ mod essais {
         assert!(copie.join("loader").is_symlink() && !copie.join("moitie").exists());
         assert!(copier_le_demarrage(&lieu.join("absent"), &copie).is_err());
         assert!(!copie.exists(), "une copie ratée ne passe pas pour bonne");
+        assert!(!copie.with_extension("abib-neuf").exists(), "elle ne garde pas la place");
 
         let json = r#"{"blockdevices":[{"children":[{"name":"absent0","partuuid":"p","uuid":"u"}]}]}"#;
         let part = parts(json).unwrap().remove(0);
