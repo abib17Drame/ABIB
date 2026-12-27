@@ -30,7 +30,7 @@ def lire(texte):
     """Rend {référence: version}. Refuse une ligne mal formée, un doublon, ou un composant écarté."""
     verrou = {}
     for ligne in lignes_utiles(texte):
-        m = re.fullmatch(rf"([0-9a-f]{{64}})  ({REFERENCE})", ligne)
+        m = re.fullmatch(rf"([0-9a-f]{{64}}(?:-[a-z]{{2}})*)  ({REFERENCE})", ligne)
         if not m or m[2] in verrou:
             raise Echec(f"verrou illisible ou en double : {ligne}")
         verrou[m[2]] = m[1]
@@ -48,7 +48,7 @@ def controler(versions):
 
 
 def posees(racine):
-    """Ce que Flatpak a vraiment posé : chaque « active » mène au dossier qui porte l'empreinte de la version."""
+    """Ce que Flatpak a vraiment posé : chaque « active » mène au dossier de sa version : l'empreinte, puis les langues gardées."""
     liens = [l for genre in ("app", "runtime") for l in (racine / genre).glob("*/x86_64/*/active")]
     return {str(l.parent.relative_to(racine)): os.readlink(l) for l in liens}
 
@@ -64,7 +64,7 @@ def ordres(verrou):
     ]
     for reference, version in sorted(verrou.items()):
         suite.append(f"[ \"$(readlink /var/lib/flatpak/{reference}/active)\" = {version} ] || "
-                     f"flatpak update --system --noninteractive --assumeyes --commit={version} {reference}")
+                     f"flatpak update --system --noninteractive --assumeyes --commit={version[:64]} {reference}")
     suite.append(f"for e in {ecartes}; do flatpak mask --system --remove \"$e\"; done")
     # Une version remplacée ne prend pas de place, et rien d'abîmé ne part sur une clé.
     suite.append("flatpak repair --system")
