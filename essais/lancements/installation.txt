@@ -24,3 +24,4 @@
 26 : même essai, la partition se retrouve aussi après une coupure à la toute fin
 27 : même essai, avec les corrections de la relecture du Secours
 28 : même essai, le menu doit lancer ce système-ci
+29 : tout ce qui restait à coder, avant la fusion dans main

@@ -161,5 +161,12 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Installation à côté d'un vrai Ubuntu et d'un vrai Fedora (INS-009). Avec un faux voisin chiffré, l'essai 24 l'a prouvé en machine virtuelle | Les deux démarrent encore après l'installation ou le refus | `installation.rs`, `kickstart.rs` |
 | Réinstallation avec un second disque chiffré par la même phrase (ADR-069) | Le second disque reste fermé ou intact | `image/cle/blivet.sh` |
 | Lettre tapée juste après Super (REC-001) | Essai 52049624189 : 2 lettres absentes sur 200, 120 ms après l'appui. Cause non prouvée. Essai 52055907633 : 0 sur 200, et lancer l'ordre y prend parfois 33 ms. À mesurer sur la machine de référence. L'épreuve dit maintenant où part une lettre manquante | `clavier.rs`, `epreuve_bureau.py` |
+| Accès réduits (ISO-003, ISO-S2) | LibreOffice, Loupe, Papers et Thunderbird s'ouvrent, enregistrent et impriment avec leurs accès réduits. Firefox accepte une clé de sécurité | Session réelle |
+| Deux sessions qui ne s'ouvrent pas (MAJ-S6) | Après une vraie mise à jour cassée, l'écran de connexion propose la version d'avant | Machine réelle, ou version cassée exprès |
+| Machine trop faible (MAT-001, MAT-002) | L'installateur dit ce qui manque et n'écrit rien | Vieil ordinateur |
+| Pays et fuseau (LNG-S1) | Un tableur neuf en F CFA sans décimale, un Flatpak dans la bonne langue. Le papier A4 est prouvé avec LibreOffice 24.2 | Session réelle |
+| Barre remplacée par celle de COSMIC (SES-S1, ARC-S3) | La barre de secours, la recherche et l'avis se lisent bien | Photos de l'essai du bureau |
+| Capot fermé puis ouvert (CPT-S3) | La première image est le verrou | Ordinateur portable |
+| Correctif isolé (IMG-S2) | `corriger.yml` avec un vrai avis de Fedora, puis l'épreuve `image` | GitHub Actions |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

@@ -330,6 +330,106 @@ def repos(m):
     etape("processeur au repos (centièmes de seconde sur 20 s) et mémoire", sortie if code == 0 else f"non mesuré : {sortie}")
 
 
+def origine(m):
+    """Ce que la machine neuve doit être : formats du pays, provenance, poids, ports fermés."""
+    milieu = m.executer(f"{SESSION} systemctl --user show-environment | grep '^LC_'; timedatectl show -p Timezone --value; "
+                        "grep -o 'fr-SN' /home/essai/.var/app/org.libreoffice.LibreOffice/config/libreoffice/4/user/registrymodifications.xcu")[1]
+    seuil("LNG-004 formats du Sénégal", milieu, all(v in milieu for v in ("LC_PAPER=fr_FR.UTF-8", "LC_TIME=fr_FR.UTF-8", "Africa/Dakar", "fr-SN")))
+    source = m.executer("python3 -c \"import json; d = json.load(open('/usr/share/abib/provenance.json')); "
+                        "print(d['predicate']['buildDefinition']['resolvedDependencies'][0]['digest']['gitCommit'])\"")
+    seuil("PUB-007 provenance", source[1], source[0] == 0 and re.fullmatch(r"[0-9a-f]{40}", source[1]) is not None)
+    poids = m.executer("du -sx --block-size=1M /usr | cut -f1", 120)[1]
+    seuil("IMG-007 poids de /usr (Mio), sous 6 Go", poids, poids.isdigit() and int(poids) < 5722)
+    # Un voisin de réseau : une interface de plus, vue du dehors, tous les ports TCP et les UDP connus.
+    code, vus = m.executer("""
+        ip netns add voisin && ip link add dedans type veth peer name dehors && ip link set dehors netns voisin
+        ip addr add 10.77.0.1/24 dev dedans && ip link set dedans up
+        ip netns exec voisin ip addr add 10.77.0.2/24 dev dehors && ip netns exec voisin ip link set dehors up; sleep 2
+        ip netns exec voisin timeout 100 python3 - <<'FIN'
+import asyncio, socket
+async def voir(porte, borne):
+    async with borne:
+        try:
+            _, ecrit = await asyncio.wait_for(asyncio.open_connection("10.77.0.1", porte), 1)
+            ecrit.close()
+            return porte
+        except ConnectionRefusedError:
+            return -porte
+        except (OSError, asyncio.TimeoutError):
+            return 0
+async def tout():
+    borne = asyncio.Semaphore(900)
+    vus = await asyncio.gather(*(voir(p, borne) for p in range(1, 65536)))
+    print("ouverts", [p for p in vus if p > 0], "refus", sum(p < 0 for p in vus))
+import resource
+resource.setrlimit(resource.RLIMIT_NOFILE, (4096, 4096))
+asyncio.run(tout())
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(1); recus = []
+for p in (53, 67, 68, 69, 111, 123, 137, 138, 161, 500, 631, 1900, 5353, 5355):
+    s.sendto(b"\\0" * 12, ("10.77.0.1", p))
+    try:
+        s.recvfrom(100); recus.append(p)
+    except OSError:
+        pass
+print("udp", recus)
+FIN
+        r=$?; ip netns del voisin; exit $r""", 130)
+    seuil("MEN-S2 tous les ports, vus d'un voisin", vus, code == 0 and "ouverts []" in vus and "udp []" in vus)
+
+
+def solidite(m):
+    """Une Barre tuée revient. Tuée trois fois, COSMIC la remplace, et la touche Super sert encore."""
+    unite = f"{SESSION} systemctl --user"
+    seuil("SES-S5 le terminal a sa portée", *(lambda s: (s, "cosmic" in s.lower() and s.count("/app.slice/") > 0))(
+        m.executer("for p in $(pgrep -u essai -x cosmic-term); do cat /proc/$p/cgroup; done")[1]))
+    ouvert = m.executer("pgrep -u essai -x cosmic-term")[1]
+    duree = m.executer(f"a=$(pgrep -x abib-barre); d=$(date +%s%N); kill -KILL $a; "
+                       "for i in $(seq 100); do b=$(pgrep -x abib-barre); [ -n \"$b\" ] && [ \"$b\" != \"$a\" ] && "
+                       "[ -S /run/user/$(id -u essai)/abib-barre.sock ] && break; sleep 0.05; done; echo $(( ($(date +%s%N) - d) / 1000000 ))")[1]
+    seuil("ARC-S1 la Barre tuée revient (ms)", duree, duree.isdigit() and int(duree) < 2000)
+    seuil("ARC-S1 le programme ouvert reste", ouvert, ouvert != "" and m.executer("pgrep -u essai -x cosmic-term")[1] == ouvert)
+    cause = m.executer("journalctl --no-pager -b USER_UNIT=abib-barre.service | grep -i 'kill' | tail -2")[1]
+    seuil("ARC-S1 le journal dit la cause", cause, "KILL" in cause)
+    m.executer(f"for i in 1 2 3; do pkill -KILL -x abib-barre; sleep 1.5; done; sleep 6; {unite} is-active abib-barre")
+    vues = m.executer("ps -u essai -o comm= | grep -E 'cosmic-(panel|launcher|notif)' | sort -u")[1]
+    seuil("SES-S1 les remplaçants", vues, all(n in vues for n in ("cosmic-panel", "cosmic-launcher", "cosmic-notific")))
+    time.sleep(3)
+    m.photo(ICI / "ecran-9-secours.png")
+    m.touches("meta_l")
+    time.sleep(3)
+    m.photo(ICI / "ecran-9-secours-super.png")
+    avant, apres = ((ICI / f"ecran-9-secours{n}.png").read_bytes() for n in ("", "-super"))
+    seuil("ARC-S3 la touche Super ouvre la recherche de COSMIC", f"{len(avant)} puis {len(apres)} octets", avant != apres)
+    m.touches("esc")
+    dit = m.executer("journalctl --no-pager -b -o cat USER_UNIT=abib-secours-dire.service | tail -5")[1]
+    seuil("SES-S1 l'avis est parti", dit, "Finished" in dit)
+    # Masquée, elle laisse sa place dès l'ouverture : le même relais, demandé par abib-session.
+    m.executer(f"{unite} reset-failed; {unite} start abib-avis abib-barre; sleep 4")
+    seuil("la Barre reprend sa place", *(lambda s: (s, "cosmic-panel" not in s and "abib-barre" in s))(
+        m.executer("ps -u essai -o comm= | grep -E 'cosmic-panel|abib-barre' | sort -u")[1]))
+
+
+def verrou(m):
+    """CPT-S2 : le programme du verrou est tué. Rien du bureau ne se montre, et le verrou revient."""
+    m.photo(ICI / "ecran-10-bureau.png")
+    m.executer("loginctl lock-session $(loginctl list-sessions --no-legend | awk '$3==\"essai\"{print $1; exit}')")
+    time.sleep(4)
+    m.photo(ICI / "ecran-10-verrou.png")
+    unite = "abib-verrou.service"
+    tue = m.executer(f"p=$({SESSION} systemctl --user show -P MainPID {unite}); kill -KILL $p && echo $p")[1]
+    time.sleep(0.4)
+    m.photo(ICI / "ecran-10-tue.png")
+    time.sleep(5)
+    m.photo(ICI / "ecran-10-revenu.png")
+    neuf = m.executer(f"{SESSION} systemctl --user show -P MainPID {unite}")[1]
+    seuil("CPT-S2 le verrou revient", f"{tue} puis {neuf}", neuf not in ("", "0", tue))
+    # Verrouillé, le compositeur garde le clavier : la Barre ne s'ouvre pas.
+    m.touches("meta_l")
+    time.sleep(1)
+    mode = etat(m)[0]
+    seuil("CPT-S2 le bureau reste fermé", mode, mode == "Applications")
+
+
 def main(version):
     exiger_jetable()
     ICI.mkdir(parents=True, exist_ok=True)
@@ -345,6 +445,9 @@ def main(version):
         captures(m)
         repos(m)
         ecrans(m)
+        origine(m)
+        solidite(m)
+        verrou(m)
         if FAUTES:
             raise Echec("seuils ratés : " + " ; ".join(FAUTES))
     finally:

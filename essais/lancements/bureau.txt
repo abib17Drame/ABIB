@@ -15,3 +15,4 @@ bureau : services bornés dans leurs appels, tout couper, et une coupure pendant
 bureau : la Barre suit la taille du texte et le contraste, les questions attendent un silence
 bureau : une frappe ratée dit si elle est perdue ou en retard, et ce que coûte le lancement d'un ordre
 bureau : la mesure des frappes ratées se lance vraiment, l'essai d'avant s'arrêtait sur elle
+bureau : pays, provenance, ports vus d'un voisin, Barre tuée puis remplacée, verrou tué
