@@ -99,6 +99,13 @@ class BarreALEcran(unittest.TestCase):
         self.assertGreater(essai_cle.soufre(700, 200, ciel[:700 * 140 * 3] + ligne), essai_cle.LIGNE)
         self.assertEqual(essai_cle.soufre(700, 200, ligne + ciel[:700 * 140 * 3]), 0, "le haut de l'écran ne compte pas")
 
+    def test_le_jaune_du_fond_n_est_pas_la_recherche(self):
+        """Vu dans l'épreuve 52146294956 : le demi-cercle comptait 17 297 points, la vraie Recherche passait inaperçue."""
+        import essai_cle
+        gris, jaune = b"\xb8\xc9\xd0", bytes((0xFF, 0xC8, 0))
+        fond = gris * (1366 * 768 // 2) + (gris * 800 + jaune * 200 + gris * 366) * 384
+        self.assertEqual(essai_cle.soufre(1366, 768, fond), 0)
+
     def test_un_ecran_vide_n_est_pas_un_bureau(self):
         """Le compositeur peint ce gris avant que la Barre et le fond arrivent : une personne n'y voit rien (SES-003)."""
         import essai_cle

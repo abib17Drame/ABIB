@@ -1,0 +1,2 @@
+# Une ligne de plus lance l'essai court de l'ISO à télécharger (.github/workflows/cle.yml).
+1 : l'écran gris vu dans l'épreuve 52129798183

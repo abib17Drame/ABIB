@@ -38,8 +38,7 @@ def exiger_propre(image):
         raise Echec("l'ISO à télécharger porterait un outil du banc")
 
 
-def main(version):
-    exiger_jetable()
+def fabriquer(version):
     racine = registre.ESSAI / "telecharger"
     shutil.rmtree(racine, ignore_errors=True)
     for fichier in (racine / CLE_PUBLIQUE, racine / "etc/containers/policy.json"):
@@ -49,7 +48,12 @@ def main(version):
     lancer("podman", "build", "-q", "--network=none", "--build-arg", f"ORIGINE=localhost/abib:{version}", "-t", NOM,
            "-f", RACINE / "essais/epreuves/telecharger/Containerfile", RACINE)
     exiger_propre(NOM)
-    iso = construire(version, NOM, registre.pour_la_cle(NOM))
+    return construire(version, NOM, registre.pour_la_cle(NOM))
+
+
+def main(version):
+    exiger_jetable()
+    iso = fabriquer(version)
     # Celle que la personne télécharge s'essaie elle-même : son bureau doit s'ouvrir (INS-007).
     mesures = json.loads((essai_cle.ICI / "mesures.json").read_text(encoding="utf-8"))
     essai_cle.MESURES.update(mesures)

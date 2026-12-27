@@ -95,9 +95,14 @@ def lire_ppm(chemin):
 
 
 def soufre(largeur, hauteur, points):
-    """Les points soufre de la moitié basse : dans la Recherche, la ligne choisie en est pleine."""
-    bas = points[largeur * (hauteur // 2) * 3:]
-    return sum(r > 230 and 180 < v < 215 and b < 40 for r, v, b in zip(bas[::3], bas[1::3], bas[2::3]))
+    """Les points soufre de la moitié basse, sur les seules rangées qui en sont pleines : la ligne choisie de la
+    Recherche. Le demi-cercle du fond est du même jaune, mais trois fois moins large."""
+    total = 0
+    for y in range(hauteur // 2, hauteur):
+        rangee = points[largeur * y * 3:largeur * (y + 1) * 3]
+        jaunes = sum(r > 230 and 180 < v < 215 and b < 40 for r, v, b in zip(rangee[::3], rangee[1::3], rangee[2::3]))
+        total += jaunes if jaunes * 3 > largeur else 0
+    return total
 
 
 def voir(m, vue):
@@ -132,6 +137,11 @@ def chercher(m, vue, avant):
 def essayer_livree(m, attente):
     """L'ISO à télécharger, au clavier seulement. `attente` : le temps mesuré jusqu'à l'installateur, avec de la marge."""
     m.demarrer()
+    ouvrir_livree(m, attente)
+
+
+def ouvrir_livree(m, attente):
+    """La suite, quand la machine est déjà partie."""
     time.sleep(attente)
     for nom, noms in (("langue", ("tab", "ret")), ("clavier", ("ret",)), ("choix", ("tab", "ret"))):
         m.photo(ICI / f"ecran-l-{nom}.png")
@@ -152,6 +162,20 @@ def essayer_livree(m, attente):
         raise Echec("SES-003 : la personne reste devant un écran vide, sans toucher à rien")
     if vus[1] < vus[0] + LIGNE:
         raise Echec("l'ISO à télécharger n'ouvre pas son bureau d'essai")
+    touches(m, "esc")
+    if (seconde := reste_a_l_ecran(m, vue)) is not None:
+        raise Echec(f"SES-003 : le bureau d'essai a disparu après {seconde} s sans toucher à rien")
+
+
+def reste_a_l_ecran(m, vue):
+    """Une personne qui lit ne touche à rien. Le bureau reste. Rend la seconde où il a disparu, ou `None`."""
+    debut = time.monotonic()
+    while (ecoule := time.monotonic() - debut) < 60:
+        if not clair(voir(m, vue)[2]):
+            m.photo(ICI / "ecran-l-disparu.png")
+            return round(ecoule)
+        time.sleep(1)
+    return None
 
 
 def machine(iso, disque):
