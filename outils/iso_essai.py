@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""L'ISO d'essai à télécharger : le système livré, sans la commande du banc ni son registre (INS-001, PUB-001).
+
+    iso_essai.py VERSION   sur une machine jetable, après epreuve_installation.py : elle en reprend la clé éphémère
+"""
+import json
+import shutil
+import subprocess
+import sys
+
+import registre
+from image import RACINE
+from iso import construire
+from machine import Echec, exiger_jetable
+from registre import lancer
+
+NOM = "localhost/essai:telecharger"
+CLE_PUBLIQUE = "usr/share/abib-copie/copie.pub"
+# Ce qui n'a rien à faire chez une personne : la commande du banc, son exécutable, sa confiance.
+INTERDITS = ("/usr/libexec/abib-essai", "/usr/lib/systemd/system/abib-essai.service", "/usr/share/abib-essai",
+             "/etc/containers/registries.conf.d/essai.conf", "/etc/containers/registries.d/essai.yaml", "/usr/libexec/abib-lire")
+
+
+def confiance():
+    """Seule la copie sur la clé USB est acceptée. Le registre du banc ne l'est pas."""
+    regles = registre.politique(f"/{CLE_PUBLIQUE}")
+    del regles["transports"]["docker"]
+    return regles
+
+
+def exiger_propre(image):
+    absents = " && ".join(f"test ! -e {chemin}" for chemin in INTERDITS)
+    essai = f"{absents} && ! grep -rq '{registre.DEPOT}' /etc/containers/registries.conf.d /etc/containers/registries.d"
+    if subprocess.run(["podman", "run", "--rm", "--network=none", image, "bash", "-c", essai], check=False).returncode:
+        raise Echec("l'ISO à télécharger porterait un outil du banc")
+
+
+def main(version):
+    exiger_jetable()
+    racine = registre.ESSAI / "telecharger"
+    shutil.rmtree(racine, ignore_errors=True)
+    for fichier in (racine / CLE_PUBLIQUE, racine / "etc/containers/policy.json"):
+        fichier.parent.mkdir(parents=True)
+    shutil.copyfile(registre.ESSAI / "bonne.pub", racine / CLE_PUBLIQUE)
+    (racine / "etc/containers/policy.json").write_text(json.dumps(confiance()), encoding="utf-8")
+    lancer("podman", "build", "-q", "--network=none", "--build-arg", f"ORIGINE=localhost/abib:{version}", "-t", NOM,
+           "-f", RACINE / "essais/epreuves/telecharger/Containerfile", RACINE)
+    exiger_propre(NOM)
+    construire(version, NOM, registre.pour_la_cle(NOM))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    try:
+        main(sys.argv[1])
+    except (Echec, subprocess.CalledProcessError) as e:
+        sys.exit(f"ÉCHEC {e}")

@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# L'ISO d'essai que l'on télécharge : le système livré, plus la clé publique éphémère qui a signé cette copie. Aucun
+# outil du banc. Sans vraie clé de publication, le système livré refuserait sa propre copie sur la clé USB.
+ARG ORIGINE
+FROM ${ORIGINE}
+COPY sortie/essai/telecharger/ /

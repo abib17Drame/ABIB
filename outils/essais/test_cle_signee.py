@@ -11,6 +11,7 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RACINE / "outils"))
+import iso_essai  # noqa: E402
 import registre  # noqa: E402
 
 
@@ -38,6 +39,19 @@ class CleSignee(unittest.TestCase):
         gardien = (RACINE / "composants/abib-majd/src/gardien.rs").read_text()
         self.assertEqual(gardien.split('SUR_LA_CLE: &str = "')[1].split('"')[0], registre.CLE)
         self.assertEqual(registre.politique("x")["default"], [{"type": "reject"}])
+
+    def test_l_iso_a_telecharger_ne_porte_rien_du_banc(self):
+        """Ni commande sans mot de passe, ni registre du banc. Seule l'ISO faite par iso_essai.py se télécharge."""
+        regles = iso_essai.confiance()
+        self.assertEqual((regles["default"], list(regles["transports"]), list(regles["transports"]["dir"])),
+                         ([{"type": "reject"}], ["dir"], [registre.CLE]))
+        copies = [l.split()[1] for l in (RACINE / "essais/epreuves/telecharger/Containerfile").read_text().splitlines() if l.startswith("COPY")]
+        self.assertEqual(copies, ["sortie/essai/telecharger/"])
+        for f in (p for p in (RACINE / "essais/machine/racine").rglob("*") if p.is_file()):
+            self.assertIn(f"/{f.relative_to(RACINE / 'essais/machine/racine')}", iso_essai.INTERDITS)
+        etapes = (RACINE / ".github/workflows/installation.yml").read_text()
+        ordre = [etapes.index(e) for e in ("epreuve_secours.py", "rm -rf sortie/iso", "iso_essai.py", "upload-artifact@")]
+        self.assertEqual(ordre, sorted(ordre))
 
     @unittest.skipUnless(shutil.which("skopeo"), "sans skopeo")
     def test_seule_notre_signature_passe(self):
