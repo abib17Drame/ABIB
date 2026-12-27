@@ -16,3 +16,4 @@
 18 : réinstaller donne la phrase à Anaconda par son interface, et blivet ne l'oublie plus
 19 : Anaconda laisse /var/home, et ne plante plus en voulant le reformater
 20 : le menu de démarrage n'est plus régénéré, et un Fedora voisin garde le sien
+21 : la cible d'Anaconda se démonte du dernier montage au premier

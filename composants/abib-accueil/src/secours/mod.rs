@@ -547,13 +547,12 @@ impl Secours {
     }
 
     fn remplacer(texte: &str, avant: garder::Preuve, comptes: &[String], coffre: &Coffre) -> Issue<()> {
-        let source = format!("/dev/mapper/{CLAIR}");
-        let ouvrir = || {
+        let ouvrir = |nom: String| {
+            let source = format!("/dev/mapper/{nom}");
             Montage::nouveau(&source, "systeme", "rw,nosuid,nodev,noexec,subvolid=5").ok_or("rate-ecriture")
         };
-        coffre.ouvrir()?;
         let anciens = {
-            let m = ouvrir()?;
+            let m = ouvrir(coffre.ouvrir()?)?;
             finir_la_pose(&m.0, comptes, &jeter).map_err(ecriture)?;
             let anciens = identites(&vrai_systeme(&m.0).ok_or("refus-abime")?);
             ecarter(&m.0, &jeter).map_err(ecriture)?;
@@ -566,8 +565,7 @@ impl Secours {
             dire(&Reponse::Etape(cle.into(), part.map(|p| p as f32)));
         });
         degager(&coffre.noyau);
-        coffre.ouvrir()?;
-        let m = ouvrir()?;
+        let m = ouvrir(coffre.ouvrir()?)?;
         if pose.is_err() {
             // L'ancien système reprend sa place. Les documents n'ont pas été touchés.
             let _ = revenir(&m.0, &jeter).map_err(ecriture);
@@ -601,29 +599,51 @@ struct Coffre {
 }
 
 impl Coffre {
-    fn ouvrir(&self) -> Issue<()> {
+    /// Le nom sous lequel il est ouvert. Encore tenu par quelqu'un, il sert tel quel : c'est le même disque.
+    fn ouvrir(&self) -> Issue<String> {
+        if let Some(nom) = noms_ouverts(&self.noyau).into_iter().next() {
+            return Ok(nom);
+        }
         let arguments = ["open", "--key-file", "-", &self.partition, CLAIR];
         lancer(Command::new("/usr/sbin/cryptsetup"), &arguments, &self.secret)
-            .map(drop)
-            .map_err(|_| "rate-ecriture")
+            .map_err(|_| "rate-ecriture")?;
+        Ok(CLAIR.to_owned())
     }
 }
 
-/// Démonte la cible d'Anaconda et referme le coffre, sous tous les noms qu'on lui a donnés. Un échec va au journal, et
-/// l'ouverture suivante le voit.
+/// Les montages de la cible d'Anaconda, le plus récent d'abord.
+fn montes(table: &str) -> Vec<String> {
+    let points = table.lines().filter_map(|l| l.split(' ').nth(4));
+    let mut a_nous: Vec<String> = points
+        .filter(|p| ["/mnt/sysroot", "/mnt/sysimage"].iter().any(|c| Path::new(p).starts_with(c)))
+        .map(Into::into)
+        .collect();
+    a_nous.reverse();
+    a_nous
+}
+
+/// Démonte la cible d'Anaconda et referme le coffre, sous tous les noms qu'on lui a donnés.
 fn degager(noyau: &str) {
-    for cible in ["/mnt/sysroot", "/mnt/sysimage"] {
-        let montee = read_to_string("/proc/self/mounts")
-            .is_ok_and(|t| t.lines().any(|l| l.split(' ').nth(1) == Some(cible)));
-        if montee {
-            let _ = faire(Command::new("/usr/bin/umount"), &["--recursive", cible]);
+    // `umount --recursive` abandonne en route : ces montages se copient l'un l'autre, en défaire un en défait deux.
+    for _ in 0..5 {
+        let reste = montes(&read_to_string("/proc/self/mountinfo").unwrap_or_default());
+        if reste.is_empty() {
+            break;
+        }
+        for point in reste {
+            let _ = faire(Command::new("/usr/bin/umount"), &[&point]);
         }
     }
-    let tenants = Path::new("/sys/class/block").join(noyau).join("holders");
-    for tenant in read_dir(tenants).into_iter().flatten().flatten() {
-        let nom = read_to_string(tenant.path().join("dm/name")).unwrap_or_default();
-        let _ = faire(Command::new("/usr/sbin/cryptsetup"), &["close", nom.trim()]);
+    for nom in noms_ouverts(noyau) {
+        let _ = faire(Command::new("/usr/sbin/cryptsetup"), &["close", &nom]);
     }
+}
+
+/// Sous quels noms ce coffre est ouvert en ce moment.
+fn noms_ouverts(noyau: &str) -> Vec<String> {
+    let tenants = Path::new("/sys/class/block").join(noyau).join("holders");
+    let noms = read_dir(tenants).into_iter().flatten().flatten();
+    noms.filter_map(|t| Some(read_to_string(t.path().join("dm/name")).ok()?.trim().to_owned())).collect()
 }
 
 /// La clé se relit en entier avant toute écriture (INS-008). Cela prend quelques minutes après le démarrage.
@@ -809,6 +829,17 @@ pub(crate) fn repondre() {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn la_cible_se_demonte_du_dernier_montage_au_premier() {
+        let table = "30 1 0:2 / / rw shared:1 - overlay o rw\n\
+                     90 30 0:5 / /mnt/sysimage rw shared:2 - btrfs d rw\n\
+                     91 90 0:5 /var /mnt/sysimage/var rw shared:3 - btrfs d rw\n\
+                     92 30 0:5 / /mnt/sysroot rw shared:2 - btrfs d rw\n\
+                     93 30 8:1 / /mnt/sysroot-autre rw - ext4 e rw\n";
+        assert_eq!(montes(table), ["/mnt/sysroot", "/mnt/sysimage/var", "/mnt/sysimage"]);
+        assert!(montes("").is_empty());
+    }
 
     #[test]
     fn les_partitions_se_lisent() {
