@@ -289,8 +289,11 @@ def captures(m):
         for touche in touches:
             m.touches(touche)
             time.sleep(0.8)
-        time.sleep(4)
-        m.executer(f'd="{images}"; mv "$d/$(ls -t "$d" | head -n1)" /tmp/{nom}.png')
+        # Attendre le fichier, pas une durée. La première prise paraît plus lente (cause non vérifiée), le temps se note.
+        attente = m.executer(f'd="{images}"; for i in $(seq 100); do f="$(ls -t "$d" 2> /dev/null | head -n1)"; [ -n "$f" ] && ! pgrep -u essai -x gst-launch-1.0 > /dev/null && '
+                             f'mv "$d/$f" /tmp/{nom}.png && echo $(( i * 2 )) && exit 0; sleep 0.2; done; echo jamais; exit 1')[1]
+        etape(f"capture {nom} rangée, en dixièmes de seconde après la dernière touche", attente)
+        time.sleep(1)
         return m.executer(f"/usr/bin/python3 -c \"import struct; print(*struct.unpack('>II', open('/tmp/{nom}.png','rb').read(24)[16:]))\"")[1]
 
     def ecart(a, b, rogne=""):
