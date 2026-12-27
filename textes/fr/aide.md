@@ -208,6 +208,14 @@ C'est voulu. Aucun programme ne part tout seul d'une clé ou d'une carte, et un 
 
 Cette protection réduit le risque sans l'annuler. Un programme déjà présent, comme Python, peut encore lire un script de la clé.
 
+## limites : Ce qu'ABIB ne peut pas empêcher
+Éteinte, une machine volée ne livre pas tes documents. Deux cas restent hors de notre portée.
+
+1. Quelqu'un touche ta machine plusieurs fois, à ton insu. Il peut modifier le démarrage ou cacher un appareil qui lit tes touches.
+2. Un adversaire très puissant te vise, avec des failles que personne ne connaît encore.
+
+Garde ta machine avec toi, et éteins-la quand tu la laisses. Si tu penses qu'on l'a ouverte, ne tape plus ta phrase. Demande de l'aide depuis une autre machine.
+
 ## vendre : Je vends ou je donne ma machine
 Effacer des fichiers ne suffit pas. ABIB détruit les clés du disque, et tout devient illisible d'un coup.
 

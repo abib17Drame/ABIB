@@ -208,6 +208,14 @@ This is on purpose. No program starts by itself from a stick or a card, and a do
 
 This protection lowers the risk without removing it. A program already here, such as Python, can still read a script on the stick.
 
+## limites : What ABIB cannot prevent
+Switched off, a stolen computer does not give up your documents. Two cases stay beyond our reach.
+
+1. Someone handles your computer several times without you knowing. They can change how it starts, or hide a device that reads your keys.
+2. A very powerful opponent targets you, with flaws nobody knows about yet.
+
+Keep your computer with you, and shut it down when you leave it. If you think someone opened it, stop typing your passphrase. Ask for help from another computer.
+
 ## vendre : I am selling or giving away my computer
 Deleting files is not enough. ABIB destroys the disk's keys, and everything becomes unreadable at once.
 
