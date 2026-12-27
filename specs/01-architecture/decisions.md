@@ -776,3 +776,17 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Sert CPT-003 et CP
 **Choix.** `abib-session` lance `abib-verrou`, qui tient `cosmic-greeter` et le relance s'il tombe. Le compositeur garde l'écran fermé entre-temps.
 
 **Limite dite.** Ce programme n'a plus de plafond de mémoire à lui. L'Invité ne se verrouille pas : il n'a pas de mot de passe pour revenir.
+
+## ADR-074 : une faille de `zbus` tolérée dans la liaison au lecteur d'écran
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Exception au sens de VER-002. Responsable : le fondateur. Échéance : 27 janvier 2027.
+
+**Constat.** RUSTSEC-2026-0724, publiée le 26 décembre 2026 : un message mal formé suffit à couper un programme de D-Bus. Rien n'est lu ni modifié. `zbus` 6.9 corrige. Aucune version 5 corrigée n'existe.
+
+**Choix.** Tous nos services passent à `zbus` 6.9. `accesskit_unix` 0.24.2, la dernière version, demande encore `zbus` 5. On l'accepte là, et là seulement : `deny.toml` interdit les versions 6 fautives.
+
+**Risque accepté.** Un programme déjà lancé dans la session peut rendre la Barre et les Réglages muets pour le lecteur d'écran, jusqu'à leur relance.
+
+**Écarté.** Retirer `accesskit_unix` priverait une personne aveugle de tout le bureau (C8). Porter nous-mêmes le correctif sur la version 5 serait un fork (C5).
+
+**On change d'avis dès que** `accesskit_unix` accepte `zbus` 6.9.
