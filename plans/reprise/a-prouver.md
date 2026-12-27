@@ -169,5 +169,10 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Session figée, puis bouton d'alimentation (MAJ-S6, ADR-070) | Deux fois de suite, puis l'écran de connexion propose la version d'avant. Le menu reprend sa hâte après le retour | Machine réelle, ou version cassée exprès |
 | Capot fermé puis ouvert (CPT-S3) | La première image est le verrou | Ordinateur portable |
 | Correctif isolé (IMG-S2) | `corriger.yml` avec un vrai avis de Fedora, puis l'épreuve `image` | GitHub Actions |
+| Copies suivies sans programme extérieur (TEM-004) | Copier du texte, une image, puis un mot de passe : l'historique montre les deux premiers seulement | Épreuve `bureau`, puis à la main dans la machine virtuelle |
+| Copies fermées pendant le verrou (TEM-004) | Verrouiller, déverrouiller : l'historique se rouvre seul | Machine virtuelle |
+| Fermer une application depuis l'aide (DIA-004) | Un document non enregistré : elle demande, et rien n'est perdu | Machine virtuelle |
+| VPN strict appliqué (RES-S4) | `firewall-cmd --info-policy=abib-strict` rend les mêmes règles avec et sans `--permanent`, dans le même texte | Machine virtuelle, avec un vrai VPN |
+| Application de tous changée pendant sa mise à jour (APP-003) | L'accès de plus est coupé, et il attend un oui | Dépôt Flatpak d'essai |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.
