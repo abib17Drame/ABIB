@@ -23,3 +23,4 @@
 25 : la réinstallation à côté d'un voisin est coupée en route, puis recommencée
 26 : même essai, la partition se retrouve aussi après une coupure à la toute fin
 27 : même essai, avec les corrections de la relecture du Secours
+28 : même essai, le menu doit lancer ce système-ci
