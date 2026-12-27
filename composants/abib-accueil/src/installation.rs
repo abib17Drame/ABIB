@@ -2,10 +2,11 @@
 //! Vérifie une dernière fois, écrit les ordres d'Anaconda en mémoire vive, le lance et raconte où il en est.
 use std::fs::{DirBuilder, OpenOptions, read_to_string, remove_dir_all};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use abib_disques::{Choix, Disque, Mode, Refus};
 use serde_json::{Value, json};
@@ -74,10 +75,79 @@ const CHEMINS: &str = "/usr/libexec/abib-anaconda:/usr/sbin:/usr/bin";
 const MILIEU: [(&str, &str); 5] =
     [("PATH", CHEMINS), ("HOME", "/root"), ("LANG", "en_US.UTF-8"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")];
 
+/// Où Anaconda raconte ce qu'il fait, et le mot qu'il y écrit quand il tombe.
+const RECIT: &str = "/tmp/anaconda.log";
+const TOMBE: &[u8] = b"running handleException";
+/// Le temps qu'il sorte de lui-même.
+const SORTIE: Duration = Duration::from_secs(10);
+
+/// Lit ce qui s'ajoute à un récit, depuis son début ou depuis la fin d'une tentative d'avant.
+struct Recit<'a> {
+    chemin: &'a Path,
+    lu: u64,
+    fin: Vec<u8>,
+}
+
+impl<'a> Recit<'a> {
+    fn nouveau(chemin: &'a Path) -> Self {
+        Self { chemin, lu: std::fs::metadata(chemin).map_or(0, |m| m.len()), fin: Vec::new() }
+    }
+
+    /// Vrai s'il s'est dit tombé depuis la dernière lecture.
+    fn tombe(&mut self) -> bool {
+        let Ok(fichier) = std::fs::File::open(self.chemin) else { return false };
+        if fichier.metadata().is_ok_and(|m| m.len() < self.lu) {
+            self.lu = 0;
+        }
+        let mut morceau = vec![0; 1 << 16];
+        while let Ok(n @ 1..) = fichier.read_at(&mut morceau, self.lu) {
+            self.lu += n as u64;
+            self.fin.extend(morceau.iter().take(n));
+            if self.fin.windows(TOMBE.len()).any(|m| m == TOMBE) {
+                return true;
+            }
+            // Le mot peut être coupé entre deux lectures.
+            self.fin.drain(..self.fin.len().saturating_sub(TOMBE.len()));
+        }
+        false
+    }
+}
+
+/// Attend la fin d'Anaconda. Tombé pendant la copie, il cherche un écran qu'il n'a pas et ne rend jamais la main : il
+/// est alors arrêté, avec tout ce qu'il a lancé, pour que la suite puisse se défaire (SEC-004).
+fn attendre(
+    enfant: &mut Child,
+    recit: &mut Recit<'_>,
+    sortie: Duration,
+    pas: &mut dyn FnMut(),
+) -> Result<(), String> {
+    let mut limite: Option<Instant> = None;
+    loop {
+        if let Some(issue) = enfant.try_wait().map_err(|e| e.to_string())? {
+            return if issue.success() { Ok(()) } else { Err(issue.to_string()) };
+        }
+        if limite.is_none() && recit.tombe() {
+            limite = Some(Instant::now() + sortie);
+        }
+        if limite.is_some_and(|l| Instant::now() >= l) {
+            let groupe = i32::try_from(enfant.id()).ok().and_then(rustix::process::Pid::from_raw);
+            let tue = groupe.map(|g| rustix::process::kill_process_group(g, rustix::process::Signal::KILL));
+            if !matches!(tue, Some(Ok(()))) {
+                enfant.kill().map_err(|e| e.to_string())?;
+            }
+            enfant.wait().map_err(|e| e.to_string())?;
+            return Err("tombé sans rendre la main, arrêté".into());
+        }
+        pas();
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
 fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str> {
     let attendus: u64 =
         read_to_string(format!("{SOURCE}.octets")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
     // Anaconda cherche un bus de session pour empêcher la veille. Sans bus, il s'arrête net : on lui en donne un, vide.
+    let mut recit = Recit::nouveau(Path::new(RECIT));
     let lance = Command::new("/usr/bin/dbus-run-session")
         .args(ORDRE)
         .env_clear()
@@ -85,6 +155,7 @@ fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
+        .process_group(0)
         .spawn();
     let mut enfant = lance.map_err(|e| {
         journal(&format!("anaconda : {e}"));
@@ -98,19 +169,7 @@ fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str
         });
     }
     let mut avant = None;
-    loop {
-        match enfant.try_wait() {
-            Ok(Some(issue)) if issue.success() => return Ok(()),
-            Ok(Some(issue)) => {
-                journal(&format!("anaconda : {issue}"));
-                return Err("rate-installation");
-            }
-            Ok(None) => {}
-            Err(e) => {
-                journal(&format!("anaconda : {e}"));
-                return Err("rate-installation");
-            }
-        }
+    let mut raconter = || {
         let ici = poses().map_or(("copie-disque", None), |n| {
             let part = part(n, attendus);
             (if part < 0.95 { "copie-systeme" } else { "copie-fin" }, Some(part))
@@ -119,8 +178,11 @@ fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str
             suivi(ici.0, ici.1);
             avant = Some(ici);
         }
-        std::thread::sleep(Duration::from_millis(500));
-    }
+    };
+    attendre(&mut enfant, &mut recit, SORTIE, &mut raconter).map_err(|e| {
+        journal(&format!("anaconda : {e}"));
+        "rate-installation"
+    })
 }
 
 /// Écrit les ordres en mémoire, lance Anaconda, puis efface les ordres. `secrets` : la phrase et la clé de secours.
@@ -243,6 +305,38 @@ mod essais {
         let faux = format!("{}/../../image/cle/racine{premier}/systemctl", env!("CARGO_MANIFEST_DIR"));
         let rendu = Command::new(&faux).args(["--no-wall", "reboot"]).output().unwrap();
         assert!(rendu.status.success() && !rendu.stderr.is_empty());
+    }
+
+    #[test]
+    fn sec_004_un_installateur_tombe_rend_la_main() {
+        let recit = std::env::temp_dir().join(format!("abib-recit-{}", std::process::id()));
+        std::fs::write(&recit, "hier : running handleException\n").unwrap();
+        let essai = |ordre: &str| {
+            let mut suite = Recit::nouveau(&recit);
+            let mut lance = Command::new("/usr/bin/bash");
+            lance.args(["-c", ordre]).env("RECIT", &recit).process_group(0);
+            let mut enfant = lance.spawn().unwrap();
+            let debut = Instant::now();
+            let issue = attendre(&mut enfant, &mut suite, Duration::from_millis(100), &mut || {});
+            (issue, debut.elapsed(), enfant.id())
+        };
+        // Une chute d'avant ne compte pas.
+        assert_eq!(essai("sleep 0.7").0, Ok(()));
+        assert!(essai("exit 3").0.is_err());
+        let (issue, duree, groupe) = essai(
+            "printf 'running handle' >> $RECIT; sleep 0.6; echo Exception >> $RECIT; sleep 60 & sleep 60",
+        );
+        std::fs::remove_file(&recit).unwrap();
+        assert!(issue.is_err() && duree < Duration::from_secs(10), "{issue:?} {duree:?}");
+        // Ce qu'il avait lancé part avec lui.
+        let groupe = rustix::process::Pid::from_raw(i32::try_from(groupe).unwrap()).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let vivants = std::fs::read_dir("/proc").unwrap().flatten().filter(|p| {
+            let etat = read_to_string(p.path().join("stat")).unwrap_or_default();
+            let mots: Vec<&str> = etat.rsplit(") ").next().unwrap_or_default().split(' ').collect();
+            mots.get(2) == Some(&groupe.as_raw_nonzero().to_string().as_str()) && mots.first() != Some(&"Z")
+        });
+        assert_eq!(vivants.count(), 0);
     }
 
     #[test]
