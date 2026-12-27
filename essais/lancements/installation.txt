@@ -20,3 +20,4 @@
 22 : après « tout effacer », le Secours relit le disque avant de répondre
 23 : un voisin chiffré sur le disque, ABIB s'installe et se réinstalle à côté
 24 : le Secours refuse à côté d'un Fedora, et note sa partition avant de la refaire
+25 : la réinstallation à côté d'un voisin est coupée en route, puis recommencée

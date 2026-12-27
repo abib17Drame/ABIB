@@ -212,8 +212,18 @@ lsblk -Jbo NAME,SIZE,START,MODEL,SERIAL /dev/vda""", 180)
     vu = dire(m, {"Ouvrir": {"volume": noyau, "secret": phrase}}, "Reparer")
     exiger("SEC-003 pas de fausse réparation", vu[1] == {"Erreur": "rate-boot"}, vu)
     m.executer(bouger.format(boot, "ailleurs", "loader"))
-    vu = dire(m, {"Ouvrir": {"volume": noyau, "secret": phrase}},
-              {"Reinstaller": {"secret": phrase, "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}}, delai=1800)
+    refaire = [{"Ouvrir": {"volume": noyau, "secret": phrase}},
+               {"Reinstaller": {"secret": phrase, "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}}]
+    # Le courant part pendant la pose, une fois notre partition reformatée. Puis on recommence.
+    code, lu = m.executer(f"""cat > /run/client.py <<'FIN'\n{CLIENT}\nFIN
+systemd-run --quiet --unit=essai-coupure python3 /run/client.py '{json.dumps(refaire)}'
+for i in $(seq 1200); do [ "$(blkid -p -s LABEL -o value {boot})" = abib-refaite ] && sleep 15 && exit 0; sleep 0.5; done; exit 1""", 900)
+    exiger("SEC-S4 coupée pendant la pose", code == 0, lu)
+    m.couper()
+    allumer(m)
+    volumes = dire(m, "Regarder")[0]["Vue"]["volumes"]
+    exiger("SEC-S4 les deux disques chiffrés sont là", {"vda3", noyau} <= {v["noyau"] for v in volumes}, volumes)
+    vu = dire(m, *refaire, delai=1800)
     if vu[1] != "Fait":
         print(m.executer(PANNE, 60)[1])
     exiger("C1 réinstallé à côté", vu[1] == "Fait", vu)
