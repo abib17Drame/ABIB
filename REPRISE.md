@@ -2,7 +2,7 @@
 
 Ce fichier suffit à une IA ou à une personne qui n'a jamais vu le projet. Lis-le en entier, puis [AGENTS.md](AGENTS.md) et [la constitution](specs/constitution.md).
 
-**Tout est sur la branche `main`.** Elle a reçu le travail entier le 26 décembre 2026. La branche `claude/charming-goldberg-gi5k9e` est l'atelier de la première IA : si elle a de l'avance sur `main`, commence par la fusionner.
+**Tout est sur la branche `main`.** Elle a reçu le travail entier le 27 décembre 2026, par une seule grosse demande de fusion. Les branches `claude/…` sont des ateliers : si l'une a de l'avance sur `main`, commence par la lire.
 
 ```bash
 git clone https://github.com/abib17Drame/ABIB && cd ABIB
@@ -19,11 +19,11 @@ ABIB est bâti sur Fedora bootc et le bureau COSMIC. L'image se construit et dé
 | Lot | État |
 |---|---|
 | 0 Faisabilité | fait en virtuel. Le matériel réel attend une personne |
-| 1 Socle | codé. L'ISO démarre. Le premier compte était refusé par SELinux : corrigé, à confirmer (tâche A0). L'installation complète n'est pas encore prouvée |
-| 2 Quotidien | codé en grande partie. Manquent la saisie, une part des périphériques et des fichiers, les captures |
+| 1 Socle | codé. L'installation entière, à côté d'un voisin, le Secours et la réinstallation sont prouvés en machine virtuelle ([essai 30](https://github.com/abib17Drame/ABIB/actions/runs/52095138544)) |
+| 2 Quotidien | codé, sauf les accents par appui long du clavier à l'écran, qui attendent COSMIC (D4) |
 | 3 Signature : Fil, Témoin, Échéances | codé |
 | 4 Confiance : Sauvegarde, Diagnostic, Migration, Famille | codé. L'audit extérieur attend une personne |
-| 5 Ouverture : Assistant, Windows, pilotes | à coder. Le plan est écrit |
+| 5 Ouverture : Assistant, Windows, pilotes | codé. À essayer sur du vrai matériel |
 
 Codé ne veut pas dire prouvé sur une vraie machine. La différence est tenue dans [ce qui reste à prouver](plans/reprise/a-prouver.md).
 
@@ -34,7 +34,7 @@ Codé ne veut pas dire prouvé sur une vraie machine. La différence est tenue d
 3. [Essayer](plans/reprise/essayer.md) : compiler, voir un écran sans machine réelle, lancer les épreuves lourdes, lire leurs résultats.
 4. [Ce qui reste à prouver](plans/reprise/a-prouver.md) : ce qui est codé sans preuve, et l'état de chaque exigence.
 
-Les raisons des choix sont dans [les décisions](specs/01-architecture/decisions.md) (38 ADR). Ne les rediscute pas sans fait nouveau.
+Les raisons des choix sont dans [les décisions](specs/01-architecture/decisions.md) (73 ADR). Ne les rediscute pas sans fait nouveau.
 
 ## Ce que le fondateur veut
 

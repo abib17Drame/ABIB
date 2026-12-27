@@ -166,6 +166,7 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Machine trop faible (MAT-001, MAT-002) | L'installateur dit ce qui manque et n'écrit rien | Vieil ordinateur |
 | Pays et fuseau (LNG-S1) | Un tableur neuf en F CFA sans décimale, un Flatpak dans la bonne langue. Le papier A4 est prouvé avec LibreOffice 24.2 | Session réelle |
 | Barre remplacée par celle de COSMIC (SES-S1, ARC-S3) | La barre de secours, la recherche et l'avis se lisent bien | Photos de l'essai du bureau |
+| Session figée, puis bouton d'alimentation (MAJ-S6, ADR-070) | Deux fois de suite, puis l'écran de connexion propose la version d'avant. Le menu reprend sa hâte après le retour | Machine réelle, ou version cassée exprès |
 | Capot fermé puis ouvert (CPT-S3) | La première image est le verrou | Ordinateur portable |
 | Correctif isolé (IMG-S2) | `corriger.yml` avec un vrai avis de Fedora, puis l'épreuve `image` | GitHub Actions |
 
