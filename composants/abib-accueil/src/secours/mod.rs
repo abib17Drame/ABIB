@@ -107,22 +107,38 @@ const MIO: u64 = 1 << 20;
 /// Comme `kickstart.rs` la demande.
 const TAILLE_BOOT: u64 = 2048 * MIO;
 
-/// Dans notre coffre : l'identité de la partition de démarrage, notée avant de la refaire. `PARTUUID` survit au formatage.
+/// Dans notre coffre, avant de refaire la partition de démarrage : son `PARTUUID`, qui survit au formatage, puis les
+/// `UUID` qu'elle a portés pour nous.
 const NOTEE: &str = "abib-demarrage";
 
-/// La partition de démarrage de ce système, et d'aucun autre : un voisin chiffré a aussi la sienne, du même nom (INS-009).
-/// Le système dit laquelle. Puis la note d'une réinstallation coupée, si la partition est vide ou porte encore le nom
-/// provisoire : un autre système a pu la prendre depuis. Sans l'un ni l'autre, elle n'est sûre que seule avec notre
-/// coffre sur le disque. On ne devine jamais entre deux.
-fn boot_de<'a>(parts: &'a [Part], coffre: &str, fstab: &str, notee: &str) -> Option<&'a Part> {
+/// Les `UUID` de `/boot` que dit un `fstab`.
+fn demarrages(fstab: &str) -> impl Iterator<Item = &str> {
     let siennes = fstab.lines().filter_map(|l| {
         let mut mots = l.split_whitespace();
         let source = mots.next()?.strip_prefix("UUID=")?;
         (mots.next()? == "/boot").then(|| source.trim_matches('"'))
     });
-    let dite = siennes.filter(|u| !u.is_empty()).find_map(|u| parts.iter().find(|p| p.uuid == u));
-    let notee = notee.trim();
-    let en_cours = |p: &Part| p.format.is_empty() || p.etiquette == kickstart::REFAITE;
+    siennes.filter(|u| !u.is_empty())
+}
+
+/// Ceux du neuf et de l'ancien : coupée juste après la pose, seul le neuf dit vrai.
+fn fstabs(lieu: &Path) -> String {
+    let [(neuf, ancien), _] = PAIRES;
+    let lire = |nom| read_to_string(deploiement(&lieu.join(nom))?.join("etc/fstab")).ok();
+    [neuf, ancien].into_iter().filter_map(lire).collect::<Vec<_>>().join("\n")
+}
+
+/// La partition de démarrage de ce système, et d'aucun autre : un voisin chiffré a aussi la sienne, du même nom (INS-009).
+/// Le système dit laquelle. Puis la note d'une réinstallation coupée, si la partition est vide, porte encore le nom
+/// provisoire, ou un `UUID` à nous : un autre système a pu la prendre depuis. Sans l'un ni l'autre, elle n'est sûre que seule avec notre
+/// coffre sur le disque. On ne devine jamais entre deux.
+fn boot_de<'a>(parts: &'a [Part], coffre: &str, fstab: &str, notee: &str) -> Option<&'a Part> {
+    let dite = demarrages(fstab).find_map(|u| parts.iter().find(|p| p.uuid == u));
+    let mut note = notee.lines().map(str::trim).filter(|l| !l.is_empty());
+    let (notee, connues) = (note.next().unwrap_or_default(), note.collect::<Vec<_>>());
+    let en_cours = |p: &Part| {
+        p.format.is_empty() || p.etiquette == kickstart::REFAITE || connues.contains(&p.uuid.as_str())
+    };
     dite.or_else(|| parts.iter().find(|p| !notee.is_empty() && p.partuuid == notee && en_cours(p))).or_else(
         || {
             let autres: Vec<&Part> = parts.iter().filter(|p| p.genre != ESP && p.noyau != coffre).collect();
@@ -199,13 +215,8 @@ impl Malade {
     }
 
     fn boot(&self) -> Issue<Part> {
-        // Le système de côté et le neuf : coupée juste après la pose, seul le neuf dit vrai.
         let lieu = self.racine.as_ref().map(|r| r.0.as_path());
-        let systemes = PAIRES[0];
-        let fstab: String = [systemes.0, systemes.1]
-            .iter()
-            .filter_map(|nom| read_to_string(deploiement(&lieu?.join(nom))?.join("etc/fstab")).ok())
-            .fold(String::new(), |tout, un| tout + &un + "\n");
+        let fstab = lieu.map(fstabs).unwrap_or_default();
         let note =
             self.racine.as_ref().and_then(|r| read_to_string(r.0.join(NOTEE)).ok()).unwrap_or_default();
         boot_de(&self.parts()?, &self.volume.noyau, &fstab, &note).cloned().ok_or("rate-boot")
@@ -374,8 +385,9 @@ impl Secours {
             constats.push(Constat::Arborescence);
         }
         dire(&Reponse::Etape("verif-demarrage".into(), None));
-        // Sans système lisible, rien ne dit où il démarre : l'arborescence est déjà dans les constats.
-        let boot = m.racine.is_none() || m.lire_boot().is_some_and(|b| demarrage::demarrable(&b.0));
+        // Sans système lisible, à côté d'un autre, rien ne dit où il démarre : l'arborescence est déjà un constat.
+        let boot = (m.racine.is_none() && m.boot().is_err())
+            || m.lire_boot().is_some_and(|b| demarrage::demarrable(&b.0));
         let esp = m
             .esp()
             .ok()
@@ -608,7 +620,13 @@ impl Secours {
             .is_ok()
         });
         let bon = cle.or(bon).ok_or("rate-phrase")?;
-        let coffre = Coffre { noyau, partition, secret: bon, boot: boot.partuuid, _libre: libre };
+        let coffre = Coffre {
+            noyau,
+            partition,
+            secret: bon,
+            boot: format!("{}\n{}\n", boot.partuuid, boot.uuid),
+            _libre: libre,
+        };
         let issue = Self::remplacer(&texte, avant, &comptes, &coffre);
         degager(&coffre.noyau);
         issue
@@ -664,7 +682,7 @@ struct Coffre {
     noyau: String,
     partition: String,
     secret: String,
-    /// L'identité de notre partition de démarrage, qu'Anaconda va refaire.
+    /// La note [`NOTEE`] : notre partition de démarrage, qu'Anaconda va refaire.
     boot: String,
     /// Sans cette preuve, rien ne se réinstalle.
     _libre: demarrage::Libre,
@@ -799,6 +817,12 @@ fn ecarter(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
 }
 
 fn revenir(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
+    // Le neuf part : l'identité qu'il a donnée à `/boot` ne doit pas partir avec lui.
+    if let (Some(neuf), Ok(note)) = (deploiement(&lieu.join(PAIRES[0].0)), read_to_string(lieu.join(NOTEE))) {
+        let fstab = read_to_string(neuf.join("etc/fstab")).unwrap_or_default();
+        let note = demarrages(&fstab).fold(note, |n, u| n + u + "\n");
+        demarrage::poser(&lieu.join(NOTEE), note.as_bytes())?;
+    }
     for (ici, la) in PAIRES.into_iter().rev() {
         jeter(&lieu.join(ici));
         std::fs::rename(lieu.join(la), lieu.join(ici))?;
@@ -959,14 +983,55 @@ mod essais {
             disque[3] = part(4, "ext4", "fedora", nom, 11_265, 2048);
             assert_eq!(trouve(&disque, "vda5", fstab, "p-4"), None, "{nom}");
         }
-        // Coupée juste après la pose : l'ancien `fstab`, puis le neuf.
-        let deux = format!("{fstab}UUID=fedora /boot ext4 defaults 1 2\n");
-        assert_eq!(trouve(&disque, "vda5", &deux, "").as_deref(), Some("vda4"));
         // Seule avec notre coffre, elle est forcément la nôtre.
         let seuls = [disque[0].clone(), disque[3].clone(), disque[4].clone()];
         assert_eq!(trouve(&seuls, "vda5", fstab, "").as_deref(), Some("vda4"));
         let loin = [disque[0].clone(), disque[1].clone(), disque[4].clone()];
         assert_eq!(trouve(&loin, "vda5", fstab, ""), None);
+    }
+
+    /// `/boot` a repris son vrai nom, et la pose n'est pas encore marquée finie : le neuf seul connaît son identité.
+    #[test]
+    fn sec_s4_coupee_a_la_toute_fin_la_partition_se_retrouve_encore() {
+        let lieu = std::env::temp_dir().join(format!("abib-note-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lieu);
+        let jeter = |p: &Path| {
+            let _ = std::fs::remove_dir_all(p);
+        };
+        let systeme = |nom: &str, uuid: &str| {
+            let etc = lieu.join(nom).join("ostree/deploy/default/deploy/a.0/etc");
+            std::fs::create_dir_all(&etc).unwrap();
+            std::fs::write(etc.join("passwd"), "").unwrap();
+            std::fs::write(etc.join("fstab"), format!("UUID={uuid} /boot ext4 defaults 1 2\n")).unwrap();
+        };
+        let trouve = |uuid: &str| {
+            let json = format!(
+                r#"{{"blockdevices":[{{"children":[
+                {{"name":"vda2","partuuid":"p-2","fstype":"ext4","uuid":"voisin","label":"boot"}},
+                {{"name":"vda3","partuuid":"p-3","fstype":"crypto_LUKS","uuid":"L"}},
+                {{"name":"vda4","partuuid":"p-4","fstype":"ext4","uuid":"{uuid}","label":"boot"}},
+                {{"name":"vda5","partuuid":"p-5","fstype":"crypto_LUKS","uuid":"N"}}]}}]}}"#
+            );
+            let note = read_to_string(lieu.join(NOTEE)).unwrap_or_default();
+            boot_de(&parts(&json).unwrap(), "vda5", &fstabs(&lieu), &note).map(|p| p.noyau.clone())
+        };
+        systeme("racine", "vieille");
+        std::fs::create_dir_all(lieu.join("var")).unwrap();
+        noter_et_ecarter(&lieu, "p-4\nvieille\n", &jeter).unwrap();
+        // La pose finie, le courant part avant la marque.
+        systeme("racine", "neuve");
+        std::fs::create_dir_all(lieu.join("var")).unwrap();
+        assert_eq!(trouve("neuve").as_deref(), Some("vda4"));
+        // On recommence, et le courant part avant le formatage.
+        noter_et_ecarter(&lieu, "p-4\nneuve\n", &jeter).unwrap();
+        assert_eq!(trouve("neuve").as_deref(), Some("vda4"));
+        assert_eq!(trouve("fedora"), None, "un autre système l'a prise");
+        // Anaconda se plaint après avoir tout fini : l'ancien revient, la partition reste connue.
+        systeme("racine", "troisieme");
+        std::fs::create_dir_all(lieu.join("var")).unwrap();
+        revenir(&lieu, &jeter).unwrap();
+        assert_eq!(trouve("troisieme").as_deref(), Some("vda4"));
+        std::fs::remove_dir_all(&lieu).unwrap();
     }
 
     #[test]

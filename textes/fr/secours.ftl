@@ -307,7 +307,7 @@ rate-ecriture = Le disque refuse l'écriture. Copie tes documents avant tout.
 rate-boot = La partition des versions ne se lit plus. Il faut réinstaller.
 
 # Refus. 120.
-rate-esp = La partition de démarrage est introuvable ou illisible. Copie tes documents, puis installe ABIB de nouveau.
+rate-esp = La partition de démarrage est introuvable ou illisible. Copie tes documents sur un autre disque.
 
 # Refus. 120.
 rate-reserve = Le système n'a plus ses fichiers de démarrage. Il faut réinstaller.

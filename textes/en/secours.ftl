@@ -307,7 +307,7 @@ rate-ecriture = The disk refuses writing. Copy your documents first of all.
 rate-boot = The partition holding the versions can no longer be read. You need to reinstall.
 
 # Refus. 120.
-rate-esp = The startup partition is missing or unreadable. Copy your documents, then install ABIB again.
+rate-esp = The startup partition is missing or unreadable. Copy your documents to another disk.
 
 # Refus. 120.
 rate-reserve = The system no longer has its startup files. You need to reinstall.
