@@ -10,7 +10,13 @@ ConditionKernelCommandLine=!abib.secours
 Type=exec
 ExecStart=/usr/libexec/abib-applications-origine
 Restart=on-failure
+# Sans réseau ou sans place, il s'espace : un disque plein ne coûte pas un téléchargement toutes les cinq minutes.
 RestartSec=5min
+RestartSteps=5
+RestartMaxDelaySec=6h
+RuntimeDirectory=abib-applications
+# La première session s'ouvre pendant ce travail : il ne prend que le processeur que personne ne veut (BUR-009).
+CPUWeight=idle
 Nice=10
 IOSchedulingClass=idle
 MemoryHigh=600M

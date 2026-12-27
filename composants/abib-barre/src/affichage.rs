@@ -16,8 +16,8 @@ use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedOutput, SctkLayerSurfaceSettings,
 };
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
-    Anchor, KeyboardInteractivity, Layer, get_layer_surface, set_anchor, set_exclusive_zone, set_input_zone,
-    set_size,
+    Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface, set_anchor,
+    set_exclusive_zone, set_input_zone, set_size,
 };
 use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
@@ -41,6 +41,7 @@ const EPINGLEES: &[&str] = &[
     "com.system76.CosmicFiles",
     "org.mozilla.firefox",
     "com.system76.CosmicEdit",
+    "org.gnome.TextEditor",
     "com.system76.CosmicTerm",
     "io.github.abib17drame.Abib.Reglages",
     "foot",
@@ -81,6 +82,8 @@ pub enum Message {
     VoieSysteme(std::sync::mpsc::Sender<Ordre>),
     Fenetres(Vec<Fenetre>, Gestes),
     Seconde,
+    /// Le compositeur vient de répondre.
+    Pouls,
     Largeur(window::Id, f32),
     Acces(DuLecteur),
     AccesPret(mpsc::Sender<Message>),
@@ -94,6 +97,8 @@ pub enum Message {
     Ecran(OutputEvent, crate::prise::Ecran),
     /// La souris a quitté la Barre.
     Sortie,
+    /// Un appui à côté du volet ouvert.
+    Dehors,
     Zone(crate::zoneur::GesteZone),
     /// Une image ou un film est rangé, ou n'a pas pu l'être.
     Prise(Result<crate::prise::Rangee, String>),
@@ -105,10 +110,16 @@ pub struct Bureau {
     /// Pour demander et rendre le clavier.
     voie: Option<Sender<Commande>>,
     pub ouverte: bool,
+    /// Derrière les fenêtres, un voile par écran : le fond du bureau ne dit rien quand on le touche.
+    dehors: Vec<window::Id>,
     /// Le volet des réglages est ouvert, le système se relit chaque seconde.
     suivi: bool,
     systeme: Option<std::sync::mpsc::Sender<Ordre>>,
     pub services: Option<tokio::sync::mpsc::UnboundedSender<Demande>>,
+    /// La dernière feuille demandée. Une autre qui arrive en retard se perd.
+    pub attendue: std::cell::RefCell<Option<Demande>>,
+    /// Les fenêtres que le menu ouvert nomme. Un rang de la liste vivante peut changer de fenêtre.
+    pub nommees: Vec<String>,
     pub moment: Option<crate::pages::Provisoire>,
     /// Compte les annonces : la fin d'une ancienne ne ferme pas la suivante.
     pub annonces: u32,
@@ -280,6 +291,7 @@ impl Bureau {
                 }
             }
         }
+        let voiles = self.tendre_les_voiles();
         let suivi = self.barre.mode == Mode::Reglages;
         if std::mem::replace(&mut self.suivi, suivi) != suivi {
             self.commander(Ordre::Suivre(suivi));
@@ -287,9 +299,40 @@ impl Bureau {
         let forme = set_input_zone(self.id, Some(vec![zone]));
         if self.arret.au_choix() && self.barre.mode != Mode::Menu {
             // Le menu s'est refermé sans choix : la demande est oubliée.
-            return Task::batch([forme, self.renoncer()]);
+            return Task::batch([forme, voiles, self.renoncer()]);
         }
-        forme
+        Task::batch([forme, voiles])
+    }
+
+    /// Un volet ouvert se ferme d'un appui sur le fond du bureau. Une fenêtre touchée le ferme déjà, par le clavier perdu.
+    fn tendre_les_voiles(&mut self) -> Task<Message> {
+        let voulus = self.barre.mode != Mode::Applications && !self.zone_ouverte();
+        if voulus != self.dehors.is_empty() {
+            return Task::none();
+        }
+        if !voulus {
+            return Task::batch(std::mem::take(&mut self.dehors).into_iter().map(destroy_layer_surface));
+        }
+        let mut sorties = self.sorties();
+        if sorties.is_empty() {
+            sorties.push(IcedOutput::Active);
+        }
+        Task::batch(sorties.into_iter().map(|output| {
+            let id = window::Id::unique();
+            self.dehors.push(id);
+            get_layer_surface(SctkLayerSurfaceSettings {
+                id,
+                layer: Layer::Bottom,
+                keyboard_interactivity: KeyboardInteractivity::None,
+                anchor: Anchor::all(),
+                output,
+                namespace: "abib-dehors".into(),
+                size: Some((None, None)),
+                size_limits: Limits::NONE,
+                exclusive_zone: -1,
+                ..Default::default()
+            })
+        }))
     }
 
     /// Une fois par lettre, sans retarder ce qui s'affiche déjà (REC-002).
@@ -345,6 +388,13 @@ impl Bureau {
                 return Task::batch([self.dimensionner(), self.accorder()]);
             }
             Message::Zone(geste) => return self.regler_la_zone(Err(geste)),
+            Message::Dehors if self.barre.mode != Mode::Applications => {
+                if self.barre.mode == Mode::Menu {
+                    self.barre.mode = Mode::Applications;
+                }
+                return self.fermer_le_volet();
+            }
+            Message::Dehors => {}
             Message::Prise(issue) => return self.dire_la_prise(issue),
             Message::Clavier(Nouvelle::Frappe(frappe)) if self.zone_ouverte() => {
                 return self.regler_la_zone(Ok(&frappe));
@@ -522,6 +572,7 @@ impl Bureau {
                 let arret = self.suivre_l_arret(suite);
                 return Task::batch([self.accorder(), arret]);
             }
+            Message::Pouls => crate::pouls::vivre(),
             Message::Seconde => {
                 self.heure = heure();
                 self.etats = Etats::lire();
@@ -616,6 +667,15 @@ fn flux_heure() -> impl Stream<Item = Message> {
     })
 }
 
+fn flux_pouls() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        crate::pouls::tenir(|| {
+            dire(&mut sortie, Message::Pouls);
+            true
+        });
+    })
+}
+
 fn flux_index() -> impl Stream<Item = Message> {
     depuis_un_fil(|mut sortie| {
         let (voie, demandes) = std::sync::mpsc::channel();
@@ -633,9 +693,7 @@ fn flux_services() -> impl Stream<Item = Message> {
         let (dire_capture, captures) = tokio::sync::mpsc::unbounded_channel();
         dire(&mut sortie, Message::VoieServices(voie));
         std::thread::spawn(move || {
-            if let Err(erreur) = crate::captures::suivre(|vues| drop(dire_capture.send(vues))) {
-                eprintln!("captures : {erreur}");
-            }
+            crate::captures::tenir(|vues| drop(dire_capture.send(vues)));
         });
         let sortie = std::cell::RefCell::new(sortie);
         let rendre = |recu| dire(&mut sortie.borrow_mut(), Message::Recu(Box::new(recu)));
@@ -723,9 +781,12 @@ impl cosmic::Application for Bureau {
             id,
             voie: None,
             ouverte: false,
+            dehors: Vec::new(),
             suivi: false,
             systeme: None,
             services: None,
+            attendue: std::cell::RefCell::default(),
+            nommees: Vec::new(),
             moment: None,
             annonces: 0,
             relire: None,
@@ -766,7 +827,8 @@ impl cosmic::Application for Bureau {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
-        let change = !matches!(message, Message::Image(_) | Message::Survol(..) | Message::Seconde);
+        let change =
+            !matches!(message, Message::Image(_) | Message::Survol(..) | Message::Seconde | Message::Pouls);
         let suite = self.traiter(message);
         if change {
             self.dire_a_voix();
@@ -789,6 +851,7 @@ impl cosmic::Application for Bureau {
             Subscription::run(flux_clavier),
             Subscription::run(flux_fenetres),
             Subscription::run(flux_heure),
+            Subscription::run(flux_pouls),
             Subscription::run(flux_acces),
             Subscription::run(flux_systeme),
             Subscription::run(flux_services),
@@ -828,6 +891,13 @@ impl cosmic::Application for Bureau {
         if let Some(zoneur) = self.voile(id) {
             let voile = crate::zoneur::Voile { zoneur, palette: self.barre.palette() };
             return Canvas::new(voile).width(Length::Fill).height(Length::Fill).into();
+        }
+        if self.dehors.contains(&id) {
+            let vide = cosmic::iced::widget::Space::new().width(Length::Fill).height(Length::Fill);
+            return cosmic::iced::widget::mouse_area(vide)
+                .on_press(Message::Dehors)
+                .on_right_press(Message::Dehors)
+                .into();
         }
         if id != self.id {
             return cosmic::iced::widget::Space::new().into();

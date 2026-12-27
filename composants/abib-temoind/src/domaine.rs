@@ -20,6 +20,16 @@ impl Application {
     pub(crate) fn systeme() -> Self {
         Self { compte: 0, cle: SYSTEME.into() }
     }
+
+    /// Ce qu'une personne envoie sans que l'application se reconnaisse. À elle seule, jamais au système.
+    pub(crate) fn sans_nom(compte: u32) -> Self {
+        Self { compte, cle: SYSTEME.into() }
+    }
+
+    /// Un programme qui prend le nom du système reste un programme.
+    pub(crate) fn nommee(compte: u32, cle: String) -> Self {
+        Self { compte, cle: if cle == SYSTEME { format!("run-{SYSTEME}") } else { cle } }
+    }
 }
 
 /// Le compte et l'unité d'un dossier de cgroup : `user.slice/user-1000.slice/user@1000.service/app.slice/UNITE`.
@@ -64,7 +74,7 @@ pub(crate) struct Coupure {
 }
 
 /// Ce qui est coupé, gardé entre deux démarrages (TEM-011).
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Coupures {
     pub(crate) applications: Vec<Coupure>,
@@ -85,6 +95,11 @@ impl Coupures {
         self.applications.len() < avant
     }
 
+    /// Ferme-t-on plus que cet état ?
+    fn serre(&self, avant: &Self) -> bool {
+        (self.tout && !avant.tout) || self.applications.iter().any(|c| !avant.applications.contains(c))
+    }
+
     /// Oublie ce qui est fini. Vrai si quelque chose a changé.
     pub(crate) fn expirer(&mut self, maintenant: i64) -> bool {
         let avant = self.applications.len();
@@ -102,6 +117,28 @@ impl Coupures {
         let premiere = fins.next()?;
         Some(fins.fold(premiere, |a, b| Some(a?.max(b?))))
     }
+}
+
+/// Passe d'un état à l'autre. Couper : le noyau d'abord, et la coupure tient même disque plein. Rendre : le disque
+/// d'abord, et rien ne se rouvre si la machine doit l'oublier. Une erreur dit toujours ce qui n'a pas eu lieu.
+pub(crate) fn changer<T, E>(
+    ici: &mut T,
+    neuves: Coupures,
+    lieu: fn(&mut T) -> &mut Coupures,
+    garder: impl FnOnce(&mut T) -> Result<(), E>,
+    appliquer: impl FnOnce(&mut T) -> Result<(), E>,
+) -> Result<(), E> {
+    let serre = neuves.serre(lieu(ici));
+    let avant = std::mem::replace(lieu(ici), neuves);
+    if serre {
+        let pose = appliquer(ici);
+        return pose.and(garder(ici));
+    }
+    if let Err(e) = garder(ici) {
+        *lieu(ici) = avant;
+        return Err(e);
+    }
+    appliquer(ici)
 }
 
 #[cfg(test)]
@@ -128,6 +165,45 @@ mod essais {
         let lieu = "user.slice/user-1000.slice/user@1000.service/app.slice/app-a@1.service/enfant";
         assert_eq!(situer(lieu), Some((1000, true, "app-a@1.service")));
         assert_eq!(situer("system.slice/sshd.service"), None);
+    }
+
+    #[test]
+    fn tem_008_disque_plein_la_coupure_tient_et_rien_ne_se_rouvre() {
+        /// Ce qui est voulu, ce que le noyau applique, ce que le disque garde.
+        #[derive(Default)]
+        struct Faux(Coupures, bool, bool);
+        let essai = |f: &mut Faux, tout: bool, plein: bool| {
+            let neuves = Coupures { tout, ..Coupures::default() };
+            let garder = |f: &mut Faux| {
+                if plein {
+                    return Err(());
+                }
+                f.2 = f.0.tout;
+                Ok(())
+            };
+            changer(
+                f,
+                neuves,
+                |f| &mut f.0,
+                garder,
+                |f| {
+                    f.1 = f.0.tout;
+                    Ok(())
+                },
+            )
+        };
+        let mut f = Faux::default();
+        assert!(essai(&mut f, true, true).is_err());
+        assert_eq!(
+            (f.0.tout, f.1, f.2),
+            (true, true, false),
+            "le réseau est coupé, et on dit que ce n'est pas gardé"
+        );
+        essai(&mut f, true, false).unwrap();
+        assert!(essai(&mut f, false, true).is_err());
+        assert_eq!((f.0.tout, f.1, f.2), (true, true, true), "rien n'a été rouvert");
+        essai(&mut f, false, false).unwrap();
+        assert_eq!((f.0.tout, f.1, f.2), (false, false, false));
     }
 
     #[test]

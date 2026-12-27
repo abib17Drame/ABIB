@@ -9,6 +9,8 @@ use abib_machine::Outil;
 
 abib_textes::textes!("batterie");
 
+/// Assez loin de 3 % pour ne pas hésiter autour du seuil.
+const REPRIS: u8 = 8;
 const COMPTE: Duration = Duration::from_secs(60);
 /// Ce que la Barre laisse aux applications pour se fermer.
 const LAISSEES: Duration = Duration::from_secs(10);
@@ -23,6 +25,8 @@ pub(crate) enum Acte {
     Compte(u64),
     /// Le secteur est revenu pendant le compte.
     Sauve,
+    /// La réserve est remontée sans le secteur.
+    Remontee,
     Eteindre,
 }
 
@@ -40,6 +44,11 @@ impl Garde {
             let comptait = self.compte.is_some();
             *self = Self::default();
             return comptait.then_some(Acte::Sauve);
+        }
+        // Une seconde batterie prend le relais, ou la première mesure était fausse : rien ne presse plus.
+        if self.compte.is_some() && part >= REPRIS {
+            *self = Self { dit: 1, ..Self::default() };
+            return Some(Acte::Remontee);
         }
         if let Some(debut) = self.compte {
             let passe = maintenant.saturating_duration_since(debut);
@@ -120,8 +129,18 @@ fn revenu(delai: Duration, secteur: impl Fn() -> bool, dormir: impl Fn(Duration)
 pub(crate) fn garder(bus: &zbus::Connection) {
     let (mut garde, mut avis) = (Garde::default(), 0);
     let t = textes();
-    // Une machine de bureau n'a rien à surveiller.
-    while let Some(part) = abib_machine::batterie() {
+    let mut vue = false;
+    loop {
+        let ici = abib_machine::batteries();
+        // Une machine de bureau n'a rien à surveiller. Une batterie déjà vue peut se taire un moment, puis revenir.
+        if ici.nombre == 0 && !vue {
+            return;
+        }
+        vue = true;
+        let Some(part) = ici.part else {
+            std::thread::sleep(garde.attente());
+            continue;
+        };
         let secteur = abib_machine::secteur();
         if !secteur {
             remettre_la_limite();
@@ -140,6 +159,10 @@ pub(crate) fn garder(bus: &zbus::Connection) {
             }
             Some(Acte::Sauve) => {
                 avis = aviser(bus, avis, &t.dire("sauve", &[]), &t.dire("sauve-dit", &[]), false);
+            }
+            Some(Acte::Remontee) => {
+                let texte = t.dire("remontee-dit", &[("n", u32::from(part).into())]);
+                avis = aviser(bus, avis, &t.dire("sauve", &[]), &texte, false);
             }
             Some(Acte::Eteindre) => {
                 eprintln!("batterie à {part} % : extinction");
@@ -190,6 +213,17 @@ mod essais {
         assert_eq!(g.pas(3, true, t0 + s(59)), Some(Acte::Sauve));
         assert_eq!(g.pas(3, false, t0 + s(61)), Some(Acte::Compte(60)), "débranché encore : tout le compte");
         assert_eq!(g.pas(2, false, t0 + s(121)), Some(Acte::Eteindre));
+    }
+
+    #[test]
+    fn ene_004_une_reserve_revenue_annule_le_compte() {
+        let (mut g, t0) = (Garde::default(), Instant::now());
+        let s = Duration::from_secs;
+        assert_eq!(g.pas(2, false, t0), Some(Acte::Compte(60)));
+        assert_eq!(g.pas(5, false, t0 + s(20)), None, "une mesure qui hésite ne suffit pas");
+        assert_eq!(g.pas(85, false, t0 + s(25)), Some(Acte::Remontee));
+        assert_eq!(g.pas(85, false, t0 + s(90)), None);
+        assert_eq!(g.pas(3, false, t0 + s(100)), Some(Acte::Compte(60)), "et la garde veille encore");
     }
 
     #[test]

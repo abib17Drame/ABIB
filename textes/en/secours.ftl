@@ -48,6 +48,9 @@ copier-oui = Copy the documents
 # Titre d'une liste. 30.
 copier-qui = Documents of
 
+# Les noms des comptes sont perdus : la copie prend tout. 180.
+copier-tous = The accounts can no longer be read. Everything found will be copied, for every person on this computer.
+
 # Aucun compte coché. 60.
 copier-personne = Choose at least one account.
 
@@ -334,7 +337,10 @@ refus-cle = Start from the installation key: it carries the new system.
 refus-abime = This disk cannot be read in full. Copy the documents first: reinstalling now would put them at risk.
 
 # Refus. 180.
-rate-reinstaller = The installation stopped. The documents were not touched. The computer may not start without the key. Start again, or copy them first.
+rate-reinstaller = The installation stopped. The old system is back, and the documents were not touched. Start again, or copy them first.
+
+# Refus. 180.
+rate-retour = The installation stopped. The documents were not touched. The computer may not start without the key. Start again, or copy them first.
 
 # Alerte. 200.
 rate-preuve = Personal files changed during the reinstallation. The old system is kept. Copy the documents before going on.

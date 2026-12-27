@@ -1,0 +1,11 @@
+# Écrit par outils/applications_cle.py verrouiller. Ne pas éditer.
+c2ae1082343f6c4221fdcc515101c1dafabce5303b1ec066761c308014b152ef  app/org.gnome.Papers/x86_64/stable
+d73d538dfed3ff5f62e550a121ec0be99573ff3a1b688c27d6ac059ec206be73  app/org.mozilla.firefox/x86_64/stable
+fdb54f2fff4d67211d7cc02fb67e6c9c0279dddb4927d49593279e0d2e752f82  runtime/org.freedesktop.Platform.GL.default/x86_64/25.08
+6e13eeacd3ed93efc87c7650b7eceae608b0cf9b755508f93fa855604c0e50f1  runtime/org.freedesktop.Platform.GL.default/x86_64/26.08
+a35aea5cb82d18bc4a624e729b3bd59b6ace7966d1483282f6985b4234449b92-en-fr  runtime/org.freedesktop.Platform.Locale/x86_64/25.08
+a567a7c84ac71e89f5a42ccfb49b9c9ba82290878b91f76de4d70206e55d283b  runtime/org.freedesktop.Platform/x86_64/25.08
+5dce78cce0590e5c73848a8b6ae25e7c7a7881f0299b1c9b1625179ae1ac00be-en-fr  runtime/org.gnome.Papers.Locale/x86_64/stable
+968a21f09cae9f4ce5ee6844b9e5f862d9acf9775322194dcee3b6e11ce7415d-en-fr  runtime/org.gnome.Platform.Locale/x86_64/51
+18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a  runtime/org.gnome.Platform/x86_64/51
+a11a9ab2edd53c930e5ccf888a249bc48e998e9d904723f6d663ec35d231a4d7-en-fr  runtime/org.mozilla.firefox.Locale/x86_64/stable

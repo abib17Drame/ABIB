@@ -7,6 +7,7 @@ use abib_machine::Outil;
 use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Dire, Geste, Page, Suite};
 
+use crate::jeton::Jeton;
 use crate::reglages::Message;
 use crate::services::{Services, champs};
 
@@ -75,8 +76,9 @@ pub(crate) struct Carte {
 #[derive(Clone, Debug)]
 pub(crate) enum Reponse {
     /// Les liens, puis vrai si rien ne sort hors du tunnel.
-    Lus(Vec<Lien>, bool),
-    Carte(Carte),
+    Lus(Vec<Lien>, Blocage),
+    /// La demande, puis le réseau et son mot de passe.
+    Carte(Jeton, Carte),
     Point(Option<Carte>),
     /// La clé du mot, puis réussite.
     Fait(&'static str, bool),
@@ -97,10 +99,12 @@ pub(crate) struct Connexions {
     liens: Vec<Lien>,
     ici: Option<String>,
     carte: Option<Carte>,
+    /// Qui attend un mot de passe. Il change dès que la fiche se quitte.
+    montre: Jeton,
     point: Option<Carte>,
     duree: usize,
     strict_en_cours: bool,
-    strict: bool,
+    strict: Blocage,
     attend: bool,
     mot: String,
     rate: bool,
@@ -164,9 +168,49 @@ fn liens() -> Vec<Lien> {
     liste.unwrap_or_default().lines().filter_map(un).collect()
 }
 
-fn strict() -> bool {
-    let cible = ["--permanent", "--policy", STRICT, "--get-target"];
-    Outil::FirewallCmd.lire(&cible).is_some_and(|c| c == "DROP")
+/// Le blocage hors du VPN, tel qu'il s'applique et tel qu'il est réglé.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Blocage {
+    #[default]
+    Leve,
+    Pose,
+    /// Réglé et pas appliqué, ou l'inverse.
+    Douteux,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Politique {
+    cible: String,
+    regles: std::collections::BTreeSet<String>,
+}
+
+/// Ce que rend `firewall-cmd --info-policy`.
+fn lire_la_politique(texte: &str) -> Option<Politique> {
+    let cible = texte.lines().find_map(|l| l.trim().strip_prefix("target:"))?.trim().to_owned();
+    // « abib-strict (active, disabled) » : posée, mais débranchée.
+    let debranchee = texte.lines().next().is_some_and(|l| l.contains("disabled"));
+    let regles = texte.lines().map(str::trim).filter(|l| l.starts_with("rule ")).map(str::to_owned).collect();
+    Some(Politique { cible: if debranchee { "CONTINUE".into() } else { cible }, regles })
+}
+
+fn politique_lue(permanente: bool) -> Option<Politique> {
+    let quoi = format!("--info-policy={STRICT}");
+    let mots = ["--permanent", quoi.as_str()];
+    let mots = if permanente { &mots } else { mots.get(1..)? };
+    lire_la_politique(&Outil::FirewallCmd.lire(mots)?)
+}
+
+fn juger(appliquee: Option<&Politique>, reglee: Option<&Politique>) -> Blocage {
+    let bloque = |p: Option<&Politique>| p.is_some_and(|p| p.cible == "DROP");
+    match (bloque(appliquee), bloque(reglee)) {
+        (false, false) => Blocage::Leve,
+        (true, true) if appliquee == reglee => Blocage::Pose,
+        _ => Blocage::Douteux,
+    }
+}
+
+fn blocage() -> Blocage {
+    juger(politique_lue(false).as_ref(), politique_lue(true).as_ref())
 }
 
 /// Les serveurs d'un fichier de tunnel : hôte, port, protocole.
@@ -232,27 +276,43 @@ fn politique(ordres: &[String]) -> Result<(), String> {
     Outil::FirewallCmd.faire(&mots)
 }
 
-/// Bloque tout hors du tunnel, noms compris (RES-S4). Permanent : un redémarrage ne rouvre rien.
+/// Bloque tout hors du tunnel, noms compris (RES-S4). Permanent : un redémarrage ne rouvre rien. Un échec remet ce qui
+/// était réglé avant.
 fn bloquer(regles: &[String]) -> Result<(), String> {
+    let avant = politique_lue(true).ok_or("pare-feu muet")?;
+    let issue = poser("DROP", regles).and_then(|()| {
+        // Le pare-feu dit ce qu'il applique, pas seulement ce qu'on lui a demandé.
+        (blocage() == Blocage::Pose).then_some(()).ok_or_else(|| "blocage sans effet".into())
+    });
+    issue.inspect_err(|_| {
+        let regles: Vec<String> = avant.regles.into_iter().collect();
+        if let Err(e) = poser(&avant.cible, &regles) {
+            eprintln!("pare-feu, retour : {e}");
+        }
+    })
+}
+
+fn poser(cible: &str, regles: &[String]) -> Result<(), String> {
     oublier_les_regles()?;
-    politique(&regles.iter().map(|r| format!("--add-rich-rule={r}")).collect::<Vec<_>>())?;
-    politique(&["--set-target=DROP".to_owned()])?;
+    let mut ordres: Vec<String> = regles.iter().map(|r| format!("--add-rich-rule={r}")).collect();
+    ordres.dedup();
+    if !ordres.is_empty() {
+        politique(&ordres)?;
+    }
+    politique(&[format!("--set-target={cible}")])?;
     Outil::FirewallCmd.faire(&["--reload"])
 }
 
 /// Les adresses du VPN d'avant : un seul tunnel strict à la fois.
 fn oublier_les_regles() -> Result<(), String> {
-    let quoi = ["--permanent", "--policy", STRICT, "--list-rich-rules"];
-    let regles = Outil::FirewallCmd.lire(&quoi).ok_or("pare-feu muet")?;
-    let ordres: Vec<String> =
-        regles.lines().filter(|l| !l.is_empty()).map(|r| format!("--remove-rich-rule={r}")).collect();
+    let reglee = politique_lue(true).ok_or("pare-feu muet")?;
+    let ordres: Vec<String> = reglee.regles.iter().map(|r| format!("--remove-rich-rule={r}")).collect();
     if ordres.is_empty() { Ok(()) } else { politique(&ordres) }
 }
 
 fn liberer() -> Result<(), String> {
-    politique(&["--set-target=CONTINUE".to_owned()])?;
-    oublier_les_regles()?;
-    Outil::FirewallCmd.faire(&["--reload"])
+    poser("CONTINUE", &[])?;
+    (blocage() == Blocage::Leve).then_some(()).ok_or_else(|| "blocage encore là".into())
 }
 
 fn importer(fichier: &Path, rien_dehors: bool) -> Result<&'static str, &'static str> {
@@ -331,7 +391,7 @@ fn fichiers() -> Vec<PathBuf> {
 }
 
 /// Une personne présente tape son mot de passe avant que celui du Wi-Fi s'affiche (RES-012).
-fn montrer(lien: &Lien) -> Result<Reponse, &'static str> {
+fn montrer(lien: &Lien) -> Result<Carte, &'static str> {
     let moi = std::process::id().to_string();
     let accord = Command::new("/usr/bin/pkcheck")
         .args(["--action-id", "sn.abib.reseau.montrer", "--process", &moi, "--allow-user-interaction"])
@@ -345,7 +405,7 @@ fn montrer(lien: &Lien) -> Result<Reponse, &'static str> {
         Outil::Nmcli.lire(&["-s", "-g", quoi, "connection", "show", &lien.uuid]).ok_or("montrer-rate")?;
     let mut lignes = lu.lines().map(|l| champs(l).concat());
     let nom = lignes.next().filter(|n| !n.is_empty()).unwrap_or_else(|| lien.nom.clone());
-    Ok(Reponse::Carte(Carte { nom, passe: lignes.next().unwrap_or_default() }))
+    Ok(Carte { nom, passe: lignes.next().unwrap_or_default() })
 }
 
 /// Douze signes sans jumeaux : on les recopie d'un écran à l'autre.
@@ -383,14 +443,14 @@ fn travailler(voix: &Dire<Message>, faire: impl FnOnce() -> Result<Reponse, &'st
     let voix = voix.clone();
     std::thread::spawn(move || {
         voix.dire(Message::Connexions(faire().unwrap_or_else(|cle| Reponse::Fait(cle, false))));
-        voix.dire(Message::Connexions(Reponse::Lus(liens(), strict())));
+        voix.dire(Message::Connexions(Reponse::Lus(liens(), blocage())));
     });
 }
 
 impl Connexions {
     pub(crate) fn lire(voix: &Dire<Message>) {
         let voix = voix.clone();
-        std::thread::spawn(move || voix.dire(Message::Connexions(Reponse::Lus(liens(), strict()))));
+        std::thread::spawn(move || voix.dire(Message::Connexions(Reponse::Lus(liens(), blocage()))));
     }
 
     pub(crate) fn occupe(&self) -> bool {
@@ -411,6 +471,8 @@ impl Connexions {
 
     /// Ouvre la fiche du réseau en cours, depuis la liste des Wi-Fi.
     pub(crate) fn ouvrir(&mut self, nom: &str) -> bool {
+        self.montre.changer();
+        self.carte = None;
         self.ici = self.liens.iter().find(|l| l.actif && l.nom == nom).map(|l| l.uuid.clone());
         if self.ici.is_some() {
             self.vue = Vue::Fiche;
@@ -444,8 +506,11 @@ impl Connexions {
             let mot = t.dire("tunnel-retirer", &[("nom", l.nom.clone().into())]);
             page.boutons([(mot, Bouton::Lien, Quoi::Retirer(l.uuid.clone()))]);
         }
-        if self.strict {
-            page.texte(&dire("strict-pose"));
+        if self.strict != Blocage::Leve {
+            match self.strict {
+                Blocage::Douteux => page.erreur(&dire("strict-doute")),
+                _ => page.texte(&dire("strict-pose")),
+            }
             page.boutons([(dire("strict-liberer"), Bouton::Simple, Quoi::Liberer)]);
         }
         page.boutons([(dire("tunnel-importer"), Bouton::Simple, Quoi::Importer)]);
@@ -612,6 +677,7 @@ impl Connexions {
             }
             Quoi::Retour => {
                 // Le mot de passe quitte la mémoire de la fenêtre avec la page.
+                self.montre.changer();
                 self.vue = if self.carte.take().is_some() { Vue::Fiche } else { Vue::Rien };
             }
             Quoi::Confiance => {
@@ -620,7 +686,8 @@ impl Connexions {
             }
             Quoi::Montrer => {
                 if let Some(lien) = self.lien().cloned() {
-                    travailler(voix, move || montrer(&lien));
+                    let jeton = self.montre.changer();
+                    travailler(voix, move || montrer(&lien).map(|c| Reponse::Carte(jeton, c)));
                 }
             }
             Quoi::Oublier => {
@@ -700,7 +767,8 @@ impl Connexions {
                 self.point = self.point.take().filter(ouvert);
                 (self.liens, self.strict) = (liens, strict);
             }
-            Reponse::Carte(carte) => {
+            Reponse::Carte(jeton, _) if jeton != self.montre => {}
+            Reponse::Carte(_, carte) => {
                 self.carte = Some(carte);
                 return Suite::Tenir(Quoi::Retour);
             }
@@ -763,6 +831,41 @@ mod essais {
             [("a.exemple.org".into(), 443, "tcp"), ("b.exemple.org".into(), 1194, "udp")]
         );
         assert!(regle("2001:db8::1", 1, "udp").contains("family=\"ipv6\""));
+    }
+
+    #[test]
+    fn un_blocage_regle_mais_pas_applique_ne_se_dit_pas_actif() {
+        let dit = |tete: &str, cible: &str, regles: &str| {
+            let texte = format!("{tete}\n  priority: -1\n  target: {cible}\n  rich rules: \n{regles}");
+            lire_la_politique(&texte)
+        };
+        let regle = "\trule family=\"ipv4\" destination address=\"1.2.3.4\" accept";
+        let bloque = dit("abib-strict (active)", "DROP", regle);
+        let ouvre = dit("abib-strict (active)", "CONTINUE", "");
+        assert_eq!(juger(bloque.as_ref(), bloque.as_ref()), Blocage::Pose);
+        assert_eq!(juger(ouvre.as_ref(), bloque.as_ref()), Blocage::Douteux, "rechargement refusé");
+        assert_eq!(juger(None, bloque.as_ref()), Blocage::Douteux, "pare-feu arrêté");
+        assert_eq!(juger(bloque.as_ref(), dit("abib-strict", "DROP", "").as_ref()), Blocage::Douteux);
+        let debranche = dit("abib-strict (active, disabled)", "DROP", regle);
+        assert_eq!(juger(debranche.as_ref(), bloque.as_ref()), Blocage::Douteux);
+        assert_eq!(juger(ouvre.as_ref(), ouvre.as_ref()), Blocage::Leve);
+    }
+
+    #[test]
+    fn le_mot_de_passe_d_un_reseau_ne_se_montre_pas_sur_un_autre() {
+        let mut page = Connexions::default();
+        let carte = || Carte { nom: "A".into(), passe: "secret".into() };
+        let lien = |uuid: &str| Lien { uuid: uuid.into(), nom: uuid.into(), actif: true, ..Lien::default() };
+        page.liens = vec![lien("a"), lien("b")];
+        page.ouvrir("a");
+        let demande = page.montre.changer();
+        page.toucher(Quoi::Retour, &Dire::nouvelle(drop));
+        page.ouvrir("b");
+        page.recevoir(Reponse::Carte(demande, carte()));
+        assert!(page.carte.is_none());
+        let demande = page.montre.changer();
+        page.recevoir(Reponse::Carte(demande, carte()));
+        assert!(page.carte.is_some());
     }
 
     #[test]

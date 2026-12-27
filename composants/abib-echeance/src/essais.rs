@@ -16,6 +16,8 @@ struct Faux {
     autour: Alentour,
     valeurs: RefCell<BTreeMap<String, String>>,
     absents: Vec<&'static str>,
+    /// La lumière la plus basse que la machine accepte.
+    plancher: u8,
 }
 
 impl Monde for Faux {
@@ -32,7 +34,8 @@ impl Monde for Faux {
         if self.absents.contains(&valeur) {
             return Err("absente".into());
         }
-        self.valeurs.borrow_mut().insert(reglage.into(), valeur.into());
+        let bornee = valeur.parse().map_or_else(|_| valeur.into(), |v: u8| v.max(self.plancher).to_string());
+        self.valeurs.borrow_mut().insert(reglage.into(), bornee);
         Ok(())
     }
 }
@@ -40,7 +43,10 @@ impl Monde for Faux {
 fn chemin() -> PathBuf {
     static NUMERO: AtomicU32 = AtomicU32::new(0);
     let n = NUMERO.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("abib-echeance-{}-{n}/etat.json", std::process::id()))
+    let dossier = std::env::temp_dir().join(format!("abib-echeance-{}-{n}", std::process::id()));
+    // Un numéro de programme se redonne : sans cela, l'essai relirait l'état laissé par un ancien.
+    let _ = std::fs::remove_dir_all(&dossier);
+    dossier.join("etat.json")
 }
 
 fn faux(valeurs: &[(&str, &str)]) -> Faux {
@@ -54,6 +60,7 @@ fn faux(valeurs: &[(&str, &str)]) -> Faux {
         autour: Alentour::default(),
         valeurs: RefCell::new(valeurs.iter().map(|(c, v)| ((*c).into(), (*v).into())).collect()),
         absents: Vec::new(),
+        plancher: 0,
     }
 }
 
@@ -163,6 +170,26 @@ fn ech_s7_conversation_privee() {
     assert_eq!(m.monde.lire("muet").unwrap(), "true");
 }
 
+/// La sortie d'avant a disparu avec l'appareil : le silence n'est dû qu'une fois.
+#[test]
+fn ech_007_le_son_rendu_a_la_main_le_reste() {
+    let mut m = moteur(&[("sortie", "hdmi"), ("muet", "false")]);
+    m.monde.autour.peripheriques = vec!["casque".into()];
+    m.appliquer(demande(&[("sortie", "casque")]), "peripherique:casque").unwrap();
+    m.monde.autour.peripheriques.clear();
+    m.monde.absents.push("hdmi");
+    passer(&mut m, 1);
+    assert_eq!(m.monde.lire("muet").unwrap(), "true");
+    // Personne n'a touché au son : le retour s'essaie encore, en silence.
+    assert!(passer(&mut m, 10).is_empty() && !m.registre.echeances.is_empty());
+    m.monde.ecrire("muet", "false").unwrap();
+    for _ in 0..3 {
+        passer(&mut m, 10);
+        assert_eq!(m.monde.lire("muet").unwrap(), "false");
+    }
+    assert!(m.registre.echeances.is_empty());
+}
+
 #[test]
 fn une_fin_qui_surprend_s_annonce_une_fois() {
     let mut m = moteur(&[("muet", "false"), ("silence", "false")]);
@@ -199,4 +226,93 @@ fn ctr_s2_configuration_venue_du_futur() {
     m.appliquer(demande(&[("calme", "true")]), "duree:60").unwrap();
     let texte = std::fs::read_to_string(&lieu).unwrap();
     assert!(texte.contains("\"motif\": \"cours\"") && texte.contains("\"schema\": 2"), "{texte}");
+}
+
+#[test]
+fn ech_007_sans_silence_prouve_rien_ne_passe_aux_enceintes() {
+    let mut m = moteur(&[("sortie", "enceinte"), ("muet", "false"), ("lumiere", "50")]);
+    m.monde.autour.peripheriques = vec!["casque".into()];
+    m.appliquer(demande(&[("sortie", "casque"), ("lumiere", "90")]), "peripherique:casque").unwrap();
+    m.monde.autour.peripheriques.clear();
+    m.monde.absents.push("true");
+    assert_eq!(passer(&mut m, 1), [Suite::Echec(1, "muet".into(), "absente".into())]);
+    let lu = |m: &Moteur<Faux>, r| m.monde.lire(r).unwrap();
+    assert_eq!((lu(&m, "sortie"), lu(&m, "lumiere")), ("casque".into(), "50".into()));
+    assert!(passer(&mut m, 1).is_empty(), "l'échec ne se redit pas chaque seconde");
+    m.monde.absents.clear();
+    assert_eq!(passer(&mut m, 1), [Suite::SonCoupe(1)]);
+    assert_eq!((lu(&m, "sortie"), lu(&m, "muet")), ("enceinte".into(), "true".into()));
+}
+
+#[test]
+fn ech_007_un_casque_debranche_n_est_pas_un_geste() {
+    let mut m = moteur(&[("sortie", "enceinte"), ("muet", "false")]);
+    m.monde.autour.peripheriques = vec!["casque".into()];
+    m.appliquer(demande(&[("sortie", "casque")]), "peripherique:casque").unwrap();
+    // Le serveur de son change de sortie avant que nous le sachions.
+    m.monde.autour.peripheriques.clear();
+    m.monde.ecrire("sortie", "enceinte").unwrap();
+    assert_eq!(passer(&mut m, 1), [Suite::SonCoupe(1)]);
+}
+
+#[test]
+fn ech_005_ce_qui_n_a_pas_pu_revenir_revient_plus_tard() {
+    let lieu = chemin();
+    let mut m = Moteur::ouvrir(faux(&[("sortie", "enceinte")]), lieu.clone()).unwrap();
+    m.appliquer(demande(&[("sortie", "casque")]), "duree:60").unwrap();
+    m.monde.absents.push("enceinte");
+    passer(&mut m, 61);
+    assert!(std::fs::read_to_string(&lieu).unwrap().contains("enceinte"), "la valeur à rendre reste écrite");
+    assert!(passer(&mut m, 5).is_empty());
+    m.monde.absents.clear();
+    assert_eq!(passer(&mut m, 5), [Suite::Retabli(1)]);
+    assert!(m.registre.echeances.is_empty());
+}
+
+#[test]
+fn ech_006_un_refus_garde_l_echeance_d_avant() {
+    let lieu = chemin();
+    let mut m = Moteur::ouvrir(faux(&[("lumiere", "50"), ("sortie", "enceinte")]), lieu.clone()).unwrap();
+    m.appliquer(demande(&[("lumiere", "80")]), "duree:600").unwrap();
+    m.monde.absents.push("casque");
+    assert!(m.appliquer(demande(&[("lumiere", "90"), ("sortie", "casque")]), "duree:60").is_err());
+    assert_eq!(m.monde.lire("lumiere").unwrap(), "80");
+    let relu = Moteur::ouvrir(faux(&[]), lieu).unwrap();
+    let e = &relu.registre.echeances[&1];
+    assert_eq!((e.reglages[0].permanente.as_str(), e.reglages[0].provisoire.as_str()), ("50", "80"));
+    assert_eq!(e.condition.reste(&m.monde.moment()), Some(600));
+}
+
+#[test]
+fn ech_003_un_geste_juste_avant_la_fin_gagne() {
+    let mut m = moteur(&[("volume", "30")]);
+    m.appliquer(demande(&[("volume", "80")]), "duree:60").unwrap();
+    m.monde.ecrire("volume", "45").unwrap();
+    passer(&mut m, 61);
+    assert_eq!(m.monde.lire("volume").unwrap(), "45");
+}
+
+#[test]
+fn ech_007_une_panne_de_lecture_n_est_pas_un_depart() {
+    let mut m = moteur(&[("silence", "false")]);
+    m.monde.autour.applications = vec!["zoom".into()];
+    m.appliquer(demande(&[("silence", "true")]), "application:zoom").unwrap();
+    m.monde.autour.applications.clear();
+    m.monde.autour.inconnu.applications = true;
+    assert!(passer(&mut m, 1).is_empty());
+    m.monde.autour.applications = vec!["zoom".into()];
+    m.monde.autour.inconnu.applications = false;
+    assert!(passer(&mut m, 1).is_empty() && !m.registre.echeances.is_empty());
+    m.monde.autour.applications.clear();
+    assert_eq!(passer(&mut m, 1), [Suite::Retabli(1)]);
+}
+
+#[test]
+fn ech_001_une_valeur_bornee_par_la_machine_reste_provisoire() {
+    let mut m = moteur(&[("lumiere", "60")]);
+    m.monde.plancher = 5;
+    m.appliquer(demande(&[("lumiere", "0")]), "duree:600").unwrap();
+    assert!(passer(&mut m, 1).is_empty() && !m.registre.echeances.is_empty());
+    passer(&mut m, 600);
+    assert_eq!(m.monde.lire("lumiere").unwrap(), "60");
 }

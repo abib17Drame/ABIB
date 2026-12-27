@@ -181,7 +181,7 @@ clavier-ch-fr = Suisse romand
 clavier-ca = Canadien français
 
 # Sous le choix d'un réseau. 120.
-reseau-applications = Le navigateur et la bureautique arrivent avec internet.
+reseau-applications = La bureautique arrive avec internet.
 
 # Nom du choix du pays, qui règle dates, papier, monnaie et heure. 30.
 pays = Pays

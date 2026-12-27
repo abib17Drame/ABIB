@@ -6,6 +6,7 @@
 mod disque;
 mod domaine;
 mod navigateurs;
+mod pose;
 pub mod surs;
 
 use std::collections::HashMap;
@@ -17,7 +18,9 @@ use std::path::{Path, PathBuf};
 pub use disque::{Disques, Volume};
 pub use domaine::Genre;
 pub use navigateurs::{Navigateur, navigateurs};
-use rustix::fs::{Advice, CWD, RenameFlags};
+use rustix::fs::Advice;
+
+use crate::pose::{Ancre, Partiel};
 
 /// Un compte trouvé sur l'ancien disque.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -241,7 +244,8 @@ fn accueillir(parent: &Path, nom: &str) -> Result<PathBuf, Refus> {
         match std::fs::create_dir(&ici) {
             Ok(()) => return Ok(ici),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                if ici.is_dir() {
+                // Un lien mènerait la copie ailleurs que là où la personne la voit.
+                if pose::vrai_dossier(&ici) {
                     return Ok(ici);
                 }
             }
@@ -264,6 +268,7 @@ pub fn importer(
     let garde = Source::nouvelle(source)?;
     let pesee = peser(source, |_| suivi(&Bilan::default(), 0))?;
     std::fs::create_dir_all(destination).map_err(Refus::Ecriture)?;
+    pose::balayer(&[source.to_path_buf()], &destination.canonicalize().map_err(Refus::Ecriture)?);
     let place = rustix::fs::statvfs(destination).map_err(|e| Refus::Ecriture(e.into()))?;
     let libre = place.f_bavail.saturating_mul(place.f_frsize);
     // Un vingtième de marge : un disque plein ralentit tout et bloque les mises à jour.
@@ -299,7 +304,10 @@ pub fn importer(
             Trouve::Fichier(chemin, infos) => {
                 vus += 1;
                 let (parent, nom) = chez(&places, &chemin);
-                let arrivee = parent.join(nom);
+                // Le dossier reste tenu ouvert : un lien posé à sa place ne détourne rien.
+                let relatif = parent.strip_prefix(destination).unwrap_or(&parent);
+                let ancre = Ancre::ouvrir(destination, relatif, false).map_err(Refus::Ecriture)?;
+                let arrivee = ancre.chemin().join(nom);
                 let suite = copier(&chemin, &infos, &arrivee, &mut |n| {
                     lus += n;
                     suivi(&bilan, lus)
@@ -309,7 +317,7 @@ pub fn importer(
                         bilan.copies += 1;
                         bilan.octets += infos.len();
                         if ici != arrivee {
-                            bilan.renommes.push(ici);
+                            bilan.renommes.push(parent.join(ici.file_name().unwrap_or_default()));
                         }
                     }
                     Suite::Deja => bilan.deja += 1,
@@ -392,41 +400,40 @@ fn copier(
     };
     let nom = nom.to_string_lossy();
     // Un nom d'attente : un fichier à moitié copié ne porte jamais le vrai nom.
-    let attente = dossier.join(".abib-import");
-    let _ = std::fs::remove_file(&attente);
-    let retirer = |refus| {
-        let _ = std::fs::remove_file(&attente);
+    let mut partiel = Partiel::neuf(dossier, source).map_err(Refus::Ecriture)?;
+    let retirer = |partiel: &Partiel, refus| {
+        partiel.retirer();
         Err(refus)
     };
-    match transvaser(source, &attente, avance) {
+    match transvaser(source, &mut partiel.fichier, avance) {
         Ok(true) => {}
         Ok(false) => {
-            let _ = std::fs::remove_file(&attente);
+            partiel.retirer();
             return Ok(Suite::Illisible);
         }
-        Err(refus) => return retirer(refus),
+        Err(refus) => return retirer(&partiel, refus),
     }
     // Relire le disque, pas la mémoire : c'est ce qui restera demain.
-    let ouverte = lire_seulement(&attente).and_then(|copie| {
+    let ouverte = lire_seulement(&partiel.chemin).and_then(|copie| {
         rustix::fs::fadvise(&copie, 0, None, Advice::DontNeed)?;
         Ok(copie)
     });
     let mut copie = match ouverte {
         Ok(copie) => copie,
-        Err(e) => return retirer(Refus::Ecriture(e)),
+        Err(e) => return retirer(&partiel, Refus::Ecriture(e)),
     };
     match identiques(source, &mut copie) {
         Ok(true) => {}
-        Ok(false) => return retirer(Refus::CopieDifferente(arrivee.to_path_buf())),
+        Ok(false) => return retirer(&partiel, Refus::CopieDifferente(arrivee.to_path_buf())),
         // La source se lisait, puis plus : la copie ne se prouve pas, elle ne reste pas.
         Err(_) => {
-            let _ = std::fs::remove_file(&attente);
+            partiel.retirer();
             return Ok(Suite::Illisible);
         }
     }
     // La date du document est un repère. Une date impossible ne vaut pas un échec.
-    if let (Ok(date), Ok(copie)) = (infos.modified(), OpenOptions::new().write(true).open(&attente)) {
-        let _ = copie.set_modified(date);
+    if let Ok(date) = infos.modified() {
+        let _ = partiel.fichier.set_modified(date);
     }
     for numero in 1.. {
         // Un nom d'un autre alphabet que le nôtre garde ses octets : seul un nom trop long change dès le premier essai.
@@ -435,27 +442,25 @@ fn copier(
         } else {
             dossier.join(domaine::nom_de_rang(&nom, numero))
         };
-        match rustix::fs::renameat_with(CWD, &attente, CWD, &ici, RenameFlags::NOREPLACE) {
+        match partiel.nommer(&ici) {
             Ok(()) => return Ok(Suite::Copie(ici)),
-            Err(rustix::io::Errno::EXIST) => {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 // Un import précédent l'avait déjà numéroté : pas de troisième exemplaire.
                 let meme = File::open(&ici).and_then(|mut f| identiques(source, &mut f)).unwrap_or(false);
                 if meme {
-                    let _ = std::fs::remove_file(&attente);
+                    partiel.retirer();
                     return Ok(Suite::Deja);
                 }
             }
-            Err(e) => return retirer(Refus::Ecriture(e.into())),
+            Err(e) => return retirer(&partiel, Refus::Ecriture(e)),
         }
     }
     Ok(Suite::Illisible)
 }
 
 /// `Ok(false)` : la source ne se lit pas. Une écriture refusée, elle, arrête l'import.
-fn transvaser(source: &Path, attente: &Path, avance: &mut dyn FnMut(u64) -> bool) -> Result<bool, Refus> {
+fn transvaser(source: &Path, ecrite: &mut File, avance: &mut dyn FnMut(u64) -> bool) -> Result<bool, Refus> {
     let Ok(mut lue) = lire_seulement(source) else { return Ok(false) };
-    let neuf = OpenOptions::new().write(true).create_new(true).mode(0o600).open(attente);
-    let mut ecrite = neuf.map_err(Refus::Ecriture)?;
     let mut morceau = vec![0; 1 << 20];
     loop {
         let Ok(n) = lue.read(&mut morceau) else { return Ok(false) };
@@ -579,6 +584,24 @@ mod essais {
         assert!(matches!(garde.verifier(), Err(Refus::SourcePartie)));
         std::fs::create_dir(&source).unwrap();
         assert!(matches!(garde.verifier(), Err(Refus::SourcePartie)));
+        std::fs::remove_dir_all(l).unwrap();
+    }
+
+    #[test]
+    fn mig_002_un_document_nomme_comme_notre_attente_reste_la() {
+        let l = lieu("attente");
+        poser(&l.join("photo.jpg"), "photo");
+        poser(&l.join("a/.abib-import"), "des données");
+        poser(&l.join("ailleurs/temoin"), "x");
+        let source = l.join("photo.jpg");
+        let infos = symlink_metadata(&source).unwrap();
+        copier(&source, &infos, &l.join("a/photo.jpg"), &mut |_| true).unwrap();
+        assert_eq!(std::fs::read_to_string(l.join("a/.abib-import")).unwrap(), "des données");
+        assert_eq!(std::fs::read_to_string(l.join("a/photo.jpg")).unwrap(), "photo");
+        assert_eq!(read_dir(l.join("a")).unwrap().count(), 2);
+        // Un lien vers un autre dossier n'est pas le dossier d'arrivée.
+        std::os::unix::fs::symlink(l.join("ailleurs"), l.join("a/Cours")).unwrap();
+        assert_eq!(accueillir(&l.join("a"), "Cours").unwrap(), l.join("a/Cours (2)"));
         std::fs::remove_dir_all(l).unwrap();
     }
 }

@@ -194,13 +194,23 @@ pub enum Interne<M> {
     Taille(window::Id, Size),
     Tenue(bool),
     Fermeture(window::Id),
-    Colle(Option<String>),
+    /// Le numéro de la demande, puis le texte.
+    Colle(u64, Option<String>),
     AccesPret,
     /// L'écran commence ou finit d'être filmé.
     Regard,
     Acces(DuLecteur),
     /// La personne ne tape plus : une question de confiance peut prendre le clavier (INT-006).
     Silence,
+}
+
+/// Ce qu'une pièce est pour la personne : son geste, son mot, sa page. Un rang ne suffit pas, une autre pièce peut le
+/// prendre entre l'appui et le relâchement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Identite<Q> {
+    quoi: Q,
+    mot: String,
+    lieu: usize,
 }
 
 pub(crate) struct Menu<Q> {
@@ -319,6 +329,13 @@ pub(crate) struct Vue<F: Fenetre> {
     pub anneau: bool,
     pub survol: Option<Endroit>,
     pub appui: Option<Endroit>,
+    /// La pièce ou l'option enfoncée.
+    vise: Option<Identite<F::Quoi>>,
+    /// La pièce qui a ouvert le menu. Partie ou changée, elle l'emporte.
+    ancre: Option<Identite<F::Quoi>>,
+    /// Les collages demandés, chacun pour son champ.
+    collages: Vec<(u64, Identite<F::Quoi>)>,
+    collage: u64,
     pub enfonce: Mobile,
     /// Ce que la souris vient d'éclairer ou de quitter, et sa lumière de 0 à 1.
     lueurs: Vec<(Endroit, f32)>,
@@ -377,6 +394,18 @@ fn compte(n: usize) -> f64 {
 }
 
 impl<F: Fenetre> Vue<F> {
+    /// Le nom que lisent la capture, la liste des fenêtres et le lecteur d'écran. Il suit la page ouverte.
+    /// `Core::set_title` ne fait rien : libcosmic demande le titre à `set_window_title`.
+    fn titrer(&mut self) -> Task<Interne<F::Message>> {
+        match self.core.main_window_id() {
+            Some(id) if !F::VOILE && cosmic::ApplicationExt::title(self, id) != self.nom => {
+                let nom = self.nom.clone();
+                cosmic::ApplicationExt::set_window_title(self, nom, id)
+            }
+            _ => Task::none(),
+        }
+    }
+
     pub(crate) const fn palette(&self) -> &Palette {
         &self.teintes.ici
     }
@@ -558,8 +587,41 @@ impl<F: Fenetre> Vue<F> {
         if self.tenue.as_ref().is_some_and(|q| self.piece_de(q).is_none()) {
             self.tenue = None;
         }
+        if !self.menu_vaut() {
+            self.menu = None;
+        }
         self.defiler(0.0);
         self.reveiller();
+    }
+
+    fn identite(&self, ou: Endroit) -> Option<Identite<F::Quoi>> {
+        let (quoi, mot) = match ou {
+            Endroit::Piece(i) => {
+                let piece = self.pieces.get(i)?;
+                (piece.quoi.clone()?, piece.nom.clone())
+            }
+            Endroit::Menu(rang) => {
+                let menu = self.menu.as_ref()?;
+                (menu.quoi.clone(), menu.options.get(*menu.gardees().get(rang)?)?.clone())
+            }
+            _ => return None,
+        };
+        Some(Identite { quoi, mot, lieu: self.lieu })
+    }
+
+    /// Les options montrées sont-elles encore celles de la page ?
+    fn menu_vaut(&self) -> bool {
+        let (Some(menu), Some(ancre)) = (&self.menu, &self.ancre) else { return true };
+        if menu.rubriques {
+            return self.serree() && self.app.rubriques().iter().map(|r| &r.nom).eq(menu.options.iter());
+        }
+        ancre.lieu == self.lieu
+            && self.pieces.iter().filter(|p| p.quoi.as_ref() == Some(&ancre.quoi)).any(|p| match &p.forme {
+                Forme::Choix { options, .. } if ancre.quoi == menu.quoi => {
+                    *options == menu.options && p.eteint.is_none()
+                }
+                _ => p.nom == ancre.mot,
+            })
     }
 
     fn piece_de(&self, quoi: &F::Quoi) -> Option<usize> {
@@ -779,6 +841,7 @@ impl<F: Fenetre> Vue<F> {
         let y = if dessous + haut > self.taille.1 - 8.0 { (y - haut - 6.0).max(8.0) } else { dessous };
         let mut ouverture = Mobile::pose(0.0, Ressort::Souple);
         ouverture.viser(100.0, self.apparence.mouvements);
+        self.ancre = self.identite(Endroit::Piece(i));
         let choix = ici.unwrap_or(0);
         let soufre = Coulee::pose(compte(choix) * RANG_MENU, compte(choix + 1) * RANG_MENU);
         let cadre = (gauche, y, large, haut);
@@ -951,7 +1014,13 @@ impl<F: Fenetre> Vue<F> {
                     Task::none()
                 }
                 Key::Character("v") if champ => {
-                    clipboard::read().map(|t| cosmic::Action::App(Interne::Colle(t)))
+                    let Some(champ) = tenue.and_then(|i| self.identite(Endroit::Piece(i))) else {
+                        return Task::none();
+                    };
+                    self.collage += 1;
+                    let n = self.collage;
+                    self.collages.push((n, champ));
+                    clipboard::read().map(move |t| cosmic::Action::App(Interne::Colle(n, t)))
                 }
                 Key::Character("a") if champ => {
                     self.curseur = usize::MAX;
@@ -1072,6 +1141,7 @@ impl<F: Fenetre> Vue<F> {
             return Task::none();
         }
         self.appui = ou;
+        self.vise = ou.and_then(|o| self.identite(o));
         self.anneau = false;
         self.enfonce = Mobile::pose(0.0, Ressort::Net);
         self.enfonce.viser(100.0, self.apparence.mouvements);
@@ -1102,13 +1172,21 @@ impl<F: Fenetre> Vue<F> {
     }
 
     fn lacher(&mut self, x: f64, y: f64) -> Task<Interne<F::Message>> {
-        let appui = self.appui.take();
+        let (appui, vise) = (self.appui.take(), self.vise.take());
         self.enfonce.viser(0.0, self.apparence.mouvements);
         if self.tire.take().is_some() {
             return Task::none();
         }
         let ou = self.endroit(x, y);
-        if ou != appui {
+        let meme = match (&vise, ou) {
+            // La même pièce, même si la page l'a poussée d'un rang. Jamais une autre qui a pris sa place.
+            (Some(_), Some(o)) => {
+                matches!(o, Endroit::Menu(_)) == matches!(appui, Some(Endroit::Menu(_)))
+                    && self.identite(o) == vise
+            }
+            _ => ou == appui && ou.is_none_or(|o| self.identite(o).is_none()),
+        };
+        if !meme {
             return Task::none();
         }
         let fenetre = self.core.main_window_id();
@@ -1213,7 +1291,16 @@ impl<F: Fenetre> Vue<F> {
             }
             Interne::Fermeture(id) if self.core.main_window_id() == Some(id) => return self.quitter(),
             Interne::Fermeture(_) => {}
-            Interne::Colle(texte) => return texte.map_or_else(Task::none, |t| self.inserer(&t)),
+            Interne::Colle(n, texte) => {
+                let rang = self.collages.iter().position(|(m, _)| *m == n);
+                let champ = rang.map(|r| self.collages.swap_remove(r).1);
+                let tenue = self.tenue.as_ref().and_then(|q| self.piece_de(q));
+                let ici = tenue.and_then(|i| self.identite(Endroit::Piece(i)));
+                // Un mot de passe demandé pour un champ ne tombe jamais dans un autre.
+                if let Some(texte) = texte.filter(|_| champ.is_some() && champ == ici) {
+                    return self.inserer(&texte);
+                }
+            }
             Interne::AccesPret => {
                 let voie = self.voie.clone();
                 self.lecteur = Some(acces::brancher(move |d| drop(voie.unbounded_send(Interne::Acces(d)))));
@@ -1300,6 +1387,10 @@ impl<F: Fenetre> Application for Vue<F> {
             anneau: false,
             survol: None,
             appui: None,
+            vise: None,
+            ancre: None,
+            collages: Vec::new(),
+            collage: 0,
             enfonce: Mobile::pose(0.0, Ressort::Net),
             lueurs: Vec::new(),
             teintes: Teintes::pose(*palette(Ambiance::Jour, Contraste::Normal)),
@@ -1329,10 +1420,7 @@ impl<F: Fenetre> Application for Vue<F> {
         vue.decor.poser_ciel(vue.app.ciel());
         vue.teintes = Teintes::pose(*palette(vue.ambiance(), vue.apparence.contraste));
         vue.rafraichir();
-        let titre = match vue.core.main_window_id() {
-            Some(id) if !F::VOILE => vue.core.set_title(Some(id), vue.nom.clone()),
-            _ => Task::none(),
-        };
+        let titre = vue.titrer();
         let pleine = match vue.core.main_window_id() {
             Some(id) if F::VOILE => poser_devant(id),
             Some(id) if F::PLEINE => window::set_mode(id, window::Mode::Fullscreen),
@@ -1356,7 +1444,8 @@ impl<F: Fenetre> Application for Vue<F> {
         if voix {
             self.dire_a_voix();
         }
-        suite
+        let titre = self.titrer();
+        Task::batch([suite, titre])
     }
 
     fn on_close_requested(&self, id: window::Id) -> Option<Self::Message> {
@@ -1512,5 +1601,108 @@ mod essais {
         vue.tenue = None;
         let _ = vue.update(Interne::Touche(Key::Named(Named::Enter), None, Modifiers::empty()));
         assert_eq!(vue.app.0, 1, "Entrée sans viser n'accorde rien");
+    }
+
+    /// Une page dont l'état change pendant un geste.
+    #[derive(Default)]
+    struct Mouvante {
+        autre: bool,
+        faits: Vec<Quoi>,
+        champs: [String; 2],
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Quoi {
+        A,
+        B,
+        Champ(usize),
+        Choix,
+    }
+
+    impl Fenetre for Mouvante {
+        type Quoi = Quoi;
+        type Message = bool;
+        const ID: &'static str = "sn.abib.Essai";
+
+        fn ouvrir(_: Dire<bool>) -> Self {
+            Self::default()
+        }
+        fn nom(&self) -> String {
+            "Mouvante".into()
+        }
+        fn page(&self, page: &mut Page<Quoi>) {
+            let quoi = if self.autre { Quoi::B } else { Quoi::A };
+            page.boutons([("Agir".to_owned(), Bouton::Principal, quoi)]);
+            page.champ("Secret", &self.champs[0], "", true, Quoi::Champ(0));
+            page.champ("Nom", &self.champs[1], "", false, Quoi::Champ(1));
+            page.ligne(crate::page::Ligne::nouvelle(
+                "Lequel".to_owned(),
+                crate::page::Controle::Choix(
+                    if self.autre { ["Deux", "Un"] } else { ["Un", "Deux"] }.map(String::from).to_vec(),
+                    Some(0),
+                ),
+                Quoi::Choix,
+            ));
+        }
+        fn geste(&mut self, quoi: Quoi, geste: Geste) -> Suite<Quoi> {
+            match (quoi, geste) {
+                (Quoi::Champ(i), Geste::Ecrire(t)) => self.champs[i] = t,
+                _ => self.faits.push(quoi),
+            }
+            Suite::Rien
+        }
+        fn recevoir(&mut self, autre: bool) -> Suite<Quoi> {
+            self.autre = autre;
+            Suite::Rien
+        }
+    }
+
+    fn mouvante() -> Vue<Mouvante> {
+        let (mut vue, _) = Vue::<Mouvante>::init(Core::default(), ());
+        vue.rafraichir();
+        vue
+    }
+
+    #[test]
+    fn un_bouton_qui_en_remplace_un_autre_pendant_l_appui_ne_part_pas() {
+        let mut vue = mouvante();
+        let (x, y, l, h) = vue.cadre(vue.piece_de(&Quoi::A).unwrap());
+        let (x, y) = (x + l / 2.0, y + h / 2.0);
+        let _ = vue.update(Interne::Appui(x, y));
+        let _ = vue.update(Interne::App(true));
+        let _ = vue.update(Interne::Lache(x, y));
+        assert!(vue.app.faits.is_empty(), "ni A, ni B");
+        let _ = vue.update(Interne::Appui(x, y));
+        let _ = vue.update(Interne::Lache(x, y));
+        assert_eq!(vue.app.faits, [Quoi::B], "un vrai clic compte toujours");
+    }
+
+    #[test]
+    fn un_collage_en_retard_ne_change_pas_de_champ() {
+        let mut vue = mouvante();
+        let coller = |vue: &mut Vue<Mouvante>, champ: usize| {
+            vue.tenir(vue.piece_de(&Quoi::Champ(champ)).unwrap());
+            let _ = vue.update(Interne::Touche(Key::Character("v".into()), None, Modifiers::CTRL));
+            vue.collage
+        };
+        let premier = coller(&mut vue, 0);
+        vue.tenir(vue.piece_de(&Quoi::Champ(1)).unwrap());
+        let _ = vue.update(Interne::Colle(premier, Some("secret".into())));
+        assert_eq!(vue.app.champs, ["", ""]);
+        let second = coller(&mut vue, 1);
+        let _ = vue.update(Interne::Colle(second, Some("Awa".into())));
+        let _ = vue.update(Interne::Colle(second, Some("encore".into())));
+        assert_eq!(vue.app.champs, ["", "Awa"], "une réponse sert une fois");
+    }
+
+    #[test]
+    fn un_menu_dont_la_liste_change_se_referme() {
+        let mut vue = mouvante();
+        let _ = vue.activer(vue.piece_de(&Quoi::Choix).unwrap());
+        assert!(vue.menu.is_some());
+        let _ = vue.update(Interne::App(false));
+        assert!(vue.menu.is_some(), "la même page le garde");
+        let _ = vue.update(Interne::App(true));
+        assert!(vue.menu.is_none());
     }
 }

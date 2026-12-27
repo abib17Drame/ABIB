@@ -70,6 +70,18 @@ def bilan(m):
         "écran de connexion": "systemctl is-active cosmic-greeter", "bootc": "bootc status --format=json | head -c 1500",
     }.items():
         etape(nom, m.executer(f"timeout 60 bash -c {shlex.quote(script)}")[1])
+    exiger_le_bilan(MESURES)
+
+
+def exiger_le_bilan(vu):
+    """Noter ne suffit pas : ces cinq points tombent en silence. MEN-003 : seule la découverte d'imprimantes écoute."""
+    ports = [l for l in vu["ports à l'écoute"].splitlines() if l.strip() and '"avahi-daemon"' not in l]
+    fautes = [nom for nom, bon in {
+        "secure boot": "enabled" in vu["secure boot"], "selinux": vu["selinux"].strip() == "Enforcing",
+        "unités en échec": not vu["unités en échec"].strip(), "ports à l'écoute": not ports,
+        "écran de connexion": vu["écran de connexion"].strip() == "active"}.items() if not bon]
+    if fautes:
+        raise Echec("bilan : " + ", ".join(f"{n} ({vu[n][:300]})" for n in fautes))
 
 
 def sans_boucle(m):

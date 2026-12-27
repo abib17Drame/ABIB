@@ -23,6 +23,8 @@ pub(crate) struct Application {
     pub(crate) retires: Permissions,
     /// Ce que la nouvelle version demande en plus et attend (APP-003).
     pub(crate) en_plus: Permissions,
+    /// Cette version est déjà posée, et ABIB lui coupe ces accès en attendant.
+    pub(crate) posee: bool,
     pub(crate) donnees: u64,
     /// Jours depuis la dernière ouverture (ISO-005).
     pub(crate) sans_ouvrir: u64,
@@ -120,9 +122,11 @@ pub(crate) fn permissions(texte: &str) -> (Permissions, Permissions) {
                 "none" => retires.insert(format!("talk={cle}")),
                 _ => false,
             }),
-            "System Bus Policy" if valeur == "talk" || valeur == "own" => {
-                donnes.insert(format!("talk-systeme={cle}"));
-            }
+            "System Bus Policy" => drop(match valeur {
+                "talk" | "own" => donnes.insert(format!("talk-systeme={cle}")),
+                "none" => retires.insert(format!("talk-systeme={cle}")),
+                _ => false,
+            }),
             _ => {}
         }
     }
@@ -160,6 +164,22 @@ pub(crate) fn en_plus(avant: &Permissions, apres: &Permissions) -> Permissions {
     apres.iter().filter(|a| !couvert(a, avant)).cloned().collect()
 }
 
+/// La même question, interdictions comprises. Perdre un « pas mes documents » ouvre les documents, et un accès que
+/// l'ancienne s'interdisait n'est pas couvert par un accès plus large (APP-003).
+fn elargie(
+    (donnes, retires): &(Permissions, Permissions),
+    (demandes, interdits): &(Permissions, Permissions),
+) -> Permissions {
+    let nu = |a: &str| a.split(':').next().unwrap_or(a).to_owned();
+    let nus = |p: &Permissions| p.iter().map(|a| nu(a)).collect::<BTreeSet<_>>();
+    let (interdits_avant, interdits) = (nus(retires), nus(interdits));
+    let mut plus = en_plus(donnes, demandes);
+    plus.extend(demandes.iter().filter(|a| interdits_avant.contains(&nu(a))).cloned());
+    let rouvert = |a: &&String| !interdits.contains(*a) && couvert(&format!("{a}:ro"), demandes);
+    plus.extend(interdits_avant.iter().filter(rouvert).cloned());
+    plus
+}
+
 /// L'option de `flatpak override` qui retire ou rend un accès.
 pub(crate) fn option(acces: &str, rendre: bool) -> Option<String> {
     let (genre, valeur) = acces.split_once('=')?;
@@ -168,6 +188,9 @@ pub(crate) fn option(acces: &str, rendre: bool) -> Option<String> {
         "devices" => "device",
         "shared" => "share",
         "filesystems" => "filesystem",
+        "talk-systeme" => {
+            return Some(format!("--system-{}talk-name={valeur}", if rendre { "" } else { "no-" }));
+        }
         "talk" => return Some(format!("--{}talk-name={valeur}", if rendre { "" } else { "no-" })),
         _ => return None,
     };
@@ -284,6 +307,7 @@ pub(crate) fn lire() -> Result<Vec<Application>, String> {
         (a.acces, a.retires) = en_vigueur(demandes, regles("--system"), regles("--user"));
         a.sans_ouvrir = abib_machine::vues::jours_sans_ouvrir(&a.id);
         a.en_plus = attentes.remove(&a.id).unwrap_or_default();
+        a.posee = !a.a_soi && coupes_en_attente(&a.id, &a.en_plus).is_ok_and(|c| !c.is_empty());
         a.donnees = poids(&donnees(&a.id));
     }
     applications.sort_by_key(|a| a.nom.to_lowercase());
@@ -333,12 +357,78 @@ pub(crate) fn retirer(application: &Application, effacer: bool) -> Result<(), St
 /// La version du dépôt demande autre chose que ce que la personne a lu.
 pub(crate) const DEMANDE_CHANGEE: &str = "la demande a changé depuis";
 
-/// Ce que la version du dépôt demande de plus que celle qui est installée.
-fn demande_de_plus(a_soi: bool, id: &str, depot: &str, branche: &str) -> Result<Permissions, String> {
-    let ancien = flatpak(&["info", "--show-metadata", ou(a_soi), id])?;
-    let nouveau =
-        flatpak(&["remote-info", "--show-metadata", ou(a_soi), depot, &format!("{id}//{branche}")])?;
-    Ok(en_plus(&permissions(&ancien).0, &permissions(&nouveau).0))
+/// Ce qu'une version du dépôt demande de plus que celle qui est installée, et laquelle.
+fn demande_de_plus(
+    a_soi: bool,
+    id: &str,
+    depot: &str,
+    branche: &str,
+) -> Result<(Permissions, String), String> {
+    let (ou, quoi) = (ou(a_soi), format!("{id}//{branche}"));
+    let ancien = flatpak(&["info", "--show-metadata", ou, id])?;
+    let version = flatpak(&["remote-info", "--show-commit", ou, depot, &quoi])?.trim().to_owned();
+    if version.len() != 64 || !version.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("version sans empreinte".into());
+    }
+    let precise = format!("--commit={version}");
+    let nouveau = flatpak(&["remote-info", "--show-metadata", &precise, ou, depot, &quoi])?;
+    Ok((elargie(&permissions(&ancien), &permissions(&nouveau)), version))
+}
+
+/// Parmi les accès qui attendent un oui, ceux que la version posée demande et qui sont coupés chez la personne.
+fn coupes_parmi(
+    attendus: &Permissions,
+    (demandes, interdits): &(Permissions, Permissions),
+    coupes: &Permissions,
+) -> Permissions {
+    let nu = |a: &str| a.split(':').next().unwrap_or(a).to_owned();
+    let dans = |liste: &Permissions, a: &String| liste.iter().any(|r| nu(r) == nu(a));
+    let du = |a: &&String| {
+        dans(coupes, a)
+            && !dans(interdits, a)
+            && (couvert(a, demandes) || couvert(&format!("{a}:ro"), demandes))
+    };
+    attendus.iter().filter(du).cloned().collect()
+}
+
+fn coupes_en_attente(id: &str, attendus: &Permissions) -> Result<Permissions, String> {
+    if attendus.is_empty() {
+        return Ok(Permissions::new());
+    }
+    let posee = permissions(&flatpak(&["info", "--show-metadata", "--system", id])?);
+    let coupes = permissions(&flatpak(&["override", "--user", "--show", id])?).1;
+    Ok(coupes_parmi(attendus, &posee, &coupes))
+}
+
+/// Pose la version examinée, et elle seule. Une application de tous ne laisse pas choisir sa version sans être
+/// administrateur : on relit alors ce qui est venu. S'il demande plus, c'est coupé tout de suite, et cela attend un oui.
+fn poser_l_examinee(a_soi: bool, id: &str, version: &str) -> Result<Permissions, String> {
+    let ou = ou(a_soi);
+    if a_soi {
+        let precise = format!("--commit={version}");
+        flatpak(&["update", "--noninteractive", "-y", "--app", ou, &precise, id])?;
+        return Ok(Permissions::new());
+    }
+    let avant = permissions(&flatpak(&["info", "--show-metadata", ou, id])?);
+    flatpak(&["update", "--noninteractive", "-y", "--app", ou, id])?;
+    if flatpak(&["info", "--show-commit", ou, id]).is_ok_and(|venue| venue.trim() == version) {
+        return Ok(Permissions::new());
+    }
+    let plus = match flatpak(&["info", "--show-metadata", ou, id]) {
+        Ok(texte) => elargie(&avant, &permissions(&texte)),
+        // Ce qui est venu ne se lit pas : rien de grave qu'elle n'avait pas ne s'ouvre en attendant.
+        Err(e) => {
+            eprintln!("{id} : version posée illisible, {e}");
+            let graves = PHRASES.iter().take(GRAVES).map(|(acces, _)| (*acces).to_owned());
+            graves.filter(|a| !couvert(a, &avant.0)).collect()
+        }
+    };
+    for acces in &plus {
+        if let Err(e) = permettre(id, acces, false) {
+            eprintln!("{id} : {acces} reste ouvert, {e}");
+        }
+    }
+    Ok(plus)
 }
 
 /// La personne accepte ce qu'elle a lu : la nouvelle version vient. Si elle demande plus qu'avant, elle attend encore.
@@ -350,16 +440,25 @@ pub(crate) fn accepter(application: &Application) -> Result<(), String> {
         (champs.next()? == application.id).then_some((champs.next()?, champs.next()?))
     });
     let (depot, branche) = place.ok_or("application partie")?;
-    let demande = demande_de_plus(application.a_soi, &application.id, depot, branche)?;
+    let (demande, version) = demande_de_plus(application.a_soi, &application.id, depot, branche)?;
     if !demande.is_subset(&application.en_plus) {
         let mut attentes = en_attente();
         attentes.insert(application.id.clone(), demande);
         garder(&attentes)?;
         return Err(DEMANDE_CHANGEE.into());
     }
-    flatpak(&["update", "--noninteractive", "-y", "--app", ou(application.a_soi), &application.id])?;
+    // Déjà posée, et coupée par ABIB en attendant : le oui rend ce qui a été lu.
+    if !application.a_soi {
+        for acces in coupes_en_attente(&application.id, &application.en_plus)? {
+            permettre(&application.id, &acces, true)?;
+        }
+    }
+    let plus = poser_l_examinee(application.a_soi, &application.id, &version)?;
     let mut attentes = en_attente();
     attentes.remove(&application.id);
+    if !plus.is_empty() {
+        attentes.insert(application.id.clone(), plus);
+    }
     garder(&attentes)
 }
 
@@ -385,14 +484,16 @@ pub(crate) fn mettre_a_jour() -> Result<Vec<String>, String> {
                 continue;
             };
             // Une fiche illisible ne vaut pas accord : l'ancienne version reste, et sa demande aussi.
-            let Ok(plus) = demande_de_plus(a_soi, id, depot, branche) else {
+            let Ok((plus, version)) = demande_de_plus(a_soi, id, depot, branche) else {
                 eprintln!("{id} : accès illisibles, mise à jour remise");
                 attentes.extend(avant.get_key_value(id).map(|(i, p)| (i.clone(), p.clone())));
                 continue;
             };
             if plus.is_empty() {
-                if let Err(e) = flatpak(&["update", "--noninteractive", "-y", "--app", ou(a_soi), id]) {
-                    eprintln!("{id} : {e}");
+                match poser_l_examinee(a_soi, id, &version) {
+                    Ok(venue) if venue.is_empty() => {}
+                    Ok(venue) => drop(attentes.insert(id.to_owned(), venue)),
+                    Err(e) => eprintln!("{id} : {e}"),
                 }
             } else {
                 attentes.insert(id.to_owned(), plus);
@@ -401,6 +502,15 @@ pub(crate) fn mettre_a_jour() -> Result<Vec<String>, String> {
         // Les socles partagés n'ont pas d'accès à eux.
         if let Err(e) = flatpak(&["update", "--noninteractive", "-y", "--runtime", ou(a_soi)]) {
             eprintln!("socles : {e}");
+        }
+    }
+    // Une version déjà posée n'est plus une mise à jour. Tant que la personne n'a pas répondu, la question reste.
+    for (id, attendus) in &avant {
+        match coupes_en_attente(id, attendus) {
+            Ok(coupes) if coupes.is_empty() => {}
+            Ok(coupes) => attentes.entry(id.clone()).or_default().extend(coupes),
+            // Celle d'un seul compte n'est pas là : elle n'attend que par sa mise à jour.
+            Err(_) => {}
         }
     }
     let nouvelles =
@@ -513,6 +623,45 @@ mod essais {
         assert_eq!(retires, p(&["filesystems=host", "sockets=x11"]));
         let (_, retires) = en_vigueur(demandes(), abib(), (p(&["filesystems=host:ro"]), p(&[])));
         assert_eq!(retires, p(&[]), "rendu par la personne");
+    }
+
+    #[test]
+    fn app_003_une_interdiction_perdue_est_un_acces_de_plus() {
+        let lire = |t: &str| permissions(&format!("[Context]\nfilesystems={t}\n"));
+        let plus =
+            |avant: &str, apres: &str| elargie(&lire(avant), &lire(apres)).into_iter().collect::<Vec<_>>();
+        assert_eq!(plus("home;!xdg-documents;", "home;"), ["filesystems=xdg-documents"]);
+        assert_eq!(
+            plus("home;!xdg-documents;", "home;xdg-documents:ro;"),
+            ["filesystems=xdg-documents", "filesystems=xdg-documents:ro"]
+        );
+        assert_eq!(plus("home;!xdg-documents;", "home;!xdg-documents;").len(), 0);
+        assert_eq!(plus("home;!xdg-documents;", "!xdg-documents;").len(), 0);
+        assert_eq!(plus("home;!xdg-documents;", "xdg-music;").len(), 0, "plus étroit");
+        assert_eq!(plus("home;", "home;!xdg-documents;").len(), 0);
+    }
+
+    #[test]
+    fn app_003_ce_qu_abib_a_coupe_en_attendant_se_retrouve() {
+        let posee = permissions("[Context]\nfilesystems=home;!xdg-music;\nshared=network;\n");
+        let coupes = p(&["filesystems=home", "filesystems=xdg-music", "filesystems=xdg-documents"]);
+        let attendus = p(&[
+            "filesystems=home",
+            "filesystems=xdg-documents",
+            "filesystems=xdg-music",
+            "shared=network",
+            "sockets=x11",
+        ]);
+        // Rien de ce que la personne n'a pas lu, ni de ce qui n'est pas coupé.
+        assert_eq!(
+            coupes_parmi(&attendus, &posee, &coupes),
+            p(&["filesystems=home", "filesystems=xdg-documents"])
+        );
+        assert_eq!(coupes_parmi(&p(&[]), &posee, &coupes).len(), 0);
+        // La nouvelle version n'est pas encore là : ses accès ne sont pas à rendre.
+        let ancienne = permissions("[Context]\nshared=network;\n");
+        assert_eq!(coupes_parmi(&attendus, &ancienne, &coupes).len(), 0);
+        assert_eq!(option("talk-systeme=org.a", false).as_deref(), Some("--system-no-talk-name=org.a"));
     }
 
     #[test]

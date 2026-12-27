@@ -61,6 +61,8 @@ pub(crate) enum Reponse {
     Ouverte,
     Ratee(String),
     Progression(u32, String, u8),
+    /// La demande, et ce qu'elle a donné.
+    De(Demande, Box<Reponse>),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,6 +82,8 @@ pub(crate) struct Aide {
     pannes: Vec<(String, String)>,
     trouvees: Vec<(String, String)>,
     operation: Option<u32>,
+    /// Le diagnostic demandé, tant qu'il n'a pas dit son numéro.
+    attendue: Option<Demande>,
     part: u8,
     observe: bool,
     conclusion: Conclusion,
@@ -151,6 +155,7 @@ fn ouvrir(services: &Services, cible: &str) -> Result<(), String> {
 pub(crate) fn servir<M: Send + 'static>(demande: Demande, voix: Dire<M>, emballer: fn(Reponse) -> M) {
     std::thread::spawn(move || {
         let s = Services::ouvrir();
+        let pour = demande.clone();
         let reponse = match demande {
             Demande::Pannes => s.aide("Pannes", &()).map(Reponse::Pannes),
             Demande::Chercher(q) => s.aide("Aide", &q.as_str()).map(|t| Reponse::Trouvees(q.clone(), t)),
@@ -167,7 +172,7 @@ pub(crate) fn servir<M: Send + 'static>(demande: Demande, voix: Dire<M>, emballe
             Demande::Page(id) => s.aide("Page", &id.as_str()).map(Reponse::Page),
             Demande::Ouvrir(cible) => ouvrir(&s, &cible).map(|()| Reponse::Ouverte),
         };
-        voix.dire(emballer(reponse.unwrap_or_else(Reponse::Ratee)));
+        voix.dire(emballer(Reponse::De(pour, Box::new(reponse.unwrap_or_else(Reponse::Ratee)))));
     });
 }
 
@@ -302,11 +307,28 @@ impl Aide {
         let _ = voie.send(demande);
     }
 
+    /// Un nouveau diagnostic. Plus rien de l'ancien ne vaut.
+    fn lancer(&mut self, voie: &Sender<Demande>, demande: Demande) {
+        (self.operation, self.attendue) = (None, Some(demande.clone()));
+        self.demander(voie, demande);
+    }
+
+    /// Cette réponse concerne-t-elle ce qui est à l'écran ?
+    fn vaut(&self, pour: &Demande) -> bool {
+        match pour {
+            Demande::Diagnostiquer(_) | Demande::Observer(_) => self.attendue.as_ref() == Some(pour),
+            Demande::Conclure(n) | Demande::Agir(n, _) | Demande::Defaire(n) | Demande::Rapport(n) => {
+                self.operation == Some(*n)
+            }
+            _ => true,
+        }
+    }
+
     pub(crate) fn chercher(&mut self, panne: String, voie: &Sender<Demande>) {
         self.aller(Vue::Mesure);
         (self.part, self.observe, self.toutes, self.defaisable) = (0, false, false, false);
         self.conclusion = (panne.clone(), Vec::new(), Vec::new());
-        self.demander(voie, Demande::Diagnostiquer(panne));
+        self.lancer(voie, Demande::Diagnostiquer(panne));
     }
 
     pub(crate) fn geste(&mut self, quoi: Quoi, geste: Geste, voie: &Sender<Demande>) -> Suite<Quoi> {
@@ -329,6 +351,7 @@ impl Aide {
                     if let Some(n) = self.operation {
                         self.demander(voie, Demande::Arreter(n));
                     }
+                    (self.operation, self.attendue) = (None, None);
                     self.vue = Vue::Liste;
                 }
                 Quoi::Retour => {
@@ -369,7 +392,7 @@ impl Aide {
             ("observer", _) => {
                 self.aller(Vue::Mesure);
                 (self.observe, self.part) = (true, 0);
-                self.demander(voie, Demande::Observer(cible));
+                self.lancer(voie, Demande::Observer(cible));
             }
             ("ouvrir", _) if cible == "redemarrer" => {
                 (self.mot, self.rate) = (dire("aide-redemarrer"), false);
@@ -388,6 +411,18 @@ impl Aide {
 
     pub(crate) fn recevoir(&mut self, reponse: Reponse, voie: &Sender<Demande>) {
         match reponse {
+            Reponse::De(pour, reponse) if self.vaut(&pour) => {
+                if matches!(*reponse, Reponse::Partie(_)) {
+                    self.attendue = None;
+                }
+                self.recevoir(*reponse, voie);
+            }
+            // Arrêté avant d'avoir dit son numéro : il s'arrête maintenant.
+            Reponse::De(_, reponse) => {
+                if let Reponse::Partie(n) = *reponse {
+                    let _ = voie.send(Demande::Arreter(n));
+                }
+            }
             Reponse::Pannes(pannes) => self.pannes = pannes,
             // Une réponse en retard sur la frappe ne remplace pas la bonne.
             Reponse::Trouvees(demande, trouvees) if demande == self.demande => self.trouvees = trouvees,
@@ -435,6 +470,10 @@ impl Aide {
                     "aide-absente"
                 } else if e.contains("assistant-inconnue") {
                     "assistant-inconnue"
+                } else if e.contains("cause-partie") {
+                    "aide-changee"
+                } else if e.contains("reste-ouverte") {
+                    "aide-reste-ouverte"
                 } else {
                     "aide-ratee"
                 };
@@ -470,6 +509,34 @@ mod essais {
         let suite = aide.geste(Quoi::Agir(1), Geste::Toucher, &voie);
         assert!(matches!(suite, Suite::Tenir(Quoi::Aller(Rubrique::Stockage))));
         assert_eq!(demandes.try_iter().count(), 0);
+    }
+
+    #[test]
+    fn dia_004_une_vieille_conclusion_ne_commande_pas_le_diagnostic_d_apres() {
+        let (voie, demandes) = channel();
+        let mut aide = Aide::default();
+        let de = |d: Demande, r: Reponse| Reponse::De(d, Box::new(r));
+        let panne = |p: &str| Demande::Diagnostiquer(p.into());
+        let conclue = |p: &str| Reponse::Conclue((p.into(), vec![cause("fermer", p)], Vec::new()));
+        aide.geste(Quoi::Panne("a".into()), Geste::Toucher, &voie);
+        aide.recevoir(de(panne("a"), Reponse::Partie(4)), &voie);
+        aide.geste(Quoi::Arreter, Geste::Toucher, &voie);
+        aide.geste(Quoi::Panne("b".into()), Geste::Toucher, &voie);
+        aide.recevoir(de(Demande::Conclure(4), conclue("a")), &voie);
+        aide.recevoir(de(panne("b"), Reponse::Partie(5)), &voie);
+        aide.recevoir(de(Demande::Conclure(4), conclue("a")), &voie);
+        assert_eq!(aide.vue, Vue::Mesure);
+        aide.recevoir(de(Demande::Conclure(5), conclue("b")), &voie);
+        demandes.try_iter().for_each(drop);
+        aide.geste(Quoi::Agir(0), Geste::Toucher, &voie);
+        assert_eq!(demandes.try_iter().collect::<Vec<_>>(), [Demande::Agir(5, 0)]);
+        assert_eq!(aide.conclusion.0, "b");
+
+        aide.geste(Quoi::Panne("a".into()), Geste::Toucher, &voie);
+        aide.geste(Quoi::Arreter, Geste::Toucher, &voie);
+        demandes.try_iter().for_each(drop);
+        aide.recevoir(de(panne("a"), Reponse::Partie(6)), &voie);
+        assert_eq!(demandes.try_iter().collect::<Vec<_>>(), [Demande::Arreter(6)]);
     }
 
     #[test]

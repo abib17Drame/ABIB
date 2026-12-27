@@ -474,6 +474,12 @@ essai-garder = Keep this setting
 # Takes the old setting back. 24.
 essai-revenir = Go back
 
+# Pendant qu'il s'applique. 60.
+essai-pose = The change is being applied.
+
+# L'ancien réglage n'a pas pu revenir. 100.
+essai-reste = The old setting did not come back. Select “Go back” to try again.
+
 # The old setting is back. 60.
 essai-revenu = The old setting is back.
 
@@ -1070,3 +1076,36 @@ barre-arretee-titre = The Bar has stopped
 
 # Corps de l'avis. 190.
 barre-arretee = A spare bar replaces it. The Versions page in Settings brings the previous version back. The Help page prepares a report.
+
+# Titre plein écran, sur la clé. 40.
+essai-ferme-titre = The trial could not open
+
+# Sous le titre. 150.
+essai-ferme = Nothing was changed on your disks. Restart to try again or to install.
+
+# Titre plein écran, sur la clé, après un essai coupé net. 40.
+essai-tombe-titre = The trial stopped
+
+# Sous le titre. 150.
+essai-tombe = Anything you did not copy elsewhere is lost. Nothing was changed on your disks. Restart to try again or to install.
+
+# Bouton. 40.
+essai-ferme-redemarrer = Restart
+
+# Bouton. 40.
+essai-ferme-eteindre = Turn off
+
+# Window title. $page: the open page. 60.
+reglages-page = { $page }, Settings
+
+# On the USB drive, instead of the versions. 120.
+maj-cle = The trial drive does not update. Once installed, ABIB gets its updates here.
+
+# Notification body, on the USB drive. 190.
+barre-arretee-cle = A spare bar takes its place. Restart to get it back.
+
+# Notification title. 40.
+verrou-rien-titre = Nothing to lock
+
+# Notification body. 120.
+verrou-rien = This session has no password. Once locked, it could not be opened again.

@@ -34,7 +34,7 @@ Réduction d'une partition Windows, installation à distance, BIOS ancien.
 
 ## Scénarios
 ### INS-S1 : sans réseau
-Étant donné une machine vide sans réseau, quand l'installation se termine, alors le bureau s'ouvre avec Firefox, LibreOffice et le lecteur PDF.
+Étant donné une machine vide sans réseau, quand l'installation se termine, alors le bureau s'ouvre avec Firefox et le lecteur PDF, et l'accueil a dit que la bureautique arrive avec internet.
 ### INS-S2 : disque plein de souvenirs
 Étant donné un disque contenant Windows, quand l'utilisateur choisit « Utiliser tout le disque », alors le résumé nomme son contenu, exige le nom du disque, et une annulation à cet instant laisse chaque secteur identique.
 ### INS-S3 : deux disques

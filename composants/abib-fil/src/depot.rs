@@ -8,7 +8,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use rustix::fs::{CWD, RenameFlags, renameat_with, statvfs};
+use rustix::fs::{CWD, OFlags, RenameFlags, renameat_with, statvfs};
 
 use rustix::io::Errno;
 
@@ -24,6 +24,7 @@ const COPIABLE: u64 = 16 << 20;
 const MARQUE: &str = "user.abib.prive";
 /// Deux écritures dans ce délai peuvent porter la même date : l'horloge des fichiers avance par sauts.
 const GRAIN: Duration = Duration::from_millis(20);
+const RETARD_DU_NOYAU: i64 = 20_000;
 const RETARD: Duration = Duration::from_secs(1);
 
 pub(crate) fn cloner(source: &File, but: &File) -> io::Result<()> {
@@ -41,6 +42,11 @@ pub(crate) fn cloner(source: &File, but: &File) -> io::Result<()> {
 
 /// Une restauration commencée : le nom du provisoire, le point voulu, le point d'avant.
 const EN_COURS: &str = "restauration";
+
+/// Une note par restauration : la suivante n'oublie pas celle qui attend encore.
+fn en_cours(marque: &str) -> String {
+    format!("{EN_COURS}:{marque}")
+}
 
 #[derive(Debug)]
 pub(crate) enum Echec {
@@ -161,6 +167,29 @@ fn frais(m: &fs::Metadata, vers: SystemTime) -> bool {
     ecart < GRAIN
 }
 
+/// Leur valeur change d'un processeur à l'autre : jamais de nombre écrit ici.
+fn drapeaux(voulus: OFlags) -> i32 {
+    i32::try_from(voulus.bits()).unwrap_or(0)
+}
+
+/// Un document, pas ce vers quoi un lien mène (FIL-006). Un tube ne fait pas attendre.
+fn ouvrir_sans_lien(chemin: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).custom_flags(drapeaux(OFlags::NOFOLLOW | OFlags::NONBLOCK)).open(chemin)
+}
+
+/// Un seul Fil par dossier : un second prendrait une capture en cours pour un reste, et l'effacerait (FIL-001).
+pub(crate) fn verrouiller(racine: &Path) -> io::Result<File> {
+    match DirBuilder::new().mode(0o700).create(racine) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(false).mode(0o600).custom_flags(drapeaux(OFlags::NOFOLLOW));
+    let verrou = options.open(racine.join("verrou"))?;
+    rustix::fs::flock(&verrou, rustix::fs::FlockOperation::NonBlockingLockExclusive)?;
+    Ok(verrou)
+}
+
 fn marque(fichier: &File) -> bool {
     rustix::fs::fgetxattr(fichier, MARQUE, &mut [0_u8; 1]).is_ok()
 }
@@ -198,7 +227,7 @@ impl Depot {
             groupes: HashMap::new(),
             retires: Vec::new(),
         };
-        depot.verifier()?;
+        depot.verifier(|c| fs::symlink_metadata(c).map(|m| m.len()))?;
         // Un reste que l'on ne sait pas ranger se garde pour la fois d'après : les autres documents continuent (ARC-004).
         if let Err(e) = depot.achever() {
             crate::sauvegarde::journal(&format!("restauration coupée, non achevée : {e:?}"));
@@ -215,17 +244,26 @@ impl Depot {
     }
 
     /// Après une coupure : un point sans ses octets n'est pas un point, un clone sans ligne ne sert à rien.
-    fn verifier(&self) -> Result<(), Echec> {
+    ///
+    /// Un disque qui répond mal n'est pas un point perdu : on ne sait pas, donc on n'efface rien (C1).
+    pub(crate) fn verifier(&self, taille: impl Fn(&Path) -> io::Result<u64>) -> Result<(), Echec> {
         let mut connus = BTreeSet::new();
+        let mut doute = false;
         for p in self.base.tous()? {
-            let bon =
-                fs::metadata(self.du_point(&p.id)).is_ok_and(|m| i64::try_from(m.len()) == Ok(p.taille));
-            if bon {
-                connus.insert(p.id);
-            } else {
-                self.base.retirer(&p.id)?;
-                self.base.trouer(&Trou { debut: p.instant, fin: p.instant, raison: "coupure".into() })?;
+            match taille(&self.du_point(&p.id)) {
+                Ok(n) if i64::try_from(n) == Ok(p.taille) => {
+                    connus.insert(p.id);
+                }
+                Err(e) if e.kind() != ErrorKind::NotFound => doute = true,
+                _ => {
+                    self.base.retirer(&p.id)?;
+                    self.base.trouer(&Trou { debut: p.instant, fin: p.instant, raison: "coupure".into() })?;
+                }
             }
+        }
+        if doute {
+            crate::sauvegarde::journal("des états du Fil ne se lisent pas : rien n'est effacé");
+            return Ok(());
         }
         for entree in fs::read_dir(self.racine.join("points"))?.flatten() {
             if !connus.contains(&*entree.file_name().to_string_lossy()) {
@@ -264,10 +302,7 @@ impl Depot {
     /// Rend `None` si le fichier n'est pas suivi, ou n'a pas changé depuis son dernier point.
     pub(crate) fn capturer(&mut self, chemin: &Path) -> Result<Option<Point>, Echec> {
         // Sans suivre un lien : il mènerait hors des dossiers suivis.
-        let source = match OpenOptions::new().read(true).custom_flags(0o400_000 | 0o4_000).open(chemin) {
-            Ok(source) => source,
-            Err(_) => return Ok(None),
-        };
+        let Ok(source) = ouvrir_sans_lien(chemin) else { return Ok(None) };
         let etat = source.metadata()?;
         let nom = chemin.file_name().unwrap_or_default().to_string_lossy();
         if !etat.is_file() || etat.len() > self.taille_max || domaine::ignore(&nom) {
@@ -294,7 +329,8 @@ impl Depot {
         {
             // Une archive ou un déplacement pose un autre fichier avec sa vieille date. Seule l'heure du changement,
             // que personne ne choisit, le trahit : alors le contenu décide.
-            let touche = etat.ctime() * SECONDE + etat.ctime_nsec() / 1000 >= d.instant;
+            // L'horloge des fichiers avance par sauts, un peu derrière la nôtre.
+            let touche = etat.ctime() * SECONDE + etat.ctime_nsec() / 1000 + RETARD_DU_NOYAU >= d.instant;
             let ici = PathBuf::from(format!("/proc/self/fd/{}", source.as_raw_fd()));
             if !touche || identiques(&ici, &self.du_point(&d.id)).unwrap_or(false) {
                 return Ok(None);
@@ -318,15 +354,21 @@ impl Depot {
 
     pub(crate) fn oublier(&mut self, chemin: &Path, prive: bool) -> Result<(), Echec> {
         let fichier = if prive { Some(self.base.fichier(chemin)?) } else { self.base.connu(chemin)? };
-        if let Some(ouvert) = prive.then(|| File::open(chemin).ok()).flatten() {
+        if let Some(ouvert) = prive.then(|| ouvrir_sans_lien(chemin).ok()).flatten() {
             marquer(&ouvert);
         }
-        let mut premiere = Ok(());
-        // Un clone déjà absent, ou un échec, ne protège pas les suivants.
-        for id in fichier.map(|f| self.base.oublier(f, prive)).transpose()?.unwrap_or_default() {
-            premiere = premiere.and(self.jeter(&id));
+        if let Some(fichier) = fichier {
+            let mut premiere = Ok(());
+            // Un clone déjà absent, ou un échec, ne protège pas les suivants.
+            for point in self.base.points(fichier, i64::MIN, u32::MAX)? {
+                premiere = premiere.and(self.jeter(&point.id));
+            }
+            // Les contenus d'abord : tant qu'un seul reste, sa ligne aussi, et recommencer le retrouve.
+            premiere?;
+            self.base.oublier(fichier, prive)?;
         }
-        premiere
+        // Même quand la ligne est déjà partie : un disque plein a pu garder le nom dans le journal.
+        Ok(self.base.vider_le_journal()?)
     }
 
     fn jeter(&self, id: &str) -> Result<(), Echec> {
@@ -359,9 +401,16 @@ impl Depot {
     /// Une restauration coupée laisse un fichier caché à côté du document. Ce que l'on a déjà en point s'enlève ; le
     /// reste est un travail, et se montre.
     fn achever(&self) -> Result<(), Echec> {
-        let note = self.base.note(EN_COURS)?.unwrap_or_default();
+        let mut premiere = Ok(());
+        for (cle, note) in self.base.notes(EN_COURS)? {
+            premiere = premiere.and(self.achever_une(&cle, &note));
+        }
+        premiere
+    }
+
+    fn achever_une(&self, cle: &str, note: &str) -> Result<(), Echec> {
         let mots: Vec<&str> = note.split(' ').collect();
-        let [marque, voulu, avant] = mots.as_slice() else { return Ok(()) };
+        let [marque, voulu, avant] = mots.as_slice() else { return Ok(self.base.effacer_note(cle)?) };
         if let Ok((_, chemin)) = self.trouver(voulu) {
             let provisoire = chemin.with_file_name(format!(".abib-{marque}"));
             if let Ok(etat) = fs::symlink_metadata(&provisoire) {
@@ -378,7 +427,7 @@ impl Depot {
                 }
             }
         }
-        Ok(self.base.noter(EN_COURS, "")?)
+        Ok(self.base.effacer_note(cle)?)
     }
 
     /// Un travail caché prend un nom visible, à côté du document.
@@ -399,7 +448,7 @@ impl Depot {
         let provisoire = chemin.with_file_name(format!(".abib-{marque}"));
         let issue = self.remplacer(&point, &chemin, &provisoire, &marque);
         if fs::symlink_metadata(&provisoire).is_err() {
-            self.base.noter(EN_COURS, "")?;
+            self.base.effacer_note(&en_cours(&marque))?;
         }
         issue
     }
@@ -409,11 +458,17 @@ impl Depot {
         point: &Point,
         chemin: &Path,
         provisoire: &Path,
-        marque: &str,
+        numero: &str,
     ) -> Result<Option<Point>, Echec> {
         let id = &point.id;
-        let Ok(actuel) = File::open(chemin) else {
-            self.base.noter(EN_COURS, &format!("{marque} {id} {id}"))?;
+        let actuel = match ouvrir_sans_lien(chemin) {
+            Ok(actuel) => Some(actuel),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            // Un lien, ou un fichier qui se refuse : on ne remplace pas ce que l'on ne peut pas garder.
+            Err(e) => return Err(e.into()),
+        };
+        let Some(actuel) = actuel else {
+            self.base.noter(&en_cours(numero), &format!("{numero} {id} {id}"))?;
             self.poser(point, provisoire)?;
             // Effacé depuis : s'il est revenu entre-temps, on n'écrase rien.
             let issue = renameat_with(CWD, provisoire, CWD, chemin, RenameFlags::NOREPLACE);
@@ -424,12 +479,16 @@ impl Depot {
             return Ok(None);
         };
         let etat = actuel.metadata()?;
+        // Garder l'état d'avant mettrait un secret dans le Fil (FIL-006).
+        if !etat.is_file() || self.base.prive(chemin)? || marque(&actuel) {
+            return Err(Echec::Disque(ErrorKind::PermissionDenied.into()));
+        }
         if ouvert(&etat) {
             return Err(Echec::Ouvert);
         }
         let doute = frais(&etat, SystemTime::now());
         let avant = self.prendre(&actuel, etat.len(), point.fichier, true)?;
-        self.base.noter(EN_COURS, &format!("{marque} {id} {}", avant.id))?;
+        self.base.noter(&en_cours(numero), &format!("{numero} {id} {}", avant.id))?;
         let pose = self.poser(point, provisoire).and_then(|()| {
             fs::set_permissions(provisoire, etat.permissions())?;
             // Une seule opération : personne ne voit jamais le document absent ou tronqué (FIL-011).
@@ -515,7 +574,12 @@ impl Depot {
     /// Une copie datée à côté. L'original n'est pas touché.
     pub(crate) fn copier(&self, id: &str, date: &str) -> Result<PathBuf, Echec> {
         let (point, chemin) = self.trouver(id)?;
+        // Un nom a 255 octets au plus. La date et le numéro en prennent.
         let souche = chemin.file_stem().unwrap_or_default().to_string_lossy();
+        let reste = chemin.extension().map_or(0, |e| e.len() + 1) + date.len() + " () 99".len();
+        let court = (0..=souche.len().min(255_usize.saturating_sub(reste))).rev();
+        let court = court.into_iter().find(|i| souche.is_char_boundary(*i)).unwrap_or(0);
+        let souche = souche.get(..court).unwrap_or_default();
         let suffixe = chemin.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
         for n in 1..100 {
             let numero = if n == 1 { String::new() } else { format!(" {n}") };
@@ -532,7 +596,7 @@ impl Depot {
         Err(Echec::Disque(ErrorKind::AlreadyExists.into()))
     }
 
-    /// Retire ce que l'âge condamne, puis les plus anciens tant que la place manque (STO-002). Rend le nombre.
+    /// Retire ce que l'âge condamne. Rend le nombre.
     pub(crate) fn purger(&mut self) -> Result<usize, Echec> {
         let maintenant = self.maintenant();
         let mut tous = self.base.tous()?;
@@ -544,21 +608,32 @@ impl Depot {
                 partis += 1;
             }
         }
-        let mut restent = self.base.tous()?;
-        domaine::ordre_de_sacrifice(&mut restent, maintenant);
-        for lot in restent.chunks(20) {
-            let place = statvfs(&self.racine).map_err(io::Error::from)?;
-            if domaine::manque(place.f_bavail * place.f_frsize, place.f_blocks * place.f_frsize) == 0 {
-                break;
-            }
-            for p in lot {
-                self.effacer(&p.id)?;
-                partis += 1;
-            }
-            // Btrfs rend la place au point de contrôle suivant : sans attendre, on effacerait tout.
-            rustix::fs::syncfs(File::open(&self.racine)?).map_err(io::Error::from)?;
-        }
+        self.base.nettoyer()?;
         Ok(partis)
+    }
+
+    /// Ce qui manque au disque pour que la machine respire (STO-002).
+    pub(crate) fn manque(&self) -> Result<u64, Echec> {
+        let place = statvfs(&self.racine).map_err(io::Error::from)?;
+        Ok(domaine::manque(place.f_bavail * place.f_frsize, place.f_blocks * place.f_frsize))
+    }
+
+    /// Rend `manque` octets, les plus anciens états d'abord. Un état dont les blocs servent encore ailleurs reste :
+    /// l'effacer ne rendrait rien (C1).
+    pub(crate) fn degager(&mut self, manque: u64, mesure: &place::Mesure) -> Result<usize, Echec> {
+        if manque == 0 { Ok(0) } else { self.sacrifier(mesure, |pris| pris.saturating_sub(manque)) }
+    }
+
+    /// Sans mesure, on ne sait pas ce qu'un état rendrait : peu à la fois, les plus anciens.
+    pub(crate) fn degager_a_tatons(&mut self) -> Result<usize, Echec> {
+        const PEU: usize = 20;
+        let mut ordre = self.base.tous()?;
+        domaine::ordre_de_sacrifice(&mut ordre, self.maintenant());
+        ordre.truncate(PEU);
+        for p in &ordre {
+            self.effacer(&p.id)?;
+        }
+        Ok(ordre.len())
     }
 
     /// La part du disque laissée au Fil, en pour cent (FIL-009).
@@ -575,13 +650,24 @@ impl Depot {
     /// Rend les plus anciens points au-delà de la part choisie. La mesure dure : elle se fait avant, sans tenir le
     /// verrou, pour qu'un enregistrement n'attende pas. Un point né depuis n'a pas de mesure, et reste.
     pub(crate) fn plafonner(&mut self, disque: u64, mesure: &place::Mesure) -> Result<usize, Echec> {
+        let plafond = disque.saturating_mul(u64::from(self.part()?)) / 100;
+        self.sacrifier(mesure, |_| plafond)
+    }
+
+    /// `plafond` reçoit les octets pris aujourd'hui.
+    fn sacrifier(
+        &mut self,
+        mesure: &place::Mesure,
+        plafond: impl FnOnce(u64) -> u64,
+    ) -> Result<usize, Echec> {
         let maintenant = self.maintenant();
         let mut ordre = self.base.tous()?;
         let proteges: Vec<_> =
             ordre.iter().filter(|p| p.protege > maintenant).map(|p| self.du_point(&p.id)).collect();
         domaine::ordre_de_sacrifice(&mut ordre, maintenant);
         let chemins: Vec<_> = ordre.iter().map(|p| self.du_point(&p.id)).collect();
-        let plafond = disque.saturating_mul(u64::from(self.part()?)) / 100;
+        let tous = proteges.iter().chain(&chemins).filter_map(|p| mesure.points.get(p));
+        let plafond = plafond(place::cumul(tous, &mesure.documents));
         let partent = place::de_trop(&chemins, &proteges, &mesure.points, &mesure.documents, plafond);
         for p in ordre.iter().filter(|p| partent.contains(self.du_point(&p.id).as_path())) {
             self.effacer(&p.id)?;

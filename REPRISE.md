@@ -34,7 +34,7 @@ Codé ne veut pas dire prouvé sur une vraie machine. La différence est tenue d
 3. [Essayer](plans/reprise/essayer.md) : compiler, voir un écran sans machine réelle, lancer les épreuves lourdes, lire leurs résultats.
 4. [Ce qui reste à prouver](plans/reprise/a-prouver.md) : ce qui est codé sans preuve, et l'état de chaque exigence.
 
-Les raisons des choix sont dans [les décisions](specs/01-architecture/decisions.md) (73 ADR). Ne les rediscute pas sans fait nouveau.
+Les raisons des choix sont dans [les décisions](specs/01-architecture/decisions.md) (79 ADR). Ne les rediscute pas sans fait nouveau.
 
 ## Ce que le fondateur veut
 

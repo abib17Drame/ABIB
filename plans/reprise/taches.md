@@ -113,4 +113,5 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 - Marque « ABIB », nom de domaine, protection de `main`.
 - Les clés de publication, sur support matériel, chez deux personnes (PUB-003).
 - Le signalement privé des failles, à activer dans les réglages du dépôt : Settings, Security, « Private vulnerability reporting ». Sans lui, le lien de `SECURITY.md` ne marche que pour le fondateur (VUL-001).
+- Avant le 27 janvier 2027 : relire RUSTSEC-2026-0724. Si `accesskit_unix` accepte `zbus` 6.9, monter de version et retirer l'exception de `deny.toml` (ADR-074).
 - Audit extérieur de `abib-temoind` et `abib-majd`.

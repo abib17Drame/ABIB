@@ -51,6 +51,16 @@ pub(crate) fn pose(avant: Option<&Version>, apres: Option<&Version>, voulue: &Ve
     }
 }
 
+/// Une préparation dont on n'a pas encore relu le résultat.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Controle {
+    pub(crate) voulue: Version,
+    /// Ce qui était prêt avant elle.
+    pub(crate) avant: Option<Version>,
+    /// Seule l'annoncée est admise.
+    pub(crate) stricte: bool,
+}
+
 /// Ce que l'on garde d'un démarrage à l'autre, dans `/var` : le retour arrière ne le ramène pas.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Memoire {
@@ -70,9 +80,11 @@ pub(crate) struct Memoire {
     /// La version dont les sessions échouent, et combien de fois.
     #[serde(default)]
     pub(crate) ratees: (String, u8),
-    /// La dernière ouverture comptée : démarrage et session. Ce service relancé ne la compte pas deux fois.
+    /// Les ouvertures déjà comptées : démarrage et session. Ce service relancé ne les compte pas deux fois.
     #[serde(default)]
-    pub(crate) essai: String,
+    pub(crate) essais: Vec<String>,
+    #[serde(default)]
+    pub(crate) controle: Option<Controle>,
     #[serde(flatten)]
     pub(crate) autres: Map<String, Value>,
 }
@@ -121,10 +133,13 @@ impl Memoire {
     /// Une session s'ouvre : elle compte pour ratée tant que la Barre n'a pas tenu. Un écran noir se quitte au bouton
     /// d'alimentation, et rien ne dirait alors l'échec. Rend le nombre d'essais sans bureau, ou `None` si déjà comptée.
     pub(crate) fn session_essayee(&mut self, version: &Version, essai: &str) -> Option<u8> {
-        if self.a_ouvert(version) || self.essai == essai {
+        if self.a_ouvert(version) || self.essais.iter().any(|e| e == essai) {
             return None;
         }
-        essai.clone_into(&mut self.essai);
+        self.essais.push(essai.to_owned());
+        // Assez pour toutes les sessions d'un démarrage, sans grandir sans fin.
+        let trop = self.essais.len().saturating_sub(64);
+        self.essais.drain(..trop);
         if self.ratees.0 != version.empreinte {
             self.ratees = (version.empreinte.clone(), 0);
         }
@@ -188,10 +203,10 @@ impl Memoire {
     }
 }
 
-/// « 2027.02.9 » vient avant « 2027.02.10 ». Un nom qui n'a pas cette forme ne se compare pas.
-pub(crate) fn plus_ancienne(a: &str, b: &str) -> bool {
+/// « 2027.02.9 » vient avant « 2027.02.10 ». `None` : un nom n'a pas cette forme, et ne se compare pas.
+pub(crate) fn plus_ancienne(a: &str, b: &str) -> Option<bool> {
     let nombres = |n: &str| n.split('.').map(|m| m.parse::<u32>().ok()).collect::<Option<Vec<_>>>();
-    nombres(a).zip(nombres(b)).is_some_and(|(a, b)| a < b)
+    nombres(a).zip(nombres(b)).map(|(a, b)| a < b)
 }
 
 fn version(entree: &Value) -> Option<Version> {
@@ -276,6 +291,8 @@ mod essais {
         assert!(!m.retour_propose(&neuve));
         assert_eq!(m.session_essayee(&neuve.courante, "a/1"), None, "le service relancé ne recompte pas");
         assert_eq!(m.session_essayee(&neuve.courante, "b/1"), Some(ECHECS), "même après un arrêt au bouton");
+        let mut relu: Memoire = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert_eq!(relu.session_essayee(&neuve.courante, "a/1"), None, "A, B, puis A : deux sessions");
         assert!(m.retour_propose(&neuve));
         assert!(!m.retour_propose(&Machine { precedente: None, ..neuve.clone() }), "nulle part où aller");
         assert!(!m.retour_propose(&Machine { retour_choisi: true, ..neuve.clone() }), "déjà choisi");

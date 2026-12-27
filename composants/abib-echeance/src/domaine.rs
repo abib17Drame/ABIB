@@ -26,6 +26,15 @@ pub(crate) struct Alentour {
     pub peripheriques: Vec<String>,
     pub lieu: Option<String>,
     pub applications: Vec<String>,
+    pub inconnu: Inconnu,
+}
+
+/// Ce que la machine n'a pas su dire. Une panne de lecture n'est pas une disparition.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Inconnu {
+    pub peripheriques: bool,
+    pub lieu: bool,
+    pub applications: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,12 +122,19 @@ impl Condition {
         }
     }
 
-    fn finie(&self, moment: &Moment, autour: &Alentour) -> bool {
+    /// La fin approche, ou un débranchement peut la donner à tout instant : le registre se relit chaque seconde.
+    pub(crate) fn presse(&self, moment: &Moment) -> bool {
+        matches!(self, Self::Peripherique { .. }) || self.reste(moment).is_some_and(|r| r < 90)
+    }
+
+    pub(crate) fn finie(&self, moment: &Moment, autour: &Alentour) -> bool {
         match self {
             Self::Duree { .. } | Self::Heure { .. } => self.reste(moment).is_some_and(|r| r <= 0),
-            Self::Peripherique { nom } => !autour.peripheriques.contains(nom),
-            Self::Lieu { nom } => autour.lieu.as_ref() != Some(nom),
-            Self::Application { nom } => !autour.applications.contains(nom),
+            Self::Peripherique { nom } => {
+                !autour.inconnu.peripheriques && !autour.peripheriques.contains(nom)
+            }
+            Self::Lieu { nom } => !autour.inconnu.lieu && autour.lieu.as_ref() != Some(nom),
+            Self::Application { nom } => !autour.inconnu.applications && !autour.applications.contains(nom),
             // Au démarrage, ouvrir une session suffit à la terminer : voir `reprendre`.
             Self::Session => false,
         }
@@ -139,6 +155,12 @@ pub(crate) struct Echeance {
     pub reglages: Vec<Provisoire>,
     #[serde(default)]
     pub annoncee: bool,
+    /// Finie, mais ces réglages n'ont pas pu revenir. L'essai se refait en silence jusqu'à ce qu'ils reviennent.
+    #[serde(default)]
+    pub en_attente: bool,
+    /// Le son a déjà été coupé pour elle. Le rendre à la main est un geste, et il gagne (ECH-003, ECH-007).
+    #[serde(default)]
+    pub tue: bool,
     /// Ce qu'une version plus récente a écrit (CTR-007).
     #[serde(flatten)]
     pub autres: Map<String, Value>,
@@ -148,6 +170,9 @@ pub(crate) struct Echeance {
 pub(crate) struct Registre {
     pub schema: u32,
     pub prochaine: u32,
+    /// Le démarrage qui a écrit ce registre : après un autre, un écart ne vient pas forcément de la personne.
+    #[serde(default)]
+    pub demarrage: String,
     pub echeances: BTreeMap<u32, Echeance>,
     #[serde(flatten)]
     pub autres: Map<String, Value>,
@@ -179,7 +204,14 @@ impl Registre {
         }
         self.schema = self.schema.max(SCHEMA);
         self.prochaine += 1;
-        let echeance = Echeance { condition, reglages, annoncee: false, autres: Map::new() };
+        let echeance = Echeance {
+            condition,
+            reglages,
+            annoncee: false,
+            en_attente: false,
+            tue: false,
+            autres: Map::new(),
+        };
         self.echeances.insert(self.prochaine, echeance);
         Ok(self.prochaine)
     }
@@ -191,15 +223,31 @@ impl Registre {
         self.echeances.retain(|_, e| !e.reglages.is_empty());
     }
 
+    /// La personne a rendu le son après notre silence : plus rien de ce qui sonne n'est dû.
+    pub(crate) fn son_rendu(&mut self) -> bool {
+        let mut change = false;
+        for e in self.echeances.values_mut().filter(|e| e.en_attente && e.tue) {
+            e.reglages.retain(|p| !sonne(p));
+            change = true;
+        }
+        self.echeances.retain(|_, e| !e.reglages.is_empty());
+        change
+    }
+
     /// Compare avec le réel : une valeur changée à la main n'est plus provisoire (ECH-003). Rend vrai si on oublie.
-    pub(crate) fn observer(&mut self, actuelle: impl Fn(&str) -> Option<String>) -> bool {
-        let changes: Vec<String> = self
-            .echeances
-            .values()
-            .flat_map(|e| &e.reglages)
-            .filter(|p| actuelle(&p.reglage).is_some_and(|v| !proches(&v, &p.provisoire)))
-            .map(|p| p.reglage.clone())
-            .collect();
+    /// Un appareil débranché change le son tout seul : `parti` le dit, et ce n'est pas un geste.
+    pub(crate) fn observer(
+        &mut self,
+        actuelle: impl Fn(&str) -> Option<String>,
+        parti: impl Fn(&Condition) -> bool,
+    ) -> bool {
+        let changee = |p: &&Provisoire| actuelle(&p.reglage).is_some_and(|v| !proches(&v, &p.provisoire));
+        let mut changes: Vec<String> = Vec::new();
+        for e in self.echeances.values() {
+            let ecarts: Vec<_> = e.reglages.iter().filter(changee).collect();
+            let seul = ecarts.iter().any(|p| sonne(p)) && parti(&e.condition);
+            changes.extend(ecarts.into_iter().filter(|p| !(seul && sonne(p))).map(|p| p.reglage.clone()));
+        }
         for reglage in &changes {
             self.liberer(reglage);
         }
@@ -224,7 +272,7 @@ impl Registre {
         let mut annonces = Vec::new();
         for (id, e) in &mut self.echeances {
             let proche = e.condition.reste(moment).is_some_and(|r| (1..=PREAVIS).contains(&r));
-            if proche && !e.annoncee && e.reglages.iter().any(Provisoire::surprend) {
+            if proche && !e.annoncee && !e.en_attente && e.reglages.iter().any(Provisoire::surprend) {
                 e.annoncee = true;
                 annonces.push(*id);
             }
@@ -235,7 +283,7 @@ impl Registre {
     pub(crate) fn prolonger(&mut self, id: u32, condition: Condition) -> bool {
         self.echeances.get_mut(&id).is_some_and(|e| {
             e.condition = condition;
-            e.annoncee = false;
+            (e.annoncee, e.en_attente) = (false, false);
             true
         })
     }
@@ -266,6 +314,10 @@ fn proches(a: &str, b: &str) -> bool {
 
 /// Un débranchement qui rendrait le son aux haut-parleurs les laisse muets jusqu'à un geste (ECH-007).
 pub(crate) fn doit_taire(echeance: &Echeance) -> bool {
-    matches!(echeance.condition, Condition::Peripherique { .. })
-        && echeance.reglages.iter().any(|p| matches!(p.reglage.as_str(), "sortie" | "muet" | "volume"))
+    matches!(echeance.condition, Condition::Peripherique { .. }) && echeance.reglages.iter().any(sonne)
+}
+
+/// Ce réglage peut faire entendre quelque chose.
+pub(crate) fn sonne(p: &Provisoire) -> bool {
+    matches!(p.reglage.as_str(), "sortie" | "muet" | "volume")
 }

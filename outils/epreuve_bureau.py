@@ -79,7 +79,7 @@ def accueil(m):
         raise Echec(f"l'accueil ne s'ouvre pas : {sortie}")
     attendre_image(m, ICI / "ecran-0-accueil.png")
     # ACC-S3 : une coupure pendant la création laisse sa marque et un compte à moitié fait. L'accueil revient quand même.
-    code, sortie = m.executer("printf coupe > /var/lib/abib/accueil-en-cours && sync && useradd --create-home coupe && systemctl restart cosmic-greeter; "
+    code, sortie = m.executer("printf 'coupe\\ndossier neuf\\n' > /var/lib/abib/accueil-en-cours && sync && useradd --create-home coupe && systemctl restart cosmic-greeter; "
                               "sleep 3; for i in $(seq 60); do pgrep -f 'abib-reglages accueil' > /dev/null && exit 0; sleep 1; done; exit 1", 90)
     seuil("ACC-S3 : l'accueil reprend après une coupure", sortie or "ouvert", code == 0)
     attendre_image(m, ICI / "ecran-0-accueil.png")
@@ -289,8 +289,11 @@ def captures(m):
         for touche in touches:
             m.touches(touche)
             time.sleep(0.8)
-        time.sleep(4)
-        m.executer(f'd="{images}"; mv "$d/$(ls -t "$d" | head -n1)" /tmp/{nom}.png')
+        # Attendre le fichier, pas une durée. La première prise paraît plus lente (cause non vérifiée), le temps se note.
+        attente = m.executer(f'd="{images}"; for i in $(seq 100); do f="$(ls -t "$d" 2> /dev/null | head -n1)"; [ -n "$f" ] && ! pgrep -u essai -x gst-launch-1.0 > /dev/null && '
+                             f'mv "$d/$f" /tmp/{nom}.png && echo $(( i * 2 )) && exit 0; sleep 0.2; done; echo jamais; exit 1')[1]
+        etape(f"capture {nom} rangée, en dixièmes de seconde après la dernière touche", attente)
+        time.sleep(1)
         return m.executer(f"/usr/bin/python3 -c \"import struct; print(*struct.unpack('>II', open('/tmp/{nom}.png','rb').read(24)[16:]))\"")[1]
 
     def ecart(a, b, rogne=""):
@@ -388,8 +391,15 @@ def solidite(m):
                        "[ -S /run/user/$(id -u essai)/abib-barre.sock ] && break; sleep 0.05; done; echo $(( ($(date +%s%N) - d) / 1000000 ))")[1]
     seuil("ARC-S1 la Barre tuée revient (ms)", duree, duree.isdigit() and int(duree) < 2000)
     seuil("ARC-S1 le programme ouvert reste", ouvert, ouvert != "" and m.executer("pgrep -u essai -x cosmic-term")[1] == ouvert)
+    # Une panne sur trois permises ne change rien d'autre : ni remplaçant, ni avis perdu.
+    seuil("SES-S1 une seule panne n'appelle pas le secours", *(lambda s: (s, s.split() == ["active", "inactive", "inactive"]))(
+        m.executer(f"sleep 3; {unite} is-active abib-avis abib-secours-avis abib-secours-barre")[1]))
     cause = m.executer("journalctl --no-pager -b USER_UNIT=abib-barre.service | grep -i 'kill' | tail -2")[1]
     seuil("ARC-S1 le journal dit la cause", cause, "KILL" in cause)
+    # Bloquée, elle existe encore : seul son silence la trahit (MAJ-014).
+    figee = m.executer("a=$(pgrep -x abib-barre); kill -STOP $a; for i in $(seq 70); do b=$(pgrep -x abib-barre); "
+                       "[ -n \"$b\" ] && [ \"$b\" != \"$a\" ] && break; sleep 1; done; echo $i; sleep 3", 100)[1]
+    seuil("Barre figée relancée, en secondes", figee, figee.strip().isdigit() and int(figee) < 60)
     m.executer(f"for i in 1 2 3; do pkill -KILL -x abib-barre; sleep 1.5; done; sleep 6; {unite} is-active abib-barre")
     vues = m.executer("ps -u essai -o comm= | grep -E 'cosmic-(panel|launcher|notif)' | sort -u")[1]
     seuil("SES-S1 les remplaçants", vues, all(n in vues for n in ("cosmic-panel", "cosmic-launcher", "cosmic-notific")))
@@ -446,6 +456,7 @@ def perte(m):
     time.sleep(3)
     m.photo(ICI / "ecran-11-perte.png")
     seuil("SES-S2 de la panne à l'explication (ms)", duree, duree.isdigit() and int(duree) < 5000)
+    # Aucun autre geste : le compositeur doit finir de lui-même.
     m.touches("ret")
     m.executer("for i in $(seq 40); do pgrep -u cosmic-greeter -x cosmic-greeter && exit 0; sleep 0.5; done; exit 1")
     time.sleep(6)

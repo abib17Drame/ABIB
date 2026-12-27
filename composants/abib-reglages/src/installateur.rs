@@ -328,7 +328,7 @@ impl Installateur {
             Etape::Clavier => self.aller(Etape::Quoi),
             Etape::Avant => self.aller(Etape::Disque),
             Etape::BitLocker => self.aller(Etape::Phrase),
-            Etape::Phrase if self.phrase.chars().count() < PHRASE_MIN => {
+            Etape::Phrase if abib_disques::phrase_courte(&self.phrase) => {
                 self.mot = self.t.dire("phrase-courte", &[("n", PHRASE_MIN.into())]);
                 self.rate = true;
                 Suite::Tenir(Quoi::Phrase)
@@ -656,7 +656,17 @@ impl Fenetre for Installateur {
     fn recevoir(&mut self, message: Message) -> Suite<Quoi> {
         match message {
             Message::Disques(disques) => self.disques = Some(disques),
-            Message::Examens(examens) => self.examens = examens,
+            Message::Examens(examens) => {
+                self.examens = examens;
+                // La santé arrive après la liste : un disque déjà choisi se revoit, sauf si la personne a insisté.
+                let mourant = self.choisi.as_ref().and_then(|d| self.examen(d)).is_some_and(|e| e.mourant);
+                let avant_l_ecriture =
+                    !matches!(self.etape, Etape::Copie | Etape::Fin | Etape::Mourant | Etape::CleAbimee);
+                if mourant && avant_l_ecriture && !self.malgre_panne {
+                    let _ = self.aller(Etape::Mourant);
+                    return Suite::Tenir(Quoi::Retour);
+                }
+            }
             // Une installation déjà lancée vérifie elle-même la marque : on ne lui coupe pas la parole.
             Message::SupportAbime if self.etape == Etape::Copie => {}
             Message::SupportAbime => {
@@ -708,12 +718,11 @@ impl Installateur {
                 let oui = self.lecteur;
                 std::thread::spawn(move || machine::lecteur_d_ecran(oui));
             }
-            // La session d'essai s'ouvre quand l'installateur se ferme.
-            Quoi::Essayer => return Suite::Fermer,
-            // L'ouvreur de la clé lit cette marque et montre le Secours à notre place.
-            Quoi::Secours => {
+            // L'ouvreur de la clé lit cette marque : le bureau d'essai, ou le Secours. Sans marque, c'est une panne.
+            Quoi::Essayer | Quoi::Secours => {
+                let nom = if quoi == Quoi::Secours { "abib-secours" } else { "abib-essai" };
                 let marque = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
-                if marque.is_some_and(|m| std::fs::write(m.join("abib-secours"), self.langue).is_ok()) {
+                if marque.is_some_and(|m| std::fs::write(m.join(nom), self.langue).is_ok()) {
                     return Suite::Fermer;
                 }
                 return self.refuser("rate");
@@ -785,6 +794,7 @@ mod essais {
             esp: Some("nvme0n1p1".into()),
             gpt: true,
             reprise: None,
+            illisible: false,
         }
     }
 
@@ -820,6 +830,29 @@ mod essais {
         // Sans le nom, l'ordre d'écrire ne part pas.
         i.toucher(Quoi::Ecrire);
         assert!(i.rate && i.etape == Etape::Resume);
+    }
+
+    /// La liste vient tout de suite, la santé plus tard : choisir vite ne cache pas la panne annoncée.
+    #[test]
+    fn une_panne_apprise_apres_le_choix_se_dit_quand_meme() {
+        let examens = |mourant| -> Message {
+            let json = format!(r#"{{"examens":[{{"noyau":"nvme0n1","mourant":{mourant},"creux":0}}]}}"#);
+            serde_json::from_str(&json).unwrap()
+        };
+        let mut i = devant(vec![interne()]);
+        i.toucher(Quoi::Disque(0));
+        i.toucher(Quoi::Mode(Mode::Entier));
+        let avant = i.etape;
+        assert_eq!(i.recevoir(examens(false)), Suite::Rien);
+        assert_eq!(i.etape, avant);
+        assert_eq!(i.recevoir(examens(true)), Suite::Tenir(Quoi::Retour));
+        assert_eq!(i.etape, Etape::Mourant);
+        // La personne a lu et insiste : on ne le lui redit pas.
+        i.toucher(Quoi::Insister);
+        let suite = i.etape;
+        assert_ne!(suite, Etape::Mourant);
+        i.recevoir(examens(true));
+        assert_eq!(i.etape, suite);
     }
 
     #[test]
@@ -928,6 +961,12 @@ mod essais {
         assert!(dit(&i).contains("Recrée-la"));
         let gestes: Vec<_> = lue(&i).pieces.into_iter().filter_map(|p| p.quoi).collect();
         assert_eq!(gestes, [Quoi::Eteindre], "aucun chemin vers l'installation");
+        // La santé des disques arrive après : elle ne rouvre pas le chemin.
+        let mut i = devant(vec![interne()]);
+        i.toucher(Quoi::Disque(0));
+        i.recevoir(Message::SupportAbime);
+        i.recevoir(Message::Examens(vec![Examen { noyau: interne().noyau, mourant: true, creux: 0 }]));
+        assert_eq!(i.etape, Etape::CleAbimee);
     }
 
     #[test]

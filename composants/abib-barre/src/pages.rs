@@ -11,7 +11,7 @@ use crate::affichage::{Bureau, Message};
 use crate::barre::{Mode, Zone, plier};
 use crate::clavier::Frappe;
 use crate::dessin::{DISCRET, Peinture, arrondi, ecrit, mesurer, px, teinte};
-use crate::feuille::{Demande, Feuille, Onglet, RANGEE, Rangee, TOUCHE};
+use crate::feuille::{Demande, Feuille, Onglet, RANGEE, Rangee, Signes, TOUCHE};
 use crate::menu::Geste;
 use crate::services::{Recu, textes};
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
@@ -76,6 +76,9 @@ pub fn nom_onglet(onglet: Onglet) -> String {
 
 impl Bureau {
     pub fn demander(&self, quoi: Demande) {
+        if let Some(feuille) = quoi.feuille() {
+            self.attendue.replace(feuille);
+        }
         if let Some(voie) = &self.services {
             let _ = voie.send(quoi);
         }
@@ -102,11 +105,12 @@ impl Bureau {
             self.demander(Demande::Fermer);
             return self.accorder();
         }
-        if self.barre.tiroir.feuille.onglet != onglet {
+        // Un historique gardé d'avant ne se remontre jamais : il se relit.
+        if self.barre.tiroir.feuille.onglet != onglet || onglet == Onglet::Copies {
             self.barre.tiroir.feuille = Feuille { onglet, titre: nom_onglet(onglet), ..Feuille::default() };
         }
         self.barre.tiroir.feuille.phrase = None;
-        self.barre.annonce = None;
+        self.barre.annoncer(None);
         self.barre.mode = Mode::Applications;
         self.barre.aller(Mode::Tiroir);
         if let (Onglet::Carte, Some(carte)) = (onglet, self.carte.clone()) {
@@ -142,6 +146,11 @@ impl Bureau {
                 self.demander(Demande::ToutCouper);
                 Task::none()
             }
+            // L'assistant a trouvé la gourmande et la personne a dit oui : comme la croix, sans rien forcer.
+            autre if autre.starts_with("fermer ") => {
+                self.prier_de_fermer(autre.trim_start_matches("fermer ").trim());
+                Task::none()
+            }
             autre => {
                 let rang = autre.strip_prefix("rang-").and_then(|n| n.parse::<usize>().ok());
                 match rang.and_then(|n| self.barre.places.get(n.checked_sub(1)?)) {
@@ -152,10 +161,27 @@ impl Bureau {
         }
     }
 
+    fn oublier_les_copies(&mut self) {
+        if self.barre.tiroir.feuille.onglet == Onglet::Copies {
+            let titre = nom_onglet(Onglet::Copies);
+            self.barre.feuille(Feuille { onglet: Onglet::Copies, titre, ..Feuille::default() });
+        }
+    }
+
+    fn prier_de_fermer(&self, application: &str) {
+        let (Some(gestes), voulue) = (&self.gestes, self.trouver(application)) else { return };
+        let sienne = |f: &&crate::fenetres::Fenetre| {
+            f.application.eq_ignore_ascii_case(application)
+                || (voulue.is_some() && self.trouver(&f.application) == voulue)
+        };
+        self.fenetres.iter().filter(sienne).for_each(|f| gestes.fermer(f));
+    }
+
     pub fn recevoir(&mut self, recu: Recu) -> Task<Message> {
         let feuille = &mut self.barre.tiroir.feuille;
         match recu {
-            Recu::Feuille(mut neuve) => {
+            Recu::Feuille(pour, _) if self.attendue.borrow().as_ref() != Some(&pour) => {}
+            Recu::Feuille(_, mut neuve) => {
                 // Un partage arrive avec l'identifiant de son application.
                 for r in neuve.rangees.iter_mut().filter(|r| neuve.onglet == Onglet::Sort && r.sort) {
                     if let Some(a) =
@@ -164,7 +190,7 @@ impl Bureau {
                         r.gauche.clone_from(&a.nom);
                     }
                 }
-                self.barre.feuille(neuve);
+                self.barre.feuille(*neuve);
                 self.demander_apercu();
             }
             Recu::Apercu(point, texte) => {
@@ -193,11 +219,26 @@ impl Bureau {
                     return tache;
                 }
             }
-            Recu::Signes(signes) => {
-                if signes.ecran_partage != self.barre.signes.ecran_partage {
-                    crate::captures::prevenir(signes.ecran_partage);
+            // Le verrou se ferme : ni les yeux, ni le lecteur d'écran ne retrouvent une copie derrière lui.
+            Recu::Purge => self.oublier_les_copies(),
+            // Les captures ont leur propre voie : les services, eux, peuvent avoir du retard.
+            Recu::Captures(captures, ecran_partage, captures_inconnues) => {
+                let avant = self.barre.signes.regarde();
+                let signes =
+                    Signes { captures, ecran_partage, captures_inconnues, ..self.barre.signes.clone() };
+                if signes.regarde() != avant {
+                    crate::captures::prevenir(signes.regarde());
                 }
                 self.barre.signaler(signes);
+            }
+            Recu::Signes(signes) => {
+                let ici = self.barre.signes.clone();
+                self.barre.signaler(Signes {
+                    captures: ici.captures,
+                    ecran_partage: ici.ecran_partage,
+                    captures_inconnues: ici.captures_inconnues,
+                    ..signes
+                });
                 if let Some((idee, application)) = crate::expliquer::selon(&self.barre.signes)
                     && let Some(tache) = self.expliquer(idee, application)
                 {
@@ -243,7 +284,7 @@ impl Bureau {
     fn expliquer(&mut self, idee: crate::expliquer::Idee, application: String) -> Option<Task<Message>> {
         let libre = self.barre.mode == Mode::Applications
             && self.barre.annonce.is_none()
-            && !self.barre.signes.ecran_partage;
+            && !self.barre.signes.regarde();
         let annonce = if libre { crate::expliquer::dire(idee, application) } else { None };
         annonce.map(|a| self.annoncer(a))
     }
@@ -251,6 +292,10 @@ impl Bureau {
     pub fn annoncer(&mut self, annonce: crate::feuille::Annonce) -> Task<Message> {
         // Une surface ouverte est sous les doigts : l'avis attend dans la liste (AVI-001).
         if self.barre.mode != Mode::Applications {
+            return Task::none();
+        }
+        // Un avis ordinaire attend aussi derrière un arrêt : il est déjà dans la liste.
+        if self.barre.arret_annonce() && annonce.id != crate::fin::ANNONCE {
             return Task::none();
         }
         self.annonces = self.annonces.wrapping_add(1);
@@ -267,6 +312,10 @@ impl Bureau {
     }
 
     fn accomplir(&mut self) -> Task<Message> {
+        if std::mem::take(&mut self.barre.tiroir.feuille.partie) {
+            self.barre.tiroir.feuille.phrase = Some(textes().dire("fil-etat-parti", &[]));
+            return self.accorder();
+        }
         let feuille = &self.barre.tiroir.feuille;
         let Some(acte) = feuille.choisie().and_then(|r| r.actes.get(feuille.acte)) else {
             return Task::none();
@@ -285,7 +334,7 @@ impl Bureau {
         match zone {
             Zone::Rangee(i) => {
                 let feuille = &mut self.barre.tiroir.feuille;
-                (feuille.choix, feuille.acte) = (i, 0);
+                (feuille.choix, feuille.acte, feuille.partie) = (i, 0, false);
                 self.demander_apercu();
             }
             Zone::Acte(i) => {
@@ -296,7 +345,7 @@ impl Bureau {
                 if self.barre.mode == Mode::Tiroir && onglet == self.barre.tiroir.feuille.onglet => {}
             Zone::Onglet(Onglet::Fil) => return self.ordonner("fil"),
             Zone::Onglet(onglet) => return self.ouvrir_feuille(onglet, Demande::Montrer(onglet)),
-            Zone::Annonce if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE) => {
+            Zone::Annonce if self.barre.arret_annonce() => {
                 return self.toucher_volet(Zone::Arret);
             }
             Zone::Annonce if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::prise::RANGEE) => {
@@ -310,9 +359,7 @@ impl Bureau {
                 }
                 self.barre.annoncer(None);
             }
-            Zone::FermerAnnonce
-                if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE) =>
-            {
+            Zone::FermerAnnonce if self.barre.arret_annonce() => {
                 return self.renoncer();
             }
             Zone::FermerAnnonce => self.barre.annoncer(None),
@@ -437,13 +484,13 @@ impl Peinture<'_> {
             (teinte(p.barre_texte, opacite), teinte(p.barre_texte, self.barre.pale(DISCRET) * opacite));
         ecrit(
             cadre,
-            &tenir(&f.titre, 420.0, Style::TexteFort),
+            &tenir(&f.titre, 376.0, Style::TexteFort),
             Point::new(24.0, 24.0),
             Style::TexteFort,
             blanc,
         );
         let (sous, encre) = f.phrase.as_ref().map_or((&f.sous, discret), |phrase| (phrase, blanc));
-        ecrit(cadre, &tenir(sous, 420.0, Style::Note), Point::new(24.0, 45.0), Style::Note, encre);
+        ecrit(cadre, &tenir(sous, 376.0, Style::Note), Point::new(24.0, 45.0), Style::Note, encre);
         if f.rangees.is_empty() {
             let vide = tenir(&f.vide, large - 48.0, Style::Note);
             ecrit(cadre, &vide, Point::new(24.0, 64.0 + px(RANGEE) / 2.0), Style::Note, discret);
@@ -482,6 +529,17 @@ impl Peinture<'_> {
                     let encre = if ici { p.barre } else { p.barre_texte };
                     let dedans = Rectangle::new(Point::new(cx - 10.0, cy - 10.0), Size::new(20.0, 20.0));
                     poser(cadre, dessin(zone, true), dedans, teinte(encre, opacite));
+                }
+                Zone::Fermer => {
+                    if self.barre.survol == Some(zone) {
+                        let fond = teinte(p.barre_texte, 0.1 * opacite);
+                        cadre.fill(&Path::circle(Point::new(cx, cy), ou.width / 2.0), fond);
+                    }
+                    let dedans = Rectangle::new(
+                        Point::new(cx - crate::volets::CROIX, cy - crate::volets::CROIX),
+                        Size::new(2.0 * crate::volets::CROIX, 2.0 * crate::volets::CROIX),
+                    );
+                    poser(cadre, dessin(zone, true), dedans, blanc);
                 }
                 _ => {}
             }

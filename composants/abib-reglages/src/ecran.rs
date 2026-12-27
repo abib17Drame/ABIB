@@ -14,8 +14,9 @@ pub(crate) struct Affichage {
 }
 
 pub(crate) fn randr() -> Command {
-    let mut c = Command::new("/usr/bin/cosmic-randr");
-    c.env_clear().env("LC_ALL", "C.UTF-8");
+    // Un compositeur qui ne répond plus ne doit pas retenir le retour des écrans.
+    let mut c = Command::new("/usr/bin/timeout");
+    c.args(["--kill-after=1", "4", "/usr/bin/cosmic-randr"]).env_clear().env("LC_ALL", "C.UTF-8");
     for nom in ["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"] {
         if let Some(v) = std::env::var_os(nom) {
             c.env(nom, v);

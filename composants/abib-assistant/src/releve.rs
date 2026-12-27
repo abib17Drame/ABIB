@@ -180,13 +180,20 @@ impl<'a, M: Monde> Releve<'a, M> {
         let par_travail = premier((0..unites.len()).map(occupe).collect());
         let par_memoire = premier(unites.iter().map(|(_, c)| memoire(c)).collect());
         for (nom, premier) in [("premier-processeur", par_travail), ("premier-memoire", par_memoire)] {
-            let Some((rang, valeur)) = premier else { continue };
+            let Some((rang, valeur)) = premier else {
+                // Des applications, et aucune n'y est pour rien : c'est une mesure, pas une absence.
+                self.noter(nom, (!unites.is_empty()).then_some(0.0));
+                continue;
+            };
             let Some((unite, _)) = unites.get(rang) else { continue };
             let Some(id) = abib_machine::application_de(unite) else { continue };
             self.noter(nom, Some(valeur));
             self.dire(&format!("{nom}-unite"), Some(unite.clone()));
             self.dire(&format!("{nom}-nom"), Some(self.monde.nom(&id)));
         }
+        let infos = self.monde.fichier("/proc/meminfo").unwrap_or_default();
+        let totale = meminfo(&infos, "MemTotal").map(|ko| ko * 1024.0);
+        self.noter("premier-memoire-part", par_memoire.zip(totale).map(|((_, v), t)| part(v, t)));
     }
 
     fn chaleur(&mut self) {
@@ -385,7 +392,7 @@ impl<'a, M: Monde> Releve<'a, M> {
     /// Adresse, passerelle, noms, internet : la première étape qui manque explique les suivantes (RES-005).
     fn internet(&mut self) {
         let nm = "org.freedesktop.NetworkManager";
-        let etat = self.monde.outil(Outil::Nmcli, &["networking", "connectivity"]);
+        let etat = self.monde.outil(Outil::Nmcli, &["networking", "connectivity", "check"]);
         self.dire("connectivite", etat);
         let adresses =
             self.monde.outil(Outil::Nmcli, &["-t", "-g", "IP4.ADDRESS,IP6.ADDRESS", "device", "show"]);

@@ -30,6 +30,17 @@ fn rang(n: usize) -> std::io::Result<usize> {
     }
 }
 
+/// Répéter l'espace n'allonge pas une phrase : douze espaces se devinent au premier essai.
+pub fn phrase_courte(phrase: &str) -> bool {
+    phrase.split_whitespace().collect::<Vec<_>>().join(" ").chars().count() < PHRASE_MIN
+}
+
+/// Huit groupes de quatre lettres, celles que `cle_de_secours` tire, et rien d'autre : le Secours n'en lit pas d'autre.
+pub fn cle_formee(cle: &str) -> bool {
+    let groupe = |g: &str| g.len() == 4 && g.bytes().all(|b| LETTRES.contains(&b));
+    cle.split('-').count() == 8 && cle.split('-').all(groupe)
+}
+
 /// Cinq mots, dans la langue de la personne.
 pub fn phrase(francais: bool) -> std::io::Result<String> {
     let liste = if francais { include_str!("../mots/fr.txt") } else { include_str!("../mots/en.txt") };
@@ -65,6 +76,23 @@ mod essais {
             assert_eq!(a.split(' ').count(), MOTS);
             assert!(a.len() >= PHRASE_MIN && a.is_ascii());
             assert_ne!(a, b);
+        }
+    }
+
+    #[test]
+    fn chi_002_des_espaces_ne_font_pas_une_phrase() {
+        for courte in ["", "            ", "a            b", " onze signes"] {
+            assert!(phrase_courte(courte), "{courte:?}");
+        }
+        assert!(!phrase_courte("douze signes") && !phrase_courte(&phrase(true).unwrap()));
+    }
+
+    #[test]
+    fn chi_003_une_cle_vide_ou_etrangere_ne_passe_pas() {
+        assert!(cle_formee(&cle_de_secours().unwrap()));
+        let traits = "-".repeat(39);
+        for fausse in ["", &traits, "aaaa-aaaa-aaaa-aaaa-aaaa-aaaa-aaaa-aaaa", "cbde-fghi"] {
+            assert!(!cle_formee(fausse), "{fausse}");
         }
     }
 

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! La vraie machine : horloges, écrans, réseau, applications et réglages.
 use std::fs::{read_dir, read_to_string};
+use std::io::ErrorKind;
 use std::path::Path;
 
-use abib_machine::{Outil, Reglage, lieu};
+use abib_machine::{Outil, Reglage, lieu_lu};
 
-use crate::domaine::{Alentour, Moment};
+use crate::domaine::{Alentour, Inconnu, Moment};
 use crate::moteur::Monde;
 
 #[derive(Debug)]
@@ -16,22 +17,43 @@ fn mot(chemin: impl AsRef<Path>) -> Option<String> {
 }
 
 /// Écrans branchés et sorties son, par leur nom stable.
-fn peripheriques() -> Vec<String> {
-    let ecrans = read_dir("/sys/class/drm").into_iter().flatten().flatten().filter_map(|e| {
-        let nom = e.file_name().to_string_lossy().split_once('-')?.1.to_owned();
-        (mot(e.path().join("status"))? == "connected").then_some(nom)
-    });
-    let sons = read_dir("/proc/asound").into_iter().flatten().flatten().filter_map(|e| {
-        e.file_name().to_string_lossy().starts_with("card").then(|| mot(e.path().join("id")))?
-    });
-    ecrans.chain(sons).collect()
+///
+/// `None` : l'un d'eux ne se lit pas, et personne ne sait s'il est parti.
+fn peripheriques() -> Option<Vec<String>> {
+    let mut vus = Vec::new();
+    for (classe, champ) in [("/sys/class/drm", "status"), ("/proc/asound", "id")] {
+        let entrees = match read_dir(classe) {
+            // Une machine sans carte de son n'a pas ce dossier.
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            lu => lu.ok()?,
+        };
+        for entree in entrees {
+            let entree = entree.ok()?;
+            let nom = entree.file_name().to_string_lossy().into_owned();
+            let ecran = nom.split_once('-').map(|(_, n)| n.to_owned()).filter(|_| champ == "status");
+            if ecran.is_none() && (champ == "status" || !nom.starts_with("card")) {
+                continue;
+            }
+            let lu = match read_to_string(entree.path().join(champ)) {
+                // Parti pendant la lecture, ou « cards », qui est un fichier.
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => continue,
+                lu => lu.ok()?.trim().to_owned(),
+            };
+            match ecran {
+                Some(nom) if lu == "connected" => vus.push(nom),
+                Some(_) => {}
+                None => vus.push(lu),
+            }
+        }
+    }
+    Some(vus)
 }
 
 /// Une unité systemd par application : `app-cosmic-us.zoom.Zoom-1234.scope`.
-fn applications() -> Vec<String> {
+fn applications() -> Option<Vec<String>> {
     let liste = ["--user", "list-units", "--plain", "--no-legend", "--state=active", "app-*"];
-    let liste = Outil::Systemctl.lire(&liste).unwrap_or_default();
-    liste.lines().filter_map(|l| nom_d_application(l.split_whitespace().next()?)).collect()
+    let liste = Outil::Systemctl.lire(&liste)?;
+    Some(liste.lines().filter_map(|l| nom_d_application(l.split_whitespace().next()?)).collect())
 }
 
 fn nom_d_application(unite: &str) -> Option<String> {
@@ -57,7 +79,34 @@ impl Monde for Reel {
     }
 
     fn alentour(&self) -> Alentour {
-        Alentour { peripheriques: peripheriques(), lieu: lieu(), applications: applications() }
+        let (peripheriques, lieu, applications) = (peripheriques(), lieu_lu(), applications());
+        let inconnu = Inconnu {
+            peripheriques: peripheriques.is_none(),
+            lieu: lieu.is_none(),
+            applications: applications.is_none(),
+        };
+        Alentour {
+            peripheriques: peripheriques.unwrap_or_default(),
+            lieu: lieu.flatten(),
+            applications: applications.unwrap_or_default(),
+            inconnu,
+        }
+    }
+
+    fn taire(&self, prochaine: Option<&str>) -> Result<(), String> {
+        abib_machine::taire(prochaine)
+    }
+
+    /// Le matériel met parfois un instant à répondre la nouvelle valeur.
+    fn relire(&self, reglage: &str, avant: Option<&str>) -> Option<String> {
+        for _ in 0..5 {
+            let lue = self.lire(reglage);
+            if lue.as_deref() != avant {
+                return lue;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(80));
+        }
+        self.lire(reglage)
     }
 
     fn lire(&self, reglage: &str) -> Option<String> {

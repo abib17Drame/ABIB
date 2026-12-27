@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Plusieurs écrans : étendre, dupliquer, un seul. Sans confirmation, tout revient après 15 s (AFF-003, AFF-004).
+//! Plusieurs écrans : étendre, dupliquer, un seul. L'essai et son retour vivent dans `epreuve` (AFF-003, AFF-004).
 //! Et le soir, plus sombre pour un moment (AFF-007, ADR-055).
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use abib_machine::Reglage;
 use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Dire, Geste, Page, Suite};
+use serde::{Deserialize, Serialize};
 
 use crate::ecran::randr;
+use crate::epreuve::Acte;
 use crate::reglages::Message;
 use crate::services::Services;
 
 abib_textes::textes!("ecrans");
 
-const ESSAI: Duration = Duration::from_secs(15);
 /// Assez bas pour une pièce sombre, assez haut pour lire.
 const LUMIERE_DU_SOIR: u8 = 40;
 const MATIN: &str = "heure:07:00";
@@ -32,11 +33,9 @@ pub(crate) enum Quoi {
     Disposer(Disposition),
     Echelle(String),
     Assombrir,
-    Garder,
-    Revenir,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub(crate) struct Sortie {
     nom: String,
     modele: String,
@@ -78,18 +77,12 @@ impl Sortie {
 #[derive(Clone, Debug)]
 pub(crate) enum Reponse {
     Lu(Vec<Sortie>),
-    Rate,
     Assombri(bool),
-    /// Vingt fois par essai : le compte à rebours, puis le retour.
-    Battre(Instant),
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Ecrans {
     sorties: Vec<Sortie>,
-    /// Ce qu'il y avait avant, et depuis quand on essaie.
-    essai: Option<(Vec<Sortie>, Instant)>,
-    rate: bool,
     /// Vrai si le soir est posé, faux s'il a été refusé.
     soir: Option<bool>,
 }
@@ -139,12 +132,13 @@ fn lire(kdl: &str) -> Vec<Sortie> {
     toutes
 }
 
-fn relever() -> Vec<Sortie> {
-    let issue = randr().args(["list", "--kdl"]).output();
-    issue.map_or_else(|_| Vec::new(), |i| lire(&String::from_utf8_lossy(&i.stdout)))
+/// `None` : le compositeur n'a pas répondu. Ce n'est pas « aucun écran ».
+fn relever() -> Option<Vec<Sortie>> {
+    let issue = randr().args(["list", "--kdl"]).output().ok()?;
+    issue.status.success().then(|| lire(&String::from_utf8_lossy(&issue.stdout)))
 }
 
-/// Les ordres pour une disposition. On allume toujours avant d'éteindre : jamais zéro écran.
+/// Les ordres pour une disposition. On allume toujours avant d'éteindre, et `suivre` vérifie entre les deux.
 fn ordres(sorties: &[Sortie], voulue: Disposition) -> Vec<Vec<String>> {
     let Some((premiere, autres)) = sorties.split_first() else { return Vec::new() };
     let mot = |verbe: &str, s: &Sortie| vec![verbe.to_owned(), s.nom.clone()];
@@ -197,18 +191,67 @@ fn retour(avant: &[Sortie]) -> Vec<Vec<String>> {
     suite
 }
 
-fn faire(ordres: &[Vec<String>]) -> bool {
-    let mut bien = true;
-    for ordre in ordres {
-        match randr().args(ordre).output() {
-            Ok(i) if i.status.success() => {}
-            autre => {
-                eprintln!("écrans, {ordre:?} : {autre:?}");
-                bien = false;
-            }
+fn commander(ordre: &[String]) -> bool {
+    match randr().args(ordre).output() {
+        Ok(i) if i.status.success() => true,
+        autre => {
+            eprintln!("écrans, {ordre:?} : {autre:?}");
+            false
         }
     }
-    bien
+}
+
+/// Un autre écran que `nom` montre-t-il vraiment quelque chose ? Dans le doute, non.
+fn un_autre_montre(lus: Option<&[Sortie]>, nom: Option<&String>) -> bool {
+    let sien = |s: &Sortie| Some(&s.nom) == nom || s.copie.is_some() && s.copie.as_ref() == nom;
+    lus.is_some_and(|lus| lus.iter().any(|s| s.allumee && !sien(s)))
+}
+
+type Relever<'a> = dyn FnMut() -> Option<Vec<Sortie>> + 'a;
+type Commander<'a> = dyn FnMut(&[String]) -> bool + 'a;
+
+/// S'arrête au premier refus, et n'éteint qu'après avoir relu un autre écran allumé : jamais zéro écran (AFF-004).
+fn suivre(
+    ordres: &[Vec<String>],
+    commander: &mut Commander<'_>,
+    relever: &mut Relever<'_>,
+    continuer: &mut dyn FnMut() -> bool,
+) -> bool {
+    ordres.iter().all(|ordre| {
+        let eteint = ordre.first().is_some_and(|verbe| verbe == "disable");
+        continuer() && (!eteint || un_autre_montre(relever().as_deref(), ordre.get(1))) && commander(ordre)
+    })
+}
+
+pub(crate) fn ranger(ordres: &[Vec<String>], continuer: &mut dyn FnMut() -> bool) -> bool {
+    suivre(ordres, &mut commander, &mut relever, continuer)
+}
+
+pub(crate) fn remettre(avant: &[Sortie]) -> bool {
+    remettre_par(avant, &mut commander, &mut relever)
+}
+
+/// Un refus n'arrête pas un retour : chaque écran qui peut revenir revient. La relecture seule dit s'il a réussi.
+fn remettre_par(avant: &[Sortie], commander: &mut Commander<'_>, relever: &mut Relever<'_>) -> bool {
+    let Some(lus) = relever() else { return false };
+    // Un écran débranché pendant l'essai ne peut plus revenir.
+    let presents: Vec<Sortie> =
+        avant.iter().filter(|a| lus.iter().any(|l| l.nom == a.nom)).cloned().collect();
+    for ordre in retour(&presents) {
+        suivre(&[ordre], commander, relever, &mut || true);
+    }
+    let Some(lus) = relever() else { return false };
+    let revenu = |a: &Sortie| {
+        lus.iter().any(|l| {
+            let pareil = a.copie.is_some() || a.mode.is_none() || (l.mode, l.echelle) == (a.mode, a.echelle);
+            l.nom == a.nom && l.allumee == a.allumee && (!a.allumee || l.copie == a.copie && pareil)
+        })
+    };
+    // Le seul écran allumé d'avant est parti : les autres restent comme ils sont.
+    if presents.iter().all(|a| !a.allumee) {
+        return lus.iter().any(|l| l.allumee);
+    }
+    presents.iter().all(revenu)
 }
 
 /// Le sombre, et une lumière basse si l'écran la règle. Jamais plus vive qu'avant.
@@ -225,51 +268,25 @@ impl Ecrans {
         let voix = voix.clone();
         std::thread::spawn(move || {
             for _ in 0..60 {
-                voix.dire(Message::Ecrans(Reponse::Lu(relever())));
+                if let Some(lus) = relever() {
+                    voix.dire(Message::Ecrans(Reponse::Lu(lus)));
+                }
                 std::thread::sleep(Duration::from_secs(3));
             }
         });
     }
 
-    fn essayer(&mut self, suite: Vec<Vec<String>>, voix: &Dire<Message>) -> Suite<Quoi> {
-        let debut = Instant::now();
-        // Un deuxième choix pendant l'essai garde le tout premier état comme retour.
-        let avant = self.essai.take().map_or_else(|| self.sorties.clone(), |(avant, _)| avant);
-        self.essai = Some((avant, debut));
+    /// Après un essai, la page montre ce qui est, pas ce qui était voulu.
+    pub(crate) fn relire(voix: &Dire<Message>) {
         let voix = voix.clone();
         std::thread::spawn(move || {
-            if !faire(&suite) {
-                voix.dire(Message::Ecrans(Reponse::Rate));
-            }
-            voix.dire(Message::Ecrans(Reponse::Lu(relever())));
-            for _ in 0..20 {
-                std::thread::sleep(Duration::from_secs(1));
-                voix.dire(Message::Ecrans(Reponse::Battre(debut)));
+            if let Some(lus) = relever() {
+                voix.dire(Message::Ecrans(Reponse::Lu(lus)));
             }
         });
-        Suite::Tenir(Quoi::Garder)
-    }
-
-    fn revenir(&mut self) {
-        if let Some((avant, _)) = self.essai.take() {
-            std::thread::spawn(move || faire(&retour(&avant)));
-        }
     }
 
     pub(crate) fn page(&self, page: &mut Page<Quoi>) {
-        let t = textes();
-        if self.rate {
-            page.erreur(&dire("rate"));
-        }
-        if let Some((_, debut)) = &self.essai {
-            let reste = ESSAI.saturating_sub(debut.elapsed()).as_secs() + 1;
-            page.section(&dire("essai"));
-            page.texte(&t.dire("essai-dit", &[("n", reste.min(15).into())]));
-            page.boutons([
-                (dire("garder"), Bouton::Principal, Quoi::Garder),
-                (dire("revenir"), Bouton::Simple, Quoi::Revenir),
-            ]);
-        }
         self.disposition(page);
         page.section(&dire("soir"));
         match self.soir {
@@ -316,52 +333,36 @@ impl Ecrans {
         }
     }
 
-    pub(crate) fn geste(&mut self, quoi: Quoi, geste: &Geste, voix: &Dire<Message>) -> Suite<Quoi> {
-        self.rate = false;
-        match (quoi, geste) {
-            (Quoi::Disposer(voulue), Geste::Toucher) => {
-                let suite = ordres(&self.sorties, voulue);
-                self.essayer(suite, voix)
-            }
+    /// Ce geste change les écrans : ce qu'il faut faire, et ce qui le défait.
+    pub(crate) fn essai(&self, quoi: &Quoi, geste: &Geste) -> Option<(Acte, Acte)> {
+        let suite = match (quoi, geste) {
+            (Quoi::Disposer(voulue), Geste::Toucher) => ordres(&self.sorties, *voulue),
             (Quoi::Echelle(nom), Geste::Choisir(i)) => {
-                let sienne = self.sorties.iter().find(|s| s.nom == nom).cloned();
-                let (Some(mut s), Some(echelle)) = (sienne, ECHELLES.get(*i)) else { return Suite::Rien };
-                s.echelle = *echelle;
-                let suite = s.ordre(s.place).into_iter().collect();
-                self.essayer(suite, voix)
+                let mut s = self.sorties.iter().find(|s| s.nom == *nom).cloned()?;
+                s.echelle = *ECHELLES.get(*i)?;
+                vec![s.ordre(s.place)?]
             }
-            (Quoi::Assombrir, Geste::Toucher) => {
-                let voix = voix.clone();
-                std::thread::spawn(move || {
-                    let reglages = du_soir(Reglage::Lumiere.lire().as_deref());
-                    let reglages: Vec<_> = reglages.iter().map(|(r, v)| (*r, v.as_str())).collect();
-                    let issue = Services::ouvrir().appliquer_ensemble(&reglages, MATIN);
-                    voix.dire(Message::Ecrans(Reponse::Assombri(issue.is_ok())));
-                });
-                Suite::Rien
-            }
-            (Quoi::Garder, Geste::Toucher) => {
-                self.essai = None;
-                Suite::Rien
-            }
-            (Quoi::Revenir, Geste::Toucher) => {
-                self.revenir();
-                Suite::Rien
-            }
-            _ => Suite::Rien,
+            _ => return None,
+        };
+        (!suite.is_empty()).then(|| (Acte::Ranger(suite), Acte::Remettre(self.sorties.clone())))
+    }
+
+    pub(crate) fn geste(quoi: Quoi, geste: &Geste, voix: &Dire<Message>) {
+        if let (Quoi::Assombrir, Geste::Toucher) = (quoi, geste) {
+            let voix = voix.clone();
+            std::thread::spawn(move || {
+                let reglages = du_soir(Reglage::Lumiere.lire().as_deref());
+                let reglages: Vec<_> = reglages.iter().map(|(r, v)| (*r, v.as_str())).collect();
+                let issue = Services::ouvrir().appliquer_ensemble(&reglages, MATIN);
+                voix.dire(Message::Ecrans(Reponse::Assombri(issue.is_ok())));
+            });
         }
     }
 
     pub(crate) fn recevoir(&mut self, reponse: Reponse) -> Suite<Quoi> {
         match reponse {
             Reponse::Lu(sorties) => self.sorties = sorties,
-            Reponse::Rate => self.rate = true,
             Reponse::Assombri(bien) => self.soir = Some(bien),
-            Reponse::Battre(debut) => {
-                if self.essai.as_ref().is_some_and(|(_, d)| *d == debut) && debut.elapsed() >= ESSAI {
-                    self.revenir();
-                }
-            }
         }
         Suite::Rien
     }
@@ -400,5 +401,58 @@ mod essais {
         }
         assert_eq!(retour(&lus).last().unwrap().join(" "), "disable HDMI-A-1");
         assert!(ordres(&[], Disposition::Etendre).is_empty());
+    }
+
+    fn nommee(nom: &str, allumee: bool) -> Sortie {
+        let mode = Some((1920, 1080, 60_000));
+        Sortie { nom: nom.into(), allumee, mode, echelle: 100, ..Sortie::default() }
+    }
+
+    #[test]
+    fn aff_004_un_projecteur_qui_refuse_n_eteint_pas_le_portable() {
+        let lus = vec![nommee("eDP-1", true), nommee("HDMI-A-1", false)];
+        let suite = ordres(&lus, Disposition::ExterneSeul);
+        for refuse in ["enable", "mode", "rien"] {
+            let mut faits: Vec<String> = Vec::new();
+            let mut commander = |o: &[String]| {
+                faits.push(o[0].clone());
+                o[0] != refuse
+            };
+            // Même quand la commande dit oui, le projecteur est relu éteint.
+            let bien = suivre(&suite, &mut commander, &mut || Some(lus.clone()), &mut || true);
+            assert!(!bien && !faits.contains(&"disable".to_owned()), "{refuse} : {faits:?}");
+        }
+        let allumes = vec![nommee("eDP-1", true), nommee("HDMI-A-1", true)];
+        assert!(suivre(&suite, &mut |_| true, &mut || Some(allumes.clone()), &mut || true));
+        assert!(!suivre(&suite, &mut |_| true, &mut || None, &mut || true), "sans réponse, on n'éteint pas");
+    }
+
+    #[test]
+    fn aff_004_un_retour_ne_se_croit_pas_il_se_relit() {
+        let avant = vec![nommee("eDP-1", true), nommee("HDMI-A-1", false)];
+        let mut etat = vec![nommee("eDP-1", false), nommee("HDMI-A-1", true)];
+        let commander = |etat: &mut Vec<Sortie>, o: &[String]| {
+            let nom = o.last().filter(|_| o[0] != "mode");
+            for s in etat.iter_mut().filter(|s| Some(&s.nom) == nom) {
+                s.allumee = o[0] == "enable";
+            }
+        };
+        let partage = std::cell::RefCell::new(&mut etat);
+        let bien = remettre_par(
+            &avant,
+            &mut |o| {
+                commander(&mut partage.borrow_mut(), o);
+                true
+            },
+            &mut || Some(partage.borrow().clone()),
+        );
+        assert!(bien);
+        assert_eq!(etat, avant);
+        // Tout dit oui, rien ne change : le retour n'est pas fait.
+        let fige = vec![nommee("eDP-1", false), nommee("HDMI-A-1", true)];
+        assert!(!remettre_par(&avant, &mut |_| true, &mut || Some(fige.clone())));
+        // Débranché pendant l'essai : ce qui reste suffit.
+        let parti = vec![nommee("HDMI-A-1", true)];
+        assert!(remettre_par(&avant, &mut |_| true, &mut || Some(parti.clone())));
     }
 }

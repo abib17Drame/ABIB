@@ -47,17 +47,22 @@ pub(crate) fn place(chemin: &str) -> Option<(u64, u64)> {
 
 /// Capacité actuelle et capacité à la fabrication, en Wh.
 fn batterie() -> Option<(u64, u64)> {
-    std::fs::read_dir("/sys/class/power_supply").ok()?.flatten().find_map(|e| {
-        let lire = |nom: &str| read_to_string(e.path().join(nom)).ok()?.trim().parse::<u64>().ok();
-        let paire = |a: &str, b: &str| lire(a).zip(lire(b));
-        if let Some((pleine, usine)) = paire("energy_full", "energy_full_design") {
-            return Some((pleine / 1_000_000, usine / 1_000_000));
-        }
-        let (pleine, usine) = paire("charge_full", "charge_full_design")?;
-        let volts = lire("voltage_min_design")?;
-        let wh = |c: u64| c.saturating_mul(volts) / 1_000_000_000_000;
-        Some((wh(pleine), wh(usine)))
-    })
+    let piles = abib_machine::courant::chemins();
+    let lues: Option<Vec<(u64, u64)>> = piles.iter().map(|d| capacites(d)).collect();
+    let lues = lues.filter(|l| !l.is_empty())?;
+    Some((lues.iter().map(|l| l.0).sum(), lues.iter().map(|l| l.1).sum()))
+}
+
+fn capacites(batterie: &std::path::Path) -> Option<(u64, u64)> {
+    let lire = |nom: &str| read_to_string(batterie.join(nom)).ok()?.trim().parse::<u64>().ok();
+    let paire = |a: &str, b: &str| lire(a).zip(lire(b));
+    if let Some((pleine, usine)) = paire("energy_full", "energy_full_design") {
+        return Some((pleine / 1_000_000, usine / 1_000_000));
+    }
+    let (pleine, usine) = paire("charge_full", "charge_full_design")?;
+    let volts = lire("voltage_min_design")?;
+    let wh = |c: u64| c.saturating_mul(volts) / 1_000_000_000_000;
+    Some((wh(pleine), wh(usine)))
 }
 
 fn version() -> String {

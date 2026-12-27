@@ -39,6 +39,13 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Téléphones | Un Android et un appareil photo paraissent dans Fichiers | `gvfs-mtp`, `gvfs-gphoto2` |
 | Santé du disque | Une vérification Btrfs entière, un octet abîmé exprès, le fichier nommé, l'avis chez son propriétaire seulement | `entretien.rs`, STO-S3 |
 | Versions | La page des mises à jour avec une vraie version prête | `abib-majd` |
+| Essai en échec | Le panneau « L'essai n'a pas pu s'ouvrir » sur une vraie clé, puis la console de texte si même lui ne s'ouvre pas | `abib-porte-cle`, `perte.rs` |
+| Applications d'origine | L'avancée, la pause et la reprise pendant un vrai téléchargement, puis un disque plein | `origine.rs`, `54-abib-applications.rules` |
+| Boutique | Le temps de la première ouverture, avec et sans internet | COSMIC Store |
+| Invité | Une session qui s'ouvre sur un système installé, sans écran noir | `abib-invite-fin` |
+| Netteté | Le texte à 125 % et 150 % sur un écran réel | `abib-widgets` |
+| Terminal et Fichiers | Le thème d'ABIB après un passage du jour à la nuit, application ouverte | `theme.py`, ADR-079 |
+| Permissions | Une vraie application isolée qui propose des choix avec sa question | `accord.rs` |
 
 ## Déjà prouvé
 
@@ -118,7 +125,6 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Icônes d'ABIB dans Fichiers, Terminal et Applications | Les boutons des fenêtres portent nos dessins, en clair et en sombre. Les dossiers et les types de fichiers gardent ceux de COSMIC | Épreuve `bureau` |
 | Question du portail | Firefox demande la caméra : la question d'ABIB s'affiche par-dessus tout, au lecteur d'écran aussi. « Oublier mes réponses » la fait revenir | Épreuve `bureau`, avec un Flatpak qui demande la caméra |
 | Mémoire de 60 pages (MIG-S3) | Le même `.docx` garde ses pages et ses coupures dans Word et dans LibreOffice | Un ordinateur avec le vrai Word |
-| Applications sans réseau (INS-S1) | La spec demande Firefox et LibreOffice dès l'installation, ADR-032 les fait venir avec internet. L'épreuve note ce qui manque : au fondateur de trancher | Décision |
 | Essai depuis la clé (INS-007) | Un disque interne ext4, Btrfs ou NTFS s'ouvre en lecture seule, son journal n'est pas rejoué, et son empreinte ne change pas | Machine virtuelle avec un second disque |
 | Installation coupée (INS-006) | Débranchée en pleine copie, la machine redémarre sur la clé et l'installateur nomme le disque inachevé | Machine virtuelle, puis vrai ordinateur |
 | Clé abîmée (INS-008) | Un octet changé sur la clé : l'écran s'arrête avant le choix du disque | Machine virtuelle |
@@ -169,5 +175,15 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Session figée, puis bouton d'alimentation (MAJ-S6, ADR-070) | Deux fois de suite, puis l'écran de connexion propose la version d'avant. Le menu reprend sa hâte après le retour | Machine réelle, ou version cassée exprès |
 | Capot fermé puis ouvert (CPT-S3) | La première image est le verrou | Ordinateur portable |
 | Correctif isolé (IMG-S2) | `corriger.yml` avec un vrai avis de Fedora, puis l'épreuve `image` | GitHub Actions |
+| Copies suivies sans programme extérieur (TEM-004) | Copier du texte, une image, puis un mot de passe : l'historique montre les deux premiers seulement | Épreuve `bureau`, puis à la main dans la machine virtuelle |
+| Copies fermées pendant le verrou (TEM-004) | Verrouiller, déverrouiller : l'historique se rouvre seul | Machine virtuelle |
+| Fermer une application depuis l'aide (DIA-004) | Un document non enregistré : elle demande, et rien n'est perdu | Machine virtuelle |
+| VPN strict appliqué (RES-S4) | `firewall-cmd --info-policy=abib-strict` rend les mêmes règles avec et sans `--permanent`, dans le même texte | Machine virtuelle, avec un vrai VPN |
+| Application de tous changée pendant sa mise à jour (APP-003) | L'accès de plus est coupé, et il attend un oui | Dépôt Flatpak d'essai |
+| Fenêtre des Réglages tuée pendant un essai d'écran (REG-004, AFF-004) | Ouverte depuis la Barre, puis `kill -9` : l'ancien affichage revient en moins de 15 s | Machine virtuelle |
+| Réseau revenu après une longue attente (ISO-001) | Les applications d'origine reprennent tout de suite, sauf si une pause a été demandée | Machine virtuelle installée sans réseau |
+| Bureau d'essai qui tombe en route (INS-007) | L'écran dit « L'essai s'est arrêté », pas qu'il n'a pas pu s'ouvrir | Clé en machine virtuelle |
+| Décodeurs ajoutés à la première connexion (ADR-080) | Installée sans réseau, puis reliée : `flatpak list` montre `codecs-extra` et `openh264`, et `/var/lib/abib/applications-a-completer` a disparu | Machine virtuelle installée sans réseau |
+| Firefox retiré avant la première connexion (APP) | Il ne revient pas quand internet arrive | Machine virtuelle installée sans réseau |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Pause et reprise des applications d'origine : une connexion payée au volume n'attend pas un mot de passe.
+polkit.addRule(function (action, subject) {
+  var verbe = action.lookup("verb");
+  if (subject.local && subject.active && subject.isInGroup("wheel") && action.id === "org.freedesktop.systemd1.manage-units" &&
+      action.lookup("unit") === "abib-applications-origine.service" && (verbe === "start" || verbe === "stop")) {
+    return polkit.Result.YES;
+  }
+});

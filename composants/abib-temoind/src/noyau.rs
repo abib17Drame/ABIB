@@ -11,6 +11,8 @@ use aya::programs::{CgroupAttachMode, CgroupSkb, CgroupSkbAttachType};
 use aya::{EbpfLoader, include_bytes_aligned};
 
 const TOUJOURS: u64 = u64::MAX;
+/// Ce qu'un compte envoie hors de toute unité. Le même nombre que dans noyau.c.
+const HORS_UNITE: u64 = 1 << 62;
 const SENS: [(&str, CgroupSkbAttachType); 2] =
     [("sortie", CgroupSkbAttachType::Egress), ("entree", CgroupSkbAttachType::Ingress)];
 
@@ -30,6 +32,11 @@ pub(crate) struct Noyau {
 
 #[allow(missing_debug_implementations, reason = "l'anneau d'aya n'en a pas")]
 pub(crate) struct Appels(pub(crate) RingBuf<MapData>);
+
+/// Le compte d'un envoi hors unité.
+pub(crate) fn hors_unite(id: u64) -> Option<u32> {
+    id.checked_sub(HORS_UNITE).and_then(|compte| u32::try_from(compte).ok())
+}
 
 impl Appels {
     /// Les identifiants à reconnaître. Vide l'anneau.
@@ -134,6 +141,11 @@ impl Noyau {
     pub(crate) fn rendre(&mut self, id: u64) {
         // Absente : elle n'était pas coupée.
         let _ = self.coupures.remove(&id);
+    }
+
+    /// Elle attend de nouveau, tant qu'une coupure tient (TEM-011).
+    pub(crate) fn oublier(&mut self, id: u64) {
+        let _ = self.connus.remove(&id);
     }
 
     /// `prudence` : il reste une coupure, pour ce temps. `tout` : plus rien ne sort.

@@ -108,6 +108,8 @@ pub(crate) struct Secours {
     /// Les comptes à copier, cochés.
     choisis: Vec<bool>,
     sortie: Option<String>,
+    /// Le disque choisi n'est plus là : le suivant se choisit à la main.
+    sortie_perdue: bool,
     constats: Vec<Constat>,
     bilan: Bilan,
     avance: (String, Option<f32>),
@@ -249,8 +251,22 @@ impl Secours {
         }
     }
 
-    fn sorties(&self) -> &[Sortie] {
-        self.vue.as_ref().map(|v| v.sorties.as_slice()).unwrap_or_default()
+    fn sorties(&self) -> Vec<&Sortie> {
+        let malade = self.volume.as_ref().map(|v| v.disque.as_str()).unwrap_or_default();
+        self.vue.as_ref().map(|v| v.sorties_hors(malade)).unwrap_or_default()
+    }
+
+    /// Un disque débranché emporte le choix. Un autre ne prend jamais sa place sans qu'on le dise (SEC-002).
+    fn garder_la_sortie(&mut self) {
+        let choisie = self.sortie.take();
+        let presentes = self.sorties();
+        let seule = match presentes.as_slice() {
+            [seule] if choisie.is_none() && !self.sortie_perdue => Some(seule.id.clone()),
+            _ => None,
+        };
+        let encore = choisie.clone().filter(|c| presentes.iter().any(|s| s.id == *c));
+        self.sortie_perdue |= choisie.is_some() && encore.is_none();
+        self.sortie = encore.or(seule);
     }
 
     fn confirmer(&mut self) -> Suite<Quoi> {
@@ -335,8 +351,8 @@ impl Secours {
 
     fn sortie_choix(&self, page: &mut Page<Quoi>) {
         page.section(&self.t("vers"));
-        for (i, s) in self.sorties().iter().enumerate() {
-            let ici = self.sortie.as_ref() == Some(&s.noyau);
+        for (i, s) in self.sorties().into_iter().enumerate() {
+            let ici = self.sortie.as_ref() == Some(&s.id);
             page.option(&s.nom, &self.t.taille(s.taille), ici, Quoi::Sortie(i));
         }
         if self.sorties().is_empty() {
@@ -365,6 +381,9 @@ impl Secours {
             Action::Copier => {
                 if ouvert.abime {
                     page.texte(&self.t("abime"));
+                }
+                if ouvert.comptes.is_empty() {
+                    page.texte(&self.t("copier-tous"));
                 }
                 if ouvert.comptes.len() > 1 {
                     page.section(&self.t("copier-qui"));
@@ -423,10 +442,8 @@ impl Secours {
     fn reponse(&mut self, reponse: Reponse) -> Suite<Quoi> {
         match reponse {
             Reponse::Vue(vue) => {
-                if !vue.sorties.iter().any(|s| Some(&s.noyau) == self.sortie.as_ref()) {
-                    self.sortie = vue.sorties.first().map(|s| s.noyau.clone());
-                }
                 self.vue = Some(vue);
+                self.garder_la_sortie();
             }
             Reponse::Ouvert(ouvert) => {
                 self.choisis = vec![true; ouvert.comptes.len()];
@@ -491,6 +508,7 @@ impl Fenetre for Secours {
             recopie: String::new(),
             choisis: Vec::new(),
             sortie: None,
+            sortie_perdue: false,
             constats: Vec::new(),
             bilan: Bilan::default(),
             avance: (String::new(), None),
@@ -662,7 +680,10 @@ impl Secours {
                     *oui = !*oui;
                 }
             }
-            Quoi::Sortie(i) => self.sortie = self.sorties().get(i).map(|s| s.noyau.clone()),
+            Quoi::Sortie(i) => {
+                self.sortie = self.sorties().get(i).map(|s| s.id.clone());
+                self.sortie_perdue = false;
+            }
             Quoi::Relire => self.demander(Demande::Regarder),
             Quoi::Confirmer => return self.confirmer(),
             Quoi::Rapport => {
@@ -681,5 +702,38 @@ impl Secours {
             Quoi::Phrase | Quoi::Recopie => {}
         }
         Suite::Rien
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    /// SEC-002 : le disque choisi débranché, l'autre ne reçoit rien tant que personne ne l'a choisi.
+    #[test]
+    fn sec_002_un_autre_disque_ne_prend_jamais_la_place_de_celui_choisi() {
+        let sortie = |d: &str| Sortie {
+            id: d.into(),
+            noyau: format!("{d}1"),
+            disque: d.into(),
+            nom: d.into(),
+            format: "exfat".into(),
+            taille: 1,
+        };
+        let vue = |d: &[&str]| {
+            Reponse::Vue(Vue { sorties: d.iter().map(|d| sortie(d)).collect(), ..Vue::default() })
+        };
+        let mut s = <Secours as Fenetre>::ouvrir(Dire::nouvelle(|_| {}));
+        s.reponse(vue(&["sdb"]));
+        assert_eq!(s.sortie.as_deref(), Some("sdb"), "seul, il est proposé");
+        s.sortie = None;
+        s.reponse(vue(&["sdb", "sdc"]));
+        assert_eq!(s.sortie, None, "deux disques : la personne choisit");
+        s.toucher(Quoi::Sortie(0));
+        s.reponse(vue(&["sdc"]));
+        s.reponse(vue(&["sdc"]));
+        assert_eq!(s.sortie, None);
+        s.toucher(Quoi::Sortie(0));
+        assert_eq!(s.sortie.as_deref(), Some("sdc"));
     }
 }

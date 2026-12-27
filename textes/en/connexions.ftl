@@ -21,6 +21,9 @@ ouvert = Open
 # État d'un VPN. 20.
 ferme = Closed
 
+# Le blocage réglé et le blocage appliqué diffèrent. 160.
+strict-doute = The firewall does not apply its settings: data may leave outside the VPN. Lift the block, then try again.
+
 # Un blocage est posé. 120.
 strict-pose = Nothing leaves outside the VPN, even when it drops.
 

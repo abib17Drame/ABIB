@@ -78,14 +78,13 @@ pub enum Outil {
     Firefox,
     Flatpak,
     GstLaunch,
-    Loginctl,
     Nmcli,
     PwCli,
     PwDump,
     Systemctl,
     SystemdRun,
+    Verrouiller,
     WlCopy,
-    WlPaste,
     Wpctl,
     XdgOpen,
 }
@@ -97,14 +96,13 @@ impl Outil {
             Self::Firefox => Command::new("/usr/bin/firefox"),
             Self::Flatpak => Command::new("/usr/bin/flatpak"),
             Self::GstLaunch => Command::new("/usr/bin/gst-launch-1.0"),
-            Self::Loginctl => Command::new("/usr/bin/loginctl"),
             Self::Nmcli => Command::new("/usr/bin/nmcli"),
             Self::PwCli => Command::new("/usr/bin/pw-cli"),
             Self::PwDump => Command::new("/usr/bin/pw-dump"),
             Self::SystemdRun => Command::new("/usr/bin/systemd-run"),
             Self::Systemctl => Command::new("/usr/bin/systemctl"),
+            Self::Verrouiller => Command::new("/usr/libexec/abib-verrouiller"),
             Self::WlCopy => Command::new("/usr/bin/wl-copy"),
-            Self::WlPaste => Command::new("/usr/bin/wl-paste"),
             Self::Wpctl => Command::new("/usr/bin/wpctl"),
             Self::XdgOpen => Command::new("/usr/bin/xdg-open"),
         }
@@ -158,16 +156,49 @@ pub fn marquer_tout_coupe(coupe: bool) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Micro {
+    /// PipeWire a répondu, et n'en a aucun.
+    Absent,
+    Present {
+        muet: bool,
+    },
+    Inconnu,
+}
+
+/// `lu` : la réponse de `wpctl`. `objets` : tout PipeWire, demandé seulement si elle manque.
+fn juger_micro(lu: Option<&str>, objets: impl FnOnce() -> Option<String>) -> Micro {
+    if let Some(texte) = lu {
+        return volume(texte).map_or(Micro::Inconnu, |(_, muet)| Micro::Present { muet });
+    }
+    let objets = objets().and_then(|t| serde_json::from_str::<Vec<serde_json::Value>>(&t).ok());
+    let source = |o: &serde_json::Value| {
+        let classe = o.pointer("/info/props/media.class").and_then(serde_json::Value::as_str);
+        classe.is_some_and(|c| c.starts_with("Audio/Source"))
+    };
+    if objets.is_some_and(|o| !o.iter().any(source)) { Micro::Absent } else { Micro::Inconnu }
+}
+
+/// Vrai seulement si le micro est, relu, dans l'état voulu.
 pub fn couper_micro(couper: bool) -> bool {
     const SOURCE: &str = "@DEFAULT_AUDIO_SOURCE@";
-    let etat = sortie(Outil::Wpctl, &["get-volume", SOURCE]);
-    // Pas de micro : rien à couper, rien qui reste ouvert.
-    let Some(muet) = etat.and_then(|t| volume(&t)).map(|v| v.1) else { return true };
+    let lire = || {
+        let lu = sortie(Outil::Wpctl, &["get-volume", SOURCE]);
+        juger_micro(lu.as_deref(), || sortie(Outil::PwDump, &["--no-colors"]))
+    };
+    let muet = match lire() {
+        // Pas de micro : rien à couper, rien qui reste ouvert.
+        Micro::Absent => return true,
+        Micro::Present { muet } => muet,
+        // Dans le doute, on tente quand même, et la relecture tranche.
+        Micro::Inconnu => false,
+    };
     if couper {
         if muet && std::fs::write(marque(), "micro deja muet").is_err() {
             return false;
         }
-        return sortie(Outil::Wpctl, &["set-mute", SOURCE, "1"]).is_some();
+        faire(Outil::Wpctl, &["set-mute", SOURCE, "1"]);
+        return lire() == Micro::Present { muet: true };
     }
     let deja = read_to_string(marque()).is_ok_and(|t| !t.is_empty());
     deja || sortie(Outil::Wpctl, &["set-mute", SOURCE, "0"]).is_some()
@@ -337,7 +368,7 @@ fn regler(quoi: Curseur, valeur: u8) {
 fn finir(quoi: Fin) {
     match quoi {
         Fin::Veille => faire(Outil::Systemctl, &["suspend"]),
-        Fin::Verrou => faire(Outil::Loginctl, &["lock-session"]),
+        Fin::Verrou => faire(Outil::Verrouiller, &[]),
         Fin::Redemarrer => faire(Outil::Systemctl, &["reboot"]),
         Fin::Eteindre => faire(Outil::Systemctl, &["poweroff"]),
     }
@@ -446,6 +477,18 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn une_panne_de_lecture_n_est_pas_une_absence_de_micro() {
+        let source = r#"[{"id":4,"info":{"props":{"media.class":"Audio/Source"}}}]"#;
+        let juger = |lu: Option<&str>, objets: Option<&str>| juger_micro(lu, || objets.map(str::to_owned));
+        assert_eq!(juger(Some("Volume: 0.80 [MUTED]"), None), Micro::Present { muet: true });
+        assert_eq!(juger(Some("charabia"), Some("[]")), Micro::Inconnu);
+        assert_eq!(juger(None, Some(source)), Micro::Inconnu);
+        assert_eq!(juger(None, None), Micro::Inconnu);
+        assert_eq!(juger(None, Some("")), Micro::Inconnu);
+        assert_eq!(juger(None, Some("[]")), Micro::Absent);
+    }
 
     #[test]
     fn les_unites_d_une_application_se_reconnaissent() {

@@ -23,7 +23,11 @@ pub struct Volume {
 /// Une place où écrire, sur un disque externe.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Sortie {
+    /// Ce disque-là, et pas un autre branché depuis sous le même nom de noyau. C'est lui que l'on demande.
+    pub id: String,
     pub noyau: String,
+    /// Le support entier : une copie sur le disque malade ne sauve rien, et l'use (SEC-002).
+    pub disque: String,
     pub nom: String,
     pub format: String,
     pub taille: u64,
@@ -106,6 +110,13 @@ pub enum Demande {
     Redemarrer,
 }
 
+impl Vue {
+    /// Où copier ce qui vient de ce disque.
+    pub fn sorties_hors(&self, malade: &str) -> Vec<&Sortie> {
+        self.sorties.iter().filter(|s| s.disque != malade).collect()
+    }
+}
+
 impl std::fmt::Debug for Demande {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -137,6 +148,9 @@ pub enum Reponse {
     Fait,
     Erreur(String),
 }
+
+/// La partition `/boot` d'un système, la nôtre comprise.
+const DEMARRAGE: &str = "bc13c2ff-59e6-4262-a352-b275fd6f7172";
 
 /// Les formats qu'une clé ou un disque du commerce porte.
 const FORMATS: [&str; 5] = ["vfat", "exfat", "ntfs", "ext4", "btrfs"];
@@ -172,13 +186,23 @@ pub(crate) fn analyser(json: &str) -> Result<Vue, serde_json::Error> {
                     clair: clair(n),
                 });
             } else if est_externe(disque) && matches!(n.genre.as_str(), "disk" | "part") {
-                if n.parttype.as_deref() == Some(ESP) {
+                // Des partitions de démarrage, en clair : personne n'y cherchera ses documents.
+                if n.parttype.as_deref().is_some_and(|t| [ESP, DEMARRAGE].contains(&t)) {
                     continue;
                 }
                 let Some(f) = n.fstype.as_deref().filter(|f| FORMATS.contains(f)) else { continue };
                 let etiquette = espaces(n.label.as_deref());
                 let nom = if etiquette.is_empty() { nom(disque) } else { etiquette };
-                vue.sorties.push(Sortie { noyau: n.name.clone(), nom, format: f.to_owned(), taille: n.size });
+                vue.sorties.push(Sortie {
+                    id: [Some(n.name.as_str()), n.uuid.as_deref(), disque.serial.as_deref()]
+                        .map(Option::unwrap_or_default)
+                        .join("|"),
+                    noyau: n.name.clone(),
+                    disque: disque.name.clone(),
+                    nom,
+                    format: f.to_owned(),
+                    taille: n.size,
+                });
             }
         }
     }
@@ -231,6 +255,22 @@ mod essais {
     fn la_cle_d_installation_n_est_pas_une_sortie() {
         let vue = analyser(LSBLK).unwrap();
         assert_eq!(vue.sorties.iter().map(|s| s.nom.as_str()).collect::<Vec<_>>(), ["Photos"]);
+    }
+
+    #[test]
+    fn sec_002_le_disque_malade_ne_recoit_pas_sa_propre_copie() {
+        let usb = r#"{"blockdevices":[{"name":"sdb","type":"disk","size":1000000000000,"start":null,"model":"USB","serial":"9",
+          "tran":"usb","rm":false,"hotplug":true,"fstype":null,"label":null,"parttype":null,"mountpoints":[null],"pttype":"gpt","children":[
+          {"name":"sdb1","type":"part","size":2000000000,"start":1,"model":null,"serial":null,"tran":null,"fstype":"ext4","label":null,
+           "parttype":"bc13c2ff-59e6-4262-a352-b275fd6f7172","mountpoints":[null],"pttype":"gpt","uuid":"B"},
+          {"name":"sdb2","type":"part","size":500000000000,"start":2,"model":null,"serial":null,"tran":null,"fstype":"crypto_LUKS",
+           "label":null,"parttype":null,"mountpoints":[null],"pttype":"gpt"},
+          {"name":"sdb3","type":"part","size":400000000000,"start":3,"model":null,"serial":null,"tran":null,"fstype":"exfat",
+           "label":"Photos","parttype":null,"mountpoints":[null],"pttype":"gpt","uuid":"U-1"}]}]}"#;
+        let vue = analyser(usb).unwrap();
+        assert_eq!(vue.sorties.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["sdb3|U-1|9"]);
+        assert!(vue.sorties_hors(&vue.volumes[0].disque).is_empty());
+        assert_eq!(vue.sorties_hors("nvme0n1").len(), 1);
     }
 
     #[test]

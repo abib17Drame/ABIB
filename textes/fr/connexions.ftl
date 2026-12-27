@@ -21,6 +21,9 @@ ouvert = Ouvert
 # État d'un VPN. 20.
 ferme = Fermé
 
+# Le blocage réglé et le blocage appliqué diffèrent. 160.
+strict-doute = Le pare-feu n'applique pas ce qui est réglé : des données sortent peut-être hors du VPN. Lève le blocage, puis recommence.
+
 # Un blocage est posé. 120.
 strict-pose = Rien ne sort hors du VPN, même quand il tombe.
 

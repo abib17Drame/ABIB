@@ -64,7 +64,8 @@ pub(crate) struct Releve {
 pub(crate) enum Reponse {
     Lu(Releve),
     Scanners(Vec<Scanner>),
-    Pages(Vec<PathBuf>),
+    /// Vrai : la lecture s'est arrêtée avant la dernière feuille.
+    Pages(Vec<PathBuf>, bool),
     Fait(PathBuf),
     Rate(&'static str),
 }
@@ -219,7 +220,8 @@ pub(crate) fn habituelle() -> String {
     lpstat(&["-d"]).split_once(": ").map(|(_, n)| n.to_owned()).unwrap_or_default()
 }
 
-/// `lpstat -l -e` : le nom, le genre, puis les adresses. Elles portent l'identité de la machine.
+/// `lpstat -l -e` : le nom, le genre, puis les adresses. Elles portent l'identité de la machine. Présente mais sans
+/// adresse, elle rend un texte vide : on ne sait pas qui elle est.
 fn identite(liste: &str, nom: &str) -> Option<String> {
     let ligne = liste.lines().find(|l| l.split_whitespace().next() == Some(nom))?;
     let adresses: Vec<&str> = ligne.split_whitespace().skip(2).collect();
@@ -227,12 +229,37 @@ fn identite(liste: &str, nom: &str) -> Option<String> {
     Some(numero.unwrap_or_else(|| adresses.join(" ")))
 }
 
+/// Qui elle est maintenant. `None` : partie, ou muette sur ce point.
+pub(crate) fn connue(nom: &str) -> Option<String> {
+    identite(&lpstat(&["-l", "-e"]), nom).filter(|q| !q.is_empty())
+}
+
+/// Les imprimantes présentes, avec leur identité, et le rang de l'habituelle si c'est bien elle.
+pub(crate) fn presentes() -> (Vec<(String, Option<String>)>, Option<usize>) {
+    let liste = lpstat(&["-l", "-e"]);
+    let note = std::fs::read_to_string(abib_machine::configuration().join(HABITUELLE)).unwrap_or_default();
+    ranger(&liste, &habituelle(), &note)
+}
+
+fn ranger(liste: &str, habituelle: &str, note: &str) -> (Vec<(String, Option<String>)>, Option<usize>) {
+    let noms = liste.lines().filter_map(|l| l.split_whitespace().next());
+    let toutes: Vec<_> = noms.map(|n| (n.to_owned(), identite(liste, n).filter(|q| !q.is_empty()))).collect();
+    let mut lignes = note.lines();
+    let (notee, qui) = (lignes.next().unwrap_or_default(), lignes.next().filter(|q| !q.is_empty()));
+    let elle = |(n, q): &(String, Option<String>)| {
+        n == habituelle && n == notee && qui.is_some() && q.as_deref() == qui
+    };
+    let ici = toutes.iter().position(elle);
+    (toutes, ici)
+}
+
 fn choisir(nom: &str) -> Result<(), String> {
     // Le nom vient de CUPS. Il ne peut pas passer pour une option.
     if nom.starts_with('-') {
         return Err("imprimante inconnue".into());
     }
-    let qui = identite(&lpstat(&["-l", "-e"]), nom).unwrap_or_default();
+    // Sans identité, une autre du même nom prendrait sa place un jour (IMP-007).
+    let qui = connue(nom).ok_or("identité illisible")?;
     // A4 et ajusté à la feuille, pour un document au format américain aussi (IMP-005).
     let mots = ["-d", nom, "-o", "print-scaling=auto-fit"];
     cups(Command::new("/usr/bin/lpoptions"), &mots)?;
@@ -251,7 +278,7 @@ pub(crate) fn verifier() {
     let mut lignes = note.lines();
     let (Some(nom), Some(qui)) = (lignes.next(), lignes.next()) else { return };
     let Some(ici) = identite(&lpstat(&["-l", "-e"]), nom) else { return };
-    if qui.is_empty() || ici == qui || habituelle() != nom {
+    if (!qui.is_empty() && ici == qui) || habituelle() != nom {
         return;
     }
     let fichier = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cups/lpoptions");
@@ -466,10 +493,10 @@ impl Impression {
                     return Suite::Rien;
                 };
                 (self.travaille, self.fait) = (true, None);
-                let (deja, tout) = (self.pages.len(), matches!(quoi, Quoi::Chargeur(_)));
+                let tout = matches!(quoi, Quoi::Chargeur(_));
                 std::thread::spawn(move || {
-                    let reponse = match numeriser::lire(&scanner, deja, tout) {
-                        Ok(pages) => Reponse::Pages(pages),
+                    let reponse = match numeriser::lire(&scanner, tout) {
+                        Ok((pages, arretee)) => Reponse::Pages(pages, arretee),
                         Err(e) => {
                             eprintln!("numérisation : {e}");
                             Reponse::Rate("rate-lecture")
@@ -509,7 +536,10 @@ impl Impression {
                 (self.scanners, self.travaille) = (Some(s), false);
                 return Suite::Tenir(suite);
             }
-            Reponse::Pages(p) => {
+            Reponse::Pages(p, arretee) => {
+                if arretee {
+                    self.mot = dire("lecture-arretee");
+                }
                 self.pages.extend(p);
                 self.travaille = false;
                 return Suite::Tenir(Quoi::Page(0));
@@ -576,5 +606,10 @@ mod essais {
             "ipp://localhost/printers/Autre ipp://192.0.2.4/ipp/print"
         );
         assert_eq!(identite(liste, "Bur"), None);
+        let rang = |note: &str| ranger(liste, "Bureau", note).1;
+        assert_eq!(rang("Bureau\naaa\n"), Some(0));
+        assert_eq!(rang("Bureau\nbbb\n"), None, "une autre machine, le même nom");
+        assert_eq!(rang("Bureau\n\n"), None, "une identité jamais lue ne prouve rien");
+        assert_eq!(rang(""), None);
     }
 }

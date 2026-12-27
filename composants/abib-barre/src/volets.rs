@@ -115,6 +115,7 @@ impl Bureau {
             Zone::Rangee(_) | Zone::Acte(_) | Zone::Onglet(_) | Zone::Annonce | Zone::FermerAnnonce => {
                 return self.toucher_feuille(zone);
             }
+            Zone::Fermer => return self.fermer_le_volet(),
             Zone::Film => return self.arreter_le_film(),
             Zone::Mois(sens) => self.barre.tiroir.decalage += sens,
             Zone::TousLesReglages => {
@@ -124,6 +125,20 @@ impl Bureau {
             Zone::Fin(quoi) => return self.finir(quoi, false),
             _ => {}
         }
+        self.accorder()
+    }
+
+    /// La croix d'un volet. Un menu rend d'abord ce qu'il couvrait, comme `Échap` (INT-004).
+    pub fn fermer_le_volet(&mut self) -> Task<Message> {
+        match self.barre.mode {
+            Mode::Menu => self.barre.quitter_le_menu(),
+            Mode::Tiroir => {
+                self.barre.refermer();
+                self.demander(Demande::Fermer);
+            }
+            _ => self.barre.refermer(),
+        }
+        self.reveiller();
         self.accorder()
     }
 
@@ -160,6 +175,9 @@ impl Bureau {
     }
 }
 
+/// La moitié du dessin de la croix.
+pub const CROIX: f32 = 7.0;
+
 /// Ce que porte un élément : son dessin, puis ses mots.
 pub fn nom(zone: Zone) -> &'static str {
     let t = &*TEXTES;
@@ -173,7 +191,7 @@ pub fn nom(zone: Zone) -> &'static str {
         Zone::Arret | Zone::Fin(Fin::Eteindre) => t.eteindre,
         Zone::Mois(sens) if sens < 0 => t.mois_avant,
         Zone::Mois(_) => t.mois_apres,
-        Zone::FermerAnnonce => t.fermer,
+        Zone::Fermer | Zone::FermerAnnonce => t.fermer,
         _ => "",
     }
 }
@@ -199,7 +217,7 @@ pub fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
         Zone::Onglet(Onglet::Echeances) => icone!("echeance"),
         Zone::Onglet(Onglet::Sort) => icone!("temoin"),
         Zone::Onglet(Onglet::Avis) => icone!("avis"),
-        Zone::FermerAnnonce => icone!("fermer"),
+        Zone::Fermer | Zone::FermerAnnonce => icone!("fermer"),
         Zone::Heure => icone!("calendrier"),
         Zone::Suite => icone!("applications"),
         Zone::Champ => icone!("document"),
@@ -282,9 +300,11 @@ impl Peinture<'_> {
                         &Path::circle(Point::new(x + l / 2.0, y + h / 2.0), l / 2.0),
                         teinte(p.barre_texte, 0.08 * opacite),
                     );
+                    // La croix est pleine et droite : à la taille des autres signes, elle pèserait plus qu'eux.
+                    let moitie = if zone == Zone::Fermer { CROIX } else { 10.0 };
                     let ou = Rectangle::new(
-                        Point::new(x + l / 2.0 - 10.0, y + h / 2.0 - 10.0),
-                        Size::new(20.0, 20.0),
+                        Point::new(x + l / 2.0 - moitie, y + h / 2.0 - moitie),
+                        Size::new(2.0 * moitie, 2.0 * moitie),
                     );
                     poser(cadre, dessin(zone, true), ou, blanc);
                 }
@@ -310,14 +330,14 @@ impl Peinture<'_> {
                 centre(
                     cadre,
                     TEXTES.enregistre,
-                    Point::new(px(large) / 2.0, px(haut) - 20.0),
+                    Point::new(px(large) / 2.0, px(haut) - 28.0),
                     Style::Note,
                     discret,
                 );
             }
             Mode::Agenda => self.agenda(cadre, p, opacite),
             Mode::Menu => {
-                let nom = tenir(&tiroir.menu_nom, large - 52.0, Style::TexteFort);
+                let nom = tenir(&tiroir.menu_nom, large - 92.0, Style::TexteFort);
                 ecrit(cadre, &nom, Point::new(26.0, px(MARGE) + 18.0), Style::TexteFort, discret);
             }
             Mode::Applications | Mode::Recherche | Mode::Tiroir => {}

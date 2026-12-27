@@ -2,7 +2,6 @@
 //! La fenêtre des Réglages : une rubrique à la fois, et tout ce qu'elle change se voit et s'annule.
 use std::collections::BTreeMap;
 use std::sync::mpsc::Sender;
-use std::time::{Duration, Instant};
 
 use abib_jetons::{Ambiance, Contraste};
 use abib_mouvement::Mouvements;
@@ -22,6 +21,7 @@ use crate::ecran::Affichage;
 use crate::ecrans::{self, Ecrans};
 use crate::energie::{self, Energie};
 use crate::enligne::{self, EnLigne};
+use crate::epreuve::{Acte, Dit, Epreuve, Etape};
 use crate::famille::{self, Famille};
 use crate::impression::{self, Impression};
 use crate::materiel::{self, Muet};
@@ -32,8 +32,6 @@ use crate::services::{Cle, Reseau, Secret};
 use crate::son::{self, Son};
 use crate::textes;
 
-/// REG-004.
-const ESSAI: Duration = Duration::from_secs(15);
 const MOMENTS: [(&str, &str); 4] = [
     ("moment-15", "duree:900"),
     ("moment-60", "duree:3600"),
@@ -99,15 +97,6 @@ fn part_du_disque(total: u64, part: u32) -> u64 {
     total.saturating_mul(u64::from(part)) / 100
 }
 
-/// Un réglage risqué, tant que la personne n'a pas dit qu'elle voit encore son écran.
-#[derive(Debug)]
-struct Essai {
-    id: &'static str,
-    avant: String,
-    entier: Option<String>,
-    fin: Instant,
-}
-
 #[derive(Debug)]
 struct Entree {
     reseau: Reseau,
@@ -143,7 +132,7 @@ pub(crate) struct Reglages {
     ici: Rubrique,
     cherche: String,
     etat: Etat,
-    essai: Option<Essai>,
+    epreuve: Epreuve,
     entree: Option<Entree>,
     a_confirmer: Option<Quoi>,
     /// La dernière chose faite ou ratée, dite et montrée.
@@ -157,8 +146,8 @@ pub(crate) enum Message {
     /// Clé de texte, puis réussite.
     Fait(String, bool),
     Entre(Result<(), String>),
-    /// Le compte à rebours d'un essai.
-    Seconde,
+    /// Le numéro de l'essai, et ce qu'il dit. `None` : une seconde de moins.
+    Epreuve(u32, Option<Dit>),
     Importe(Vec<String>),
     Copies(copies::Reponse),
     Reprise(reprise::Reponse),
@@ -468,6 +457,9 @@ impl Reglages {
 
     fn versions(&self, page: &mut Page<Quoi>) {
         let t = textes();
+        if abib_machine::sur_la_cle() {
+            return page.texte(&t.dire("maj-cle", &[]));
+        }
         let v = match &self.etat.version {
             None => return page.progres(None, &t.dire("lecture", &[])),
             Some(Err(_)) => return page.texte(&t.dire("maj-absente", &[])),
@@ -638,29 +630,43 @@ impl Reglages {
     }
 
     fn appliquer(&mut self, d: &'static Definition, valeur: String) {
-        let avant = self.etat.valeurs.get(d.id).map(|v| v.brute.clone());
-        if d.risque
-            && let Some(avant) = avant
-            && avant != valeur
-        {
-            // Un second essai revient toujours à la valeur d'avant le premier.
-            let (avant, entier) = (self.essai.take().filter(|e| e.id == d.id))
-                .map_or_else(|| (avant, d.garder_avant()), |e| (e.avant, e.entier));
-            self.essai = Some(Essai { id: d.id, avant, entier, fin: Instant::now() + ESSAI });
-            self.ordonner(Ordre::Compter);
+        if d.risque {
+            // Sans la valeur d'avant, rien ne pourrait revenir : on n'essaie pas.
+            let Some(avant) = self.etat.valeurs.get(d.id).map(|v| v.brute.clone()) else {
+                return self.annoncer("rate-reglage", true);
+            };
+            if avant == valeur {
+                return;
+            }
+            let retour = Acte::Regler(d.id.to_owned(), avant, d.garder_avant());
+            if !self.epreuve.essayer(Acte::Regler(d.id.to_owned(), valeur.clone(), None), retour, &self.voix)
+            {
+                return self.annoncer("rate-reglage", true);
+            }
+            self.etat.valeurs.insert(d.id, Valeur { brute: valeur, abimee: false });
+            return;
         }
         // La valeur se voit tout de suite. La relecture dira si elle a tenu.
         self.etat.valeurs.insert(d.id, Valeur { brute: valeur.clone(), abimee: false });
         self.ordonner(Ordre::Regler(d.id, valeur));
     }
 
-    fn revenir(&mut self) {
-        if let Some(essai) = self.essai.take()
-            && let Some(d) = definition(essai.id)
-        {
-            self.etat.valeurs.insert(d.id, Valeur { brute: essai.avant.clone(), abimee: false });
-            self.ordonner(Ordre::Revenir(d.id, essai.avant, essai.entier));
-            self.annoncer("essai-revenu", false);
+    /// La question reste en haut de chaque page tant qu'elle attend.
+    fn essai(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        let Some(etape) = self.epreuve.etape() else { return };
+        page.section(&t.dire("essai", &[]));
+        match etape {
+            Etape::Pose => page.texte(&t.dire("essai-pose", &[])),
+            Etape::Compte(n) => page.texte(&t.dire("essai-dit", &[("n", (n + 1).min(15).into())])),
+            Etape::Rate => page.erreur(&t.dire("essai-reste", &[])),
+        }
+        page.boutons([
+            (t.dire("essai-garder", &[]), Bouton::Principal, Quoi::GarderEssai),
+            (t.dire("essai-revenir", &[]), Bouton::Simple, Quoi::Revenir),
+        ]);
+        if etape == Etape::Pose {
+            page.eteindre_quoi(&Quoi::GarderEssai, &t.dire("essai-pose", &[]));
         }
     }
 
@@ -718,6 +724,7 @@ impl Reglages {
         if ici == Rubrique::Energie {
             Energie::suivre(&self.voix);
         }
+        crate::origine::cesser();
         // L'ancienne page rend la radio invisible en partant.
         self.bluetooth = Bluetooth::default();
         if ici == Rubrique::Reseau {
@@ -814,10 +821,13 @@ impl Reglages {
                 return Suite::Tenir(Quoi::Reglage(id));
             }
             Quoi::GarderEssai => {
-                self.essai = None;
-                self.annoncer("essai-garde", false);
+                if !self.epreuve.garder(&self.voix) {
+                    self.annoncer("rate-reglage", true);
+                }
             }
-            Quoi::Revenir => self.revenir(),
+            Quoi::Revenir => {
+                self.epreuve.revenir(&self.voix);
+            }
             Quoi::Reseau(nom) => {
                 let Some(r) = self.etat.reseaux.iter().find(|r| r.nom == nom).cloned() else {
                     return Suite::Rien;
@@ -1043,7 +1053,7 @@ impl Fenetre for Reglages {
             ici,
             cherche: String::new(),
             etat: Etat::vite(),
-            essai: None,
+            epreuve: Epreuve::default(),
             entree: None,
             a_confirmer: None,
             mot: String::new(),
@@ -1052,7 +1062,8 @@ impl Fenetre for Reglages {
     }
 
     fn nom(&self) -> String {
-        textes().dire("reglages", &[])
+        let page = RUBRIQUES.iter().find(|(r, _)| *r == self.ici).map_or("", |(_, cle)| cle);
+        textes().dire("reglages-page", &[("page", textes().dire(page, &[]).into())])
     }
 
     fn apparence(&self) -> Apparence {
@@ -1106,15 +1117,7 @@ impl Fenetre for Reglages {
 
     fn page(&self, page: &mut Page<Quoi>) {
         let t = textes();
-        if let Some(essai) = &self.essai {
-            let reste = essai.fin.saturating_duration_since(Instant::now()).as_secs() + 1;
-            page.section(&t.dire("essai", &[]));
-            page.texte(&t.dire("essai-dit", &[("n", reste.min(15).into())]));
-            page.boutons([
-                (t.dire("essai-garder", &[]), Bouton::Principal, Quoi::GarderEssai),
-                (t.dire("essai-revenir", &[]), Bouton::Simple, Quoi::Revenir),
-            ]);
-        }
+        self.essai(page);
         if !self.cherche.is_empty() {
             page.tete(&t.dire("trouve", &[]), &self.cherche);
             let mots: Vec<String> =
@@ -1234,10 +1237,12 @@ impl Fenetre for Reglages {
     }
 
     fn annonce(&self) -> String {
-        if let Some(essai) = &self.essai {
+        match self.epreuve.etape() {
             // Une fois au début, une fois à cinq secondes : pas quinze.
-            let reste = essai.fin.saturating_duration_since(Instant::now()).as_secs();
-            return textes().dire(if reste > 5 { "essai" } else { "essai-bientot" }, &[]);
+            Some(Etape::Compte(..=5)) => return textes().dire("essai-bientot", &[]),
+            Some(Etape::Rate) => return textes().dire("essai-reste", &[]),
+            Some(_) => return textes().dire("essai", &[]),
+            None => {}
         }
         match self.ici {
             Rubrique::Aide => self.aide.annonce(),
@@ -1275,7 +1280,16 @@ impl Fenetre for Reglages {
             }
             (Quoi::Son(quoi), geste) => return self.son.geste(quoi, &geste, &self.voix).vers(Quoi::Son),
             (Quoi::Ecrans(quoi), geste) => {
-                return self.ecrans.geste(quoi, &geste, &self.voix).vers(Quoi::Ecrans);
+                let Some((acte, retour)) = self.ecrans.essai(&quoi, &geste) else {
+                    Ecrans::geste(quoi, &geste, &self.voix);
+                    return Suite::Rien;
+                };
+                self.mot.clear();
+                if !self.epreuve.essayer(acte, retour, &self.voix) {
+                    self.annoncer("rate-reglage", true);
+                    return Suite::Rien;
+                }
+                return Suite::Tenir(Quoi::GarderEssai);
             }
             (Quoi::Famille(quoi), geste) => {
                 let suite = self.famille.geste(quoi, &geste, self.comptes.personnes(), &self.voix);
@@ -1401,9 +1415,23 @@ impl Fenetre for Reglages {
                 }
                 self.annoncer(&cle, true);
             }
-            Message::Seconde => {
-                if self.essai.as_ref().is_some_and(|e| Instant::now() >= e.fin) {
-                    self.revenir();
+            Message::Epreuve(_, None) => {}
+            Message::Epreuve(numero, Some(dit)) => {
+                let Some((dit, avant)) = self.epreuve.recevoir(numero, dit) else { return Suite::Rien };
+                match dit {
+                    Dit::Garde => self.annoncer("essai-garde", false),
+                    Dit::Refuse(true) => self.annoncer("rate-reglage", true),
+                    Dit::Revenu(true) => self.annoncer("essai-revenu", false),
+                    _ => return Suite::Rien,
+                }
+                Ecrans::relire(&self.voix);
+                if dit != Dit::Garde {
+                    for acte in avant {
+                        let Acte::Regler(id, brute, _) = acte else { continue };
+                        if let Some(d) = definition(&id) {
+                            self.etat.valeurs.insert(d.id, Valeur { brute, abimee: false });
+                        }
+                    }
                 }
             }
             Message::Importe(refuses) => {
@@ -1430,16 +1458,12 @@ impl Fenetre for Reglages {
         Suite::Rien
     }
 
-    /// Fermer pendant un essai, c'est ne pas l'avoir confirmé.
+    /// Une fermeture pendant un essai attend que l'ancien état soit revenu.
     fn fermer(&mut self) -> bool {
-        if self.essai.is_some() {
-            // Sur place : le fil de travail s'arrête avec la fenêtre.
-            if let Some(essai) = self.essai.take()
-                && let Some(d) = definition(essai.id)
-            {
-                return d.revenir(&essai.avant, essai.entier.as_deref()).is_ok();
-            }
+        let ferme = self.epreuve.fermer(&self.voix);
+        if !ferme {
+            self.annoncer("essai-reste", true);
         }
-        true
+        ferme
     }
 }

@@ -175,7 +175,8 @@ fn sans_articles(mut mots: &[Mot]) -> &[Mot] {
 
 /// Une heure du mur : « 18 h », « 18h30 », « 18:00 », « 6 pm », « midi ». Un nombre seul n'en est pas une.
 fn heure(texte: &str, mots: &[Mot]) -> Option<(NaiveTime, usize)> {
-    let minutes = |mot: &str| (mot.len() == 2).then(|| mot.parse::<u32>().ok()).flatten().filter(|m| *m < 60);
+    let entre = |mot: &str| mot.parse::<u32>().ok().filter(|m| mot.len() <= 2 && *m < 60);
+    let minutes = |mot: &str| entre(mot).filter(|_| mot.len() == 2);
     let premier = plat(mots, 0);
     match premier {
         "midi" | "noon" => return Some((NaiveTime::from_hms_opt(12, 0, 0)?, 1)),
@@ -192,7 +193,8 @@ fn heure(texte: &str, mots: &[Mot]) -> Option<(NaiveTime, usize)> {
         // « 18:00 » : les deux points se lisent dans la phrase écrite.
         let points = mots.first().zip(mots.get(1)).and_then(|(a, b)| texte.get(a.fin..b.debut)) == Some(":");
         match suivant {
-            "h" | "heure" | "heures" => match minutes(plat(mots, 2)) {
+            // « 18 h 5 » se dit et s'écrit. « 18:5 » est une faute de frappe.
+            "h" | "heure" | "heures" => match entre(plat(mots, 2)) {
                 Some(m) => (nombre, m, 3),
                 None => (nombre, 0, 2),
             },
@@ -307,8 +309,12 @@ fn duree(mots: &[Mot]) -> Option<(i64, usize)> {
             let u = unite(plat(mots, 1))?;
             let base = nombre(premier)?.checked_mul(u)?;
             let m = plat(mots, 2);
-            // « 2 h 30 » et « 2 heures 30 minutes ».
-            match (m.len() == 2 && u == 3600).then(|| m.parse::<i64>().ok()).flatten().filter(|m| *m < 60) {
+            // « 2 h 30 », « 2 h 5 » et « 2 heures 30 minutes ».
+            match ((1..=2).contains(&m.len()) && u == 3600)
+                .then(|| m.parse::<i64>().ok())
+                .flatten()
+                .filter(|m| *m < 60)
+            {
                 Some(m) => (base + m * 60, 3 + usize::from(unite(plat(mots, 3)) == Some(60))),
                 None => (base, 2),
             }
@@ -703,15 +709,43 @@ pub(crate) fn pages() -> impl Iterator<Item = &'static str> {
 }
 
 /// Perdre un de ces mots dit le contraire.
-const NEGATIONS: [&str; 8] = ["ne", "n", "pas", "jamais", "sans", "not", "never", "don"];
+const NEGATIONS: [&str; 38] = [
+    "ne", "n", "pas", "jamais", "sans", "aucun", "aucune", "sauf", "rien", "evite", "eviter", "not", "never",
+    "no", "nobody", "none", "nothing", "neither", "nor", "avoid", "dont", "cannot", "cant", "without",
+    "except", "unless", "wont", "shouldnt", "couldnt", "wouldnt", "isnt", "arent", "wasnt", "doesnt",
+    "didnt", "havent", "hasnt", "mustnt",
+];
+
+/// Combien de négations. « Shouldn't », « won't », « can't » : l'anglais les finit toutes par un `t` seul.
+fn negations(mots: &[Mot]) -> usize {
+    let abrege = |a: &str| a.ends_with('n');
+    let finit = |i: usize| i.checked_sub(1).and_then(|i| mots.get(i)).is_some_and(|m| abrege(&m.plat));
+    let nie = |(i, m): &(usize, &Mot)| NEGATIONS.contains(&m.plat.as_str()) || (m.plat == "t" && finit(*i));
+    mots.iter().enumerate().filter(nie).count()
+}
+
+/// La phrase nie quelque chose, et cette demande agit : « Ne coupe pas Firefox » ne le coupe jamais. On ne sait pas
+/// ce qui est nié, alors on ne sait pas (ASS-007). « Ne me dérange pas » est la seule négation qui demande un réglage.
+pub(crate) fn contredit(phrase: &str, demande: &Demande) -> bool {
+    let agit = match demande {
+        Demande::Regler { cle, valeur, .. } if cle == Reglage::Silence.nom() && valeur == "true" => {
+            !decouper(phrase).iter().any(|m| m.plat.starts_with("derang") || m.plat == "disturb")
+        }
+        Demande::Regler { .. }
+        | Demande::Couper { .. }
+        | Demande::Ouvrir { .. }
+        | Demande::Restaurer { .. } => true,
+        Demande::Chercher { .. } | Demande::Diagnostiquer { .. } | Demande::Rappeler { .. } => false,
+    };
+    agit && negations(&decouper(phrase)) > 0
+}
 
 /// `texte` ne dit que des mots et des signes de `phrase`, en dit au moins un, et garde ses négations (ASS-003).
 pub(crate) fn contient(phrase: &str, texte: &str) -> bool {
     let (dits, repris) = (decouper(phrase), decouper(texte));
-    let nie = |mots: &[Mot]| mots.iter().filter(|m| NEGATIONS.contains(&m.plat.as_str())).count();
     let signes = |c: char| c.is_alphanumeric() || c == ' ' || phrase.contains(c);
     texte.chars().all(signes)
-        && nie(&dits) == nie(&repris)
+        && negations(&dits) == negations(&repris)
         && !repris.is_empty()
         && repris.iter().all(|m| dits.iter().any(|d| d.plat == m.plat))
 }
@@ -834,3 +868,27 @@ impl Demande {
 #[cfg(test)]
 #[path = "demande_essais.rs"]
 pub(crate) mod essais;
+
+#[cfg(test)]
+mod negations {
+    use super::{Demande, contredit};
+
+    #[test]
+    fn nier_en_anglais_ou_en_francais_n_agit_jamais() {
+        let couper = Demande::Couper { application: "org.mozilla.firefox".into(), fin: None };
+        for phrase in [
+            "you shouldn't block Firefox",
+            "I won’t block Firefox",
+            "I can't let you block Firefox",
+            "nobody should block Firefox",
+            "no need to block Firefox",
+            "évite de couper Firefox",
+            "ne coupe pas Firefox",
+        ] {
+            assert!(contredit(phrase, &couper), "{phrase}");
+        }
+        for phrase in ["block Firefox", "coupe Firefox", "coupe internet à Firefox"] {
+            assert!(!contredit(phrase, &couper), "{phrase}");
+        }
+    }
+}

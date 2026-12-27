@@ -48,6 +48,9 @@ copier-oui = Copier les documents
 # Titre d'une liste. 30.
 copier-qui = Les documents de
 
+# Les noms des comptes sont perdus : la copie prend tout. 180.
+copier-tous = Les comptes ne se lisent plus. Tout ce qui se retrouve sera copié, pour toutes les personnes de cet ordinateur.
+
 # Aucun compte coché. 60.
 copier-personne = Choisis au moins un compte.
 
@@ -334,7 +337,10 @@ refus-cle = Démarre sur la clé d'installation : elle porte le système neuf.
 refus-abime = Ce disque ne se lit pas en entier. Copie d'abord les documents : réinstaller maintenant les risquerait.
 
 # Refus. 180.
-rate-reinstaller = L'installation s'est arrêtée. Les documents n'ont pas été touchés. L'ordinateur peut ne plus démarrer sans la clé. Recommence, ou copie-les d'abord.
+rate-reinstaller = L'installation s'est arrêtée. L'ancien système est revenu, et les documents n'ont pas été touchés. Recommence, ou copie-les d'abord.
+
+# Refus. 180.
+rate-retour = L'installation s'est arrêtée. Les documents n'ont pas été touchés. L'ordinateur peut ne plus démarrer sans la clé. Recommence, ou copie-les d'abord.
 
 # Alerte. 200.
 rate-preuve = Des fichiers personnels ont changé pendant la réinstallation. L'ancien système est gardé. Copie les documents avant de continuer.

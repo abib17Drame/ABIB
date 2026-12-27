@@ -1,0 +1,7 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Super+L et le bouton de la Barre. L'essai et l'Invité n'ont pas de mot de passe : le dire, plutôt que ne rien faire.
+if [ "$(id -un)" = invite ] || [ -e /run/initramfs/live ]; then
+  exec /usr/libexec/abib-reglages dire-rien-a-verrouiller
+fi
+exec /usr/bin/loginctl lock-session

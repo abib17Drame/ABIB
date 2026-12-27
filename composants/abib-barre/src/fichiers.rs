@@ -30,10 +30,14 @@ pub struct Index {
 }
 
 impl Index {
-    /// Le document dont le nom est dans le titre d'une fenêtre. Le nom le plus long gagne (FIL-002).
+    /// Le document dont le nom est dans le titre d'une fenêtre. Le nom le plus long gagne (FIL-002). Deux documents du
+    /// même nom : le titre ne dit pas lequel, et la personne choisit dans la liste.
     pub fn du_titre(&self, titre: &str) -> Option<PathBuf> {
         let dedans = |f: &&Fichier| !f.dossier && f.nom.contains('.') && titre.contains(&*f.nom);
         let trouve = self.fichiers.iter().filter(dedans).max_by_key(|f| f.nom.len())?;
+        if self.fichiers.iter().filter(dedans).filter(|f| f.nom.len() == trouve.nom.len()).count() > 1 {
+            return None;
+        }
         Some(self.parents.get(usize::try_from(trouve.parent).ok()?)?.join(&*trouve.nom))
     }
 
@@ -78,14 +82,7 @@ impl Index {
 
     /// Le dossier qui le contient, écrit court : « ~/Documents/Mémoire ».
     pub fn ou(&self, i: usize) -> String {
-        let chemin = self.chemin(i).unwrap_or_default();
-        let parent = chemin.parent().unwrap_or(Path::new("/"));
-        let maison = std::env::var_os("HOME").map(PathBuf::from);
-        match maison.and_then(|m| parent.strip_prefix(m).ok().map(Path::to_owned)) {
-            Some(reste) if reste.as_os_str().is_empty() => "~".to_owned(),
-            Some(reste) => format!("~/{}", reste.display()),
-            None => parent.display().to_string(),
-        }
+        dossier_court(&self.chemin(i).unwrap_or_default())
     }
 
     /// Note et rang des meilleurs. À note égale, le nom le plus court. La demande est déjà pliée.
@@ -111,6 +108,16 @@ impl Index {
         trouves.sort_by_key(|(note, i)| (std::cmp::Reverse(*note), self.fichiers[*i].plie.len()));
         trouves.truncate(combien);
         trouves
+    }
+}
+
+pub fn dossier_court(chemin: &Path) -> String {
+    let parent = chemin.parent().unwrap_or(Path::new("/"));
+    let maison = std::env::var_os("HOME").map(PathBuf::from);
+    match maison.and_then(|m| parent.strip_prefix(m).ok().map(Path::to_owned)) {
+        Some(reste) if reste.as_os_str().is_empty() => "~".to_owned(),
+        Some(reste) => format!("~/{}", reste.display()),
+        None => parent.display().to_string(),
     }
 }
 
@@ -158,6 +165,11 @@ mod essais {
         assert_eq!(noms("memo"), ["Mémoire", "memo.txt"]);
         assert_eq!(noms("2 chap"), ["Chapitre 2.odt"]);
         assert!(noms("secret").is_empty() && noms("m").is_empty() && noms("boucle").is_empty());
+        let these = Some(racine.join("Documents/Mémoire/Chapitre 2.odt"));
+        assert_eq!(index.du_titre("Chapitre 2.odt : LibreOffice"), these);
+        std::fs::write(racine.join("Documents/Chapitre 2.odt"), "").unwrap();
+        let deux = Index::lire(&racine, Duration::ZERO);
+        assert_eq!(deux.du_titre("Chapitre 2.odt : LibreOffice"), None, "lequel ? la personne le dit");
         let (_, i) = index.chercher(&["chapitre".into()], 1)[0];
         assert_eq!(index.chemin(i).unwrap(), racine.join("Documents/Mémoire/Chapitre 2.odt"));
         std::fs::remove_dir_all(racine).unwrap();

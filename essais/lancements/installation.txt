@@ -27,3 +27,10 @@
 29 : tout ce qui restait à coder, avant la fusion dans main
 30 : la fiche du disque dit s'il est mécanique, l'essai d'avant envoyait l'ancienne
 31 : code exact de la fusion dans main, l'ISO à essayer sur un vrai ordinateur
+32 : lots 0 à 3 de la revue, l'essai ferme l'installation
+33 : lots 0 à 4 de la revue, le service qui ferme l'installation n'écrase plus celui du banc
+34 : l'essai réel de l'ISO 2026.12.1, « Essayer ABIB » au clavier, puis un compte qui s'appelle lea
+35 : une pose ratée rend la main, le thème des fichiers liés, la relecture du lot 5
+36 : Firefox et le lecteur PDF sur la clé, le bureau d'essai mesuré à l'écran
+37 : la même, avec l'écran de l'ISO livrée lu sans décalage
+38 : l'essai arrête la relecture, un écran gris laisse des preuves

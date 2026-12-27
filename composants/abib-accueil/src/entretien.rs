@@ -40,6 +40,21 @@ struct Etat {
     fichiers: u64,
 }
 
+impl Etat {
+    /// Une horloge qui recule ne repousse pas la vérification pour toujours, et n'efface pas le dernier bilan.
+    fn recaler(&mut self, ici: i64) -> bool {
+        let avant = (self.vu, self.finie, self.commencee);
+        self.vu = if self.vu == 0 { ici } else { self.vu.min(ici) };
+        self.finie = self.finie.min(ici);
+        self.commencee = self.commencee.min(ici);
+        avant != (self.vu, self.finie, self.commencee)
+    }
+}
+
+/// Le journal du noyau, tous démarrages compris : `--dmesg` s'arrêterait à celui-ci, et une vérification peut en
+/// traverser plusieurs.
+const NOYAU: [&str; 3] = ["_TRANSPORT=kernel", "--output=cat", "--quiet"];
+
 #[derive(Debug, Serialize)]
 struct Abimes<'a> {
     finie: i64,
@@ -164,9 +179,7 @@ fn garder(etat: &Etat) -> Issue<()> {
 fn passer() -> Issue<()> {
     let ici = chrono::Utc::now().timestamp();
     let mut etat: Etat = abib_etat::lire(Path::new(ETAT)).map_err(rate("entretien"))?.unwrap_or_default();
-    // Une horloge qui recule ne repousse pas la vérification pour toujours.
-    if etat.vu == 0 || etat.vu.max(etat.finie) > ici {
-        etat = Etat { vu: ici, ..Etat::default() };
+    if etat.recaler(ici) {
         garder(&etat)?;
     }
     let moment = moment(&etat, ici);
@@ -194,8 +207,8 @@ fn passer() -> Issue<()> {
     let chiffres =
         faire(Command::new("/usr/sbin/btrfs"), &["scrub", "status", "-R", VOLUME]).map_err(|_| "rate")?;
     let depuis = format!("--since=@{}", etat.commencee);
-    let noyau = faire(Command::new("/usr/bin/journalctl"), &["--dmesg", "--output=cat", "--quiet", &depuis])
-        .map_err(|_| "rate")?;
+    let noyau =
+        faire(Command::new("/usr/bin/journalctl"), &[&NOYAU[..], &[&depuis]].concat()).map_err(|_| "rate")?;
     let noms = abimes(&noyau);
     let finie = chrono::Utc::now().timestamp();
     dire_les_noms(&noms, finie)?;
@@ -225,6 +238,23 @@ mod essais {
         assert_eq!(moment(&etat, 5000 + RETARD), Moment::Maintenant);
         let coupee = Etat { commencee: 6000, ..etat };
         assert_eq!(moment(&coupee, 6000 + JOUR), Moment::Seul, "une vérification coupée se finit d'abord");
+    }
+
+    #[test]
+    fn sto_004_une_horloge_qui_recule_garde_le_bilan() {
+        let mut etat = Etat { vu: 1000, finie: 5000, commencee: 0, reparees: 2, perdues: 1, fichiers: 1 };
+        assert!(!etat.recaler(6000));
+        assert!(etat.recaler(3000));
+        assert_eq!(etat, Etat { vu: 1000, finie: 3000, commencee: 0, reparees: 2, perdues: 1, fichiers: 1 });
+        assert_eq!(moment(&etat, 3000), Moment::PasEncore, "rien ne se relance pour une horloge");
+        let mut neuf = Etat::default();
+        assert!(neuf.recaler(3000) && neuf.vu == 3000);
+    }
+
+    /// Coupée puis reprise, une vérification traverse un redémarrage : les fichiers nommés avant comptent aussi.
+    #[test]
+    fn sto_004_le_journal_ne_s_arrete_pas_a_ce_demarrage() {
+        assert!(!NOYAU.iter().any(|m| ["--dmesg", "-k", "-b", "--boot"].contains(m)));
     }
 
     #[test]

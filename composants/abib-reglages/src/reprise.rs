@@ -11,6 +11,7 @@ use abib_migration::{
 use abib_widgets::page::Bouton;
 use abib_widgets::{Dire, Geste, Page, Suite};
 
+use crate::jeton::Jeton;
 use crate::reglages::Message;
 
 abib_textes::textes!("migration");
@@ -85,10 +86,13 @@ pub(crate) enum Reponse {
     /// Les comptes trouvés, et le volume à refermer.
     Ouvert(Vec<Compte>, String),
     /// Le poids de chaque genre du compte choisi : fichiers, octets.
-    Pesee(Vec<(u64, u64)>),
+    /// Fichiers, octets, et vrai si une partie ne se lit pas.
+    Pesee(Vec<(u64, u64, bool)>),
     Avance(u64, u64),
     Fini(Bilan),
     Rate(String),
+    /// Le travail qui répond, et sa réponse.
+    De(Jeton, Box<Reponse>),
 }
 
 #[derive(Debug, Default)]
@@ -103,7 +107,7 @@ pub(crate) struct Reprise {
     compte: Option<Compte>,
     /// Genre, clé du texte, dossiers, coché.
     choix: Vec<(Genre, &'static str, Vec<PathBuf>, bool)>,
-    poids: Vec<(u64, u64)>,
+    poids: Vec<(u64, u64, bool)>,
     lus: (u64, u64),
     bilan: Bilan,
     mot: String,
@@ -111,6 +115,8 @@ pub(crate) struct Reprise {
     avant: Vue,
     trouves: Vec<Navigateur>,
     arret: Arc<AtomicBool>,
+    /// Le dernier travail lancé. Les autres ne répondent plus.
+    travail: Jeton,
 }
 
 fn dire(cle: &str) -> String {
@@ -158,10 +164,22 @@ fn ouvrir(volume: &Volume, cle: &str) -> Result<Reponse, String> {
     Ok(Reponse::Ouvert(comptes(&point), clair))
 }
 
+/// Ce que pèsent ces dossiers. Un dossier illisible n'est pas un dossier vide.
+fn poids(dossiers: &[PathBuf], arret: &AtomicBool) -> (u64, u64, bool) {
+    dossiers.iter().fold((0, 0, false), |(f, o, mal), d| match peser(d, |_| !arret.load(Ordering::Relaxed)) {
+        Ok(p) => {
+            let ici = p.laisses.iter().any(|(r, _)| *r == Raison::Illisible);
+            (f + p.fichiers, o + p.octets, mal || ici)
+        }
+        Err(Refus::Annule) => (f, o, mal),
+        Err(_) => (f, o, true),
+    })
+}
+
 fn copier(
     choix: &[(Genre, Vec<PathBuf>)],
     arret: &AtomicBool,
-    voix: &Dire<Message>,
+    dire: &impl Fn(Reponse),
 ) -> Result<Bilan, String> {
     let mut total = Bilan::default();
     let (mut faits, mut lus, mut dernier) = (0_u64, 0_u64, Instant::now());
@@ -173,7 +191,7 @@ fn copier(
                 if dernier.elapsed() > Duration::from_millis(200) {
                     dernier = Instant::now();
                     let fichiers = faits.saturating_add(bilan.copies).saturating_add(bilan.deja);
-                    voix.dire(Message::Reprise(Reponse::Avance(fichiers, lus.saturating_add(octets))));
+                    dire(Reponse::Avance(fichiers, lus.saturating_add(octets)));
                 }
                 !arret.load(Ordering::Relaxed)
             })
@@ -191,13 +209,22 @@ fn copier(
 }
 
 fn travailler(
+    travail: Jeton,
     voix: &Dire<Message>,
-    faire: impl FnOnce(&Dire<Message>) -> Result<Reponse, String> + Send + 'static,
+    faire: impl FnOnce(&dyn Fn(Reponse)) -> Result<Reponse, String> + Send + 'static,
 ) {
     let voix = voix.clone();
     std::thread::spawn(move || {
-        let reponse = faire(&voix).unwrap_or_else(Reponse::Rate);
-        voix.dire(Message::Reprise(reponse));
+        let dire = |r| voix.dire(Message::Reprise(Reponse::De(travail, Box::new(r))));
+        dire(faire(&dire).unwrap_or_else(Reponse::Rate));
+    });
+}
+
+fn demonter(objet: String) {
+    std::thread::spawn(move || {
+        if let Ok(d) = Disques::ouvrir() {
+            let _ = d.demonter(&objet);
+        }
     });
 }
 
@@ -218,17 +245,18 @@ impl Reprise {
     fn refermer(&mut self) {
         self.arret.store(true, Ordering::Relaxed);
         if let Some(objet) = self.monte.take() {
-            std::thread::spawn(move || {
-                if let Ok(d) = Disques::ouvrir() {
-                    let _ = d.demonter(&objet);
-                }
-            });
+            demonter(objet);
         }
     }
 
     fn total(&self) -> (u64, u64) {
         let coches = self.choix.iter().zip(&self.poids).filter(|((.., oui), _)| *oui);
-        coches.fold((0, 0), |(f, o), (_, (a, b))| (f + a, o + b))
+        coches.fold((0, 0), |(f, o), (_, (a, b, _))| (f + a, o + b))
+    }
+
+    /// Un dossier qui ne se lit pas se tente quand même : le bilan dira ce qui manque (MIG-002).
+    fn a_copier(&self) -> bool {
+        self.choix.iter().zip(&self.poids).any(|((.., oui), (n, _, mal_lu))| *oui && (*n > 0 || *mal_lu))
     }
 
     pub(crate) fn page(&self, page: &mut Page<Quoi>) {
@@ -292,23 +320,26 @@ impl Reprise {
                 for (i, (_, cle, _, oui)) in self.choix.iter().enumerate() {
                     let detail = self.poids.get(i).map_or_else(
                         || dire("pesee"),
-                        |(n, o)| t.dire("poids", &[("n", (*n).into()), ("taille", t.taille(*o).into())]),
+                        |(n, o, mal_lu)| {
+                            let cle = if *mal_lu { "poids-mal-lu" } else { "poids" };
+                            t.dire(cle, &[("n", (*n).into()), ("taille", t.taille(*o).into())])
+                        },
                     );
                     page.option(&dire(cle), &detail, *oui, Quoi::Genre(i));
                 }
                 page.rangee(&dire("nav-titre"), &dire("nav-sous"), "", false, Some(Quoi::Navigateurs));
-                let (n, octets) = self.total();
+                let (_, octets) = self.total();
                 let mot = if self.poids.is_empty() {
                     dire("copier")
                 } else {
                     t.dire("copier-tant", &[("taille", t.taille(octets).into())])
                 };
                 page.boutons([(mot, Bouton::Principal, Quoi::Copier), retour()]);
-                if self.poids.is_empty() || n == 0 {
+                if !self.a_copier() {
                     // Le bouton est l'avant-dernière pièce : on le rend muet tant qu'il n'a rien à copier.
                     page.eteindre_quoi(
                         &Quoi::Copier,
-                        &dire(if n == 0 && !self.poids.is_empty() { "rien-choisi" } else { "pesee" }),
+                        &dire(if self.poids.is_empty() { "pesee" } else { "rien-choisi" }),
                     );
                 }
             }
@@ -408,7 +439,7 @@ impl Reprise {
         self.mot.clear();
         self.attend = true;
         let cle = self.cle.clone();
-        travailler(voix, move |_| ouvrir(&volume, cle.trim()));
+        travailler(self.travail.changer(), voix, move |_| ouvrir(&volume, cle.trim()));
     }
 
     fn choisir(&mut self, compte: Compte, voix: &Dire<Message>) {
@@ -426,13 +457,8 @@ impl Reprise {
         self.vue = Vue::Choix;
         self.arret = Arc::default();
         let (arret, dossiers) = (self.arret.clone(), self.choix.clone());
-        travailler(voix, move |_| {
-            let peser = |dossiers: &Vec<PathBuf>| {
-                let pesees =
-                    dossiers.iter().filter_map(|d| peser(d, |_| !arret.load(Ordering::Relaxed)).ok());
-                pesees.fold((0, 0), |(f, o), p| (f + p.fichiers, o + p.octets))
-            };
-            Ok(Reponse::Pesee(dossiers.iter().map(|(_, _, d, _)| peser(d)).collect()))
+        travailler(self.travail.changer(), voix, move |_| {
+            Ok(Reponse::Pesee(dossiers.iter().map(|(_, _, d, _)| poids(d, &arret)).collect()))
         });
     }
 
@@ -442,7 +468,9 @@ impl Reprise {
             Quoi::Commencer => {
                 self.vue = Vue::Disques;
                 self.volumes = None;
-                travailler(voix, |_| Ok(Reponse::Disques(Disques::ouvrir().and_then(|d| d.volumes()).ok())));
+                travailler(self.travail.changer(), voix, |_| {
+                    Ok(Reponse::Disques(Disques::ouvrir().and_then(|d| d.volumes()).ok()))
+                });
             }
             Quoi::Volume(i) => {
                 let Some(volume) = self.volumes.as_ref().and_then(|v| v.get(i)).cloned() else {
@@ -475,7 +503,9 @@ impl Reprise {
                 self.lus = (0, 0);
                 self.arret = Arc::default();
                 let arret = self.arret.clone();
-                travailler(voix, move |voix| copier(&choix, &arret, voix).map(Reponse::Fini));
+                travailler(self.travail.changer(), voix, move |dire| {
+                    copier(&choix, &arret, &dire).map(Reponse::Fini)
+                });
                 return Suite::Tenir(Quoi::Arreter);
             }
             // Le fil finit son morceau, puis répond. Ce qui est déjà copié reste, et une reprise le saute.
@@ -517,8 +547,22 @@ impl Reprise {
     }
 
     pub(crate) fn recevoir(&mut self, reponse: Reponse, voix: &Dire<Message>) -> Suite<Quoi> {
+        let reponse = match reponse {
+            Reponse::De(travail, reponse) if travail != self.travail => {
+                // Un disque ouvert pour une reprise quittée se referme, sauf si celle-ci s'en sert.
+                if let Reponse::Ouvert(_, objet) = *reponse
+                    && self.monte.as_ref() != Some(&objet)
+                {
+                    demonter(objet);
+                }
+                return Suite::Rien;
+            }
+            Reponse::De(_, reponse) => *reponse,
+            autre => autre,
+        };
         self.attend = false;
         match reponse {
+            Reponse::De(..) => {}
             // La page a été quittée entre-temps : le disque ouvert se referme.
             Reponse::Ouvert(_, objet) if self.vue == Vue::Rien => {
                 self.monte = Some(objet);
@@ -547,9 +591,10 @@ impl Reprise {
             }
             Reponse::Pesee(poids) => {
                 // Un dossier vide n'est pas un choix.
-                let mut pleins = poids.iter().map(|(n, _)| *n > 0);
+                let plein = |(n, _, mal_lu): &(u64, u64, bool)| *n > 0 || *mal_lu;
+                let mut pleins = poids.iter().map(plein);
                 self.choix.retain(|_| pleins.next().unwrap_or(true));
-                self.poids = poids.into_iter().filter(|(n, _)| *n > 0).collect();
+                self.poids = poids.into_iter().filter(plein).collect();
                 return Suite::Tenir(if self.choix.is_empty() { Quoi::Fermer } else { Quoi::Genre(0) });
             }
             Reponse::Avance(fichiers, octets) => self.lus = (fichiers, octets),
@@ -590,6 +635,38 @@ mod essais {
         assert_eq!(dossier(dirs, Genre::Images).as_deref(), Some("Images"));
         assert_eq!(dossier(dirs, Genre::Bureau), None, "« $HOME/ » veut dire : pas de dossier");
         assert_eq!(dossier(dirs, Genre::Videos), None);
+    }
+
+    #[test]
+    fn mig_002_la_fin_d_une_reprise_ne_coupe_pas_la_suivante() {
+        let voix = Dire::nouvelle(|_| {});
+        let ancienne = Reprise::default().travail;
+        let mut r = Reprise::default();
+        (r.vue, r.monte) = (Vue::Copie, Some("/b".into()));
+        r.recevoir(Reponse::De(ancienne, Box::new(Reponse::Fini(Bilan::default()))), &voix);
+        assert!(r.vue == Vue::Copie && r.monte.is_some() && !r.arret.load(Ordering::Relaxed));
+        r.monte = None;
+        let sienne = r.travail;
+        r.recevoir(Reponse::De(sienne, Box::new(Reponse::Fini(Bilan::default()))), &voix);
+        assert!(r.vue == Vue::Fin);
+    }
+
+    #[test]
+    fn mig_002_un_dossier_illisible_reste_un_choix() {
+        let ici = std::env::temp_dir().join(format!("abib-poids-{}", std::process::id()));
+        std::fs::create_dir_all(ici.join("Images")).unwrap();
+        std::fs::create_dir_all(ici.join("Vide")).unwrap();
+        std::fs::write(ici.join("Images/a.jpg"), "a").unwrap();
+        let genres = [(Genre::Documents, "Absent"), (Genre::Images, "Images"), (Genre::Videos, "Vide")];
+        let mut r = Reprise::default();
+        r.vue = Vue::Choix;
+        r.choix = genres.iter().map(|(g, n)| (*g, "x", vec![ici.join(n)], true)).collect();
+        let pesee = r.choix.iter().map(|c| poids(&c.2, &AtomicBool::default())).collect();
+        r.recevoir(Reponse::Pesee(pesee), &Dire::nouvelle(|_| {}));
+        assert_eq!(r.choix.iter().map(|c| c.0).collect::<Vec<_>>(), [Genre::Documents, Genre::Images]);
+        r.choix[1].3 = false;
+        assert!(r.a_copier(), "il se tente quand même");
+        std::fs::remove_dir_all(ici).unwrap();
     }
 
     #[test]

@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""JET-001, A11-004 : les applications de COSMIC portent les couleurs d'ABIB, et tout s'y lit."""
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(RACINE / "image/etapes"))
+import theme  # noqa: E402
+
+FOND = """(
+    base: "#1B1B1BFF",
+    component: (
+        base: "#2E2E2EFF",
+        selected_text: "#63D0DFFF",
+        on: "#FFFFFFFF",
+        on_disabled: "#FFFFFFA6",
+    ),
+    on: "#C4C4C4FF",
+)"""
+
+
+class Theme(unittest.TestCase):
+    def test_les_jetons_sont_ceux_de_la_spec(self):
+        texte = (RACINE / "specs/03-design/jetons.md").read_text(encoding="utf-8")
+        lus = {n: {"Light": j, "Dark": s} for n, j, s in re.findall(r"^\| `([\w-]+)` \| `(#\w{6})` \| `(#\w{6})` \| \w", texte, re.MULTILINE)}
+        for mode, jetons in theme.JETONS.items():
+            for nom, valeur in jetons.items():
+                self.assertEqual(valeur, lus[nom][mode], nom)
+
+    def test_un_gris_et_un_accent_deviennent_les_notres(self):
+        neuf = theme.traduire(FOND, "background", "Dark")
+        self.assertIn('base: "#15212AFF"', neuf)
+        self.assertIn('selected_text: "#F5C400FF"', neuf)
+        self.assertIn('on_disabled: "#E9EFF2A6"', neuf, "la transparence reste")
+        self.assertEqual(theme.illisibles(neuf), [])
+        self.assertEqual(len(theme.illisibles(neuf.replace("#E9EFF2FF", "#1B2D39FF"))), 1)
+
+    def test_le_terminal_se_lit_dans_les_deux_modes(self):
+        for mode in ("Light", "Dark"):
+            texte = theme.terminal(mode)
+            fond = re.search(r'background: "(#\w{6})"', texte)[1]
+            self.assertIn("foreground", texte)
+            vus = re.findall(r'(\w+): "(#\w{6})"', texte)
+            for nom, couleur in vus:
+                # Le noir d'une nuit sert de fond aux programmes, jamais de texte courant.
+                if nom != "background" and not (mode == "Dark" and couleur == theme.JETONS["Dark"]["fond"]):
+                    self.assertGreaterEqual(theme.contraste(couleur, fond), theme.CONTRASTE, f"{mode} {nom} {couleur}")
+
+    def test_deux_fichiers_lies_ne_se_traduisent_qu_une_fois(self):
+        """La construction lie les fichiers identiques : écrire dans l'un changerait l'autre avant son tour."""
+        with tempfile.TemporaryDirectory() as d:
+            for mode in ("Light", "Dark"):
+                dossier = Path(d) / f"com.system76.CosmicTheme.{mode}/v2"
+                dossier.mkdir(parents=True)
+                (dossier / "background").write_text(FOND if mode == "Dark" else '"#FFFFFFFF"', encoding="utf-8")
+                (dossier / "secondary").hardlink_to(dossier / "background")
+            theme.ecrire(Path(d))
+            self.assertEqual((dossier / "secondary").read_text(encoding="utf-8"), theme.traduire(FOND, "secondary", "Dark"))
+
+    def test_une_forme_inconnue_arrete_la_construction(self):
+        with tempfile.TemporaryDirectory() as d:
+            for mode in ("Light", "Dark"):
+                (Path(d) / f"com.system76.CosmicTheme.{mode}/v3").mkdir(parents=True)
+            with self.assertRaises(SystemExit):
+                theme.ecrire(Path(d))
+
+
+if __name__ == "__main__":
+    unittest.main()

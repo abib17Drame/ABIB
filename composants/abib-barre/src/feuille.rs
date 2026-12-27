@@ -120,13 +120,67 @@ pub struct Feuille {
     pub phrase: Option<String>,
     /// Le clavier dessiné au-dessus des signes.
     pub carte: Option<crate::carte::Carte>,
+    /// Une question avant d'effacer : elle ne reprend jamais la place tenue sur la page d'avant (FIL-006, C4).
+    pub question: bool,
+    /// L'état choisi est parti : Entrée ne vaut pas pour celui qui a pris sa place.
+    pub partie: bool,
+}
+
+impl Demande {
+    /// La feuille que l'on attend après cette demande. `None` : elle n'y change rien.
+    pub fn feuille(&self) -> Option<Option<Self>> {
+        match self {
+            Self::Fermer => Some(None),
+            Self::Montrer(_) | Self::MontrerFil(_) | Self::AvantOubli(_) => Some(Some(self.clone())),
+            Self::OublierFichier(document, _) => Some(Some(Self::MontrerFil(Some(document.clone())))),
+            _ => None,
+        }
+    }
+
+    /// Le même geste, sur la même chose ou sur une autre.
+    fn meme_geste(&self, autre: &Self) -> bool {
+        match (self, autre) {
+            (Self::Restaurer(_, ici, _), Self::Restaurer(_, la, _)) => ici == la,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(autre),
+        }
+    }
+}
+
+impl Rangee {
+    fn est(&self, autre: &Self) -> bool {
+        match (&self.point, &autre.point) {
+            (None, None) => self.actes.first().map(|a| &a.quoi) == autre.actes.first().map(|a| &a.quoi),
+            (ici, la) => ici == la,
+        }
+    }
 }
 
 impl Feuille {
+    /// Où est maintenant ce que la personne avait choisi : la rangée, puis le bouton.
+    fn retrouver(&self, neuve: &Self) -> Option<(usize, usize)> {
+        let tenue = self.choisie()?;
+        let ici = neuve.rangees.get(self.choix).filter(|r| r.est(tenue)).map(|_| self.choix);
+        let rang = ici.or_else(|| {
+            // Deux rangées pareilles ne se distinguent pas : mieux vaut la place que le hasard.
+            let mut pareilles = neuve.rangees.iter().enumerate().filter(|(_, r)| r.est(tenue));
+            pareilles.next().filter(|_| pareilles.next().is_none()).map(|(i, _)| i)
+        })?;
+        let geste = tenue.actes.get(self.acte);
+        let acte = geste
+            .and_then(|g| neuve.rangees.get(rang)?.actes.iter().position(|a| a.quoi.meme_geste(&g.quoi)));
+        (geste.is_none() || acte.is_some()).then_some((rang, acte.unwrap_or(0)))
+    }
+
     /// La liste relue garde la place de la personne.
     pub fn remplacer(&mut self, mut neuve: Self) {
-        if neuve.onglet == self.onglet && neuve.titre == self.titre {
-            neuve.choix = self.choix.min(neuve.rangees.len().saturating_sub(1));
+        let meme = (neuve.onglet, neuve.question) == (self.onglet, self.question);
+        if meme && neuve.titre == self.titre {
+            let trouve = self.retrouver(&neuve);
+            // Un état du Fil disparu emporte le choix : la première action de son voisin remplace un document.
+            neuve.partie =
+                self.partie || trouve.is_none() && self.choisie().is_some_and(|r| r.point.is_some());
+            let sinon = (self.choix.min(neuve.rangees.len().saturating_sub(1)), 0);
+            (neuve.choix, neuve.acte) = trouve.unwrap_or(sinon);
             neuve.haut = self.haut;
             neuve.phrase = neuve.phrase.or_else(|| self.phrase.take());
             // L'aperçu déjà lu reste, sinon la ligne clignote à chaque relecture.
@@ -150,7 +204,7 @@ impl Feuille {
         } else {
             self.choix.saturating_sub(1)
         };
-        self.acte = 0;
+        (self.acte, self.partie) = (0, false);
         self.cadrer();
     }
 
@@ -223,9 +277,10 @@ impl Feuille {
             x += l + 8.0;
         }
         for (i, onglet) in Onglet::TOUS.into_iter().enumerate() {
-            let x = LARGEUR - MARGE - (4.0 - nombre(i)) * (ONGLET + 4.0) + 4.0;
+            let x = LARGEUR - MARGE - (5.0 - nombre(i)) * (ONGLET + 4.0) + 4.0;
             tout.push((Zone::Onglet(onglet), (x, 12.0, ONGLET, ONGLET)));
         }
+        tout.push((Zone::Fermer, (LARGEUR - MARGE - ONGLET, 12.0, ONGLET, ONGLET)));
         tout
     }
 }
@@ -258,6 +313,15 @@ pub struct Signes {
     pub captures: Vec<String>,
     /// L'écran part ailleurs : aucun avis ne se montre (AVI-005).
     pub ecran_partage: bool,
+    /// Le guet des captures est tombé : dans le doute, l'écran est regardé.
+    pub captures_inconnues: bool,
+}
+
+impl Signes {
+    /// Quelqu'un voit peut-être cet écran.
+    pub fn regarde(&self) -> bool {
+        self.ecran_partage || self.captures_inconnues
+    }
 }
 
 #[cfg(test)]
@@ -284,6 +348,48 @@ mod essais {
         f.defiler(false);
         assert!(f.visibles().any(|(i, _)| i == f.choix));
         assert!(f.taille().1 < 440.0);
+    }
+
+    fn etats(points: &[&str]) -> Feuille {
+        let rangee = |p: &&str| Rangee {
+            point: Some((*p).into()),
+            actes: ["place", "copie"]
+                .map(|m| Acte::nouveau(m.into(), Demande::Restaurer((*p).into(), m, String::new())))
+                .to_vec(),
+            ..Rangee::default()
+        };
+        Feuille {
+            titre: "these.odt".into(),
+            rangees: points.iter().map(rangee).collect(),
+            ..Feuille::default()
+        }
+    }
+
+    #[test]
+    fn fil_006_la_question_avant_d_effacer_part_toujours_du_premier_choix() {
+        for rang in 0..10 {
+            let mut f = etats(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+            (0..rang).for_each(|_| f.deplacer(true));
+            let question = Feuille { titre: "these.odt".into(), question: true, ..feuille(3) };
+            f.remplacer(question.clone());
+            assert_eq!((f.choix, f.haut, f.acte), (0, 0, 0));
+            f.deplacer(true);
+            f.remplacer(question);
+            assert_eq!(f.choix, 1, "la même question relue garde sa place");
+        }
+    }
+
+    #[test]
+    fn fil_003_une_relecture_garde_l_etat_et_le_geste_choisis() {
+        let mut f = etats(&["b", "a"]);
+        f.acte = 1;
+        f.remplacer(etats(&["c", "b", "a"]));
+        assert_eq!((f.choix, f.acte, f.partie), (1, 1, false));
+        assert_eq!(f.choisie().unwrap().point.as_deref(), Some("b"));
+        f.remplacer(etats(&["c", "a"]));
+        assert!(f.partie, "« b » est parti : rien ne vaut pour « a »");
+        f.deplacer(false);
+        assert!(!f.partie);
     }
 
     #[test]

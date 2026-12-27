@@ -76,7 +76,7 @@ quoi-titre = Que veux-tu faire ?
 essayer = Essayer ABIB
 
 # Détail. 90.
-essayer-detail = Rien n'est écrit sur cet ordinateur. Tout s'oublie à l'arrêt.
+essayer-detail = Rien n'est écrit sur cet ordinateur. Pour l'installer ensuite, redémarre-le sur la clé.
 
 # Un choix. 30.
 installer = Installer ABIB
@@ -251,6 +251,9 @@ refus-petit = Il faut un disque de 58 Go au moins.
 
 # Refus. 120.
 refus-raid = Une grappe RAID est là. Défais-la d'abord dans le micrologiciel.
+
+# Refus. 120.
+refus-illisible = Une partition de ce disque ne se lit pas. ABIB n'y écrit rien.
 
 # Refus. 90.
 refus-a-cote = Il n'y a pas 40 Go libres d'un seul tenant.

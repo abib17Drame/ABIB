@@ -38,6 +38,7 @@ mod ecrans;
 mod energie;
 mod enligne;
 mod entretien;
+mod epreuve;
 mod famille;
 mod feuille;
 mod flatpak;
@@ -46,11 +47,13 @@ mod impression;
 mod imprimer;
 mod installateur;
 mod ipp;
+mod jeton;
 mod machine;
 mod materiel;
 mod micrologiciels;
 mod miniatures;
 mod numeriser;
+mod origine;
 mod ouvrier;
 mod ouvrir;
 mod pays;
@@ -77,6 +80,10 @@ fn main() -> abib_widgets::Resultat {
                 eprintln!("portail : {e}");
                 std::process::exit(1);
             }
+            Ok(())
+        }
+        Some("epreuve") => {
+            epreuve::servir();
             Ok(())
         }
         Some("retour") => abib_widgets::lancer::<retour::Retour>(),
@@ -139,10 +146,14 @@ fn main() -> abib_widgets::Resultat {
             accueil::poser();
             Ok(())
         }
+        Some("essai-rate" | "essai-tombe") => abib_widgets::lancer::<perte::EssaiRate>(),
         Some("perte") => abib_widgets::lancer::<perte::Perte>(),
         Some("dire-barre-arretee") => {
             let dit = services::dire_barre_arretee();
             std::process::exit(i32::from(!dit));
+        }
+        Some("dire-rien-a-verrouiller") => {
+            std::process::exit(i32::from(!services::dire_rien_a_verrouiller()));
         }
         Some("pays") => {
             pays::preparer();

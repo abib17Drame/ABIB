@@ -35,3 +35,12 @@ refuser = Refuse
 
 # Bouton. 24.
 accorder = Allow
+
+# Title above the choices the app offers with its question. 60.
+aussi = The app also offers
+
+# State of a choice. 12.
+oui = yes
+
+# State of a choice. 12.
+non = no

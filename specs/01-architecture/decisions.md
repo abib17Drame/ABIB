@@ -258,7 +258,7 @@ Deux surfaces portent la lumière du bureau dans la fenêtre. La colonne des rub
 **Raison.** Dans l'image, elles pèseraient plusieurs Go, on ne pourrait pas les retirer, et leurs failles attendraient notre prochaine version.
 **Limite dite.** Sans internet, le bureau arrive sans navigateur ni bureautique. L'accueil le dit.
 **Retirer.** Une application retirée est notée comme faite : elle ne revient pas.
-**On change d'avis si** les essais auprès de personnes sans connexion montrent un blocage. La clé d'installation pourrait alors les porter.
+**On change d'avis si** les essais auprès de personnes sans connexion montrent un blocage. La clé d'installation pourrait alors les porter. Fait en partie : ADR-080.
 
 ## ADR-033 : le réseau s'appuie sur firewalld, WebKitGTK et `qrcodegen`
 
@@ -776,3 +776,89 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Sert CPT-003 et CP
 **Choix.** `abib-session` lance `abib-verrou`, qui tient `cosmic-greeter` et le relance s'il tombe. Le compositeur garde l'écran fermé entre-temps.
 
 **Limite dite.** Ce programme n'a plus de plafond de mémoire à lui. L'Invité ne se verrouille pas : il n'a pas de mot de passe pour revenir.
+
+## ADR-074 : une faille de `zbus` tolérée dans la liaison au lecteur d'écran
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Exception au sens de VER-002. Responsable : le fondateur. Échéance : 27 janvier 2027.
+
+**Constat.** RUSTSEC-2026-0724, publiée le 26 décembre 2026 : un message mal formé suffit à couper un programme de D-Bus. Rien n'est lu ni modifié. `zbus` 6.9 corrige. Aucune version 5 corrigée n'existe.
+
+**Choix.** Tous nos services passent à `zbus` 6.9. `accesskit_unix` 0.24.2, la dernière version, demande encore `zbus` 5. On l'accepte là, et là seulement : `deny.toml` interdit les versions 6 fautives.
+
+**Risque accepté.** Un programme déjà lancé dans la session peut rendre la Barre et les Réglages muets pour le lecteur d'écran, jusqu'à leur relance.
+
+**Écarté.** Retirer `accesskit_unix` priverait une personne aveugle de tout le bureau (C8). Porter nous-mêmes le correctif sur la version 5 serait un fork (C5).
+
+**On change d'avis dès que** `accesskit_unix` accepte `zbus` 6.9.
+
+## ADR-075 : une installation se reprend sur une preuve écrite, jamais sur une ressemblance
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Complète l'ADR-064.
+
+**Constat.** L'ADR-064 reconnaît le coffre à sa place et à sa taille. Un coffre plus ancien peut avoir les mêmes (C1).
+
+**Choix.** Avant la première copie, l'installation donne au coffre une étiquette LUKS2 qui porte le `PARTUUID` de sa partition de démarrage. Sans cette étiquette, aucune reprise n'est proposée. Les critères de l'ADR-064 restent, en second avis. Un disque dont une partition ne dit pas où elle commence est refusé en entier.
+
+**Limite dite.** Coupée entre la création des partitions et cette étiquette, l'installation à côté ne se reprend plus seule. La personne supprime alors les partitions laissées. Durée de ce moment : non mesurée.
+
+## ADR-076 : l'ancien système ne part qu'après trois preuves
+
+Date : 27 décembre 2026. Statut : décidé par délégation.
+
+**Constat.** Une réinstallation marquait le système neuf comme définitif avant d'avoir relu les documents et rendu les comptes. `/boot` était refaite sans copie : une pose ratée laissait l'ancien système incapable de démarrer (SEC-004, C1).
+
+**Choix.** L'ancien système part quand ces trois points sont vrais : le neuf est posé, les documents sont prouvés identiques, les comptes sont relus sur place. `/boot` est copiée dans le coffre avant d'être refaite. Si la pose échoue, elle est refaite avec son ancien `UUID` et son contenu, puis vérifiée. L'écran distingue « l'ancien système est revenu » de « il peut ne plus démarrer ».
+
+**Limite dite.** Une coupure de courant pendant la pose laisse l'ancien système de côté. La machine ne démarre alors qu'avec la clé, et la réinstallation se relance. Un `/boot` déjà abîmé avant de commencer n'est pas copié : si la pose échoue, l'écran dit que la machine peut ne plus démarrer. Sans la place pour la copie, la réinstallation refuse et retire ce qu'elle a commencé. Coupée avant la preuve des documents, mais le neuf déjà utilisé, la reprise garde le neuf : l'ancien système part sans cette preuve. Les documents n'en faisaient pas partie.
+
+## ADR-077 : le système pose le dossier du Fil, pas le compte
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Remplace le dossier commun collant de l'ADR-021.
+
+**Constat.** Dans un dossier ouvert à tous, un compte peut prendre le nom d'un autre avant lui. Le Fil de cet autre refuse alors de s'ouvrir, pour toujours.
+
+**Choix.** `/var/lib/abib/fil` n'est plus inscriptible que par le système. Avant chaque session, `abib-dossier-fil` crée le dossier du compte, sans suivre de lien et sans changer le propriétaire d'un dossier déjà à quelqu'un.
+
+**Limite dite.** Une place prise avant cette version le reste. Un administrateur doit l'ôter.
+
+## ADR-078 : la clé d'installation reste permissive, et l'essai ferme ses portes
+
+Date : 27 décembre 2026. Statut : décidé par délégation.
+
+**Constat.** La clé démarre avec SELinux permissif, comme le support d'installation de Fedora : ses fichiers sont rangés sans étiquettes, et Anaconda étiquette lui-même le disque neuf. Le mode essai tourne sur cette clé. Son compte administrait la machine sans mot de passe, et la prise qui installe lui répondait encore.
+
+**Choix.** Le compte de la clé n'administre plus rien. Choisir « Essayer ABIB » ferme l'installation et le Secours avant d'ouvrir le bureau, jusqu'au redémarrage. Si elles ne se ferment pas, le bureau ne s'ouvre pas. Aucune application ne se télécharge en mémoire pendant l'essai. Le système installé reste strict : l'épreuve `image` relit `getenforce`.
+
+**Limite dite.** Pendant l'essai, SELinux note et ne bloque pas. Installer après un essai demande de redémarrer sur la clé. Une application ne s'installe pas pendant l'essai : personne n'y administre.
+
+**On change d'avis dès que** l'image de la clé porte ses étiquettes et qu'une installation complète passe en mode strict.
+
+## ADR-079 : les applications de COSMIC portent le thème d'ABIB
+
+Date : 27 décembre 2026. Statut : décidé par délégation.
+
+**Constat.** Fichiers, le Terminal et la boutique gardaient les gris, l'accent, les coins et la police de COSMIC : trois fenêtres d'un autre système. Le thème de COSMIC 1.12 a changé de format, et nos icônes, posées dans l'ancien, n'étaient plus lues. Dans un essai réel, le Terminal a montré du texte de jour sur un fond de nuit.
+
+**Choix.** L'image traduit les fichiers de thème livrés par COSMIC : chaque gris devient le ton d'ABIB de même clarté, l'accent devient encre le jour et soufre la nuit. Les coins, les polices et les icônes sont les nôtres. Le Terminal reçoit deux jeux de couleurs qui portent chacun leur fond : le texte et le fond ne se séparent plus. Aucun code de COSMIC n'est modifié (C5).
+
+**Garde.** La construction refuse un format inconnu et tout couple texte et fond sous 4,5. Les tons entre deux jetons sont un mélange de ces deux jetons.
+
+**Limite dite.** La forme des fenêtres, des menus et des barres d'outils reste celle de COSMIC. Les verts et les oranges d'état aussi.
+
+## ADR-080 : la clé porte Firefox et le lecteur PDF
+
+Date : 27 décembre 2026. Statut : accord explicite du fondateur, « Firefox et PDF ».
+
+**Constat.** INS-S1 promettait Firefox, LibreOffice et le lecteur PDF sans réseau. ADR-032 les fait venir de Flathub. Dans un essai réel, le bureau arrivait sans navigateur.
+
+**Choix.** La clé contient Firefox et Papers, posés par Flatpak dans `/var/lib/flatpak`. Le mode essai les ouvre tels quels, et l'installation recopie ce dossier sur le disque neuf. Une seule copie sert aux deux. LibreOffice et les autres viennent toujours de Flathub. INS-S1 change en ce sens.
+
+**Garde.** Flathub signe chaque morceau. `image/verrous/applications-cle.txt` fige sa version, et la clé ne se construit pas si une seule diffère (IMG-001). Une application retirée ne revient pas.
+
+**Écarté.** OpenH264, `codecs-extra`, `ffmpeg-full` et la variante « extra » de Mesa ne sont pas sur la clé : leurs brevets ou leur licence ne nous permettent pas de les distribuer sans avis. Flathub les ajoute à la première connexion.
+
+**Coût accepté.** Une clé plus lourde et une copie plus longue. Les deux sont mesurées par l'épreuve `installation`.
+
+**Limite dite.** Sans internet, une vidéo en H.264 ne se lit pas dans Firefox. Flathub efface ses anciennes versions : un vieux verrou peut cesser de se télécharger, et se refait alors avec `applications_cle.py verrouiller`.
+
+**On change d'avis si** la clé dépasse 8 Go, ou si des personnes sans connexion restent bloquées par l'absence de LibreOffice.

@@ -474,6 +474,12 @@ essai-garder = Garder ce réglage
 # Reprend l'ancien réglage. 24.
 essai-revenir = Revenir
 
+# Pendant qu'il s'applique. 60.
+essai-pose = Le changement se met en place.
+
+# L'ancien réglage n'a pas pu revenir. 100.
+essai-reste = L'ancien réglage n'est pas revenu. Touche « Revenir » pour réessayer.
+
 # L'ancien réglage est revenu. 60.
 essai-revenu = L'ancien réglage est revenu.
 
@@ -1070,3 +1076,36 @@ barre-arretee-titre = La Barre s'est arrêtée
 
 # Corps de l'avis. 190.
 barre-arretee = Une barre de secours la remplace. La page Mises à jour ramène la version d'avant. La page Aide prépare un rapport.
+
+# Titre plein écran, sur la clé. 40.
+essai-ferme-titre = L'essai n'a pas pu s'ouvrir
+
+# Sous le titre. 150.
+essai-ferme = Rien n'a changé sur tes disques. Redémarre pour réessayer ou pour installer.
+
+# Titre plein écran, sur la clé, après un essai coupé net. 40.
+essai-tombe-titre = L'essai s'est arrêté
+
+# Sous le titre. 150.
+essai-tombe = Ce que tu n'as pas copié ailleurs est perdu. Rien n'a changé sur tes disques. Redémarre pour réessayer ou pour installer.
+
+# Bouton. 40.
+essai-ferme-redemarrer = Redémarrer
+
+# Bouton. 40.
+essai-ferme-eteindre = Éteindre
+
+# Titre de la fenêtre. $page : la page ouverte. 60.
+reglages-page = { $page }, Réglages
+
+# Sur la clé, à la place des versions. 120.
+maj-cle = La clé d'essai ne se met pas à jour. ABIB installé reçoit ses mises à jour ici.
+
+# Corps de l'avis, sur la clé. 190.
+barre-arretee-cle = Une barre de secours la remplace. Redémarre pour la retrouver.
+
+# Titre de l'avis. 40.
+verrou-rien-titre = Rien à verrouiller
+
+# Corps de l'avis. 120.
+verrou-rien = Cette session n'a pas de mot de passe. Verrouillée, elle ne se rouvrirait pas.

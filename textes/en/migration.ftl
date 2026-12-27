@@ -132,6 +132,12 @@ poids = { $n ->
    *[other] { $n } files
 }, { $taille }
 
+# Détail d'un dossier dont une partie ne se lit pas. 90.
+poids-mal-lu = Part of it can't be read. { $n ->
+    [one] { $n } readable file, { $taille }
+   *[other] { $n } readable files, { $taille }
+}
+
 # Détail, avant de savoir. 30.
 pesee = Working out the size…
 

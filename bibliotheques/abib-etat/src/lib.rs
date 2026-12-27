@@ -1,22 +1,69 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Fichiers d'état : après une coupure, on lit l'ancien ou le nouveau, jamais un mélange (COD-006).
-use std::fs::{File, create_dir_all, read, rename};
+use std::fs::{File, create_dir_all, read, read_dir, remove_file, rename};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{Error, ErrorKind, Result, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-/// Écrit à côté, synchronise, renomme, puis synchronise le dossier.
+/// Un reste plus vieux que cela vient d'une écriture coupée : aucune ne dure aussi longtemps.
+const RESTE: Duration = Duration::from_hours(24);
+
+/// Crée un fichier à côté de `nom`, sous un nom imprévisible. Il naît ici : ni un lien ni un fichier d'autrui ne peut
+/// se trouver à sa place (COD-006). L'appelant ne supprime que ce chemin-là.
+pub fn a_cote(dossier: &Path, nom: &str) -> Result<(PathBuf, File)> {
+    a_cote_annonce(dossier, nom, |_| {})
+}
+
+/// Le même, dont le nom se dit juste avant de naître : une coupure entre les deux laisse une note, jamais un reste
+/// sans maître.
+pub fn a_cote_annonce(dossier: &Path, nom: &str, annoncer: impl Fn(&Path)) -> Result<(PathBuf, File)> {
+    let court: String = nom.char_indices().take_while(|(i, _)| *i < 200).map(|(_, c)| c).collect();
+    loop {
+        let chemin =
+            dossier.join(format!(".{court}.{:016x}.neuf", RandomState::new().build_hasher().finish()));
+        annoncer(&chemin);
+        match File::options().read(true).write(true).create_new(true).open(&chemin) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            issue => return issue.map(|f| (chemin, f)),
+        }
+    }
+}
+
+/// Ce qu'une écriture coupée a laissé. Une écriture en cours, même ailleurs, n'est pas touchée.
+fn balayer(dossier: &Path, nom: &str) {
+    let debut = format!(".{nom}.");
+    for entree in read_dir(dossier).into_iter().flatten().flatten() {
+        let lu = entree.file_name();
+        let hasard = lu.to_str().and_then(|n| n.strip_prefix(&debut)?.strip_suffix(".neuf"));
+        let ancien = || {
+            let infos = entree.metadata().ok().filter(std::fs::Metadata::is_file)?;
+            infos.modified().ok()?.elapsed().ok()
+        };
+        if hasard.is_some_and(|h| h.len() == 16 && h.bytes().all(|o| o.is_ascii_hexdigit()))
+            && ancien().is_some_and(|age| age > RESTE)
+        {
+            let _ = remove_file(entree.path());
+        }
+    }
+}
+
+/// Écrit à côté, synchronise, renomme, puis synchronise le dossier. Chaque écrivain a son propre fichier à côté.
 pub fn ecrire(chemin: &Path, contenu: &[u8]) -> Result<()> {
     let dossier = chemin.parent().ok_or_else(|| Error::from(ErrorKind::InvalidInput))?;
-    let nom = chemin.file_name().ok_or_else(|| Error::from(ErrorKind::InvalidInput))?;
+    let nom = chemin.file_name().ok_or_else(|| Error::from(ErrorKind::InvalidInput))?.to_string_lossy();
     create_dir_all(dossier)?;
-    let neuf = dossier.join(format!(".{}.neuf", nom.to_string_lossy()));
-    let mut fichier = File::create(&neuf)?;
-    fichier.write_all(contenu)?;
-    fichier.sync_all()?;
-    rename(&neuf, chemin)?;
+    balayer(dossier, &nom);
+    let (neuf, mut fichier) = a_cote(dossier, &nom)?;
+    let pose =
+        fichier.write_all(contenu).and_then(|()| fichier.sync_all()).and_then(|()| rename(&neuf, chemin));
+    if pose.is_err() {
+        let _ = remove_file(&neuf);
+    }
+    pose?;
     File::open(dossier)?.sync_all()
 }
 

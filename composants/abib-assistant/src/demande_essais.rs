@@ -49,6 +49,7 @@ fn les_reglages_se_disent_dans_les_deux_langues() {
         ("Baisse la lumière", r("lumiere", "60", None)),
         ("baisse la lumière jusqu'à 18 h", r("lumiere", "60", Some("heure:18:00"))),
         ("Baisse la luminosité à 40 % jusqu'à 18h30, s'il te plaît", r("lumiere", "40", Some("heure:18:30"))),
+        ("Baisse la luminosité à 40 % jusqu'à 18 h 5", r("lumiere", "40", Some("heure:18:05"))),
         ("baisse la lumière de 70", r("lumiere", "10", None)),
         ("baisse la lumière de 90", r("lumiere", "5", None)),
         ("monte le son", r("volume", "50", None)),

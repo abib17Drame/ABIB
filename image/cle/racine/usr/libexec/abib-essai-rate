@@ -1,0 +1,15 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Aucun affichage ne tient : la même question, en lettres, sur la console (INS-007).
+case "${LANG-}" in
+  en*) titre="The trial could not open." suite="Nothing was changed on your disks." choix="R: restart    E: turn off" ;;
+  *) titre="L'essai n'a pas pu s'ouvrir." suite="Rien n'a changé sur tes disques." choix="R : redémarrer    E : éteindre" ;;
+esac
+while :; do
+  printf '\033[2J\033[H\n\n    ABIB\n\n    %s\n    %s\n\n    %s\n\n    ' "$titre" "$suite" "$choix"
+  read -rsn1 touche || exit 1
+  case "$touche" in
+    r | R) systemctl reboot ;;
+    e | E) systemctl poweroff ;;
+  esac
+done

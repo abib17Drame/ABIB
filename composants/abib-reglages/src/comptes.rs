@@ -46,7 +46,8 @@ pub(crate) struct Personne {
 pub(crate) enum Reponse {
     /// Les personnes, puis vrai si le disque est chiffré.
     Lus(Vec<Personne>, bool),
-    Pese(u64),
+    /// Le compte pesé, et ses octets.
+    Pese(String, Result<u64, String>),
     Cree(String),
     Parti(Option<String>),
     Rate(String),
@@ -72,6 +73,8 @@ pub(crate) struct Comptes {
     phrase: String,
     neuve: String,
     poids: Option<u64>,
+    /// Le compte en cours de mesure.
+    pese: Option<String>,
     effacer: bool,
     attend: bool,
     mot: String,
@@ -117,8 +120,7 @@ fn relever() -> Reponse {
     let moi = lire(Command::new("/usr/bin/id"), &["-u"]).trim().parse().unwrap_or(0);
     let gens = lire(Command::new("/usr/bin/getent"), &["passwd"]);
     let wheel = lire(Command::new("/usr/bin/getent"), &["group", "wheel"]);
-    let chiffre = lire(Command::new("/usr/bin/lsblk"), &["--noheadings", "--raw", "--output", "FSTYPE"]);
-    Reponse::Lus(personnes(&gens, &wheel, moi), chiffre.lines().any(|l| l == "crypto_LUKS"))
+    Reponse::Lus(personnes(&gens, &wheel, moi), crate::chiffre::disque_chiffre() == Some(true))
 }
 
 /// Une demande au programme d'administration. polkit demande un administrateur avant qu'il démarre.
@@ -135,13 +137,19 @@ pub(crate) fn administrer(mode: &str, demande: &Value) -> Result<Value, String> 
         let _ = writeln!(tuyau, "{demande}");
     }
     let issue = enfant.wait_with_output().map_err(rate)?;
-    if [Some(126), Some(127)].contains(&issue.status.code()) {
+    juger(issue.status.code(), &issue.stdout)
+}
+
+/// Réussi : le programme a fini sans erreur, et sa réponse se lit. Le reste est un échec.
+fn juger(code: Option<i32>, sortie: &[u8]) -> Result<Value, String> {
+    if [Some(126), Some(127)].contains(&code) {
         return Err("refuse".to_owned());
     }
-    let lu: Value = serde_json::from_slice(&issue.stdout).map_err(|_| "rate".to_owned())?;
-    match lu.get("erreur").and_then(Value::as_str) {
-        Some(cle) => Err(cle.to_owned()),
-        None => Ok(lu),
+    let lu: Value = serde_json::from_slice(sortie).map_err(|_| "rate".to_owned())?;
+    match lu.get("erreur") {
+        Some(cle) => Err(cle.as_str().unwrap_or("rate").to_owned()),
+        None if code == Some(0) && lu.is_object() => Ok(lu),
+        None => Err("rate".to_owned()),
     }
 }
 
@@ -235,7 +243,7 @@ impl Comptes {
     }
 
     fn fin(&self, page: &mut Page<Quoi>, acte: (String, Bouton, Quoi), attente: &str) {
-        if self.attend {
+        if self.attend || self.pese.is_some() {
             page.progres(None, &dire(attente));
             page.note(&dire(attente));
         }
@@ -266,16 +274,31 @@ impl Comptes {
         self.fin(page, (mot, Bouton::Irreversible, Quoi::Supprimer), "supprimer-attente");
     }
 
-    fn demander(&mut self, voix: &Dire<Message>, demande: Value, lire: fn(&Value) -> Reponse) {
+    fn demander(&mut self, voix: &Dire<Message>, demande: Value, lire: fn(&Value) -> Option<Reponse>) {
         if self.attend {
             return;
         }
         self.attend = true;
         let voix = voix.clone();
         std::thread::spawn(move || {
-            let reponse = administrer("comptes", &demande).map_or_else(Reponse::Rate, |v| lire(&v));
+            let reponse = administrer("comptes", &demande).and_then(|v| lire(&v).ok_or("rate".into()));
+            let reponse = reponse.unwrap_or_else(Reponse::Rate);
             voix.dire(Message::Comptes(reponse));
             voix.dire(Message::Comptes(relever()));
+        });
+    }
+
+    /// À part des autres demandes : ouvrir une seconde fiche pendant la mesure de la première mesure la seconde.
+    fn peser(&mut self, voix: &Dire<Message>) {
+        let Some(compte) = self.vise().map(|p| p.compte.clone()) else { return };
+        if self.pese.replace(compte.clone()).as_ref() == Some(&compte) {
+            return;
+        }
+        let voix = voix.clone();
+        std::thread::spawn(move || {
+            let lu = administrer("comptes", &json!({ "acte": "peser", "compte": compte }));
+            let lu = lu.and_then(|v| v.get("octets").and_then(Value::as_u64).ok_or("rate".into()));
+            voix.dire(Message::Comptes(Reponse::Pese(compte, lu)));
         });
     }
 
@@ -298,12 +321,7 @@ impl Comptes {
         match quoi {
             Quoi::Personne(numero) => {
                 (self.vue, self.qui, self.poids, self.effacer) = (Vue::Depart, numero, None, false);
-                if let Some(p) = self.vise() {
-                    let demande = json!({ "acte": "peser", "compte": p.compte });
-                    self.demander(voix, demande, |v| {
-                        Reponse::Pese(v.get("octets").and_then(Value::as_u64).unwrap_or(0))
-                    });
-                }
+                self.peser(voix);
                 return Suite::Tenir(Quoi::Retour);
             }
             Quoi::Ajouter => {
@@ -344,7 +362,8 @@ impl Comptes {
                     "acte": "creer", "nom": self.nom, "passe": self.passe, "phrase": phrase, "neuve": neuve,
                 });
                 self.demander(voix, demande, |v| {
-                    Reponse::Cree(v.get("compte").and_then(Value::as_str).unwrap_or_default().to_owned())
+                    let compte = v.get("compte").and_then(Value::as_str).filter(|c| !c.is_empty())?;
+                    Some(Reponse::Cree(compte.to_owned()))
                 });
             }
             Quoi::Garder => self.effacer = false,
@@ -352,9 +371,13 @@ impl Comptes {
             Quoi::Supprimer => {
                 if let Some(p) = self.vise() {
                     let demande = json!({ "acte": "supprimer", "compte": p.compte, "garder": !self.effacer });
-                    self.demander(voix, demande, |v| {
-                        Reponse::Parti(v.get("archive").and_then(Value::as_str).map(str::to_owned))
-                    });
+                    // L'archive demandée a un nom. Sans lui, on n'annonce pas qu'elle existe.
+                    let lire: fn(&Value) -> Option<Reponse> = if self.effacer {
+                        |v| v.get("archive")?.is_null().then_some(Reponse::Parti(None))
+                    } else {
+                        |v| Some(Reponse::Parti(Some(v.get("archive")?.as_str()?.to_owned())))
+                    };
+                    self.demander(voix, demande, lire);
                 }
             }
             Quoi::Retour => {
@@ -368,7 +391,7 @@ impl Comptes {
 
     /// Les secrets ne restent pas dans une page fermée.
     fn vider(&mut self) {
-        self.vue = Vue::Liste;
+        (self.vue, self.pese) = (Vue::Liste, None);
         for secret in [&mut self.nom, &mut self.passe, &mut self.phrase, &mut self.neuve] {
             *secret = String::new();
         }
@@ -379,13 +402,19 @@ impl Comptes {
     }
 
     pub(crate) fn recevoir(&mut self, reponse: Reponse) -> Suite<Quoi> {
-        self.attend &= matches!(reponse, Reponse::Lus(..));
+        self.attend &= matches!(reponse, Reponse::Lus(..) | Reponse::Pese(..));
         match reponse {
             Reponse::Lus(personnes, chiffre) => (self.personnes, self.chiffre) = (personnes, chiffre),
-            Reponse::Pese(poids) => {
-                self.poids = Some(poids);
-                return Suite::Tenir(Quoi::Garder);
+            Reponse::Pese(compte, poids) if self.pese.as_ref() == Some(&compte) => {
+                self.pese = None;
+                match poids {
+                    Ok(poids) => self.poids = Some(poids),
+                    Err(cle) => self.dit(&cle, true),
+                }
+                return Suite::Tenir(if self.poids.is_some() { Quoi::Garder } else { Quoi::Retour });
             }
+            // La mesure d'un autre compte ne dit rien de celui-ci.
+            Reponse::Pese(..) => {}
             Reponse::Cree(compte) => {
                 self.vider();
                 (self.mot, self.rate) = (textes().dire("cree", &[("nom", compte.into())]), false);
@@ -409,6 +438,28 @@ impl Comptes {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn une_reponse_a_moitie_n_est_pas_une_reussite() {
+        assert_eq!(juger(Some(0), br#"{"compte":"awa"}"#), Ok(json!({ "compte": "awa" })));
+        assert_eq!(juger(Some(1), b"{}"), Err("rate".into()));
+        assert_eq!(juger(None, br#"{"compte":"awa"}"#), Err("rate".into()), "tué");
+        assert_eq!(juger(Some(0), b"[]"), Err("rate".into()));
+        assert_eq!(juger(Some(0), br#"{"erreur":3}"#), Err("rate".into()));
+        assert_eq!(juger(Some(1), br#"{"erreur":"rate-nom"}"#), Err("rate-nom".into()));
+        assert_eq!(juger(Some(126), b""), Err("refuse".into()));
+    }
+
+    #[test]
+    fn cpt_010_le_poids_d_un_compte_ne_sert_pas_a_en_effacer_un_autre() {
+        let gens = "awa:x:1001:1001:Awa::/h:/b\nmo:x:1000:1000::/h:/b";
+        let mut page = Comptes { personnes: personnes(gens, "", 1), ..Comptes::default() };
+        (page.vue, page.qui, page.pese) = (Vue::Depart, 1000, Some("mo".into()));
+        page.recevoir(Reponse::Pese("awa".into(), Ok(12)));
+        assert!(page.poids.is_none(), "sans sa mesure, rien ne se supprime");
+        page.recevoir(Reponse::Pese("mo".into(), Ok(9)));
+        assert_eq!(page.poids, Some(9));
+    }
 
     #[test]
     fn la_liste_nomme_les_personnes_et_pas_les_services() {

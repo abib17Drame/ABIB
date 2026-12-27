@@ -200,12 +200,13 @@ impl Etat {
     /// La version proposée est-elle celle que l'on annonce ? Une bonne signature ne suffit pas : une ancienne en a une.
     pub(crate) fn admettre(&self, machine: &Machine) -> Result<(), Refus> {
         let annoncee = self.canaux.get(&machine.canal);
-        let tient = |v: &Version| annoncee.is_some_and(|a| a.empreinte == v.empreinte);
+        // L'empreinte et le nom : un nom échangé tromperait la personne et la comparaison d'âge.
+        let tient = |v: &Version| annoncee.is_some_and(|a| a == v);
         // PUB-S2 : même annoncée, une version plus ancienne que la nôtre ne se prend pas. Revenir se choisit ici.
         let recule = |v: &Version| plus_ancienne(&v.nom, &machine.courante.nom);
         match &machine.proposee {
             Some(v) if v.empreinte != machine.courante.empreinte => {
-                if tient(v) && !recule(v) {
+                if tient(v) && recule(v) == Some(false) {
                     Ok(())
                 } else {
                     Err(Refus::Ecart)
@@ -214,7 +215,12 @@ impl Etat {
             _ => {
                 // Le registre dit « rien de neuf » alors qu'une version plus récente est annoncée.
                 let prete = machine.prete.as_ref().is_some_and(tient);
-                let cachee = annoncee.is_some_and(|a| plus_ancienne(&machine.courante.nom, &a.nom));
+                // Un canal que l'état ne nomme pas, ou un nom illisible : on ne sait pas si l'on est à jour.
+                let a_jour = |a: &Version| {
+                    a.empreinte == machine.courante.empreinte
+                        || plus_ancienne(&machine.courante.nom, &a.nom) == Some(false)
+                };
+                let cachee = !annoncee.is_some_and(a_jour);
                 if cachee && !prete { Err(Refus::Ecart) } else { Ok(()) }
             }
         }
@@ -314,6 +320,20 @@ mod essais {
         // Annoncée mais cachée, ou annoncée mais plus ancienne que la nôtre.
         assert_eq!(e.admettre(&machine("2027.02.9", "2027.02.9")), Err(Refus::Ecart));
         assert_eq!(e.admettre(&machine("2027.03.1", "2027.02.10")), Err(Refus::Ecart));
+        // Un nom vide, sans nombres, trop grand ou échangé ne se compare pas : refus.
+        for nom in ["", "neuve", "2027.02.99999999999", "2027.02.11"] {
+            let mut m = machine("2027.02.9", "2027.02.10");
+            m.proposee.as_mut().unwrap().nom = nom.into();
+            assert_eq!(e.admettre(&m), Err(Refus::Ecart), "{nom}");
+            let l = l.etat(&etat(8, nom), None, &faux).unwrap();
+            assert!(nom == "2027.02.11" || l.admettre(&machine("2027.02.9", nom)).is_err(), "{nom}");
+        }
+        let inconnu = Machine { canal: "pionnier".into(), ..machine("2027.02.10", "2027.02.10") };
+        assert_eq!(
+            e.admettre(&inconnu),
+            Err(Refus::Ecart),
+            "« à jour » sans avoir trouvé son canal serait faux"
+        );
         let ancien = etat(6, "2027.02.9");
         assert_eq!(l.etat(&ancien, Some((7, &etat(7, "2027.02.10"))), &faux), Err(Refus::Recul(6)));
         assert_eq!(l.etat(&signer(ancien.texte, &["I"]), None, &faux), Err(Refus::Signature));

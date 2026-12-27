@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use abib_machine::preference;
 use abib_textes::Langue;
@@ -59,14 +59,10 @@ pub(crate) enum Ordre {
     Provisoire(&'static str, String, &'static str),
     Finir(u32),
     Garder(u32),
-    /// Un essai commence : dire chaque seconde pendant quinze secondes.
-    Compter,
     Rejoindre(Reseau, Option<Secret>),
     OublierReseau(String),
     Couper(String, bool),
     OublierTemoin,
-    /// La fin d'un essai : la valeur d'avant, et l'état entier s'il a été gardé.
-    Revenir(&'static str, String, Option<String>),
     PartDuFil(u32),
     Avis(String, &'static str),
     Verifier,
@@ -246,7 +242,6 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
         let mut etat = Etat::default();
         let mut envoye = Etat::default();
         etat.relire(&services, ici, true);
-        let mut essai: Option<Instant> = None;
         let mut file = VecDeque::new();
         loop {
             if let Some(part) = progres.try_iter().last() {
@@ -264,12 +259,6 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
             {
                 continue;
             }
-            if essai.is_some_and(|fin| Instant::now() > fin) {
-                essai = None;
-            }
-            if essai.is_some() {
-                dire.dire(Message::Seconde);
-            }
             let fait = |issue: Result<(), String>, bien: &str, mal: &str| {
                 if issue.is_err() {
                     dire.dire(Message::Fait(mal.to_owned(), false));
@@ -284,10 +273,6 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
                 Ok(Ordre::Regler(id, valeur)) => {
                     fait(definition(id).map_or(Ok(()), |d| d.ecrire(&valeur)), "", "rate-reglage");
                 }
-                Ok(Ordre::Revenir(id, avant, entier)) => {
-                    let issue = definition(id).map_or(Ok(()), |d| d.revenir(&avant, entier.as_deref()));
-                    fait(issue, "", "rate-reglage");
-                }
                 Ok(Ordre::Retablir(id)) => {
                     fait(definition(id).map_or(Ok(()), Definition::retablir), "", "rate-reglage");
                 }
@@ -296,7 +281,6 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
                 }
                 Ok(Ordre::Finir(id)) => fait(services.finir(id), "", "rate-echeance"),
                 Ok(Ordre::Garder(id)) => fait(services.garder(id), "", "rate-echeance"),
-                Ok(Ordre::Compter) => essai = Some(Instant::now() + Duration::from_secs(17)),
                 Ok(Ordre::Rejoindre(reseau, secret)) => {
                     dire.dire(Message::Entre(services.rejoindre(&reseau, secret.as_ref())));
                 }

@@ -23,3 +23,6 @@ sauve = Extinction annulée
 
 # Avis. 60.
 sauve-dit = La machine est branchée.
+
+# Avis. 80.
+remontee-dit = Il reste { $n } %. Branche la machine quand tu peux.

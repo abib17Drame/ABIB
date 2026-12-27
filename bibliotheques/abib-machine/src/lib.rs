@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Les réglages de la session, lus et changés par les outils du système. Aucun privilège (ARC-006).
+pub mod courant;
 pub mod vues;
+
+pub use courant::{batterie, batteries, secteur};
 
 use std::fs::{File, create_dir_all, read_dir, read_to_string, rename};
 use std::io::Write;
@@ -58,14 +61,24 @@ impl Outil {
         commande
     }
 
+    /// Un outil qui ne répond plus ne doit pas arrêter ce qui l'attend, comme la garde de la batterie.
+    fn borner(self, secondes: &str, arguments: &[&str]) -> Command {
+        let outil = self.commande();
+        let mut borne = Command::new("/usr/bin/timeout");
+        borne.env_clear().args(["--kill-after=2", secondes]).arg(outil.get_program()).args(arguments);
+        borne.envs(outil.get_envs().filter_map(|(nom, valeur)| Some((nom, valeur?))));
+        borne
+    }
+
     /// La sortie, ou `None` si l'outil manque ou refuse.
     pub fn lire(self, arguments: &[&str]) -> Option<String> {
-        let issue = self.commande().args(arguments).output().ok()?;
+        let issue = self.borner("10", arguments).output().ok()?;
         issue.status.success().then(|| String::from_utf8_lossy(&issue.stdout).trim().to_owned())
     }
 
     pub fn faire(self, arguments: &[&str]) -> Result<(), String> {
-        let issue = self.commande().args(arguments).output().map_err(|e| format!("{self:?} : {e}"))?;
+        // Assez pour taper un mot de passe d'administrateur.
+        let issue = self.borner("180", arguments).output().map_err(|e| format!("{self:?} : {e}"))?;
         if issue.status.success() {
             return Ok(());
         }
@@ -121,6 +134,18 @@ pub fn configuration() -> PathBuf {
         || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"),
         PathBuf::from,
     )
+}
+
+/// La partie principale d'un fichier `.desktop`, sans les actions qui la suivent. Un commentaire peut la précéder.
+pub fn entree_principale(texte: &str) -> Option<&str> {
+    let texte = texte.trim_start_matches('\u{feff}');
+    let debut = if texte.starts_with("[Desktop Entry]") { 0 } else { texte.find("\n[Desktop Entry]")? + 1 };
+    texte.get(debut..)?.split("\n[").next()
+}
+
+/// Le système tourne depuis la clé d'installation, pas depuis un disque.
+pub fn sur_la_cle() -> bool {
+    std::path::Path::new("/run/initramfs/live").exists()
 }
 
 /// Une préférence COSMIC ou ABIB : un fichier par valeur.
@@ -197,32 +222,6 @@ fn sorties(texte: &str) -> Vec<String> {
         .collect()
 }
 
-/// Une source de courant alimente la machine. Vrai aussi quand aucune ne se déclare : un ordinateur de bureau.
-pub fn secteur() -> bool {
-    let Ok(alimentations) = read_dir("/sys/class/power_supply") else { return true };
-    let sources = alimentations.flatten().map(|d| d.path()).filter(|d| {
-        let genre = read_to_string(d.join("type")).unwrap_or_default();
-        let portee = read_to_string(d.join("scope")).unwrap_or_default();
-        ["Mains", "USB", "Wireless"].contains(&genre.trim()) && portee.trim() != "Device"
-    });
-    let etats: Vec<bool> =
-        sources.map(|d| read_to_string(d.join("online")).is_ok_and(|o| o.trim() != "0")).collect();
-    etats.is_empty() || etats.contains(&true)
-}
-
-/// Charge de la batterie, en pour cent. `None` sur une machine de bureau.
-pub fn batterie() -> Option<u8> {
-    let alimentations = read_dir("/sys/class/power_supply").ok()?;
-    let lue = |d: PathBuf| {
-        let genre = read_to_string(d.join("type")).ok()?;
-        let portee = read_to_string(d.join("scope")).unwrap_or_default();
-        // Une souris sans fil a aussi sa batterie.
-        (genre.trim() == "Battery" && portee.trim() != "Device").then_some(())?;
-        read_to_string(d.join("capacity")).ok()?.trim().parse().ok()
-    };
-    alimentations.flatten().find_map(|d| lue(d.path()))
-}
-
 /// Chaque sortie de son : son identifiant stable, puis son nom d'usage.
 pub fn sorties_nommees() -> Vec<(String, String)> {
     let etat = Outil::Wpctl.lire(&["status"]).unwrap_or_default();
@@ -236,6 +235,26 @@ pub fn sorties_nommees() -> Vec<(String, String)> {
     sorties(&etat).iter().filter_map(nommer).collect()
 }
 
+/// Coupe la sortie en cours et celle qui va la remplacer, puis relit : un ordre accepté n'est pas encore un silence.
+/// La seconde se tait avant de servir, sinon elle parlerait le temps d'un ordre (ECH-007).
+pub fn taire(prochaine: Option<&str>) -> Result<(), String> {
+    let mut visees = vec![ENCEINTE.to_owned()];
+    if let Some(nom) = prochaine {
+        let etat = Outil::Wpctl.lire(&["status"]).ok_or("le son ne répond pas")?;
+        visees.extend(sorties(&etat).into_iter().filter(|n| {
+            Outil::Wpctl.lire(&["inspect", n]).as_deref().and_then(nom_de_noeud).as_deref() == Some(nom)
+        }));
+    }
+    for sortie in &visees {
+        Outil::Wpctl.faire(&["set-mute", sortie, "1"])?;
+        let lu = Outil::Wpctl.lire(&["get-volume", sortie]);
+        if !lu.as_deref().and_then(volume).is_some_and(|(_, muet)| muet) {
+            return Err(format!("la sortie {sortie} ne se tait pas"));
+        }
+    }
+    Ok(())
+}
+
 /// nmcli écrit « yes:Nom », et « \: » pour un deux-points dans le nom.
 fn reseau(texte: &str) -> Option<String> {
     let nom = texte.lines().find_map(|l| l.strip_prefix("yes:"))?.replace("\\:", ":").replace("\\\\", "\\");
@@ -244,9 +263,14 @@ fn reseau(texte: &str) -> Option<String> {
 
 /// Le réseau sans fil en cours.
 pub fn lieu() -> Option<String> {
+    lieu_lu().flatten()
+}
+
+/// Le même, où « aucun réseau » et « personne ne répond » se distinguent : `None` est le second.
+pub fn lieu_lu() -> Option<Option<String>> {
     let liste =
         Outil::Nmcli.lire(&["-t", "-f", "ACTIVE,SSID", "device", "wifi", "list", "--rescan", "no"])?;
-    reseau(&liste)
+    Some(reseau(&liste))
 }
 
 const fn bool_dbus(valeur: &str) -> Result<&str, &'static str> {

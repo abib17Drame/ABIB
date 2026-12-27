@@ -60,6 +60,9 @@ struct Etat {
 /// Le délai entre deux regards pendant une pause.
 const PAUSE: Duration = Duration::from_secs(5);
 
+/// Sans nouvelle, le délai entre deux regards aux dossiers suivis.
+const REGARD: Duration = Duration::from_mins(1);
+
 type Partage = Arc<Mutex<Etat>>;
 
 fn prendre(partage: &Partage) -> MutexGuard<'_, Etat> {
@@ -291,13 +294,23 @@ fn racine(commun: &Path) -> PathBuf {
     commun.join(rustix::process::getuid().as_raw().to_string())
 }
 
-/// Une mesure ratée ne fait rien partir : le seuil de place libre de la purge protège encore la machine.
+/// La part choisie, puis la place dont la machine a besoin (STO-002). Une mesure ratée ne juge pas la part.
 fn plafonner(partage: &Arc<Mutex<Etat>>) {
     let a_lire = prendre(partage).depot.tous();
     let mesure = a_lire.ok().and_then(|(points, documents)| place::relever(&points, &documents).ok());
-    let Some(mesure) = mesure else { return };
     let depot = &mut prendre(partage).depot;
-    let _ = depot.disque().and_then(|disque| depot.plafonner(disque, &mesure));
+    let issue = match mesure {
+        Some(mesure) => depot
+            .disque()
+            .and_then(|disque| depot.plafonner(disque, &mesure))
+            .and_then(|_| depot.manque())
+            .and_then(|manque| depot.degager(manque, &mesure)),
+        None if depot.manque().is_ok_and(|m| m > 0) => depot.degager_a_tatons(),
+        None => Ok(0),
+    };
+    if let Err(e) = issue {
+        sauvegarde::journal(&format!("place du Fil non rendue : {e:?}"));
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -307,6 +320,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let commun =
         std::env::var_os("ABIB_FIL").map_or_else(|| PathBuf::from("/var/lib/abib/fil"), PathBuf::from);
+    // Tenu jusqu'à la fin du service.
+    let _verrou = depot::verrouiller(&racine(&commun)).map_err(|e| format!("un autre Fil tourne : {e}"))?;
     let depot = Depot::ouvrir(racine(&commun), depot::cloner, horloge)
         .map_err(|e| format!("le Fil ne s'ouvre pas : {e:?}"))?;
     let demarrage = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
@@ -362,6 +377,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         // En pause, on regarde de temps en temps si elle est finie.
         if !a_lire.is_empty() && !guet.pret(PAUSE)? {
+            continue;
+        }
+        // Un dossier suivi peut naître après nous, ou revenir après avoir été déplacé (FIL-007).
+        if !guet.pret(REGARD)? {
+            a_lire.extend(guet.reprendre(&dossiers()));
             continue;
         }
         for nouvelle in guet.attendre()? {

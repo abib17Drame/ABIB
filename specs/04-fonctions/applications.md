@@ -6,7 +6,7 @@ Statut : Validée · Lot 2 · Dépend de : [Isolation](../02-securite/isolation.
 Trouver, comprendre, installer, retirer. La v1 utilise COSMIC Store avec Flathub, sans le modifier. Ce que la boutique ne sait pas faire (accès en plus à une mise à jour, données gardées au retrait, applications abandonnées) vit dans la page « Applications et accès » des Réglages. Les mises à jour d'applications passent par ABIB, qui compare les permissions avant d'appliquer. Ce que COSMIC Store affiche réellement est à relever au lot 0. Si APP-002 n'y est pas tenable, la fiche d'installation devient une page des Réglages.
 
 ## Installées d'origine
-Dossiers (COSMIC Files), Firefox, LibreOffice, Thunderbird, lecteur PDF, lecteur vidéo et musique, visionneuse d'images, calculatrice, éditeur de texte, terminal, appareil photo, numérisation. Chacune peut être retirée. Aucune n'est placée contre rémunération.
+Dossiers (COSMIC Files), Firefox, LibreOffice, Thunderbird, lecteur PDF, lecteur vidéo et musique, visionneuse d'images, calculatrice, éditeur de texte, terminal, appareil photo, numérisation. Chacune peut être retirée. Aucune n'est placée contre rémunération. Firefox et le lecteur PDF viennent de la clé d'installation, les autres de Flathub avec internet (ADR-080).
 
 ## Fiche
 Dans l'ordre : nom et éditeur, ce qu'elle fait en une phrase, **ce à quoi elle accède**, taille totale avec dépendances, dernière mise à jour, licence, captures. La mention « vérifiée » n'apparaît que pour un éditeur vérifié par Flathub et dit ce qu'elle garantit : l'identité, pas la sécurité.

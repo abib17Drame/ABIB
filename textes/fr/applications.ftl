@@ -42,6 +42,12 @@ en-plus-dit = Ta version actuelle continue de marcher tant que tu n'acceptes pas
 # Un accès sans phrase. 90.
 acces-technique = Un accès technique : { $nom }
 
+# La version est arrivée avant l'accord. 140.
+en-plus-coupe = Cette version est déjà installée. ABIB lui coupe ces accès tant que tu n'acceptes pas.
+
+# Bouton. 40.
+accepter-acces = Accepter ces accès
+
 # Bouton. 40.
 accepter = Accepter et mettre à jour
 
@@ -350,3 +356,46 @@ inutilisee-coupee = Ses accès sont coupés. Chacun peut se rendre ci-dessous.
 
 # Fiche d'une application X11 (ISO-007). 160.
 ancienne = Cette application utilise un affichage ancien. Celles de ce genre peuvent s'observer entre elles, frappes comprises.
+
+# Titre de la partie : les applications qui arrivent après l'installation. 40.
+origine-titre = En cours d'installation
+
+# $nom : une application. $rang et $total : des nombres. 120.
+origine-avance = { $nom } s'installe, { $rang } sur { $total }
+
+# Avant la première. $total : un nombre. 120.
+origine-prepare = { $total } applications vont arriver
+
+# Après un échec. $rang et $total : des nombres. 120.
+origine-attend = En attente d'internet ou de place, { $rang } sur { $total }. ABIB réessaie seul.
+
+# Arrêtées par la personne. $rang et $total : des nombres. 120.
+origine-pause = En pause, { $rang } sur { $total }. Elles reprennent au prochain démarrage.
+
+# Bouton. 24.
+origine-arreter = Mettre en pause
+
+# Bouton. 24.
+origine-reprendre = Reprendre
+
+# Sous la barre d'avancée. 160.
+origine-dit = Elles viennent de Flathub. Tu peux travailler pendant ce temps, et retirer ensuite celles qui ne te servent pas.
+
+# Le bouton n'a rien fait. 100.
+origine-rate = Impossible pour l'instant. Demande à la personne qui administre cette machine.
+
+# Le nom de chaque application d'origine, en début de phrase. $id : la fin de son identifiant. 40.
+origine-nom = { $id ->
+    [firefox] Firefox
+    [libreoffice] LibreOffice
+    [thunderbird] Thunderbird
+    [papers] Le lecteur PDF
+    [showtime] Le lecteur vidéo
+    [decibels] Le lecteur de musique
+    [loupe] La visionneuse d'images
+    [calculator] La calculatrice
+    [snapshot] L'appareil photo
+    [simplescan] La numérisation
+    [texteditor] L'éditeur de texte
+   *[autre] { $id }
+}

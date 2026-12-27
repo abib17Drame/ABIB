@@ -1,0 +1,6 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Un écran d'ABIB avant la connexion, puis la fin de son compositeur, notre parent. cosmic-comp ne regarde son programme
+# qu'au prochain évènement : fermé une milliseconde trop tard, il restait sur un fond gris jusqu'à un geste de souris.
+/usr/libexec/abib-reglages "$1"
+kill "$PPID"

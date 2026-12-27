@@ -33,13 +33,29 @@ exit 1
 %end
 %pre-install --erroronfail
 set -eu
+udevadm settle
+demarrage=$(lsblk -dno PARTUUID "$(findmnt -nro SOURCE -M /mnt/sysimage/boot | head -n1)")
+test -n "$demarrage"
+coffre=
+for p in $(lsblk -slnpo NAME "$(findmnt -nvro SOURCE -T /mnt/sysimage)"); do
+  if cryptsetup isLuks "$p"; then coffre=$p; break; fi
+done
+cryptsetup config --label "abib-$demarrage" "$coffre"
+sync
 ostree admin --sysroot=/mnt/sysimage init-fs /mnt/sysimage
 ostree config --repo=/mnt/sysimage/ostree/repo set sysroot.bootloader none
+%end
+%post --nochroot --erroronfail
+set -eu
+mkdir -p /mnt/sysroot/var/lib/abib
+cp -a /var/lib/flatpak /mnt/sysroot/var/lib/
+cp /var/lib/abib/applications-origine /var/lib/abib/applications-a-completer /mnt/sysroot/var/lib/abib/
 %end
 %post --erroronfail
 set -eu
 bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy ghcr.io/abib17drame/abib:stable
 restorecon /var || echo "/var garde son étiquette"
+restorecon -R /var/lib/flatpak /var/lib/abib || echo "les applications gardent leur étiquette"
 %end
 
 %post --nochroot --erroronfail

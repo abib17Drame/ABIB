@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# L'essai ouvre un bureau où tout programme tourne sous le compte de la clé. Avant lui, ce qui efface un disque se ferme
+# jusqu'au redémarrage (INS-007).
+[Unit]
+Description=Ferme l'installation et le Secours avant un essai
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/systemctl stop abib-installation.socket abib-secours.socket
+ExecStart=/usr/bin/rm -f /run/abib-installation.sock /run/abib-secours.sock
+# La relecture de la clé ne sert qu'à installer. Le bureau s'ouvre depuis cette même clé : il la veut pour lui seul.
+ExecStart=/usr/bin/systemctl stop --no-block abib-support.service
+ExecStart=/usr/bin/touch /run/abib-essai-ferme
+MemoryHigh=50M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native

@@ -123,6 +123,35 @@ pub(crate) fn comptes(passwd: &str) -> Vec<(String, u32)> {
     passwd.lines().filter_map(lire).collect()
 }
 
+/// La seconde ligne de la marque : le dossier personnel n'existait pas avant ce compte.
+const DOSSIER_NEUF: &str = "dossier neuf";
+
+/// Un compte commencé, dont on ne sait pas s'il a été fini.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Inacheve<'a> {
+    pub(crate) nom: &'a str,
+    dossier_neuf: bool,
+}
+
+/// Ce que la marque retient avant de créer un compte.
+pub(crate) fn marquer(nom: &str, dossier_absent: bool) -> String {
+    if dossier_absent { format!("{nom}\n{DOSSIER_NEUF}\n") } else { format!("{nom}\n") }
+}
+
+/// Lit la marque. Sans la seconde ligne, on ne sait pas : le dossier reste.
+pub(crate) fn inacheve(marque: &str) -> Inacheve<'_> {
+    let mut lignes = marque.lines().map(str::trim);
+    let nom = lignes.next().unwrap_or_default();
+    Inacheve { nom, dossier_neuf: lignes.next() == Some(DOSSIER_NEUF) }
+}
+
+impl<'a> Inacheve<'a> {
+    /// Les mots de `userdel`.
+    pub(crate) fn retirer(&self) -> Vec<&'a str> {
+        if self.dossier_neuf { vec!["--remove", "--", self.nom] } else { vec!["--", self.nom] }
+    }
+}
+
 /// Une personne, pas un service.
 pub(crate) const fn personne(numero: u32) -> bool {
     numero >= 1000 && numero < 60_000
@@ -134,8 +163,13 @@ pub(crate) fn numero_libre(nom: &str, dossiers: &[(String, u32)]) -> u32 {
     let ici = dossiers.iter().find(|(n, uid)| n == nom && personne(*uid));
     ici.map_or_else(
         || {
-            let pris = dossiers.iter().map(|(_, uid)| *uid).filter(|n| personne(*n)).max();
-            pris.map_or(1000, |n| n.saturating_add(1))
+            let pris: Vec<u32> = dossiers.iter().map(|(_, uid)| *uid).filter(|n| personne(*n)).collect();
+            let suivant = pris.iter().max().map_or(1000, |n| n.saturating_add(1));
+            // Le dernier numéro est pris : le premier trou, plutôt qu'un numéro réservé au système.
+            if personne(suivant) {
+                return suivant;
+            }
+            (1000..60_000).find(|n| !pris.contains(n)).unwrap_or(suivant)
         },
         |(_, uid)| *uid,
     )
@@ -194,6 +228,18 @@ mod essais {
         );
     }
 
+    /// C1 : après une réinstallation, le dossier était là avant le compte. Défaire le compte ne touche pas aux documents.
+    #[test]
+    fn sec_004_defaire_un_compte_garde_un_dossier_plus_ancien_que_lui() {
+        assert_eq!(inacheve(&marquer("awa", false)).retirer(), ["--", "awa"]);
+        assert_eq!(inacheve(&marquer("awa", true)).retirer(), ["--remove", "--", "awa"]);
+        // Une marque d'avant cette règle, ou coupée : dans le doute, le dossier reste.
+        for marque in ["awa", "awa\n", "awa\ndoss"] {
+            assert_eq!(inacheve(marque).retirer(), ["--", "awa"], "{marque:?}");
+        }
+        assert_eq!(inacheve("").nom, "");
+    }
+
     #[test]
     fn sec_s4_chacun_retrouve_son_numero() {
         let dossiers = [("awa".to_owned(), 1000), ("moussa".to_owned(), 1001), ("lost".to_owned(), 0)];
@@ -201,5 +247,7 @@ mod essais {
         assert_eq!(numero_libre("awa", &dossiers), 1000);
         assert_eq!(numero_libre("fatou", &dossiers), 1002);
         assert_eq!(numero_libre("fatou", &[]), 1000);
+        let bout = [("awa".to_owned(), 1000), ("vieux".to_owned(), 59_999)];
+        assert_eq!(numero_libre("fatou", &bout), 1001, "jamais un numéro réservé au système");
     }
 }

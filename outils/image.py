@@ -10,12 +10,15 @@
     image.py corriger PAQUET...   voie rapide : ces paquets seuls, sur la base figée (IMG-008, VUL-003)
 """
 import base64
+import contextlib
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -82,31 +85,62 @@ def dans_la_base(script, *montages, reseau=True):
     lancer("podman", "run", "--rm", *options, *([] if reseau else ["--network=none"]), base(), "bash", "-euc", script)
 
 
+def paquets_de(dossier):
+    """Les seuls paquets, dans de vrais fichiers. Tout autre contenu arrête la construction."""
+    trouves = sorted(dossier.iterdir())
+    intrus = [f.name for f in trouves if f.is_symlink() or not f.is_file() or not re.fullmatch(r"[\w.+~^:%-]+\.rpm", f.name)]
+    if intrus:
+        raise Echec(f"fichiers inattendus dans {dossier.name} : " + ", ".join(intrus))
+    return trouves
+
+
+def ranger(sortie, dossier):
+    """Rend {nevra: empreinte}. Deux fichiers pour un même paquet : lequel serait installé ?"""
+    trouves = {}
+    for ligne in lignes_utiles(sortie):
+        fichier, nevra = ligne.rsplit(" ", 1)
+        if nevra in trouves:
+            raise Echec(f"paquet en double : {nevra}")
+        trouves[nevra] = hashlib.sha256((dossier / fichier).read_bytes()).hexdigest()
+    return trouves
+
+
+@contextlib.contextmanager
+def figes(nom):
+    """Une copie que nul autre n'ouvre, contrôlée après la copie : ce qui est vérifié est ce qui s'installe."""
+    verrou = lire_verrou((VERROUS / f"{nom}.txt").read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory(prefix="figes-", dir=RACINE / "sortie") as lieu:
+        for f in paquets_de(RPMS / nom):
+            shutil.copyfile(f, Path(lieu, f.name), follow_symlinks=False)
+        problemes = ecarts(verrou, inventorier(Path(lieu)))
+        if problemes:
+            raise Echec(f"{nom} :\n" + "\n".join(problemes))
+        yield lieu
+
+
 def inventorier(dossier):
+    paquets_de(dossier)
     sortie = subprocess.run(
         ["podman", "run", "--rm", "--network=none", "-v", f"{dossier}:/rpms:ro", base(), "bash", "-euc",
          f"rpm -qp --nosignature --qf '%{{NAME}}\\t{FORMAT_NEVRA}\\n' /rpms/*.rpm > /dev/null; "
          f"for f in /rpms/*.rpm; do echo \"$(basename $f) $(rpm -qp --nosignature --qf '{FORMAT_NEVRA}' $f)\"; done"],
         check=True, capture_output=True, text=True).stdout
-    trouves = {}
-    for ligne in lignes_utiles(sortie):
-        fichier, nevra = ligne.rsplit(" ", 1)
-        trouves[nevra] = hashlib.sha256((dossier / fichier).read_bytes()).hexdigest()
-    return trouves
+    return ranger(sortie, dossier)
 
 
 def preparer(dossier):
     dossier.mkdir(parents=True, exist_ok=True)
-    for f in dossier.glob("*.rpm"):
-        f.unlink()
+    for f in [*dossier.glob("*.rpm"), dossier / "liste"]:
+        f.unlink(missing_ok=True)
 
 
 def construire_identite(version):
     preparer(IDENTITE)
-    dans_la_base(
-        f"dnf -y --disablerepo='*' install /rpms/*.rpm >/dev/null; "
-        f"ABIB_VERSION={version} SOURCE_DATE_EPOCH={date_source()} bash /source/image/etapes/identite.sh",
-        (RPMS / "constructeur", "/rpms:ro"), (RACINE, "/source:ro"), (IDENTITE, "/identite"), reseau=False)
+    with figes("constructeur") as rpms:
+        dans_la_base(
+            f"dnf -y --disablerepo='*' install /rpms/*.rpm >/dev/null; "
+            f"ABIB_VERSION={version} SOURCE_DATE_EPOCH={date_source()} bash /source/image/etapes/identite.sh",
+            (rpms, "/rpms:ro"), (RACINE, "/source:ro"), (IDENTITE, "/identite"), reseau=False)
 
 
 def verrouiller_base():
@@ -260,14 +294,15 @@ def construire(version):
         raise Echec("composants absents : lancer outils/composants.py d'abord, sans droits d'administration")
     revision = subprocess.run(["git", "-C", str(RACINE), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     construire_identite(version)
-    lancer(
-        "podman", "build", "--network=none", "--pull=missing", "--timestamp", date_source(),
-        "--build-arg", f"BASE={base()}", "--build-arg", f"ABIB_VERSION={version}", "--build-arg", f"SOURCE_DATE_EPOCH={date_source()}",
-        "--build-arg", f"ABIB_REVISION={revision}",
-        "--label", f"org.opencontainers.image.version={version}", "--label", f"org.opencontainers.image.revision={revision}",
-        "-v", f"{RPMS / 'systeme'}:/run/rpms:ro", "-v", f"{IDENTITE}:/run/identite:ro",
-        "-v", f"{composants}:/run/composants:ro",
-        "-t", f"localhost/abib:{version}", "-f", str(IMAGE / "Containerfile"), str(RACINE))
+    with figes("systeme") as rpms:
+        lancer(
+            "podman", "build", "--network=none", "--pull=missing", "--timestamp", date_source(),
+            "--build-arg", f"BASE={base()}", "--build-arg", f"ABIB_VERSION={version}", "--build-arg", f"SOURCE_DATE_EPOCH={date_source()}",
+            "--build-arg", f"ABIB_REVISION={revision}",
+            "--label", f"org.opencontainers.image.version={version}", "--label", f"org.opencontainers.image.revision={revision}",
+            "-v", f"{rpms}:/run/rpms:ro", "-v", f"{IDENTITE}:/run/identite:ro",
+            "-v", f"{composants}:/run/composants:ro",
+            "-t", f"localhost/abib:{version}", "-f", str(IMAGE / "Containerfile"), str(RACINE))
 
 
 def main(args):

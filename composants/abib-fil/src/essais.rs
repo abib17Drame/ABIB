@@ -417,3 +417,138 @@ fn un_lien_vers_un_secret_ne_se_suit_pas() {
     std::os::unix::fs::symlink(l.racine.join("secret"), &l.document).unwrap();
     assert!(l.depot.capturer(&l.document).unwrap().is_none());
 }
+
+/// Un disque qui hoquette au démarrage ne coûte aucun point, protégé ou non.
+#[test]
+fn fil_001_une_lecture_ratee_n_efface_rien() {
+    let mut l = Lieu::nouveau();
+    let un = l.enregistrer("un");
+    let deux = l.enregistrer("deux");
+    let vu = std::cell::Cell::new(0);
+    l.depot
+        .verifier(|c| {
+            vu.set(vu.get() + 1);
+            if vu.get() == 1 {
+                Err(io::Error::from_raw_os_error(5))
+            } else {
+                fs::metadata(c).map(|m| m.len())
+            }
+        })
+        .unwrap();
+    for id in [un, deux] {
+        assert!(l.depot.base.point(&id).unwrap().is_some() && l.depot.du_point(&id).exists());
+    }
+    assert!(l.depot.base.trous(0).unwrap().is_empty());
+}
+
+#[test]
+fn fil_001_un_second_fil_attend_le_premier() {
+    let l = Lieu::nouveau();
+    let racine = l.racine.join("fil");
+    let premier = crate::depot::verrouiller(&racine).unwrap();
+    assert!(crate::depot::verrouiller(&racine).is_err());
+    drop(premier);
+    crate::depot::verrouiller(&racine).unwrap();
+}
+
+/// Un document remplacé par un lien vers un secret : ni point, ni remplacement.
+#[test]
+fn fil_006_restaurer_ne_range_jamais_un_secret() {
+    let mut l = Lieu::nouveau();
+    let id = l.enregistrer("un");
+    let secret = l.racine.join("secret");
+    fs::write(&secret, "mot de passe").unwrap();
+    fs::remove_file(&l.document).unwrap();
+    std::os::unix::fs::symlink(&secret, &l.document).unwrap();
+    assert!(l.depot.restaurer(&id).is_err());
+    assert!(fs::symlink_metadata(&l.document).unwrap().is_symlink());
+    assert_eq!((l.contenus(), l.depot.base.tous().unwrap().len()), (vec!["un".to_owned()], 1));
+}
+
+/// `mv brouillon.odt these.odt`, quand les deux noms ont déjà une histoire.
+#[test]
+fn fil_001_renommer_vers_un_nom_connu_garde_les_deux_histoires() {
+    let mut l = Lieu::nouveau();
+    l.enregistrer("ancienne");
+    let brouillon = l.racine.join("Documents/brouillon.odt");
+    let these = std::mem::replace(&mut l.document, brouillon.clone());
+    l.enregistrer("brouillon 1");
+    l.enregistrer("brouillon 2");
+    fs::rename(&brouillon, &these).unwrap();
+    l.depot.base.renommer(&brouillon, &these).unwrap();
+    l.document = these;
+    assert_eq!(l.contenus(), ["brouillon 2", "brouillon 1", "ancienne"]);
+    assert!(l.depot.base.connu(&brouillon).unwrap().is_none());
+}
+
+/// STO-002 : le disque manque de place, mais le document vit encore. L'effacer du Fil ne rendrait rien.
+#[test]
+fn sto_002_rien_ne_part_si_cela_ne_rend_pas_de_place() {
+    let mut l = Lieu::nouveau();
+    let photo = l.racine.join("Documents/photo.jpg");
+    fs::write(&photo, vec![7; 10 * 4096]).unwrap();
+    let id = l.depot.capturer(&photo).unwrap().unwrap().id;
+    fs::remove_file(&photo).unwrap();
+    fs::hard_link(l.depot.du_point(&id), &photo).unwrap();
+    let ids: Vec<String> = ["a", "b"].map(|c| l.enregistrer(&c.repeat(4096))).to_vec();
+    rustix::fs::sync();
+    let (points, documents) = l.depot.tous().unwrap();
+    let mesure = crate::place::relever(&points, &documents).unwrap();
+    assert_eq!(l.depot.degager(0, &mesure).unwrap(), 0);
+    assert_eq!(l.depot.degager(4096, &mesure).unwrap(), 1);
+    assert_eq!(l.depot.degager(1 << 40, &mesure).unwrap(), 1, "la photo reste, même sans fond");
+    assert!(l.depot.base.point(&id).unwrap().is_some());
+    assert!(ids.iter().all(|i| l.depot.base.point(i).unwrap().is_none()));
+}
+
+#[test]
+fn une_copie_datee_tient_dans_un_nom_deja_long() {
+    let mut l = Lieu::nouveau();
+    l.document = l.document.with_file_name(format!("{}.odt", "é".repeat(125)));
+    let id = l.enregistrer("un");
+    let copie = l.depot.copier(&id, "2026-12-27 12h00").unwrap();
+    assert!(copie.file_name().unwrap().len() <= 255 && copie.extension().is_some_and(|e| e == "odt"));
+}
+
+/// L'éditeur renomme `doc` en `doc.bak`, puis écrit un `doc` neuf : l'histoire reste au document.
+#[test]
+fn fil_s1_une_copie_de_secours_n_emporte_pas_l_histoire() {
+    let mut l = Lieu::nouveau();
+    l.enregistrer("v1");
+    let secours = l.racine.join("Documents/Mémoire.odt.bak");
+    for n in 2..=6 {
+        fs::rename(&l.document, &secours).unwrap();
+        l.depot.base.renommer(&l.document, &secours).unwrap();
+        l.enregistrer(&format!("v{n}"));
+    }
+    assert_eq!(l.contenus(), ["v6", "v5", "v4", "v3", "v2"]);
+}
+
+/// Un contenu qui ne s'efface pas garde sa ligne : recommencer ne répond pas « fait » pour rien.
+#[test]
+fn fil_006_oublier_a_moitie_se_dit_et_se_recommence() {
+    let mut l = Lieu::nouveau();
+    let id = l.enregistrer("secret");
+    let clone = l.depot.du_point(&id);
+    fs::remove_file(&clone).unwrap();
+    fs::create_dir(&clone).unwrap();
+    for _ in 0..2 {
+        assert!(l.depot.oublier(&l.document, false).is_err());
+        assert!(l.depot.base.point(&id).unwrap().is_some());
+    }
+    fs::remove_dir(&clone).unwrap();
+    assert!(l.depot.oublier(&l.document, false).is_ok());
+    assert!(l.depot.base.connu(&l.document).unwrap().is_none());
+}
+
+/// Le document est devenu privé : revenir en arrière mettrait son contenu dans le Fil.
+#[test]
+fn fil_006_restaurer_refuse_un_document_devenu_prive() {
+    let mut l = Lieu::nouveau();
+    let id = l.enregistrer("un");
+    fs::write(&l.document, "mot de passe").unwrap();
+    l.depot.base.interdire(&l.document).unwrap();
+    assert!(l.depot.restaurer(&id).is_err());
+    assert_eq!(fs::read_to_string(&l.document).unwrap(), "mot de passe");
+    assert_eq!(l.depot.base.tous().unwrap().len(), 1);
+}

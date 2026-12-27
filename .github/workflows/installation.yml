@@ -34,6 +34,7 @@ jobs:
         env: {JETON: "${{ github.token }}"}
       - run: sudo python3 outils/image.py telecharger
       - run: sudo python3 outils/image.py telecharger-cle
+      - run: sudo python3 outils/applications_cle.py telecharger
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -49,16 +50,22 @@ jobs:
           python3 outils/composants.py
       - run: sudo python3 outils/image.py construire "$VERSION"
       - run: sudo python3 outils/epreuve_installation.py "$VERSION"
-      - name: Rassembler l'ISO d'essai
+      # Comme une personne : les touches, et le bureau à l'écran. D'abord avec un bureau qui refuse de s'ouvrir.
+      - run: sudo python3 outils/essai_cle.py "sortie/iso/abib-$VERSION.iso"
+        if: ${{ !cancelled() }}
+      # Une machine installée suffit au Secours, même si la suite de l'installation a échoué.
+      - run: sudo test -s sortie/installation/phrase && sudo python3 outils/epreuve_secours.py
+        if: ${{ !cancelled() }}
+      # L'ISO de l'épreuve porte la commande du banc : elle ne se télécharge jamais. Celle-ci n'en a rien.
+      - name: Fabriquer l'ISO à télécharger
         run: |
+          sudo rm -rf sortie/iso sortie/secours/usb.raw sortie/installation/disque.raw
+          sudo python3 outils/iso_essai.py "$VERSION"
           sudo chown -R "$USER" sortie/iso
           cp INSTALLER.md sortie/iso/
           cd sortie/iso && sha256sum ./*.iso | tee SHA256SUMS && ls -l
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: abib-iso-essai, path: sortie/iso/, retention-days: 30, compression-level: 0, if-no-files-found: error}
-      # Une machine installée suffit au Secours, même si la suite de l'installation a échoué.
-      - run: sudo test -s sortie/installation/phrase && sudo python3 outils/epreuve_secours.py
-        if: ${{ !cancelled() }}
       - name: Montrer
         if: always()
         run: |

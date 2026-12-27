@@ -14,7 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from image import RACINE, RPMS, Echec, lancer
+import applications_cle
+from image import RACINE, Echec, figes, lancer
 
 ICI = RACINE / "sortie" / "iso"
 NOM = "ABIB"
@@ -83,9 +84,14 @@ def construire(version, origine, copie, options=""):
     shutil.rmtree(ICI, ignore_errors=True)
     arbre = ICI / "arbre"
     (arbre / "LiveOS").mkdir(parents=True)
+    # Les versions posées sont celles du verrou (IMG-001). Leur contenu, Flatpak l'a comparé à leur empreinte en les posant.
+    verrou = applications_cle.lire(applications_cle.VERROU.read_text(encoding="utf-8"))
+    if applications_cle.posees(applications_cle.DOSSIER) != verrou:
+        raise Echec("applications de la clé absentes ou différentes du verrou : lancer outils/applications_cle.py telecharger")
     cle = f"localhost/abib-cle:{version}"
-    lancer("podman", "build", "--network=none", "--pull=never", "--build-arg", f"ORIGINE={origine}",
-           "-v", f"{RPMS / 'cle'}:/run/rpms:ro", "-t", cle, "-f", str(RACINE / "image/cle/Containerfile"), str(RACINE))
+    with figes("cle") as rpms:
+        lancer("podman", "build", "--network=none", "--pull=never", "--build-arg", f"ORIGINE={origine}",
+               "-v", f"{rpms}:/run/rpms:ro", "-v", f"{applications_cle.DOSSIER}:/run/applications:ro", "-t", cle, "-f", str(RACINE / "image/cle/Containerfile"), str(RACINE))
     racine = Path(lire("podman", "image", "mount", cle))
     try:
         fat = demarrage(racine, arbre, options)
@@ -96,6 +102,8 @@ def construire(version, origine, copie, options=""):
     lancer("podman", "rmi", cle)
     ranger(arbre, *copie)
     taille = json.loads(lire("podman", "image", "inspect", origine))[0]["Size"]
+    # L'écran compte ce qui s'écrit sur le disque : le système, puis les applications de la clé (C12).
+    taille += int(lire("du", "-s", "--block-size=1", str(applications_cle.DOSSIER)).split()[0])
     (arbre / "abib.octets").write_text(f"{taille}\n", encoding="utf-8")
     empreintes(arbre)
     iso = ICI / f"abib-{version}.iso"

@@ -152,7 +152,10 @@ fn agir(ligne: &str) -> Issue<Value> {
             regles.insert(compte, r);
         }
         Demande::Retirer { compte } => {
-            filtrer(&compte, 0)?;
+            // Un compte déjà parti n'a plus de filtre à lever : ses règles partent quand même.
+            if connu(&compte).is_ok() {
+                filtrer(&compte, 0)?;
+            }
             regles.remove(&compte);
             accords.remove(&compte);
         }
@@ -165,15 +168,28 @@ fn agir(ligne: &str) -> Issue<Value> {
             accords.insert(compte, maintenant + i64::from(minutes) * 60);
         }
     }
-    garder(ACCORDS, &accords)?;
+    ranger(&regles, &accords)?;
+    Ok(json!({ "fait": true }))
+}
+
+/// Un compte supprimé emporte ses règles : le prochain du même prénom n'en hérite pas.
+pub(crate) fn oublier(compte: &str) -> Issue<()> {
+    let mut regles: Table<Regles> = lire(REGLES);
+    let mut accords: Table<i64> = lire(ACCORDS);
+    let ici = (regles.remove(compte).is_some(), accords.remove(compte).is_some());
+    if ici == (false, false) { Ok(()) } else { ranger(&regles, &accords) }
+}
+
+fn ranger(regles: &Table<Regles>, accords: &Table<i64>) -> Issue<()> {
+    garder(ACCORDS, accords)?;
     if regles.is_empty() {
         std::fs::remove_file(REGLES)
             .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
             .map_err(rate("famille"))?;
     } else {
-        garder(REGLES, &regles)?;
+        garder(REGLES, regles)?;
     }
-    Ok(json!({ "fait": true }))
+    Ok(())
 }
 
 pub(crate) fn repondre() {

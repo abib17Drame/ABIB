@@ -118,7 +118,8 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
         }
         Mode::Recherche => {
             racine.set_label(dire("voix-recherche", &[]));
-            racine.set_children([CHAMP, LISTE, ANNONCE]);
+            racine.set_children([CHAMP, LISTE, ANNONCE, FERMER]);
+            noeuds.push((FERMER, bouton(volets::nom(Zone::Fermer))));
             noeuds.extend(champ(&barre.requete));
             let mut liste = Node::new(Role::ListBox);
             liste.set_label(dire("voix-resultats", &[]));
@@ -241,6 +242,9 @@ pub fn zone(barre: &Barre, cible: NodeId) -> Option<Zone> {
             return Some(Zone::FermerAnnonce);
         }
     }
+    if barre.mode == Mode::Recherche && cible == FERMER {
+        return Some(Zone::Fermer);
+    }
     let marques = barre.marques();
     if let Some((_, (_, zone, _))) = marques.iter().enumerate().find(|(i, _)| numero(MARQUES, *i) == cible) {
         return Some(*zone);
@@ -338,6 +342,27 @@ mod essais {
         assert_eq!(zone(&b, FERMER), Some(Zone::FermerAnnonce));
         assert_eq!(zone(&b, numero(MARQUES, 0)), Some(Zone::Film));
         b.annoncer(None);
+        assert_eq!(zone(&b, FERMER), None);
+    }
+
+    #[test]
+    fn ses_007_l_arret_garde_sa_croix_malgre_un_avis_et_un_partage() {
+        let mut b = barre();
+        let annonce = |id| crate::feuille::Annonce {
+            id,
+            application: String::new(),
+            titre: "x".into(),
+            corps: String::new(),
+            importante: id == crate::fin::ANNONCE,
+        };
+        b.annoncer(Some(annonce(crate::fin::ANNONCE)));
+        b.annoncer(Some(annonce(3)));
+        assert!(b.arret_annonce(), "un avis ordinaire");
+        b.signaler(crate::feuille::Signes { ecran_partage: true, ..b.signes.clone() });
+        assert!(b.arret_annonce(), "un partage");
+        b.annoncer(None);
+        assert_eq!(zone(&b, FERMER), Some(Zone::FermerAnnonce), "la fin du délai d'un avis");
+        b.retirer_l_arret();
         assert_eq!(zone(&b, FERMER), None);
     }
 

@@ -1,0 +1,144 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Les applications de COSMIC prennent les couleurs, la police, les coins et les icônes d'ABIB (ADR-079, JET-001).
+
+Leur code ne change pas : elles lisent leur thème dans des fichiers. Chaque gris de COSMIC devient le ton d'ABIB de même
+clarté, et chaque couleur d'accent la nôtre. Les verts et les oranges qui disent un état restent.
+"""
+import re
+
+# Comparé à specs/03-design/jetons.md par outils/essais/test_theme.py.
+JETONS = {
+    "Light": {"fond": "#CBD5DA", "plan": "#EEF2F4", "champ": "#FFFFFF", "encre": "#0D1B24", "encre-2": "#41525D", "trait": "#5C6D77",
+              "sort": "#0B4FC4", "irreversible": "#B3121D"},
+    "Dark": {"fond": "#0A1217", "plan": "#15212A", "barre-forme": "#1B2D39", "champ": "#0E181F", "encre": "#E9EFF2", "encre-2": "#A3B3BD",
+             "trait": "#667A87", "ici": "#F5C400", "sur-ici": "#0D1B24", "sort": "#7DB0FF", "irreversible": "#FF8A84"},
+}
+# Clarté du gris de COSMIC, jeton d'ABIB. Entre deux, on mélange.
+ECHELLE = {
+    "Light": ((0x00, "encre"), (0x16, "encre"), (0x5C, "encre-2"), (0x80, "trait"), (0xC4, "fond"), (0xD7, "plan"), (0xF5, "champ"), (0xFF, "champ")),
+    "Dark": ((0x00, "fond"), (0x1B, "plan"), (0x2E, "barre-forme"), (0x80, "trait"), (0x9E, "encre-2"), (0xDE, "encre"), (0xFF, "encre")),
+}
+# L'action principale est encre le jour. Le soufre seul n'y ressort pas assez : 1,5 (jetons.md, « piège connu »).
+ACCENT = {"Light": ("encre", "champ"), "Dark": ("ici", "sur-ici")}
+ETATS = ("success", "warning")
+# Une couleur pleine, et le texte posé dessus.
+PLEINS = ("accent", "accent_button", "destructive", "destructive_button")
+COULEUR = re.compile(r'"#([0-9A-F]{6})([0-9A-F]{2})"')
+# Survolé ou pressé, un aplat va un peu vers la couleur de son texte.
+APPUIS = {"hover": 0.12, "selected": 0.12, "pressed": 0.24}
+COINS = {"radius_xs": 4, "radius_s": 4, "radius_m": 10, "radius_l": 10, "radius_xl": 4}
+POLICE = '(family: "{}", weight: Normal, stretch: Normal, style: Normal)'
+CONTRASTE = 4.5
+
+
+def octets(couleur):
+    return [int(couleur.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+
+
+def clarte(couleur):
+    vus = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (o / 255 for o in octets(couleur))]
+    return 0.2126 * vus[0] + 0.7152 * vus[1] + 0.0722 * vus[2]
+
+
+def contraste(une, autre):
+    haut, bas = sorted((clarte(une), clarte(autre)), reverse=True)
+    return (haut + 0.05) / (bas + 0.05)
+
+
+def melange(une, autre, part):
+    return "".join(f"{round(x + (y - x) * part):02X}" for x, y in zip(octets(une), octets(autre)))
+
+
+def gris(valeur, mode):
+    echelle = ECHELLE[mode]
+    for (bas, a), (haut, b) in zip(echelle, echelle[1:]):
+        if valeur <= haut:
+            return melange(JETONS[mode][a], JETONS[mode][b], (valeur - bas) / (haut - bas))
+    raise ValueError(valeur)
+
+
+def traduire(texte, nom, mode):
+    """Un fichier du thème de COSMIC, aux couleurs d'ABIB. La transparence de chaque couleur reste."""
+    fort, sur = ("irreversible", "champ") if nom.startswith("destructive") else ACCENT[mode]
+    plein = nom in PLEINS
+
+    def une(ligne):
+        cle = ligne.split(":")[0].strip()
+
+        def couleur(m):
+            composantes = octets(m[1])
+            if plein and cle in ("on", "on_disabled", "divider"):
+                neuve = JETONS[mode][sur].lstrip("#")
+            elif max(composantes) - min(composantes) <= 8:
+                neuve = gris(composantes[1], mode)
+            else:
+                neuve = melange(JETONS[mode][fort], JETONS[mode][sur], APPUIS.get(cle, 0) if plein else 0)
+            return f'"#{neuve}{m[2]}"'
+
+        return COULEUR.sub(couleur, ligne)
+
+    if nom == "palette" or nom.startswith(ETATS):
+        # Les noms des couleurs vives gardent leur sens. Seuls les gris bougent.
+        return re.sub(r'((?:gray|neutral)_\d+:\s*)"#([0-9A-F]{6})', lambda m: f'{m[1]}"#{gris(octets(m[2])[1], mode)}', texte)
+    return "\n".join(une(ligne) for ligne in texte.split("\n"))
+
+
+def illisibles(texte, nom=""):
+    """Les couples texte et fond d'un même bloc qui se lisent mal, quand les deux sont opaques."""
+    # Dans une couleur pleine, `selected_text` sert ailleurs, sur le fond de la fenêtre.
+    textes = "on" if nom in PLEINS else "on|selected_text"
+    rates, fonds = [], [None]
+    for ligne in texte.split("\n"):
+        if m := re.search(r'\bbase:\s*"#([0-9A-F]{6})FF"', ligne):
+            fonds[-1] = m[1]
+        elif (m := re.search(rf'\b({textes}):\s*"#([0-9A-F]{{6}})FF"', ligne)) and fonds[-1] and contraste(m[2], fonds[-1]) < CONTRASTE:
+            rates.append(f"{m[1]} {m[2]} sur {fonds[-1]}")
+        if re.search(r"\w+:\s*\($", ligne):
+            fonds.append(None)
+        elif re.match(r"\s*\),?$", ligne) and len(fonds) > 1:
+            fonds.pop()
+    return rates
+
+
+# Le Terminal garde ses propres couleurs. Chaque thème porte son fond avec son texte : l'un ne change jamais sans l'autre.
+ANSI = {
+    "Light": {"red": "#B3121D", "green": "#1B6430", "yellow": "#6A5A00", "blue": "#0B4FC4", "magenta": "#8A1FB8", "cyan": "#0B6470"},
+    "Dark": {"red": "#FF8A84", "green": "#97D5A0", "yellow": "#F5C400", "blue": "#7DB0FF", "magenta": "#D68EFF", "cyan": "#6CCFDC"},
+}
+
+
+def terminal(mode):
+    j = JETONS[mode]
+    sombre, clair = ("fond", "encre") if mode == "Dark" else ("encre", "encre-2")
+    couleurs = {"black": j[sombre], **ANSI[mode], "white": j[clair]}
+    vives = {**couleurs, "black": j["encre-2"], "white": j["encre"]}
+    bloc = lambda c: "(" + ", ".join(f'{n}: "{v}"' for n, v in c.items()) + ")"  # noqa: E731
+    return (f'{{0: (name: "ABIB", foreground: "{j["encre"]}", background: "{j["champ"]}", cursor: "{j["encre"]}", '
+            f'bright_foreground: "{j["encre"]}", dim_foreground: "{j["encre-2"]}", normal: {bloc(couleurs)}, bright: {bloc(vives)}, dim: {bloc(couleurs)})}}')
+
+
+def ecrire(cosmic):
+    """Refuse de construire si COSMIC a changé de forme : un thème à moitié traduit mélangerait deux styles."""
+    for mode in ("Light", "Dark"):
+        versions = sorted((cosmic / f"com.system76.CosmicTheme.{mode}").glob("v*"), key=lambda v: int(v.name[1:]))
+        dossier = versions[-1]
+        if dossier.name != "v2" or not (dossier / "background").exists():
+            raise SystemExit(f"thème {mode} de COSMIC : {dossier.name}, v2 attendue")
+        for fichier in (f for f in sorted(dossier.iterdir()) if f.is_file()):
+            texte = traduire(fichier.read_text(encoding="utf-8"), fichier.name, mode)
+            if not fichier.name.startswith(ETATS) and (rates := illisibles(texte, fichier.name)):
+                raise SystemExit(f"thème {mode}, {fichier.name} : {rates}")
+            # Deux fichiers identiques peuvent être liés : écrit sur place, le second serait traduit deux fois.
+            fichier.unlink()
+            fichier.write_text(texte, encoding="utf-8")
+        coins = ", ".join(f"{n}: ({', '.join([f'{float(r)}'] * 4)})" for n, r in {"radius_0": 0, **COINS}.items())
+        for nom, valeur in {"corner_radii": f"({coins})", "icon_theme": '"ABIB"', "font": POLICE.format("Noto Sans"),
+                            "mono_font": POLICE.format("Noto Sans Mono"), "name": f'"ABIB {mode}"'}.items():
+            (dossier / nom).unlink(missing_ok=True)
+            (dossier / nom).write_text(valeur, encoding="utf-8")
+    term = cosmic / "com.system76.CosmicTerm/v1"
+    term.mkdir(parents=True, exist_ok=True)
+    for mode, nom in (("Light", "light"), ("Dark", "dark")):
+        (term / f"color_schemes_{nom}").write_text(terminal(mode), encoding="utf-8")
+        (term / f"syntax_theme_{nom}").write_text('"ABIB"', encoding="utf-8")

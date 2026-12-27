@@ -2,6 +2,8 @@
 [Unit]
 Description=Avis de secours
 PartOf=graphical-session.target
+# Sans le bureau, il se collerait à l'écran suivant, comme l'installateur.
+Requisite=abib-compositeur.service
 # Après l'arrêt du nôtre : le nom des avis est alors libre (SES-002).
 After=abib-compositeur.service abib-avis.service
 

@@ -70,8 +70,10 @@ struct Source {
 #[derive(Default)]
 pub struct Prise {
     ecrans: Vec<Ecran>,
+    /// Les écrans que le menu ouvert nomme.
+    nommes: Vec<String>,
     /// La zone en cours de choix, sa surface, son écran, et si c'est pour un film.
-    zone: Option<(Zoneur, window::Id, usize, bool)>,
+    zone: Option<(Zoneur, window::Id, Ecran, bool)>,
     /// La Barre cachée par un film, revenue parce que la souris l'a cherchée au bord.
     revenue: bool,
     /// La dernière image ou le dernier film rangé.
@@ -201,12 +203,34 @@ fn dossier(texte: &str, maison: &Path) -> Option<PathBuf> {
     )
 }
 
-/// Un nom libre : deux captures dans la même seconde ne s'écrasent pas (C1).
+/// Le nom d'une capture, pris avant d'ouvrir l'écran. Vide à la fin, il s'en va ; il n'est jamais à une autre.
+struct Place(PathBuf);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        if self.0.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == 0) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+}
+
+/// Deux captures dans la même seconde ne s'écrasent pas, même quand l'autre n'a encore rien écrit (C1).
+fn prendre(dossier: &Path, nom: &str, genre: &str) -> Issue<Place> {
+    loop {
+        let ou = libre(dossier, nom, genre);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&ou) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            issue => return issue.map(|_| Place(ou)).map_err(dit),
+        }
+    }
+}
+
+/// Un lien vers rien prend aussi la place.
 fn libre(dossier: &Path, nom: &str, genre: &str) -> PathBuf {
     let candidats = (1..).map(|n| {
         dossier.join(if n == 1 { format!("{nom}.{genre}") } else { format!("{nom} ({n}).{genre}") })
     });
-    candidats.into_iter().find(|c| !c.exists()).unwrap_or_default()
+    candidats.into_iter().find(|c| c.symlink_metadata().is_err()).unwrap_or_default()
 }
 
 /// Une capture rangée.
@@ -217,13 +241,13 @@ pub struct Rangee {
     coupee: bool,
 }
 
-fn ranger(film: bool) -> Issue<PathBuf> {
+fn ranger(film: bool) -> Issue<Place> {
     let dossier = images();
     std::fs::create_dir_all(&dossier).map_err(dit)?;
     let quand = chrono::Local::now().format("%Y-%m-%d %H.%M.%S").to_string();
     let nom =
         textes().dire(if film { "prise-fichier-film" } else { "prise-fichier" }, &[("quand", quand.into())]);
-    Ok(libre(&dossier, &nom, if film { "webm" } else { "png" }))
+    prendre(&dossier, &nom, if film { "webm" } else { "png" })
 }
 
 /// Ce qu'un film laisse. Coupé par un disque plein ou une fenêtre fermée, son début se lit encore.
@@ -265,11 +289,10 @@ fn flux(objets: &str) -> Vec<u64> {
 async fn lire_les_flux() -> Issue<Vec<u64>> {
     let lire = || Outil::PwDump.commande().arg("--no-colors").stdin(Stdio::null()).output();
     let rendu = tokio::task::spawn_blocking(lire).await.map_err(dit)?.map_err(dit)?;
-    rendu
-        .status
-        .success()
-        .then(|| flux(&String::from_utf8_lossy(&rendu.stdout)))
-        .ok_or("PipeWire muet".into())
+    let texte = String::from_utf8_lossy(&rendu.stdout);
+    // Une réponse coupée n'est pas « aucun flux ».
+    let entiere = rendu.status.success() && serde_json::from_str::<Vec<serde_json::Value>>(&texte).is_ok();
+    entiere.then(|| flux(&texte)).ok_or("PipeWire muet".into())
 }
 
 async fn couper(flux: u64) {
@@ -285,18 +308,37 @@ fn est_fini(avant: usize, restes: usize, permis: usize) -> bool {
     restes == 0 || (restes < avant && restes <= permis)
 }
 
+/// Ce qui partage : les flux de PipeWire, et les sessions du portail.
+struct Vus {
+    flux: Vec<u64>,
+    sessions: Vec<String>,
+}
+
+/// C'est bien celle-ci qui est partie, et son flux avec. Une autre qui finit au même moment brouille la preuve : alors
+/// on ne conclut pas.
+fn prouve(session: &str, avant: &Vus, apres: &Vus) -> bool {
+    let partis = avant.flux.iter().filter(|f| !apres.flux.contains(f)).count();
+    let nouveaux = apres.flux.iter().filter(|f| !avant.flux.contains(f)).count();
+    let voulues = avant.sessions.iter().filter(|s| *s != session);
+    partis == 1 && nouveaux == 0 && voulues.eq(apres.sessions.iter())
+}
+
 /// Finit un partage, et le vérifie. Le portail oublie la session, mais son flux continue (ADR-051).
 pub async fn finir(bus: &Connection, session: &str) -> Issue<()> {
     // PipeWire muet : aucun flux ne semblera parti, donc tout se coupe.
-    let avant = lire_les_flux().await.map_or(0, |f| f.len());
-    let _ = fermer(bus, session).await;
+    let sessions = |p: &[(String, String)]| p.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>();
+    let avant =
+        Vus { flux: lire_les_flux().await.unwrap_or_default(), sessions: sessions(&partages(bus).await) };
+    let ferme = fermer(bus, session).await.is_ok();
     tokio::time::sleep(PARTI).await;
     let encore = partages(bus).await;
     let permis = encore.len() + enfants(bus, &format!("{SESSIONS}/abib")).await.len();
-    let restes = lire_les_flux().await?;
-    if est_fini(avant, restes.len(), permis) {
+    let apres = Vus { flux: lire_les_flux().await?, sessions: sessions(&encore) };
+    let compte = est_fini(avant.flux.len(), apres.flux.len(), permis);
+    if compte && (apres.flux.is_empty() || ferme && prouve(session, &avant, &apres)) {
         return Ok(());
     }
+    let restes = apres.flux;
     // Dans le doute, plus personne ne regarde.
     for (autre, _) in encore {
         let _ = fermer(bus, &autre).await;
@@ -322,7 +364,8 @@ async fn image(source: Source) -> Issue<Rangee> {
         .await
         .map_err(dit)?;
     // Avant d'ouvrir l'écran : sans dossier, personne ne le rendrait.
-    let ou = ranger(false)?;
+    let place = ranger(false)?;
+    let ou = place.0.clone();
     let (noeud, taille) = ouvrir(&bus, &source, false).await?;
     let mut commande = Outil::GstLaunch.commande();
     commande.args(chaine(&source, noeud, taille, false, &ou));
@@ -347,7 +390,8 @@ async fn filmer(source: Source) -> Issue<Rangee> {
         .build()
         .await
         .map_err(dit)?;
-    let ou = ranger(true)?;
+    let place = ranger(true)?;
+    let ou = place.0.clone();
     let (noeud, taille) = ouvrir(&bus, &source, true).await?;
     let mut commande = Outil::SystemdRun.commande();
     commande
@@ -415,6 +459,10 @@ impl Bureau {
         }
     }
 
+    pub fn sorties(&self) -> Vec<IcedOutput> {
+        self.prise.ecrans.iter().map(|e| IcedOutput::Output(e.sortie.clone())).collect()
+    }
+
     /// L'écran de la fenêtre de devant.
     fn ecran_devant(&self) -> usize {
         let devant = self.fenetres.iter().find(|f| f.active);
@@ -435,6 +483,8 @@ impl Bureau {
     pub fn menu_de_prise(&mut self, film: bool) -> Task<Message> {
         let t = textes();
         let devant = self.ecran_devant();
+        self.prise.nommes = self.prise.ecrans.iter().map(|e| e.nom.clone()).collect();
+        self.nommees = self.fenetres.iter().map(|f| f.identifiant.clone()).collect();
         let mut menu = Vec::new();
         let seul = self.prise.ecrans.len() < 2;
         let mut ecrans: Vec<usize> = (0..self.prise.ecrans.len()).collect();
@@ -469,19 +519,26 @@ impl Bureau {
 
     /// Le menu est déjà refermé.
     pub fn prendre(&mut self, cible: Cible, film: bool) -> Task<Message> {
+        let ecran = |i| {
+            let i = crate::menu::retrouver(
+                &self.prise.nommes,
+                i,
+                self.prise.ecrans.iter().map(|e| e.nom.as_str()),
+            )?;
+            self.prise.ecrans.get(i).cloned()
+        };
         let source = match cible {
-            Cible::Zone(i) => return self.choisir_la_zone(i, film),
-            Cible::Ecran(i) => self.source_ecran(i, None),
+            Cible::Zone(i) => return self.choisir_la_zone(ecran(i), film),
+            Cible::Ecran(i) => Self::source_ecran(ecran(i).as_ref(), None),
             Cible::Fenetre(i) => {
-                let fenetre = self.fenetres.get(i).map(|f| f.identifiant.clone());
+                let fenetre = self.nommee(i).and_then(|_| self.nommees.get(i).cloned());
                 Source { ecran: None, fenetre, zone: None, redresse: None }
             }
         };
         self.commencer(source, film)
     }
 
-    fn source_ecran(&self, i: usize, zone: Option<Zoneur>) -> Source {
-        let ecran = self.prise.ecrans.get(i);
+    fn source_ecran(ecran: Option<&Ecran>, zone: Option<Zoneur>) -> Source {
         let redresse = ecran.and_then(|e| e.redresse);
         Source { ecran: ecran.map(|e| e.nom.clone()), fenetre: None, zone, redresse }
     }
@@ -513,7 +570,7 @@ impl Bureau {
         self.barre.cachee = false;
         self.prise.revenue = false;
         // Une autre application regarde peut-être encore.
-        crate::captures::prevenir(self.barre.signes.ecran_partage);
+        crate::captures::prevenir(self.barre.signes.regarde());
         let t = textes();
         let (cle, sous) = match (&issue, film) {
             (Ok(_), false) => ("prise-rangee", "prise-rangee-dit"),
@@ -562,8 +619,8 @@ impl Bureau {
         self.prise.zone.as_ref().filter(|(_, surface, ..)| *surface == id).map(|(z, ..)| z)
     }
 
-    fn choisir_la_zone(&mut self, i: usize, film: bool) -> Task<Message> {
-        let Some(ecran) = self.prise.ecrans.get(i) else {
+    fn choisir_la_zone(&mut self, ecran: Option<Ecran>, film: bool) -> Task<Message> {
+        let Some(ecran) = ecran else {
             return self.dire_la_prise(Err("aucun écran".into()));
         };
         let id = window::Id::unique();
@@ -580,7 +637,7 @@ impl Bureau {
             exclusive_zone: -1,
             ..Default::default()
         });
-        self.prise.zone = Some((Zoneur::nouveau(ecran.taille), id, i, film));
+        self.prise.zone = Some((Zoneur::nouveau(ecran.taille), id, ecran, film));
         self.barre.cachee = true;
         self.barre.annoncer(None);
         Task::batch([self.accorder(), surface])
@@ -596,8 +653,12 @@ impl Bureau {
             None => Task::none(),
             Some(Fin::Annuler) => self.quitter_la_zone(),
             Some(Fin::Prendre) => {
-                let Some((zoneur, id, i, film)) = self.prise.zone.take() else { return Task::none() };
-                let suite = self.commencer(self.source_ecran(i, Some(zoneur)), film);
+                let Some((zoneur, id, vu, film)) = self.prise.zone.take() else { return Task::none() };
+                // Un écran débranché, tourné ou d'une autre taille : le cadre ne désigne plus la même chose.
+                let pareil =
+                    |e: &&Ecran| e.nom == vu.nom && e.taille == vu.taille && e.redresse == vu.redresse;
+                let ecran = self.prise.ecrans.iter().find(pareil).cloned();
+                let suite = self.commencer(Self::source_ecran(ecran.as_ref(), Some(zoneur)), film);
                 Task::batch([destroy_layer_surface(id), suite])
             }
         }
@@ -667,6 +728,23 @@ mod essais {
     }
 
     #[test]
+    fn c1_une_capture_ratee_n_emporte_pas_celle_d_a_cote() {
+        let dossier = std::env::temp_dir().join(format!("abib-places-{}", std::process::id()));
+        std::fs::create_dir_all(&dossier).unwrap();
+        std::os::unix::fs::symlink("/absent", dossier.join("Capture.png")).unwrap();
+        let (une, deux) =
+            (prendre(&dossier, "Capture", "png").unwrap(), prendre(&dossier, "Capture", "png").unwrap());
+        let (la, ici) = (une.0.clone(), deux.0.clone());
+        assert_ne!(la, ici);
+        std::fs::write(&la, "image").unwrap();
+        drop(deux);
+        drop(une);
+        assert!(!ici.exists() && std::fs::read(&la).unwrap() == b"image");
+        assert!(prendre(&dossier.join("absent"), "Capture", "png").is_err());
+        std::fs::remove_dir_all(dossier).unwrap();
+    }
+
+    #[test]
     fn le_choix_a_la_forme_que_le_portail_relit() {
         let ecrit = choix(vec!["eDP-1"], vec![]);
         assert_eq!(ecrit.value_signature().to_string(), "(suv)");
@@ -692,6 +770,20 @@ mod essais {
         assert!(!est_fini(1, 1, 1), "une question en attente ne couvre pas le flux resté");
         assert!(!est_fini(3, 2, 1));
         assert!(!est_fini(0, 1, 1), "PipeWire était muet");
+    }
+
+    #[test]
+    fn aud_s4_la_fin_d_un_autre_partage_ne_prouve_rien() {
+        let vus = |flux: &[u64], sessions: &[&str]| Vus {
+            flux: flux.to_vec(),
+            sessions: sessions.iter().map(|s| (*s).to_owned()).collect(),
+        };
+        let avant = vus(&[4, 7], &["a", "b"]);
+        assert!(prouve("a", &avant, &vus(&[7], &["b"])));
+        assert!(!prouve("a", &avant, &vus(&[4], &["a"])), "b a fini, a regarde encore");
+        assert!(!prouve("a", &avant, &vus(&[4], &[])), "les deux sessions sont parties, un flux reste");
+        assert!(!prouve("a", &avant, &vus(&[4, 7], &["b"])));
+        assert!(!prouve("a", &avant, &vus(&[7, 9], &["b"])), "un neuf est arrivé");
     }
 
     #[test]

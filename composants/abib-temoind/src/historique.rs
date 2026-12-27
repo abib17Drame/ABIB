@@ -7,6 +7,8 @@ use rusqlite::{Connection, Result, params};
 
 use crate::domaine::Application;
 
+/// Ce qui attend un disque plein, au plus.
+const ATTENTE: usize = 10_000;
 const GARDE: i64 = 30 * 86_400;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS envois (compte INTEGER NOT NULL, application TEXT NOT NULL, domaine TEXT NOT NULL,
@@ -36,6 +38,15 @@ impl Historique {
     pub(crate) fn ajouter(&mut self, qui: &Application, domaine: String, maintenant: i64, octets: u64) {
         let heure = maintenant - maintenant.rem_euclid(3600);
         *self.attente.entry((qui.clone(), domaine, heure)).or_default() += octets;
+    }
+
+    /// Un disque plein n'arrête pas le compte. Ce qui attend reste borné.
+    pub(crate) fn tenter(&mut self, maintenant: i64) -> Result<()> {
+        let issue = self.ecrire(maintenant);
+        if issue.is_err() && self.attente.len() > ATTENTE {
+            self.attente.clear();
+        }
+        issue
     }
 
     pub(crate) fn ecrire(&mut self, maintenant: i64) -> Result<()> {
@@ -87,9 +98,9 @@ impl Historique {
         self.base
             .prepare_cached(
                 "SELECT domaine, SUM(octets), MAX(heure) FROM envois
-                 WHERE compte = ?1 AND application = ?2 AND heure >= ?3 GROUP BY domaine ORDER BY 2 DESC LIMIT 200",
+                 WHERE (compte = ?1 OR (compte = 0 AND ?2 = ?4)) AND application = ?2 AND heure >= ?3 GROUP BY domaine ORDER BY 2 DESC LIMIT 200",
             )?
-            .query_map(params![qui.compte, qui.cle, depuis], |l| {
+            .query_map(params![qui.compte, qui.cle, depuis, crate::domaine::SYSTEME], |l| {
                 let octets: i64 = l.get(1)?;
                 Ok((l.get(0)?, octets.unsigned_abs(), l.get(2)?))
             })?
@@ -108,6 +119,16 @@ impl Historique {
 #[allow(clippy::unwrap_used, reason = "essai")]
 mod essais {
     use super::*;
+
+    #[test]
+    fn tem_006_le_trafic_sans_nom_d_un_compte_ne_se_lit_pas_d_un_autre() {
+        let mut h = Historique::ouvrir(Path::new(":memory:")).unwrap();
+        h.ajouter(&Application::sans_nom(1000), "medecin.exemple".into(), 3600, 7);
+        h.ajouter(&Application::systeme(), "horloge.exemple".into(), 3600, 5);
+        let mut lire = |compte| h.detail(&Application::sans_nom(compte), 0, 3600).unwrap();
+        assert_eq!(lire(1001), [("horloge.exemple".into(), 5, 3600)]);
+        assert_eq!(lire(1000).len(), 2);
+    }
 
     #[test]
     fn vie_s3_chacun_lit_le_sien_et_l_oubli_ne_laisse_rien() {

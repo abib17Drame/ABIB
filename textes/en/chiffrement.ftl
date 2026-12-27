@@ -3,6 +3,9 @@
 # Titre d'une partie. 40.
 titre = Disk encryption
 
+# État. Rien ne permet de le dire. 120.
+chiffre-inconnu = Whether this disk is encrypted is unknown. Nothing can change from here.
+
 # État. 120.
 en-clair = This disk is not encrypted. Anyone who removes it can read everything.
 

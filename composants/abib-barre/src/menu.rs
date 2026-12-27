@@ -30,6 +30,16 @@ pub enum Geste {
     Rester,
 }
 
+/// Le rang d'aujourd'hui de ce qui avait ce rang-là.
+pub fn retrouver<'a>(
+    avant: &[String],
+    rang: usize,
+    mut maintenant: impl Iterator<Item = &'a str>,
+) -> Option<usize> {
+    let voulu = avant.get(rang).filter(|v| !v.is_empty())?;
+    maintenant.position(|m| m == voulu)
+}
+
 impl Bureau {
     fn siennes(&self, application: usize) -> impl Iterator<Item = (usize, &Fenetre)> {
         self.fenetres
@@ -56,6 +66,7 @@ impl Bureau {
         if let Some(a) = application {
             let ouvertes: Vec<_> = self.siennes(a).map(|(i, f)| (i, f.titre.clone())).collect();
             // Cinq fenêtres au plus : au-delà, la Recherche les trouve toutes par leur titre.
+            self.nommees = self.fenetres.iter().map(|f| f.identifiant.clone()).collect();
             for (i, titre) in ouvertes.iter().take(5) {
                 menu.push((Geste::Montrer(*i), titre.clone()));
             }
@@ -94,7 +105,9 @@ impl Bureau {
         self.barre.refermer();
         let suite = match geste {
             Geste::Montrer(i) => {
-                self.montrer_fenetre(i);
+                if let Some(i) = self.nommee(i) {
+                    self.montrer_fenetre(i);
+                }
                 Task::none()
             }
             Geste::Ouvrir(a) => self.lancer_application(a),
@@ -125,9 +138,27 @@ impl Bureau {
         Task::batch([self.accorder(), suite])
     }
 
+    /// Où se trouve maintenant la fenêtre que le menu a nommée. Partie, une autre ne prend pas sa place.
+    pub fn nommee(&self, rang: usize) -> Option<usize> {
+        retrouver(&self.nommees, rang, self.fenetres.iter().map(|f| f.identifiant.as_str()))
+    }
+
     pub fn montrer_fenetre(&self, i: usize) {
         if let Some((fenetre, gestes)) = self.fenetres.get(i).zip(self.gestes.as_ref()) {
             gestes.activer(fenetre);
         }
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn aud_007_le_menu_vise_la_fenetre_nommee_et_pas_son_rang() {
+        let avant = ["a", "b", "c", ""].map(String::from);
+        assert_eq!(retrouver(&avant, 1, ["b", "c"].into_iter()), Some(0), "a s'est fermée");
+        assert_eq!(retrouver(&avant, 1, ["a", "c"].into_iter()), None, "b s'est fermée");
+        assert_eq!(retrouver(&avant, 3, ["", "c"].into_iter()), None, "sans nom, on ne devine pas");
     }
 }

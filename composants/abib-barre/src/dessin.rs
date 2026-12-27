@@ -8,7 +8,7 @@ use cosmic::iced::advanced::svg;
 use cosmic::iced::core::image;
 use cosmic::iced::widget::canvas::gradient::Linear;
 use cosmic::iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path};
-use cosmic::iced::{Point, Rectangle, Size, Vector, mouse};
+use cosmic::iced::{Point, Rectangle, Size, Vector, mouse, touch};
 
 use crate::affichage::Message;
 use crate::barre::{Barre, CHAMP, ETATS, LIGNE, Mode, TUILE, Zone};
@@ -262,6 +262,16 @@ impl Peinture<'_> {
             ecrit(cadre, &nom, Point::new(82.0, y), Style::Texte, pale(o));
         }
         let y = champ + 36.0;
+        let croix = Rectangle::new(Point::new(l - 37.0, y - 7.0), Size::new(14.0, 14.0));
+        if self.barre.survol == Some(Zone::Fermer) {
+            cadre.fill(&Path::circle(croix.center(), 18.0), teinte(p.barre_texte, 0.1 * opacite));
+        }
+        crate::volets::poser(
+            cadre,
+            crate::volets::dessin(Zone::Fermer, true),
+            croix,
+            teinte(p.barre_texte, opacite),
+        );
         let trait_ = canvas::Stroke::default()
             .with_width(3.0)
             .with_color(teinte(p.barre_texte, DISCRET * opacite))
@@ -278,7 +288,7 @@ impl Peinture<'_> {
             teinte(p.barre_texte, opacite * if vide { self.barre.pale(DISCRET) } else { 1.0 }),
         );
         if let Some(rien) = self.barre.rien() {
-            let gauche = l - 28.0 - px(mesurer(&rien, Style::Note));
+            let gauche = l - 64.0 - px(mesurer(&rien, Style::Note));
             ecrit(
                 cadre,
                 &rien,
@@ -313,6 +323,14 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Message::Appui(zone?, x),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Message::Clic(zone),
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => Message::Menu(zone),
+            Event::Touch(touch::Event::FingerPressed { position, .. }) => {
+                let doigt = mouse::Cursor::Available(*position);
+                let x = f64::from(position.x - bords.x) / self.barre.echelle() - self.barre.cadre().0;
+                Message::Appui(self.sous(bords, doigt)?, x)
+            }
+            Event::Touch(touch::Event::FingerLifted { position, .. }) => {
+                Message::Clic(self.sous(bords, mouse::Cursor::Available(*position)))
+            }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if self.barre.mode == Mode::Tiroir => {
                 let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = delta;
                 Message::Defiler(*y < 0.0)
@@ -339,6 +357,7 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         let (x, y, l, h) = self.barre.cadre();
         let (x, y, l, h) = (px(x), px(y), px(l), px(h));
         let rayon = f32::from(Rayon::Barre.px());
+        bord_a_refaire(&mut cadre, x, y, l, h);
         // L'ombre : des anneaux, plus pâles en s'éloignant. Rien sous la Barre : empiler des aires pleines
         // repeignait douze fois la surface à chaque image.
         for i in 0..8_i16 {
@@ -406,4 +425,16 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
             _ => mouse::Interaction::default(),
         }
     }
+}
+
+/// Sans carte graphique, une image n'efface que les pixels dont le centre est dans la forme d'avant. La colonne à moitié
+/// couverte par le bord de l'ombre resterait à l'écran, comme un trait. Deux points transparents élargissent ce qui se
+/// repeint, sans rien remplir.
+fn bord_a_refaire(cadre: &mut Frame, x: f32, y: f32, l: f32, h: f32) {
+    let coins = Path::new(|c| {
+        for (x, y) in [(x - 14.0, y - 14.0), (x + l + 13.0, y + h + 13.0)] {
+            c.rectangle(Point::new(x, y), Size::new(1.0, 1.0));
+        }
+    });
+    cadre.fill(&coins, cosmic::iced::Color::TRANSPARENT);
 }

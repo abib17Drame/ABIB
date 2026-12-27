@@ -594,12 +594,10 @@ yazi 0.2.2 dfrg
 yoke 0.8.4 robertbastian
 yoke-derive 0.8.4 robertbastian
 zbus 5.19.0 zeenix
-zbus 6.8.0 github:z-galaxy/zbus
 zbus 6.9.0 github:z-galaxy/zbus
 zbus-lockstep 0.5.2 luukvanderduim
 zbus-lockstep-macros 0.5.2 luukvanderduim
 zbus_macros 5.19.0 zeenix
-zbus_macros 6.8.0 github:z-galaxy/zbus
 zbus_macros 6.9.0 github:z-galaxy/zbus
 zbus_names 4.3.5 zeenix
 zbus_utils 6.2.0 github:z-galaxy/zbus

@@ -62,6 +62,28 @@ def attendre_ecran(m, texte, delai, chaque=2, rate=None):
     raise Echec(f"« {texte} » attendu, l'écran dit :\n{lu}")
 
 
+def sans_trace(m, phrase):
+    """La phrase n'est restée ni dans le journal, ni dans un fichier de la clé, ni sur le disque neuf hors du coffre."""
+    # Le motif passe par un fichier que la recherche écarte : dans la commande, elle se trouverait elle-même.
+    m.executer(f"umask 077; printf %s '{phrase}' > /dev/shm/motif")
+    restes = m.executer("ls -d /run/abib-installation /run/install/ks.cfg 2> /dev/null; "
+                        "grep -rlFs --exclude-dir=journal --exclude-dir=initramfs -f /dev/shm/motif /run /tmp /var/tmp /var/log /root /etc /home /var/home | head; "
+                        "journalctl -b --no-pager -o cat | grep -cF -f /dev/shm/motif | grep -v '^0$'; rm /dev/shm/motif", 180)[1].strip()
+    etape("phrase restée en clair", restes or "nulle part")
+    if restes:
+        raise Echec(f"CHI-003 : la phrase du disque est restée en clair :\n{restes}")
+
+
+def fermer_l_essai(m):
+    """« Essayer ABIB » : plus rien n'efface un disque, et le compte n'administre pas (INS-007)."""
+    code, dit = m.executer("runuser -u abib -- touch /run/abib-essai/demande; for i in $(seq 50); do [ -e /run/abib-essai-ferme ] && break; sleep 0.2; done; "
+                           "id -nG abib; ls /run/abib-*.sock; [ -e /run/abib-essai-ferme ] && ! ls /run/abib-installation.sock /run/abib-secours.sock "
+                           "&& ! id -nG abib | grep -qw wheel")
+    etape("essai fermé", dit)
+    if code:
+        raise Echec("INS-007 : le mode essai laisse l'installation ou l'administration ouverte")
+
+
 def installer(m):
     m.demarrer()
     m.attendre(400)
@@ -102,8 +124,8 @@ def installer(m):
         attendre_ecran(m, "C'est installé", 1500, 10, "installation s'est arrêtée")
         etape("durée de la copie, en secondes", round(time.monotonic() - debut))
         m.photo(ICI / "ecran-6-fin.png")
-        restes = m.executer("ls /run/abib-installation 2>&1; journalctl -b --no-pager | grep -cF -- '%s' || true" % phrase[1])[1]
-        etape("phrase restée en clair", restes)
+        fermer_l_essai(m)
+        sans_trace(m, phrase[1])
         return phrase[1], cle.lower()
     except Echec:
         m.photo(ICI / "ecran-rate.png")
@@ -139,9 +161,8 @@ def premier_demarrage(m, phrase):
     etape("cartes réseau", m.executer("ls /sys/class/net")[1])
     if MESURES["cartes réseau"] != "lo":
         raise Echec("INS-S1 : cette machine a un réseau, l'épreuve ne prouve rien")
-    # ADR-032 : Firefox et LibreOffice viennent de Flathub avec internet. On note ce qui manque, sans le cacher.
     etape("applications sans réseau", m.executer(
-        "flatpak list --app --columns=application; ls /usr/share/applications", 60)[1])
+        "flatpak list --app --columns=application,version; ls -Zd /var/lib/flatpak/app /var/lib/flatpak/repo; du -sh /var/lib/flatpak; ls /usr/share/applications", 60)[1])
     luks = m.executer("p=$(blkid -t TYPE=crypto_LUKS -o device); cryptsetup luksDump $p | grep -E 'Version|PBKDF|Memory|Keyslots|^  [0-9]: luks2'")[1]
     etape("chiffrement", luks)
     if luks.count("argon2id") != 2:
@@ -161,6 +182,51 @@ def premier_demarrage(m, phrase):
         raise Echec("l'accueil ne s'ouvre pas après l'installation")
 
 
+def ouvrir_sans_reseau(m, session, nom):
+    """INS-S1 : Firefox et le lecteur PDF s'ouvrent, sans internet. Leur fenêtre se voit sur la photo."""
+    for id_, court in (("org.mozilla.firefox", "firefox"), ("org.gnome.Papers", "pdf")):
+        m.executer(f"{session} systemd-run --user --unit=banc-{court} /usr/bin/flatpak run {id_}")
+        time.sleep(20)
+        m.photo(ICI / f"{nom}-{court}.png")
+        code, dit = m.executer(f"{session} flatpak ps --columns=application | grep -x {id_} && {session} systemctl --user is-active banc-{court}")
+        journal = m.executer(f"journalctl -b --no-pager -o cat _SYSTEMD_USER_UNIT=banc-{court}.service | tail -20")[1]
+        etape(f"{court} sans réseau", dit + "\n" + journal)
+        m.executer(f"{session} systemctl --user stop banc-{court}")
+        if code:
+            raise Echec(f"INS-S1 : {id_} ne s'ouvre pas sans réseau")
+
+
+def premiere_session(m, nom="lea"):
+    """L'accueil crée le compte d'une personne, et son bureau s'ouvre. Jamais « essai » : un reste du banc s'y cacherait."""
+    session = (f"runuser -u {nom} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {nom}) "
+               f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u {nom})/bus systemctl --user")
+    touches(m, "tab", "ret")
+    touches(m, "ret")
+    m.taper(nom)
+    m.touches("ret")
+    m.taper("soleil")
+    touches(m, "ret")
+    # Le réseau, puis la fin.
+    touches(m, "ret")
+    touches(m, "ret")
+    code, _ = m.executer(f"for i in $(seq 120); do [ \"$({session} is-active abib-barre 2> /dev/null)\" = active ] && exit 0; sleep 1; done; exit 1", 150)
+    time.sleep(8)
+    m.photo(ICI / "ecran-9-bureau.png")
+    dit = m.executer(f"id {nom}; {session} is-active abib-compositeur abib-barre abib-avis abib-secours-barre; {session} --failed --no-legend --plain; getenforce")[1]
+    etape("le bureau d'une personne", dit)
+    if code or dit.split("\n")[1:] != ["active", "active", "active", "inactive", "Enforcing"]:
+        raise Echec("SES-001 : le bureau d'un compte neuf ne s'ouvre pas entier\n" + m.executer(
+            "journalctl -b --no-pager -p warning | tail -60; journalctl -b --no-pager -t abib-accueil | tail -20")[1])
+    ouvrir_sans_reseau(m, session.removesuffix(" systemctl --user"), "ecran-9")
+    m.touches("meta_l", "l")
+    time.sleep(4)
+    m.photo(ICI / "ecran-9-verrou.png")
+    if m.executer(f"ls /run/user/$(id -u {nom})/cosmic-greeter-*.lock")[0]:
+        raise Echec("CPT-003 : Super+L ne verrouille pas")
+    # Le Secours part de ce disque : il le retrouve sans compte, comme avant.
+    m.executer(f"loginctl terminate-user {nom}; sleep 3; userdel -r {nom}; sync")
+
+
 def main(version):
     exiger_jetable()
     ICI.mkdir(parents=True, exist_ok=True)
@@ -177,6 +243,7 @@ def main(version):
         phrase, _ = installer(m)
         m.couper()
         premier_demarrage(m, phrase)
+        premiere_session(m)
         m.executer("sync")
     finally:
         m.couper()

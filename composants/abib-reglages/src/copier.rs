@@ -3,6 +3,7 @@
 //!
 //! Ce qui gêne se dit avant la première écriture. Une copie arrêtée se note et se reprend.
 use std::collections::BTreeMap;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -42,6 +43,9 @@ pub(crate) struct Attente {
     destination: PathBuf,
     /// Par nom d'arrivée : « remplacer », « passer ». Les autres gardent les deux.
     choix: BTreeMap<String, String>,
+    /// Pour chaque « remplacer », l'ancien fichier tel que la personne l'a vu. Changé depuis, il se redemande (C1).
+    #[serde(default)]
+    vus: BTreeMap<String, String>,
     /// Les noms que la clé refuse : laissés de côté, ou corrigés.
     sans_les_refuses: bool,
 }
@@ -164,6 +168,8 @@ pub(crate) struct Copier {
     rang: usize,
     pareil: bool,
     apercus: Option<[Option<Apercu>; 2]>,
+    /// L'état de l'ancien fichier quand il a été montré.
+    ancien: Option<String>,
     faits: (u64, u64),
     arret: Arc<AtomicBool>,
     bilan: Bilan,
@@ -195,6 +201,28 @@ fn choix(attente: &Attente, fiche: &Fiche) -> Choix {
     }
 }
 
+/// Un fichier à cet instant : sa taille, sa dernière écriture et son dernier changement. Pas son numéro, qu'une clé en
+/// FAT redonne à chaque branchement.
+fn etat(chemin: &Path) -> Option<String> {
+    let i = chemin.symlink_metadata().ok()?;
+    Some(format!("{} {}.{} {}.{}", i.len(), i.mtime(), i.mtime_nsec(), i.ctime(), i.ctime_nsec()))
+}
+
+impl Attente {
+    /// Ce fichier d'arrivée est-il encore celui que la personne a accepté de remplacer ?
+    fn encore_vrai(&self, relatif: &Path) -> bool {
+        let vu = self.vus.get(&*relatif.to_string_lossy());
+        vu.is_some() && etat(&self.destination.join(relatif)).as_ref() == vu
+    }
+
+    /// Un accord donné pour un autre fichier ne vaut plus rien.
+    fn oublier_les_perimes(&mut self) {
+        let choix = std::mem::take(&mut self.choix);
+        let garde = |(nom, quoi): &(String, String)| quoi != "remplacer" || self.encore_vrai(Path::new(nom));
+        self.choix = choix.into_iter().filter(garde).collect();
+    }
+}
+
 /// L'ancien fichier va à la corbeille : la personne peut encore changer d'avis (C1).
 fn a_la_corbeille(fichier: &Path) -> std::io::Result<()> {
     let issue = Command::new("/usr/bin/gio").arg("trash").arg("--").arg(fichier).status()?;
@@ -209,7 +237,7 @@ fn copier(
 ) -> Result<Bilan, Refus> {
     let ou = &attente.destination;
     for dossier in &examen.dossiers {
-        std::fs::create_dir_all(ou.join(dossier)).map_err(Refus::Ecriture)?;
+        surs::creer(ou, dossier)?;
     }
     let renommes = examen.dossiers_renommes.clone();
     let mut bilan = Bilan { deja: examen.deja, renommes, ..Bilan::default() };
@@ -224,7 +252,12 @@ fn copier(
             }
             !arret.load(Ordering::Relaxed)
         };
-        match surs::transporter(fiche, ou, choix(attente, fiche), &a_la_corbeille, &mut avance)? {
+        // Changé pendant la copie des autres : on garde les deux.
+        let voulu = match choix(attente, fiche) {
+            Choix::Remplacer if !attente.encore_vrai(&fiche.relatif) => Choix::LesDeux,
+            voulu => voulu,
+        };
+        match surs::transporter(fiche, ou, voulu, &a_la_corbeille, &mut avance)? {
             Arrivee::Copie(chemin) => {
                 bilan.copies = bilan.copies.saturating_add(1);
                 if chemin != ou.join(&fiche.relatif) {
@@ -285,6 +318,7 @@ impl Copier {
         let Some(fiche) = self.fiche().cloned() else { return self.commencer() };
         self.vue = Vue::Conflit;
         self.apercus = None;
+        self.ancien = etat(&self.attente.destination.join(&fiche.relatif));
         let (voix, rang, la) = (self.voix.clone(), self.rang, self.attente.destination.join(&fiche.relatif));
         std::thread::spawn(move || {
             let deux = [apercu::apercevoir(&fiche.source), apercu::apercevoir(&la)];
@@ -431,6 +465,7 @@ impl Fenetre for Copier {
             rang: 0,
             pareil: false,
             apercus: None,
+            ancien: None,
             faits: (0, 0),
             arret: Arc::default(),
             bilan: Bilan::default(),
@@ -610,7 +645,15 @@ impl Fenetre for Copier {
                     .filter_map(|i| self.examen.fichiers.get(*i))
                     .map(|f| f.relatif.to_string_lossy().into_owned())
                     .collect();
-                self.attente.choix.extend(noms.into_iter().map(|n| (n, mot.to_owned())));
+                for (i, nom) in noms.into_iter().enumerate() {
+                    // Le premier est celui qui est à l'écran. Les autres sont acceptés tels qu'ils sont maintenant.
+                    let vu =
+                        if i == 0 { self.ancien.take() } else { etat(&self.attente.destination.join(&nom)) };
+                    if let Some(vu) = vu {
+                        self.attente.vus.insert(nom.clone(), vu);
+                    }
+                    self.attente.choix.insert(nom, mot.to_owned());
+                }
                 return self.conflit();
             }
             Quoi::Arreter => self.arret.store(true, Ordering::Relaxed),
@@ -645,6 +688,7 @@ impl Fenetre for Copier {
                             examen = sans_les_refuses(examen);
                         }
                         self.examen = examen;
+                        self.attente.oublier_les_perimes();
                         // Une reprise a déjà eu la réponse.
                         if !self.commencee && !self.examen.noms.is_empty() {
                             self.vue = Vue::Noms;
@@ -715,6 +759,22 @@ mod essais {
         let e = sans_les_refuses(e);
         assert_eq!((e.fichiers.len(), e.conflits.as_slice(), e.octets), (1, [0].as_slice(), 10));
         assert!(e.noms.is_empty() && e.laisses.len() == 1);
+    }
+
+    #[test]
+    fn fic_001_un_accord_de_remplacer_ne_vaut_que_pour_le_fichier_vu() {
+        let ici = std::env::temp_dir().join(format!("abib-accord-{}", std::process::id()));
+        std::fs::create_dir_all(&ici).unwrap();
+        let mut a = Attente { destination: ici.clone(), ..Attente::default() };
+        for n in ["a", "b", "c"] {
+            std::fs::write(ici.join(n), "vieux").unwrap();
+            a.vus.insert(n.into(), etat(&ici.join(n)).unwrap());
+            a.choix.insert(n.into(), if n == "c" { "passer" } else { "remplacer" }.into());
+        }
+        std::fs::write(ici.join("a"), "travail d'aujourd'hui").unwrap();
+        a.oublier_les_perimes();
+        assert_eq!(a.choix.keys().collect::<Vec<_>>(), ["b", "c"], "« a » se redemande");
+        std::fs::remove_dir_all(ici).unwrap();
     }
 
     #[test]

@@ -9,10 +9,10 @@ if [ -e /var/lib/abib/accueil-en-cours ] || ! awk -F: '$3 >= 1000 && $3 < 60000 
 fi
 # Deux sessions ont échoué avec cette version : proposer celle d'avant (MAJ-S6). Refusé ou impossible, la connexion suit.
 if timeout 10 /usr/libexec/abib-reglages retour-propose 2> /dev/null; then
-  systemd-cat -t abib-retour cosmic-comp /usr/libexec/abib-reglages retour
+  systemd-cat -t abib-retour cosmic-comp /usr/libexec/abib-montrer retour
 fi
 # L'affichage d'une session vient de tomber : le dire une fois (SES-003). La marque part d'abord, rien ne tourne en rond.
 if [ -n "$(ls -A /run/abib-perte 2> /dev/null)" ] && rm -f /run/abib-perte/*; then
-  systemd-cat -t abib-perte cosmic-comp /usr/libexec/abib-reglages perte
+  systemd-cat -t abib-perte cosmic-comp /usr/libexec/abib-montrer perte
 fi
 exec cosmic-greeter-start

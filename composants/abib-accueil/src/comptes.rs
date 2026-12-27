@@ -5,7 +5,7 @@
 //! une réponse sur la sortie, puis fin. Aucun service ne reste ouvert.
 use std::fs::{DirBuilder, File, OpenOptions, read_to_string, remove_dir_all};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::chiffre::qui_ouvre;
-use crate::domaine::{Refus, comptes, personne, qui};
+use crate::domaine::{self, Refus, comptes, personne, qui};
 use crate::secours::outils::{faire, lancer};
 use crate::secours::ouvrir_luks;
 use crate::{Issue, PASSWD, defaire, effacer_marque, inscrire, journal, rate};
@@ -22,9 +22,14 @@ use crate::{Issue, PASSWD, defaire, effacer_marque, inscrire, journal, rate};
 const EN_COURS: &str = "/var/lib/abib/compte-en-cours";
 /// En mémoire : une phrase de disque ne touche jamais le disque.
 #[cfg(not(test))]
-const SECRETS: &str = "/run/abib-comptes";
+fn secrets() -> PathBuf {
+    "/run/abib-comptes".into()
+}
 #[cfg(test)]
-const SECRETS: &str = "/tmp/abib-comptes-essai";
+fn secrets() -> PathBuf {
+    std::env::temp_dir().join(format!("abib-comptes-{:?}", std::thread::current().id()))
+}
+const VERROU: &str = "/run/abib-comptes.verrou";
 pub(crate) const JETON: &str = "abib-compte";
 
 #[derive(Deserialize)]
@@ -61,13 +66,18 @@ fn connus() -> Issue<Vec<(String, u32)>> {
     read_to_string(PASSWD).map(|t| comptes(&t)).map_err(rate("comptes"))
 }
 
-/// La partition chiffrée sous le système. `None` : le disque n'est pas chiffré.
-pub(crate) fn partition() -> Option<String> {
-    let source = faire(Command::new("/usr/bin/findmnt"), &["-no", "SOURCE", "/sysroot"]).ok()?;
-    let source = source.trim().split('[').next()?.to_owned();
-    let mots = ["--inverse", "--noheadings", "--raw", "--output", "PATH,FSTYPE", &source];
-    let arbre = faire(Command::new("/usr/bin/lsblk"), &mots).ok()?;
-    arbre.lines().find_map(|l| l.strip_suffix(" crypto_LUKS")).map(str::to_owned)
+/// La partition chiffrée sous le système. `None` : le disque n'est pas chiffré. Ne pas savoir est une erreur, sinon un
+/// compte partirait en laissant sa phrase ouvrir le disque (CPT-S6).
+pub(crate) fn partition() -> Issue<Option<String>> {
+    let source =
+        faire(Command::new("/usr/bin/findmnt"), &["-no", "SOURCE", "/sysroot"]).map_err(|_| "rate")?;
+    let source = source.trim().split('[').next().filter(|s| !s.is_empty()).ok_or("rate")?.to_owned();
+    let mots = ["--inverse", "--noheadings", "--raw", "--output", "PATH,TYPE,FSTYPE", &source];
+    dans_l_arbre(&source, &faire(Command::new("/usr/bin/lsblk"), &mots).map_err(|_| "rate")?)
+}
+
+fn dans_l_arbre(source: &str, arbre: &str) -> Issue<Option<String>> {
+    abib_disques::partition_chiffree(source, arbre).map_err(|_| "rate")
 }
 
 pub(crate) fn entete(partition: &str) -> Issue<Value> {
@@ -108,9 +118,9 @@ pub(crate) struct Secrets(PathBuf);
 
 impl Secrets {
     fn poser(phrase: &str) -> Issue<Self> {
-        let _ = remove_dir_all(SECRETS);
-        DirBuilder::new().mode(0o700).create(SECRETS).map_err(rate("dossier en mémoire"))?;
-        let moi = Self(Path::new(SECRETS).join("neuve"));
+        let _ = remove_dir_all(secrets());
+        DirBuilder::new().mode(0o700).create(secrets()).map_err(rate("dossier en mémoire"))?;
+        let moi = Self(secrets().join("neuve"));
         let ouvert = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&moi.0);
         ouvert.and_then(|mut f| f.write_all(phrase.as_bytes())).map_err(rate("dossier en mémoire"))?;
         Ok(moi)
@@ -119,7 +129,31 @@ impl Secrets {
 
 impl Drop for Secrets {
     fn drop(&mut self) {
-        let _ = remove_dir_all(SECRETS);
+        let _ = remove_dir_all(secrets());
+    }
+}
+
+/// Les jetons de comptes qui ne nomment plus aucune place prise : l'en-tête n'en tient que trente-deux, et chaque
+/// compte passé en laissait un.
+fn perimes(entete: &Value) -> Vec<String> {
+    let prise = |p: &Value| {
+        let Some(p) = p.as_str() else { return false };
+        entete.get("keyslots").is_some_and(|k| k.get(p).is_some())
+    };
+    let jetons = entete.get("tokens").and_then(Value::as_object).into_iter().flatten();
+    let morts = jetons.filter(|(_, j)| {
+        let nommees = j.get("keyslots").and_then(Value::as_array).into_iter().flatten();
+        j.get("type").and_then(Value::as_str) == Some(JETON) && !nommees.chain(j.get("neuve")).any(prise)
+    });
+    morts.map(|(numero, _)| numero.clone()).collect()
+}
+
+/// Un jeton de trop n'ouvre rien : le garder ne fait échouer aucun geste.
+pub(crate) fn balayer(partition: &str) {
+    let morts = entete(partition).map(|e| perimes(&e)).unwrap_or_default();
+    for numero in morts {
+        let mots = ["token", "remove", "--token-id", &numero, partition];
+        let _ = faire(Command::new("/usr/sbin/cryptsetup"), &mots);
     }
 }
 
@@ -155,6 +189,7 @@ pub(crate) fn ajouter_une_phrase(
     neuve: &str,
     compte: Option<&str>,
 ) -> Issue<String> {
+    balayer(partition);
     let entete = entete(partition)?;
     let place = place_libre(&entete).ok_or("rate-places")?.to_string();
     // Une vieille annonce donnerait cette place à quelqu'un d'autre.
@@ -168,7 +203,11 @@ pub(crate) fn ajouter_une_phrase(
     let force = ["luksAddKey", "--batch-mode", "--pbkdf", "argon2id", "--pbkdf-memory", "524288"];
     let mut ajout = force.to_vec();
     ajout.extend(["--key-slot", &place, "--key-file", "-", partition, &fichier]);
-    lancer(Command::new("/usr/sbin/cryptsetup"), &ajout, phrase).map_err(|_| "rate-phrase")?;
+    if lancer(Command::new("/usr/sbin/cryptsetup"), &ajout, phrase).is_err() {
+        // L'annonce de cette place ne sert plus.
+        balayer(partition);
+        return Err("rate-phrase");
+    }
     Ok(place)
 }
 
@@ -180,13 +219,46 @@ pub(crate) fn nommer_la_place(partition: &str, place: &str, compte: &str) -> Iss
     Ok(())
 }
 
-/// Toutes les phrases de ce compte.
+/// Cette place n'ouvre plus rien. L'en-tête relu le dit, pas la réponse du programme.
+pub(crate) fn retirer_la_place(partition: &str, place: &str) -> Issue<()> {
+    let mots = ["luksKillSlot", "--batch-mode", partition, place];
+    let _ = faire(Command::new("/usr/sbin/cryptsetup"), &mots);
+    let reste = entete(partition).map(|e| e.get("keyslots").is_none_or(|k| k.get(place).is_some()));
+    if reste == Ok(false) { Ok(()) } else { Err("rate-phrase-reste") }
+}
+
+/// Toutes les phrases de ce compte, puis les jetons qui portaient son nom.
 fn retirer_les_phrases(partition: &str, places: &[String]) -> Issue<()> {
     for place in places {
-        let mots = ["luksKillSlot", "--batch-mode", partition, place];
-        faire(Command::new("/usr/sbin/cryptsetup"), &mots).map_err(|_| "rate-phrase-reste")?;
+        retirer_la_place(partition, place)?;
+    }
+    balayer(partition);
+    Ok(())
+}
+
+/// Une phrase part avec son compte (CPT-013). Celles d'un compte que ce système n'a pas ouvriraient le disque pour
+/// personne. `presents` se lit dans `passwd` : illisible, l'appelant ne vient pas ici.
+pub(crate) fn retirer_les_absents(partition: &str, presents: &[(String, u32)]) -> Issue<()> {
+    let entete = entete(partition)?;
+    let jetons = entete.get("tokens").and_then(Value::as_object).into_iter().flat_map(|t| t.values());
+    let mut absents: Vec<&str> = jetons
+        .filter(|j| j.get("type").and_then(Value::as_str) == Some(JETON))
+        .filter_map(|j| j.get("compte")?.as_str())
+        .filter(|compte| !presents.iter().any(|(nom, _)| nom == compte))
+        .collect();
+    absents.sort_unstable();
+    absents.dedup();
+    for compte in absents {
+        retirer_les_phrases(partition, &places_de(&self::entete(partition)?, compte)?)?;
+        journal("phrase d'un compte absent retirée du disque");
     }
     Ok(())
+}
+
+/// Un seul geste à la fois sur les comptes et sur l'en-tête : deux demandes prendraient la même place.
+pub(crate) fn seul() -> Issue<File> {
+    let verrou = OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(VERROU);
+    verrou.and_then(|f| f.lock().map(|()| f)).map_err(rate("verrou"))
 }
 
 /// Une phrase de disque à cette personne. Un jeton dans l'en-tête dit à qui elle est : il suit le disque, pas `/var`.
@@ -194,8 +266,7 @@ fn donner_une_phrase(partition: &str, compte: &str, phrase: &str, neuve: &str) -
     let place = ajouter_une_phrase(partition, phrase, neuve, Some(compte))?;
     if nommer_la_place(partition, &place, compte).is_err() {
         // Sans son nom, cette phrase ne pourrait plus être retirée avec le compte.
-        let _ =
-            faire(Command::new("/usr/sbin/cryptsetup"), &["luksKillSlot", "--batch-mode", partition, &place]);
+        let _ = retirer_les_phrases(partition, &[place]);
         return Err("rate-phrase-neuve");
     }
     Ok(())
@@ -204,13 +275,20 @@ fn donner_une_phrase(partition: &str, compte: &str, phrase: &str, neuve: &str) -
 fn creer(nom: &str, passe: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     qui(nom, passe).map_err(Refus::cle)?;
     // Une création coupée a pu laisser sa phrase : elle part avec le compte inachevé.
-    if let (Ok(inacheve), Some(p)) = (std::fs::read_to_string(EN_COURS), crate::comptes::partition()) {
-        retirer_les_phrases(&p, &places_de(&entete(&p)?, inacheve.trim())?)?;
+    let partition = partition()?;
+    if let (Ok(inacheve), Some(p)) = (std::fs::read_to_string(EN_COURS), &partition) {
+        let p = p.as_str();
+        retirer_les_phrases(p, &places_de(&entete(p)?, domaine::inacheve(&inacheve).nom)?)?;
     }
     defaire(EN_COURS)?;
-    let partition = if neuve.is_empty() { None } else { Some(partition().ok_or("rate-sans-chiffre")?) };
+    if let Some(p) = &partition
+        && let Err(cle) = retirer_les_absents(p, &connus()?)
+    {
+        journal(&format!("phrases des comptes absents : {cle}"));
+    }
+    let partition = if neuve.is_empty() { None } else { Some(partition.ok_or("rate-sans-chiffre")?) };
     if let Some(p) = &partition {
-        if neuve.chars().count() < 12 || neuve == phrase {
+        if abib_disques::phrase_courte(neuve) || neuve == phrase {
             return Err("rate-phrase-neuve");
         }
         if signe_perdu(neuve).is_some() {
@@ -232,6 +310,8 @@ fn creer(nom: &str, passe: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     Ok(json!({ "compte": compte }))
 }
 
+const ATELIER: &str = "/var/home/.abib-archive";
+
 fn dossier(compte: &str) -> PathBuf {
     Path::new("/var/home").join(compte)
 }
@@ -250,23 +330,57 @@ fn archiver(compte: &str, demandeur: &str) -> Issue<PathBuf> {
     let chez = dossier(demandeur);
     let suite = (2..100).map(|n| format!("{base} ({n}).tar.gz"));
     let noms = std::iter::once(format!("{base}.tar.gz")).chain(suite).map(|n| chez.join(n));
-    let libre = noms.into_iter().find(|p| p.symlink_metadata().is_err()).ok_or("rate-archive")?;
     let place = rustix::fs::statvfs(&chez).map_err(rate("place"))?;
     // Au pire, rien ne se compresse. Un gigaoctet reste toujours au système.
     if place.f_bavail.saturating_mul(place.f_frsize) < peser(compte)?.saturating_add(1 << 30) {
         return Err("rate-place");
     }
-    let neuf = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&libre);
+    let atelier = Atelier::ouvrir(Path::new(ATELIER))?;
+    let neuve = atelier.0.join("archive");
+    let neuf = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&neuve);
     let sortie = neuf.map_err(rate("archive"))?;
-    let faite = remplir(compte, &sortie).and_then(|()| relire(compte, &libre)).and_then(|()| {
-        let a_qui = [&*format!("--reference={}", chez.display()), "--", &*libre.to_string_lossy()];
-        faire(Command::new("/usr/bin/chown"), &a_qui).map(drop).map_err(|_| "rate-archive")
-    });
-    if let Err(cle) = faite {
-        let _ = std::fs::remove_file(&libre);
-        return Err(cle);
+    remplir(compte, &sortie).and_then(|()| relire(compte, &neuve))?;
+    donner(&sortie, &neuve, &chez, noms)
+}
+
+/// Un dossier que l'administrateur seul ouvre, sur le même volume que les dossiers personnels. L'archive s'y fabrique et
+/// s'y relit : chez la personne, un programme à elle pourrait changer le fichier entre deux gestes.
+struct Atelier(PathBuf);
+
+impl Atelier {
+    fn ouvrir(ici: &Path) -> Issue<Self> {
+        // Une suppression coupée l'a laissé plein. Le verrou dit que personne d'autre n'y travaille.
+        match std::fs::remove_dir_all(ici) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(rate("atelier")(e)),
+            _ => {}
+        }
+        std::fs::DirBuilder::new().mode(0o700).create(ici).map_err(rate("atelier"))?;
+        Ok(Self(ici.to_owned()))
     }
-    Ok(libre)
+}
+
+impl Drop for Atelier {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Le propriétaire change sur le fichier ouvert, jamais sur un nom. Il arrive entier, sans rien remplacer.
+fn donner(sortie: &File, neuve: &Path, chez: &Path, noms: impl Iterator<Item = PathBuf>) -> Issue<PathBuf> {
+    let a_qui = std::fs::symlink_metadata(chez).map_err(rate("dossier"))?;
+    if !a_qui.is_dir() {
+        return Err("rate-archive");
+    }
+    std::os::unix::fs::fchown(sortie, Some(a_qui.uid()), Some(a_qui.gid())).map_err(rate("archive"))?;
+    for nom in noms {
+        let (ici, sans_ecraser) = (rustix::fs::CWD, rustix::fs::RenameFlags::NOREPLACE);
+        match rustix::fs::renameat_with(ici, neuve, ici, &nom, sans_ecraser) {
+            Ok(()) => return Ok(nom),
+            Err(rustix::io::Errno::EXIST) => {}
+            Err(e) => return Err(rate("archive")(e)),
+        }
+    }
+    Err("rate-archive")
 }
 
 fn tar(mots: &[&str], sortie: Stdio) -> Issue<()> {
@@ -303,12 +417,15 @@ fn supprimer(compte: &str, garder: bool, demandeur: u32) -> Issue<Value> {
     if faire(Command::new("/usr/bin/pgrep"), &["--uid", &numero.to_string()]).is_ok() {
         return Err("compte-ouvert");
     }
-    let partition = partition();
+    let partition = partition()?;
     let places = partition.as_deref().map_or(Ok(Vec::new()), |p| places_de(&entete(p)?, compte))?;
     let archive = garder.then(|| archiver(compte, &moi)).transpose()?;
     // La phrase d'abord : si elle ne part pas, rien d'autre ne part.
     retirer_les_phrases(partition.as_deref().unwrap_or_default(), &places)?;
     faire(Command::new("/usr/sbin/userdel"), &["--remove", "--", compte]).map_err(|_| "rate-userdel")?;
+    if let Err(e) = crate::famille::oublier(compte) {
+        journal(&format!("règles de l'enfant : {e}"));
+    }
     let archive = archive.map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned());
     Ok(json!({ "archive": archive }))
 }
@@ -317,6 +434,7 @@ fn agir(ligne: &str) -> Issue<Value> {
     // `pkexec` pose le numéro de la personne qui demande. Sans lui, ce programme n'a pas été lancé comme prévu.
     let numero = std::env::var("PKEXEC_UID").ok().and_then(|n| n.parse::<u32>().ok());
     let demandeur = numero.filter(|n| personne(*n)).ok_or("rate")?;
+    let _verrou = seul()?;
     // Une demande illisible n'est pas répétée au journal : elle peut porter le secret de quelqu'un.
     match serde_json::from_str::<Demande>(ligne).map_err(|_| "rate")? {
         Demande::Creer { nom, passe, phrase, neuve } => creer(&nom, &passe, &phrase, &neuve),
@@ -353,6 +471,37 @@ mod essais {
     }
 
     #[test]
+    fn cpt_s6_ne_pas_savoir_n_est_pas_un_disque_en_clair() {
+        let arbre = "/dev/mapper/luks-1 crypt btrfs\n/dev/vda3 part crypto_LUKS\n/dev/vda disk \n";
+        assert_eq!(dans_l_arbre("/dev/mapper/luks-1", arbre), Ok(Some("/dev/vda3".into())));
+        assert_eq!(dans_l_arbre("/dev/vda3", "/dev/vda3 part btrfs\n/dev/vda disk \n"), Ok(None));
+        for muet in ["", "/dev/vda disk \n", "/dev/mapper/luks-1 crypt btrfs\n/dev/vda3 part \n"] {
+            assert_eq!(dans_l_arbre("/dev/mapper/luks-1", muet), Err("rate"), "{muet}");
+        }
+    }
+
+    /// Un lien posé à la place de l'archive ne donne pas le fichier qu'il vise.
+    #[test]
+    fn cpt_s5_l_archive_n_emporte_jamais_le_fichier_d_un_autre() {
+        let ici = std::env::temp_dir().join(format!("abib-atelier-{}", std::process::id()));
+        let chez = ici.join("awa");
+        std::fs::create_dir_all(&chez).unwrap();
+        std::fs::write(ici.join("temoin"), "secret").unwrap();
+        std::os::unix::fs::symlink(ici.join("temoin"), chez.join("a.tar.gz")).unwrap();
+        let atelier = Atelier::ouvrir(&ici.join("atelier")).unwrap();
+        let mode = std::fs::metadata(&atelier.0).unwrap().mode() & 0o777;
+        assert_eq!(mode, 0o700, "personne d'autre n'y entre");
+        let neuve = atelier.0.join("archive");
+        let sortie = File::create(&neuve).unwrap();
+        let noms = ["a.tar.gz", "a (2).tar.gz"].map(|n| chez.join(n));
+        assert_eq!(donner(&sortie, &neuve, &chez, noms.into_iter()), Ok(chez.join("a (2).tar.gz")));
+        assert_eq!(std::fs::read_to_string(ici.join("temoin")).unwrap(), "secret");
+        drop(atelier);
+        assert!(!ici.join("atelier").exists());
+        std::fs::remove_dir_all(ici).unwrap();
+    }
+
+    #[test]
     fn cpt_s6_seule_la_phrase_du_compte_part() {
         assert_eq!(places_de(&disque(), "moussa"), Ok(vec!["2".to_owned()]));
         assert_eq!(places_de(&disque(), "awa"), Ok(vec![]), "la clé du propriétaire n'a pas de jeton");
@@ -373,6 +522,33 @@ mod essais {
         // Une annonce périmée ne retire jamais la clé d'un autre.
         d["tokens"]["2"]["neuve"] = json!("1");
         assert_eq!(places_de(&d, "moussa"), Ok(vec!["2".to_owned()]));
+    }
+
+    /// Un compte par semaine ne remplit pas l'en-tête, et une phrase sans compte ne reste pas.
+    #[test]
+    fn cpt_013_aucune_trace_d_un_compte_parti() {
+        use crate::faux::{self, Coffre};
+        let coffre = Coffre { places: [(0, "phrase d'awa".to_owned())].into(), ..Coffre::default() };
+        faux::poser(coffre.clone());
+        for _ in 0..40 {
+            let e = |e: &str| format!("une phrase {e}");
+            donner_une_phrase("p", "moussa", "phrase d'awa", &e("de moussa")).unwrap();
+            donner_une_phrase("p", "fatou", "phrase d'awa", &e("de fatou")).unwrap();
+            let places = places_de(&entete("p").unwrap(), "moussa").unwrap();
+            retirer_les_phrases("p", &places).unwrap();
+            // Réinstallée sans Fatou : sa phrase part, celle d'Awa reste.
+            retirer_les_absents("p", &[("awa".into(), 1000)]).unwrap();
+            assert_eq!(faux::voir().places, coffre.places);
+            assert!(faux::voir().jetons.is_empty(), "{:?}", faux::voir().jetons);
+        }
+        // Une mauvaise phrase ne laisse pas d'annonce.
+        assert_eq!(donner_une_phrase("p", "moussa", "fausse", "une phrase de moussa"), Err("rate-phrase"));
+        assert!(faux::voir().jetons.is_empty());
+        // Retirer qui ne retire rien n'est pas un succès.
+        donner_une_phrase("p", "moussa", "phrase d'awa", "une phrase de moussa").unwrap();
+        faux::poser(Coffre { tenace: true, ..faux::voir() });
+        assert_eq!(retirer_les_phrases("p", &["1".into()]), Err("rate-phrase-reste"));
+        assert_eq!(places_de(&entete("p").unwrap(), "moussa"), Ok(vec!["1".into()]), "elle garde son nom");
     }
 
     #[test]

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Voir la feuille avant de la gâcher, puis l'imprimer (IMP-006).
-use std::path::PathBuf;
+use std::fs::File;
+use std::io;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Apparence, Dire, Fenetre, Geste, Page, Points, Suite};
@@ -58,21 +63,28 @@ pub(crate) struct Vue {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
-    /// Les noms, celle d'habitude, et si le service d'impression répond.
-    Imprimantes(Vec<String>, String, bool),
+    /// Le document copié, ou s'il manque de place. `Err(false)` : il ne s'ouvre pas.
+    Copie(Result<Arc<File>, bool>),
+    /// Les noms et les identités, le rang de celle d'habitude, et si le service d'impression répond.
+    Imprimantes(Vec<(String, Option<String>)>, Option<usize>, bool),
     Capacites(String, Capacites),
     /// Le numéro de la demande, puis ce qu'elle a donné.
     Vue(u32, Option<Vue>),
-    Parti(bool),
+    /// Rien, ou la clé de ce qui l'a empêché.
+    Parti(Result<(), &'static str>),
 }
 
 pub(crate) struct Imprimer {
     voix: Dire<Message>,
     apparence: Apparence,
     fichier: PathBuf,
-    imprimantes: Vec<String>,
+    /// Ce qui se voit et ce qui s'imprime. Le fichier d'origine peut changer entre les deux.
+    copie: Option<Arc<File>>,
+    copie_ratee: bool,
+    imprimantes: Vec<(String, Option<String>)>,
     cherchees: bool,
-    ici: usize,
+    /// `None` : à choisir. Une inconnue ne se choisit jamais toute seule (IMP-007).
+    ici: Option<usize>,
     capacites: Capacites,
     copies: u32,
     faces: usize,
@@ -85,9 +97,47 @@ pub(crate) struct Imprimer {
     parti: bool,
     /// Un envoi est en route : un second appui imprimerait deux fois.
     envoi: bool,
+    /// La personne a fermé pendant l'envoi : la fenêtre part avec lui, pas avant.
+    ferme: bool,
     /// Le service d'impression répond.
     service: bool,
     mot: String,
+}
+
+/// L'imprimante d'il y a un instant est-elle celle d'aujourd'hui ? Absente, elle n'est pas une autre (IMP-007).
+fn toujours(avant: Option<&str>, maintenant: Option<&str>) -> Result<(), &'static str> {
+    match (avant, maintenant) {
+        (a, m) if a == m => Ok(()),
+        (Some(_), None) => Err("absente"),
+        _ => Err("changee"),
+    }
+}
+
+/// Un double sans nom, que personne d'autre ne peut ouvrir ni changer. Il disparaît avec la fenêtre.
+fn copier(fichier: &Path, cache: &Path) -> Result<File, bool> {
+    // Un tuyau ou une prise bloquerait la lecture.
+    if !std::fs::metadata(fichier).is_ok_and(|m| m.is_file()) {
+        return Err(false);
+    }
+    let mut source = File::open(fichier).map_err(|_| false)?;
+    let mut doubler = || -> io::Result<File> {
+        let nom = cache.join(format!("abib-imprimer-{}", std::process::id()));
+        let mut options = File::options();
+        let mut copie = options.read(true).write(true).create_new(true).mode(0o600).open(&nom)?;
+        // Effacé avant d'être rempli : une coupure ne laisse rien du document.
+        std::fs::remove_file(&nom)?;
+        io::copy(&mut source, &mut copie)?;
+        Ok(copie)
+    };
+    doubler().map_err(|e| {
+        eprintln!("impression : copie : {e}");
+        true
+    })
+}
+
+/// La copie, rouverte depuis son début à chaque lecture.
+fn chemin(copie: &File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", copie.as_raw_fd()))
 }
 
 /// La plus grande marge annoncée : « sans bord » n'est pas ce que CUPS choisit seul.
@@ -134,6 +184,19 @@ fn letter(vue: &Vue) -> bool {
 }
 
 impl Imprimer {
+    fn choisie(&self) -> Option<&(String, Option<String>)> {
+        self.imprimantes.get(self.ici?)
+    }
+
+    fn chercher(voix: &Dire<Message>) {
+        let voix = voix.clone();
+        std::thread::spawn(move || {
+            let (toutes, ici) = impression::presentes();
+            let service = std::os::unix::net::UnixStream::connect("/run/cups/cups.sock").is_ok();
+            voix.dire(Message::Imprimantes(toutes, ici, service));
+        });
+    }
+
     fn pose(&self) -> Pose {
         Pose {
             par: PAR.get(self.par).copied().unwrap_or(1),
@@ -159,11 +222,12 @@ impl Imprimer {
     fn dessiner(&mut self) {
         self.feuille = self.feuille.min(self.feuilles() - 1);
         self.demande += 1;
-        let (voix, demande, pose, fichier) =
-            (self.voix.clone(), self.demande, self.pose(), self.fichier.clone());
+        let Some(copie) = self.copie.clone() else { return };
+        let (voix, demande, pose) = (self.voix.clone(), self.demande, self.pose());
         let de = self.feuille * self.par_feuille() + 1;
         let a = de + self.par_feuille() - 1;
         std::thread::spawn(move || {
+            let fichier = chemin(&copie);
             let lu = apercu::pages(&fichier, de, a).or_else(|| apercu::photo(&fichier).map(|p| (0, vec![p])));
             voix.dire(Message::Vue(
                 demande,
@@ -183,7 +247,7 @@ impl Imprimer {
     }
 
     fn demander_capacites(&self) {
-        let Some(nom) = self.imprimantes.get(self.ici).cloned() else { return };
+        let Some((nom, _)) = self.choisie().cloned() else { return };
         let voix = self.voix.clone();
         std::thread::spawn(move || {
             let voulus = [
@@ -199,21 +263,29 @@ impl Imprimer {
     }
 
     fn envoyer(&mut self) {
-        let Some(nom) = self.imprimantes.get(self.ici).filter(|n| !n.starts_with('-')) else { return };
+        let Some(copie) = self.copie.clone() else { return };
+        let Some((nom, qui)) = self.choisie().filter(|(n, _)| !n.starts_with('-')).cloned() else { return };
         let pose = self.pose();
         let couchee = pose.couchee(self.vue.as_ref().is_some_and(|v| v.page.0 > v.page.1));
-        let mots = ordre(nom, self.copies, self.faces, pose.par, self.reelle, couchee);
-        let (voix, fichier) = (self.voix.clone(), self.fichier.clone());
+        let mut mots = ordre(&nom, self.copies, self.faces, pose.par, self.reelle, couchee);
+        // Le nom que montre la file d'attente. Le document, lui, entre par un tuyau.
+        let titre = self.fichier.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        mots.extend(["-t".to_owned(), titre]);
+        let voix = self.voix.clone();
         self.envoi = true;
         std::thread::spawn(move || {
-            // Le chemin est absolu : il ne peut pas passer pour une option.
-            let mut lp = Command::new("/usr/bin/lp");
-            lp.args(mots).arg(fichier);
-            let issue = impression::cups(lp, &[]);
-            if let Err(e) = &issue {
-                eprintln!("impression : {e}");
-            }
-            voix.dire(Message::Parti(issue.is_ok()));
+            let envoyer = || {
+                // Entre le choix et l'appui, le réseau a pu changer, et l'imprimante avec lui.
+                toujours(qui.as_deref(), impression::connue(&nom).as_deref())?;
+                let entree = File::open(chemin(&copie)).map_err(|_| "refus")?;
+                let mut lp = Command::new("/usr/bin/lp");
+                lp.args(mots).stdin(entree);
+                impression::cups(lp, &[]).map(drop).map_err(|e| {
+                    eprintln!("impression : {e}");
+                    "refus"
+                })
+            };
+            voix.dire(Message::Parti(envoyer()));
         });
     }
 
@@ -236,11 +308,15 @@ impl Imprimer {
 
     fn reglages(&self, page: &mut Page<Quoi>) {
         let choix = |mots: Vec<String>, ici| Controle::Choix(mots, Some(ici));
-        let noms = self.imprimantes.iter().map(|n| n.replace('_', " ")).collect();
+        let noms = self.imprimantes.iter().map(|(n, _)| n.replace('_', " ")).collect();
         if self.imprimantes.is_empty() {
             page.erreur(&dire(if self.cherchees { "sans-imprimante" } else { "cherche" }));
         } else {
-            page.ligne(Ligne::nouvelle(dire("imprimante"), choix(noms, self.ici), Quoi::Imprimante));
+            page.ligne(Ligne::nouvelle(
+                dire("imprimante"),
+                Controle::Choix(noms, self.ici),
+                Quoi::Imprimante,
+            ));
         }
         let copies = (1..=COPIES).map(|n| n.to_string()).collect();
         let ici = usize::try_from(self.copies.saturating_sub(1)).unwrap_or(0);
@@ -272,19 +348,24 @@ impl Fenetre for Imprimer {
             std::env::args_os().nth(2).and_then(|f| std::path::absolute(f).ok()).unwrap_or_default();
         let lues = ["nuit", "contraste", "calme", "texte"].into_iter();
         let lues = lues.filter_map(|id| Some((id, crate::catalogue::definition(id)?.lire()?))).collect();
-        let dit = voix.clone();
+        Self::chercher(&voix);
+        let (dit, source) = (voix.clone(), fichier.clone());
         std::thread::spawn(move || {
-            let noms = impression::lpstat(&["-e"]).lines().map(str::to_owned).collect();
-            let service = std::os::unix::net::UnixStream::connect("/run/cups/cups.sock").is_ok();
-            dit.dire(Message::Imprimantes(noms, impression::habituelle(), service));
+            let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| {
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache")
+            });
+            let _ = std::fs::create_dir_all(&cache);
+            dit.dire(Message::Copie(copier(&source, &cache).map(Arc::new)));
         });
-        let mut ici = Self {
+        Self {
             voix,
             apparence: apparence(&lues),
             fichier,
+            copie: None,
+            copie_ratee: false,
             imprimantes: Vec::new(),
             cherchees: false,
-            ici: 0,
+            ici: None,
             capacites: Capacites::default(),
             copies: 1,
             faces: 0,
@@ -296,11 +377,10 @@ impl Fenetre for Imprimer {
             illisible: false,
             parti: false,
             envoi: false,
+            ferme: false,
             service: true,
             mot: String::new(),
-        };
-        ici.dessiner();
-        ici
+        }
     }
 
     fn nom(&self) -> String {
@@ -312,13 +392,17 @@ impl Fenetre for Imprimer {
     }
 
     fn lieu(&self) -> usize {
-        usize::from(self.parti) + 2 * usize::from(self.illisible)
+        usize::from(self.parti) + 2 * usize::from(self.illisible || self.copie_ratee)
     }
 
     fn page(&self, page: &mut Page<Quoi>) {
         let t = textes();
         let nom = self.fichier.file_name().unwrap_or_default().to_string_lossy();
         page.tete(&dire(if self.parti { "parti-titre" } else { "titre" }), &nom);
+        if self.copie_ratee {
+            page.erreur(&dire("copie-ratee"));
+            return page.boutons([(dire("fermer"), Bouton::Principal, Quoi::Fermer)]);
+        }
         if self.illisible {
             page.texte(&dire("illisible"));
             page.note(&dire("illisible-faire"));
@@ -369,6 +453,8 @@ impl Fenetre for Imprimer {
         if self.imprimantes.is_empty() {
             let cause = if self.service { "sans-imprimante" } else { "service-arrete" };
             page.eteindre_quoi(&Quoi::Imprimer, &dire(cause));
+        } else if self.ici.is_none() {
+            page.eteindre_quoi(&Quoi::Imprimer, &dire("a-choisir"));
         } else if self.envoi {
             page.eteindre_quoi(&Quoi::Imprimer, &dire("envoi"));
         }
@@ -384,7 +470,7 @@ impl Fenetre for Imprimer {
             (Quoi::Avant, Geste::Toucher) => self.feuille = self.feuille.saturating_sub(1),
             (Quoi::Apres, Geste::Toucher) => self.feuille += 1,
             (Quoi::Imprimante, Geste::Choisir(i)) => {
-                (self.ici, self.capacites) = (i, Capacites::default());
+                (self.ici, self.capacites) = (Some(i), Capacites::default());
                 self.demander_capacites();
             }
             (Quoi::Copies, Geste::Choisir(i)) => {
@@ -409,14 +495,19 @@ impl Fenetre for Imprimer {
 
     fn recevoir(&mut self, message: Message) -> Suite<Quoi> {
         match message {
-            Message::Imprimantes(noms, habituelle, service) => {
+            Message::Copie(Ok(copie)) => {
+                self.copie = Some(copie);
+                self.dessiner();
+            }
+            Message::Copie(Err(place)) => (self.copie_ratee, self.illisible) = (place, !place),
+            Message::Imprimantes(toutes, ici, service) => {
                 self.service = service;
                 self.cherchees = true;
-                self.ici = noms.iter().position(|n| *n == habituelle).unwrap_or(0);
-                self.imprimantes = noms;
+                self.ici = ici;
+                self.imprimantes = toutes;
                 self.demander_capacites();
             }
-            Message::Capacites(nom, lues) if self.imprimantes.get(self.ici) == Some(&nom) => {
+            Message::Capacites(nom, lues) if self.choisie().is_some_and(|(n, _)| *n == nom) => {
                 if lues.verso == Some(false) {
                     self.faces = 0;
                 }
@@ -432,22 +523,64 @@ impl Fenetre for Imprimer {
                 vue => self.vue = vue,
             },
             Message::Vue(..) => {}
-            Message::Parti(bien) => {
+            Message::Parti(issue) => {
                 self.envoi = false;
-                self.parti = bien;
-                if !bien {
-                    self.mot = dire("refus");
+                let ferme = std::mem::take(&mut self.ferme);
+                self.parti = issue.is_ok();
+                if self.parti && ferme {
+                    return Suite::Fermer;
                 }
-                return Suite::Tenir(if bien { Quoi::Fermer } else { Quoi::Imprimer });
+                let Err(cause) = issue else { return Suite::Tenir(Quoi::Fermer) };
+                self.mot = dire(cause);
+                if cause == "changee" {
+                    // Relue, elle ne se choisit seule que si c'est bien celle d'habitude.
+                    self.ici = None;
+                    Self::chercher(&self.voix);
+                    return Suite::Tenir(Quoi::Imprimante);
+                }
+                return Suite::Tenir(Quoi::Imprimer);
             }
         }
         Suite::Rien
+    }
+
+    /// Partir avant la fin de l'envoi le perdrait sans un mot.
+    fn fermer(&mut self) -> bool {
+        self.ferme = self.envoi;
+        if self.envoi {
+            self.mot = dire("fin-envoi");
+        }
+        !self.envoi
     }
 }
 
 #[cfg(test)]
 mod essais {
+    use std::os::unix::fs::MetadataExt;
+
     use super::*;
+
+    #[test]
+    fn imp_007_une_imprimante_absente_n_est_pas_une_autre() {
+        assert_eq!(toujours(Some("a"), Some("a")), Ok(()));
+        assert_eq!(toujours(Some("a"), Some("b")), Err("changee"));
+        assert_eq!(toujours(Some("a"), None), Err("absente"));
+        assert_eq!(toujours(None, Some("b")), Err("changee"));
+    }
+
+    #[test]
+    fn imp_007_fermer_pendant_l_envoi_attend_sa_fin() {
+        let mut f = Imprimer::ouvrir(Dire::nouvelle(|_| {}));
+        assert!(f.fermer());
+        f.envoi = true;
+        assert!(!f.fermer() && !f.mot.is_empty());
+        assert_eq!(f.recevoir(Message::Parti(Ok(()))), Suite::Fermer);
+        // Un refus reste à l'écran.
+        (f.envoi, f.parti) = (true, false);
+        assert!(!f.fermer());
+        assert_ne!(f.recevoir(Message::Parti(Err("refus"))), Suite::Fermer);
+        assert!(f.fermer());
+    }
 
     #[test]
     fn imp_006_le_verso_suit_le_sens_de_la_feuille() {
@@ -463,6 +596,25 @@ mod essais {
             mots(2, false).contains("two-sided-short-edge") && mots(2, true).contains("two-sided-long-edge")
         );
         assert!(ordre("Canon", 1, 0, 2, true, true).contains(&"print-scaling=fit".to_owned()));
+    }
+
+    /// Ce qui s'imprime est ce qui a été montré, même si le fichier change entre les deux (IMP-006).
+    #[test]
+    fn imp_006_le_document_montre_est_celui_qui_part() {
+        let ici = std::env::temp_dir().join(format!("abib-copie-{}", std::process::id()));
+        std::fs::create_dir_all(&ici).unwrap();
+        let fichier = ici.join("lettre.pdf");
+        std::fs::write(&fichier, "avant").unwrap();
+        let copie = copier(&fichier, &ici).unwrap();
+        std::fs::write(&fichier, "après").unwrap();
+        for _ in 0..2 {
+            assert_eq!(std::fs::read_to_string(chemin(&copie)).unwrap(), "avant");
+        }
+        assert_eq!(copie.metadata().unwrap().nlink(), 0, "sans nom, donc sans trace");
+        assert_eq!(std::fs::read_dir(&ici).unwrap().count(), 1);
+        assert_eq!(copier(&ici, &ici).err(), Some(false), "un dossier");
+        assert_eq!(copier(&fichier, &ici.join("absent")).err(), Some(true));
+        std::fs::remove_dir_all(ici).unwrap();
     }
 
     #[test]

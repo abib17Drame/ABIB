@@ -40,6 +40,9 @@ cause-lenteur-chaleur = The computer is at { $temperature }. It slows down on pu
 cause-lenteur-processeur = The processor is { $processeur } busy. { $premier-processeur-nom } takes { $premier-processeur }.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
+cause-lenteur-processeur-diffus = The processor is { $processeur } busy. No single open app explains it.
+
+# Conclusion du diagnostic. Les variables sont les mesures citées. 140.
 cause-lenteur-disque = Apps wait for the disk { $attente-disque } of the time. It is slow, or in heavy use.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
@@ -302,6 +305,9 @@ mesure-premier-processeur-nom = Busiest app
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-premier-memoire = Memory of the largest app
+
+# Nom d'une mesure dans la liste des contrôles. 40.
+mesure-premier-memoire-part = Share of the largest app
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-premier-memoire-nom = Largest app
@@ -776,6 +782,12 @@ aide-redemarrer = Save your work, then restart from the start of the Bar.
 
 # Service absent. 80.
 aide-absente = The diagnosis does not answer. Close this window, then open it again.
+
+# Avis sous le titre. Une action n'est plus utile. 100.
+aide-changee = Things have changed. Nothing was done: run the check again.
+
+# Avis sous le titre. Une application ne s'est pas fermée. 100.
+aide-reste-ouverte = The app is still open. It may be waiting for you to save.
 
 # Échec. 80.
 aide-ratee = That did not work. Nothing changed.

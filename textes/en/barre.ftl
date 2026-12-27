@@ -6,6 +6,12 @@ fil-titre = Recently changed documents
 # Sous le nom du document. 60.
 fil-sous = On this computer only, 60 days at most
 
+# Sous le nom d'un document. $ou : son dossier. 90.
+fil-sous-ici = In { $ou }, 60 days at most
+
+# Entrée, quand l'état choisi vient de disparaître. 80.
+fil-etat-parti = That state is gone. Check which one is selected.
+
 # Liste vide. 70.
 fil-vide = No state kept yet. The first comes after a save.
 
@@ -222,6 +228,12 @@ capture-micro = Microphone
 # Dans la Barre pendant une capture. 12.
 capture-camera = Camera
 
+# Dans la Barre quand le guet des captures est tombé. 12.
+capture-inconnue = Captures?
+
+# Sous le titre de « Ce qui sort », quand le guet des captures est tombé. 90.
+capture-inconnue-dit = The capture watch has stopped. To be safe, notices stay hidden.
+
 # Dans la Barre pendant une capture. 12.
 capture-ecran = Screen
 
@@ -347,6 +359,9 @@ page-comptes = Accounts
 
 # Un résultat de la Recherche. 40.
 page-stockage = Storage and Thread
+
+# Un résultat de la Recherche. 40.
+page-avis = Notifications
 
 # Un résultat de la Recherche. 40.
 page-versions = Updates
@@ -647,8 +662,8 @@ fin-abandon-redemarrer = The machine will not restart
 # Bouton : efface toute l'histoire. 24.
 fil-oublier-tout = Forget this file
 
-# Sous le nom du document, avant d'effacer son histoire. 80.
-fil-oubli-sous = Erasing a history is permanent. The document itself stays.
+# Sous le nom du document, avant d'effacer son histoire. $ou : son dossier. 130.
+fil-oubli-sous = In { $ou }. Erasing a history is permanent. The document itself stays.
 
 # Premier choix. 60.
 fil-garder-dit = Keep all its past states

@@ -9,6 +9,9 @@ unmaintained = "workspace"
 ignore = [
     # chrono n'est plus suivi, sans faille ouverte. ADR-020 prévoit jiff : à faire avant la version stable.
     { id = "RUSTSEC-2026-0543", reason = "aucune faille connue, remplacement prévu par ADR-020" },
+    # Corrigée dans zbus 6.9, que nos services emploient. Aucune version 5 corrigée n'existe, et accesskit_unix n'accepte
+    # qu'elle. L'interdiction plus bas empêche cette ligne de cacher une version 6 fautive. À revoir le 27 janvier 2027.
+    { id = "RUSTSEC-2026-0724", reason = "reste dans la liaison au lecteur d'écran seulement, ADR-074" },
 ]
 
 [licenses]
@@ -47,6 +50,7 @@ clarify = [
 [bans]
 multiple-versions = "allow"
 wildcards = "allow"
+deny = [{ crate = "zbus:>=6, <6.9", reason = "RUSTSEC-2026-0724" }]
 
 [sources]
 unknown-registry = "deny"

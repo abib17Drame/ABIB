@@ -12,6 +12,7 @@ use abib_widgets::{Dire, Geste, Page, Suite};
 use tokio::sync::oneshot;
 use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
+use crate::jeton::Jeton;
 use crate::reglages::Message;
 
 abib_textes::textes!("bluetooth");
@@ -35,7 +36,7 @@ pub(crate) enum Quoi {
     Associer(String),
     Relier(bool),
     Oublier,
-    Accepter,
+    Accepter(Jeton),
     Refuser,
     Code,
     Retour,
@@ -85,6 +86,8 @@ pub(crate) struct Demande {
 pub(crate) enum Reponse {
     Lu(Etat),
     Demande(Demande),
+    /// La même, avec son numéro.
+    Question(Jeton, Demande),
     /// `BlueZ` n'attend plus.
     Retiree,
     /// La clé du mot, puis réussite.
@@ -98,7 +101,7 @@ enum Ordre {
     Relier(String, bool),
     Oublier(String),
     /// `None` : la personne refuse.
-    Repondre(Option<String>),
+    Repondre(Jeton, Option<String>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -115,6 +118,8 @@ pub(crate) struct Bluetooth {
     etat: Etat,
     vue: Vue,
     demande: Option<Demande>,
+    /// La question à l'écran.
+    numero: Jeton,
     saisi: String,
     /// L'appareil en cours d'association.
     associe: Option<String>,
@@ -179,7 +184,7 @@ enum Refus {
     Rejected(String),
 }
 
-type Attente = Arc<Mutex<Option<oneshot::Sender<Option<String>>>>>;
+type Attente = Arc<Mutex<Option<(Jeton, oneshot::Sender<Option<String>>)>>>;
 
 /// L'interlocuteur de `BlueZ` : il montre la question, et attend la personne.
 struct Agent {
@@ -189,16 +194,16 @@ struct Agent {
 
 impl Agent {
     async fn demander(&self, genre: Genre, objet: &ObjectPath<'_>, code: String) -> Result<String, Refus> {
-        let (dire, ecouter) = oneshot::channel();
-        *self.attente.lock().unwrap_or_else(PoisonError::into_inner) = Some(dire);
-        self.montrer(genre, objet, code);
+        let ((dire, ecouter), numero) = (oneshot::channel(), Jeton::default());
+        *self.attente.lock().unwrap_or_else(PoisonError::into_inner) = Some((numero, dire));
+        self.montrer(numero, genre, objet, code);
         // Un canal fermé, c'est une page quittée : on refuse.
         ecouter.await.ok().flatten().ok_or_else(|| Refus::Rejected(String::new()))
     }
 
-    fn montrer(&self, genre: Genre, objet: &ObjectPath<'_>, code: String) {
+    fn montrer(&self, numero: Jeton, genre: Genre, objet: &ObjectPath<'_>, code: String) {
         let demande = Demande { genre, objet: objet.as_str().to_owned(), code };
-        self.voix.dire(Message::Bluetooth(Reponse::Demande(demande)));
+        self.voix.dire(Message::Bluetooth(Reponse::Question(numero, demande)));
     }
 }
 
@@ -211,12 +216,12 @@ impl Agent {
     fn display_passkey(&self, device: ObjectPath<'_>, passkey: u32, entered: u16) {
         // Rappelé à chaque touche : la question est déjà à l'écran.
         if entered == 0 {
-            self.montrer(Genre::Taper, &device, format!("{passkey:06}"));
+            self.montrer(Jeton::default(), Genre::Taper, &device, format!("{passkey:06}"));
         }
     }
 
     fn display_pin_code(&self, device: ObjectPath<'_>, pincode: String) {
-        self.montrer(Genre::Taper, &device, pincode);
+        self.montrer(Jeton::default(), Genre::Taper, &device, pincode);
     }
 
     async fn request_pin_code(&self, device: ObjectPath<'_>) -> Result<String, Refus> {
@@ -393,8 +398,10 @@ fn mener(voix: &Dire<Message>, ordres: &std::sync::mpsc::Receiver<Ordre>) {
                     finir(Err("rate"));
                 }
             }
-            Ordre::Repondre(reponse) => {
-                if let Some(dire) = attente.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            Ordre::Repondre(numero, reponse) => {
+                let mut attente = attente.lock().unwrap_or_else(PoisonError::into_inner);
+                // Un oui donné à la question d'avant n'accepte pas l'appareil d'après.
+                if let Some((_, dire)) = attente.take_if(|(n, _)| *n == numero) {
                     let _ = dire.send(reponse);
                 }
             }
@@ -510,16 +517,22 @@ impl Bluetooth {
             return match d.genre {
                 Genre::Comparer => {
                     page.note(&dire("comparer-dit"));
-                    page.boutons([(dire("identiques"), Bouton::Principal, Quoi::Accepter), refuser]);
+                    page.boutons([
+                        (dire("identiques"), Bouton::Principal, Quoi::Accepter(self.numero)),
+                        refuser,
+                    ]);
                 }
                 Genre::Taper => page.boutons([(dire("renoncer"), Bouton::Lien, Quoi::Refuser)]),
                 Genre::Lire => {
                     page.champ(&dire("code"), &self.saisi, "", false, Quoi::Code);
-                    page.boutons([(dire("envoyer"), Bouton::Principal, Quoi::Accepter), refuser]);
+                    page.boutons([
+                        (dire("envoyer"), Bouton::Principal, Quoi::Accepter(self.numero)),
+                        refuser,
+                    ]);
                 }
                 Genre::SansCode => {
                     page.note(&dire("sans-code-dit"));
-                    page.boutons([(dire("accepter"), Bouton::Simple, Quoi::Accepter), refuser]);
+                    page.boutons([(dire("accepter"), Bouton::Simple, Quoi::Accepter(self.numero)), refuser]);
                 }
             };
         }
@@ -577,7 +590,7 @@ impl Bluetooth {
         match taper {
             // Personne n'attend de réponse : renoncer, c'est oublier l'essai.
             Some(d) => self.ordonner(Ordre::Oublier(d.objet)),
-            None => self.ordonner(Ordre::Repondre(reponse)),
+            None => self.ordonner(Ordre::Repondre(self.numero, reponse)),
         }
         self.saisi.clear();
         Suite::Tenir(Quoi::Retour)
@@ -588,7 +601,8 @@ impl Bluetooth {
             (Quoi::Code, Geste::Ecrire(texte)) => {
                 self.saisi = texte.chars().filter(char::is_ascii_alphanumeric).take(16).collect();
             }
-            (Quoi::Code | Quoi::Accepter, Geste::Valider | Geste::Toucher) => {
+            (Quoi::Accepter(numero), _) if numero != self.numero => {}
+            (Quoi::Code | Quoi::Accepter(_), Geste::Valider | Geste::Toucher) => {
                 let code = self.saisi.clone();
                 if self.demande.as_ref().is_some_and(|d| d.genre == Genre::Lire && code.is_empty()) {
                     return Suite::Tenir(Quoi::Code);
@@ -642,6 +656,10 @@ impl Bluetooth {
     pub(crate) fn recevoir(&mut self, reponse: Reponse) -> Suite<Quoi> {
         match reponse {
             Reponse::Lu(etat) => self.etat = etat,
+            Reponse::Question(numero, demande) => {
+                self.numero = numero;
+                return self.recevoir(Reponse::Demande(demande));
+            }
             Reponse::Demande(demande) => {
                 let quoi = if demande.genre == Genre::Lire { Quoi::Code } else { Quoi::Refuser };
                 self.saisi.clear();
@@ -741,6 +759,20 @@ mod essais {
         assert_eq!(ou.as_deref(), Some("/org/bluez/hci0"));
         assert!(etat.allumee && !etat.visible);
         assert_eq!(etat.appareils.iter().map(|a| a.nom.as_str()).collect::<Vec<_>>(), ["Casque de Awa"]);
+    }
+
+    #[test]
+    fn per_006_un_oui_ne_change_pas_de_question() {
+        let (voie, ordres) = std::sync::mpsc::channel();
+        let mut page = Bluetooth { voie: Some(voie), ..Bluetooth::default() };
+        let demande = |objet: &str| Demande { genre: Genre::Comparer, objet: objet.into(), code: en_deux(1) };
+        let (a, b) = (Jeton::default(), Jeton::default());
+        page.recevoir(Reponse::Question(a, demande("/a")));
+        page.recevoir(Reponse::Question(b, demande("/b")));
+        page.geste(Quoi::Accepter(a), Geste::Toucher);
+        assert!(ordres.try_recv().is_err() && page.demande.is_some());
+        page.geste(Quoi::Accepter(b), Geste::Toucher);
+        assert!(matches!(ordres.try_recv(), Ok(Ordre::Repondre(n, Some(_))) if n == b));
     }
 
     #[test]

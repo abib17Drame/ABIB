@@ -1,0 +1,7 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Internet revient : les applications d'origine n'attendent pas la fin de leur délai. Une pause demandée reste une pause.
+[ "$2" = connectivity-change ] && [ "$CONNECTIVITY_STATE" = FULL ] || exit 0
+unite=abib-applications-origine.service
+[ "$(systemctl show -P SubState "$unite")" = auto-restart ] || exit 0
+exec systemctl restart --no-block "$unite"

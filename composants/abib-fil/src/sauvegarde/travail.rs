@@ -99,12 +99,17 @@ fn en_place(d: &Destination, piece: &str) -> bool {
     d.genre == super::Genre::S3 || lieux::dossier(d).is_some_and(|p| p.join("depot").join(piece).is_file())
 }
 
-/// Rend les fichiers que l'on n'a pas pu lire, et l'identifiant de la version.
-pub(crate) fn sauvegarder(
-    suivi: &Suivi,
-    d: &Destination,
-    etiquette: &str,
-) -> Result<(Vec<String>, String), &'static str> {
+/// Une version neuve, et ce qui n'y est pas.
+#[derive(Debug)]
+pub(crate) struct Copie {
+    pub(crate) version: String,
+    /// `None` : des fichiers manquent, et restic n'a pas pu tous les nommer.
+    pub(crate) illisibles: Option<Vec<String>>,
+    /// Ce que l'on a demandé à restic de laisser.
+    laisses: Vec<(String, String)>,
+}
+
+pub(crate) fn sauvegarder(suivi: &Suivi, d: &Destination, etiquette: &str) -> Result<Copie, &'static str> {
     let depot = lieux::depot(d).ok_or("erreur-sauvegarde-absente")?;
     // Un arrêt brutal laisse un verrou. Seul un verrou sans propriétaire vivant s'enlève.
     let _ = depot.dire(&["unlock"]);
@@ -115,20 +120,19 @@ pub(crate) fn sauvegarder(
             return Err(cause(d, issue.cause()));
         }
     }
-    suivi.partage.lock().unwrap_or_else(PoisonError::into_inner).marquer(&d.id);
+    suivi.partage.lock().unwrap_or_else(PoisonError::into_inner).marquer(&d.id)?;
     let maison = lieux::maison();
     let base = maison.to_string_lossy();
-    let mut exclus: Vec<String> = lieux::laisses().iter().map(|(r, c)| exclure(&base, r, c)).collect();
-    if let Some(dossier) = lieux::dossier(d) {
-        exclus.extend(dossier.strip_prefix(&maison).ok().map(|p| exclure(&base, "", &p.to_string_lossy())));
-    }
+    let laisses = lieux::laisses_vers(d);
+    let exclus: Vec<String> = laisses.iter().map(|(r, c)| exclure(&base, r, c)).collect();
     let liste = lieux::etat().join("exclus");
     abib_etat::ecrire(&liste, exclus.join("\n").as_bytes()).map_err(|_| "erreur-sauvegarde-place-locale")?;
     let arguments = ["backup", ".", "--host", "abib", "--tag", etiquette, "--exclude-file"];
     let mut arguments = mots(&arguments);
     arguments.push(liste.as_os_str());
     let issue = suivi.lancer(&depot, "copie", &arguments, &maison, |_| {})?;
-    let illisibles = domaine::illisibles(&issue.erreurs);
+    // 3 sans un seul nom : la liste a un trou.
+    let illisibles = issue.illisibles.clone().filter(|noms| issue.code != 3 || !noms.is_empty());
     let version = issue.resume.get("snapshot_id").and_then(Value::as_str).unwrap_or_default();
     // 3 : la version existe, mais des fichiers n'ont pas pu être lus.
     if !matches!(issue.code, 0 | 3) || version.is_empty() {
@@ -139,15 +143,17 @@ pub(crate) fn sauvegarder(
     if !en_place(d, "config") || !en_place(d, &format!("snapshots/{version}")) {
         return Err("erreur-sauvegarde-debranchee");
     }
-    Ok((illisibles, version.to_owned()))
+    Ok(Copie { version: version.to_owned(), illisibles, laisses })
 }
 
 /// Les chemins de la table gardent leurs `*`. Un vrai nom de fichier ne désigne que lui.
 fn exclure(maison: &str, raison: &str, relatif: &str) -> String {
-    if domaine::EXCLUS.iter().any(|(r, c)| *r == raison && *c == relatif) {
-        return domaine::ligne_exclue(maison, relatif);
-    }
-    domaine::ligne_exclue(maison, domaine::motif(relatif).trim_start_matches('/'))
+    domaine::ligne_exclue(maison, motif(raison, relatif).trim_start_matches('/'))
+}
+
+fn motif(raison: &str, relatif: &str) -> String {
+    let de_la_table = domaine::EXCLUS.iter().any(|(r, c)| *r == raison && *c == relatif);
+    if de_la_table { format!("/{relatif}") } else { domaine::motif(relatif) }
 }
 
 struct Tire {
@@ -157,14 +163,19 @@ struct Tire {
 }
 
 /// Oublie ce que le noyau garde en mémoire : on veut relire le disque, pas le souvenir de l'écriture.
-fn oublier(dossier: &Path) {
+///
+/// Rien que de vrais fichiers et de vrais dossiers : sur un disque prêté, un tube ferait attendre pour toujours.
+fn oublier(suivi: &Suivi, dossier: &Path) {
     let mut a_voir = vec![dossier.to_path_buf()];
-    while let Some(dossier) = a_voir.pop() {
+    while let Some(dossier) = a_voir.pop().filter(|_| !suivi.annulee()) {
         for entree in std::fs::read_dir(dossier).into_iter().flatten().flatten() {
             let chemin = entree.path();
-            if chemin.is_dir() {
+            let Ok(genre) = entree.file_type() else { continue };
+            if genre.is_dir() {
                 a_voir.push(chemin);
-            } else if let Ok(fichier) = File::open(&chemin) {
+            } else if genre.is_file()
+                && let Ok(fichier) = File::open(&chemin)
+            {
                 let _ = fichier.sync_data();
                 let _ = rustix::fs::fadvise(&fichier, 0, None, Advice::DontNeed);
             }
@@ -172,8 +183,9 @@ fn oublier(dossier: &Path) {
     }
 }
 
-/// Restaure un tirage à part et le compare à l'original (SAU-004). Rend le nombre de fichiers comparés.
-pub(crate) fn relire(suivi: &Suivi, d: &Destination, version: &str) -> Result<usize, &'static str> {
+/// Restaure un tirage à part et le compare à l'original (SAU-004). Sans fichier à tirer, restic relit une part des
+/// octets du dépôt : dire « relue » veut toujours dire que quelque chose a été relu.
+pub(crate) fn relire(suivi: &Suivi, d: &Destination, version: &str) -> Bilan {
     let depot = lieux::depot(d).ok_or("erreur-sauvegarde-debranchee")?;
     let mut hasard = [0; 8];
     let _ = rustix::rand::getrandom(&mut hasard, rustix::rand::GetRandomFlags::empty());
@@ -190,11 +202,13 @@ pub(crate) fn relire(suivi: &Suivi, d: &Destination, version: &str) -> Result<us
     if issue.code != 0 {
         return Err(cause(d, issue.cause()));
     }
-    if tirage.tires.is_empty() {
-        return Ok(0);
-    }
     if let Some(dossier) = lieux::dossier(d) {
-        oublier(&dossier.join("depot/data"));
+        oublier(suivi, &dossier.join("depot/data"));
+    }
+    if tirage.tires.is_empty() {
+        let quoi = format!("--read-data-subset={}M", GROS / 1_000_000);
+        let issue = suivi.lancer(&depot, "relecture", &mots(&["check", &quoi]), Path::new("/"), |_| {})?;
+        return if issue.code == 0 { Ok(()) } else { Err(cause(d, issue.cause())) };
     }
     let essai = lieux::etat().join("relecture");
     let _ = std::fs::remove_dir_all(&essai);
@@ -204,13 +218,7 @@ pub(crate) fn relire(suivi: &Suivi, d: &Destination, version: &str) -> Result<us
     rendu.map_err(|e| if e == "annulee" { e } else { cause(d, e) })
 }
 
-fn comparer(
-    suivi: &Suivi,
-    depot: &Depot,
-    version: &str,
-    tires: &[Tire],
-    essai: &Path,
-) -> Result<usize, &'static str> {
+fn comparer(suivi: &Suivi, depot: &Depot, version: &str, tires: &[Tire], essai: &Path) -> Bilan {
     let motifs: Vec<String> = tires.iter().map(|t| domaine::motif(&t.chemin)).collect();
     // --verify relit chaque fichier restauré et le compare à ses empreintes SHA-256.
     let mut arguments = mots(&["restore", version, "--verify", "--target"]);
@@ -223,7 +231,6 @@ fn comparer(
         return Err(issue.cause());
     }
     let maison = lieux::maison();
-    let mut compares = 0;
     for t in tires {
         let rendu = essai.join(&t.chemin);
         if std::fs::metadata(&rendu).map_or(0, |m| m.len()) != t.taille {
@@ -239,9 +246,8 @@ fn comparer(
         if inchange && identiques(&original, &rendu).is_ok_and(|b| !b) {
             return Err("erreur-sauvegarde-abimee");
         }
-        compares += 1;
     }
-    Ok(compares)
+    Ok(())
 }
 
 /// Garde 14 jours, 8 semaines et 24 mois de versions. Appelé seulement après une relecture réussie.
@@ -275,7 +281,7 @@ pub(crate) fn verifier(suivi: &Suivi, d: &Destination) -> Result<Vec<String>, &'
     let depot = lieux::depot(d).ok_or("erreur-sauvegarde-absente")?;
     let _ = depot.dire(&["unlock"]);
     if let Some(dossier) = lieux::dossier(d) {
-        oublier(&dossier.join("depot"));
+        oublier(suivi, &dossier.join("depot"));
     }
     let mut paquets = Vec::new();
     let mut abime = false;
@@ -340,15 +346,21 @@ pub(crate) enum Facon {
 }
 
 /// Ce que la copie d'avant n'a pas pu prendre ne s'écrase pas. Rend les motifs à laisser en place quand on reprend tout.
-pub(super) fn epargner(chemins: &[String], illisibles: &[String]) -> Result<Vec<String>, &'static str> {
+pub(super) fn epargner(
+    chemins: &[String],
+    laisses: &[(String, String)],
+    illisibles: &[String],
+) -> Result<Vec<String>, &'static str> {
     let maison = lieux::maison();
     let touche = |c: &str| chemins.is_empty() || chemins.iter().any(|v| domaine::se_touchent(v, c));
     let mut epargnes = Vec::new();
-    for (raison, chemin) in lieux::laisses() {
+    // Ce que la table laisse, une ancienne version peut l'avoir : ce n'est pas dans la copie d'avant non plus.
+    let mut table = Vec::new();
+    for (raison, chemin) in laisses {
         match raison.as_str() {
-            "machine-allumee" if touche(&chemin) => return Err("erreur-sauvegarde-machine"),
-            "autre-disque" => epargnes.push(chemin),
-            _ => {}
+            "machine-allumee" if touche(chemin) => return Err("erreur-sauvegarde-machine"),
+            "machine-allumee" | "autre-disque" => epargnes.push(chemin.clone()),
+            _ => table.push(motif(raison, chemin)),
         }
     }
     let sous = |c: &String| {
@@ -360,7 +372,36 @@ pub(super) fn epargner(chemins: &[String], illisibles: &[String]) -> Result<Vec<
     if !chemins.is_empty() && epargnes.iter().any(|c| touche(c)) {
         return Err("erreur-sauvegarde-ecraserait");
     }
-    Ok(if chemins.is_empty() { epargnes.iter().map(|c| domaine::motif(c)).collect() } else { Vec::new() })
+    let mut motifs: Vec<String> = epargnes.iter().map(|c| domaine::motif(c)).chain(table).collect();
+    motifs.sort();
+    motifs.dedup();
+    Ok(if chemins.is_empty() { motifs } else { Vec::new() })
+}
+
+/// Ces chemins, dans cette version, contiennent-ils ce que la copie d'avant laisse ? restic ne sait pas à la fois
+/// choisir et exclure : on refuse plutôt que d'écraser.
+fn exiger_couverts(
+    suivi: &Suivi,
+    depot: &Depot,
+    version: &str,
+    chemins: &[String],
+    laisses: &[(String, String)],
+) -> Bilan {
+    let voulus: Vec<String> = chemins.iter().map(|c| format!("/{}", c.trim_matches('/'))).collect();
+    let mut arguments = vec!["ls", "--recursive", version];
+    arguments.extend(voulus.iter().map(String::as_str));
+    let mut trouve = false;
+    let issue = suivi.lancer(depot, "restauration", &mots(&arguments), Path::new("/"), |v| {
+        let mot = |cle: &str| v.get(cle).and_then(Value::as_str);
+        let chemin = mot("path").unwrap_or_default().trim_start_matches('/');
+        trouve |= mot("type").is_some_and(|t| t != "dir")
+            && laisses.iter().any(|(_, laisse)| domaine::exclu(laisse, chemin));
+    })?;
+    match (issue.code, trouve) {
+        (0, false) => Ok(()),
+        (0, true) => Err("erreur-sauvegarde-ecraserait"),
+        _ => Err(issue.cause()),
+    }
 }
 
 /// La dernière version d'aujourd'hui. La copie d'avant la restauration deviendra la dernière à son tour.
@@ -391,9 +432,16 @@ pub(crate) fn restaurer(
                 version = derniere(&depot)?;
             }
             // Une machine virtuelle allumée n'entre pas dans la copie d'avant : l'écraser perdrait son état (SAU-008).
-            epargner(chemins, &[])?;
-            let (illisibles, _) = sauvegarder(suivi, d, "avant-restauration")?;
-            epargnes = epargner(chemins, &illisibles)?;
+            epargner(chemins, &lieux::laisses_vers(d), &[])?;
+            let copie = sauvegarder(suivi, d, "avant-restauration")?;
+            // Un doute sur ce qui manque vaut un refus : rien ne se remplace sans copie (C1).
+            let illisibles = copie.illisibles.ok_or("erreur-sauvegarde-ecraserait")?;
+            // Une machine éteinte pendant la copie n'y est pas, une allumée depuis non plus.
+            let laisses: Vec<_> = copie.laisses.into_iter().chain(lieux::laisses_vers(d)).collect();
+            epargnes = epargner(chemins, &laisses, &illisibles)?;
+            if !chemins.is_empty() {
+                exiger_couverts(suivi, &depot, &version, chemins, &laisses)?;
+            }
             // Au-delà, le noyau refuserait la commande : mieux vaut le dire et ne rien toucher.
             if epargnes.iter().map(String::len).sum::<usize>() > 1_000_000 {
                 return Err("erreur-sauvegarde-ecraserait");

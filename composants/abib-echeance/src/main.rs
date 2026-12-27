@@ -101,9 +101,16 @@ impl Service {
         #[zbus(signal_emitter)] sortie: SignalEmitter<'_>,
         id: u32,
     ) -> Result<(), Erreur> {
-        prendre(&self.0).retablir(id)?;
-        let _ = Self::change(&sortie, id, "retabli").await;
-        Ok(())
+        let suites = prendre(&self.0).retablir(id)?;
+        let mut echec = None;
+        for suite in suites {
+            if let Suite::Echec(_, reglage, _) = &suite {
+                echec = echec.or_else(|| Some(reglage.clone()));
+            }
+            let (id, etat) = dire(suite);
+            let _ = Self::change(&sortie, id, &etat).await;
+        }
+        echec.map_or(Ok(()), |reglage| Err(Erreur::ReglageRefuse(reglage)))
     }
 
     /// Un avis à un moment : `duree:`, `heure:` ou `date:`. Il survit à un redémarrage.
@@ -123,6 +130,16 @@ impl Service {
     /// États : `posee`, `gardee`, `bientot`, `retabli`, `son-coupe`, `echec:<reglage>`.
     #[zbus(signal)]
     async fn change(sortie: &SignalEmitter<'_>, id: u32, etat: &str) -> zbus::Result<()>;
+}
+
+/// Le signal du contrat.
+fn dire(suite: Suite) -> (u32, String) {
+    match suite {
+        Suite::Bientot(id) => (id, "bientot".to_owned()),
+        Suite::Retabli(id) => (id, "retabli".to_owned()),
+        Suite::SonCoupe(id) => (id, "son-coupe".to_owned()),
+        Suite::Echec(id, reglage, _) => (id, format!("echec:{reglage}")),
+    }
 }
 
 fn registre() -> PathBuf {
@@ -248,15 +265,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::thread::spawn(|| ecrans::guetter(&registre().with_file_name("ecrans-connus")));
     loop {
         for suite in suites {
-            let (id, etat) = match suite {
-                Suite::Bientot(id) => (id, "bientot".to_owned()),
-                Suite::Retabli(id) => (id, "retabli".to_owned()),
-                Suite::SonCoupe(id) => (id, "son-coupe".to_owned()),
-                Suite::Echec(id, reglage, _) => (id, format!("echec:{reglage}")),
-            };
+            let (id, etat) = dire(suite);
             zbus::block_on(Service::change(&sortie, id, &etat))?;
         }
-        std::thread::sleep(Duration::from_secs(1));
+        // Chaque battement lance plusieurs programmes : loin de toute fin, dix secondes suffisent (BUR-009).
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_secs(1));
+            if prendre(&partage).presse() {
+                break;
+            }
+        }
         suites = prendre(&partage).battre();
     }
 }

@@ -12,7 +12,7 @@ from pathlib import Path
 MARQUE = "### ABIB SECOURS"
 LIEN = "ostree/abib-secours"
 RETIRES = ("ostree=", "rootflags=", "abib.", "systemd.unit=")
-AJOUTS = (f"ostree=/{LIEN} ro rootflags=subvol=racine,ro,rescue=nologreplay rd.luks.options=read-only abib.secours fstab=no "
+AJOUTS = ("ro rootflags=subvol=racine,ro,rescue=nologreplay rd.luks.options=read-only abib.secours fstab=no "
           "systemd.gpt_auto=0 systemd.mount-extra=tmpfs:/var:tmpfs:mode=0755 enforcing=0")
 
 
@@ -30,7 +30,7 @@ def en_cours(entrees, cmdline):
     return next(e for e in entrees if ici in e.get("options", "").split())
 
 
-def bloc(entree, uuid):
+def bloc(entree, uuid, lien=LIEN):
     options = [o for o in entree["options"].split() if o not in ("rw", "ro") and not o.startswith(RETIRES)]
     return f"""{MARQUE}
 if [ "${{abib_precedente}}" = "1" ]; then
@@ -46,7 +46,7 @@ if [ "${{abib_retour}}" = "1" ]; then
 fi
 menuentry "Secours ABIB / ABIB Rescue" --id abib-secours --hotkey=s {{
   search --no-floppy --fs-uuid --set=root {uuid}
-  linux {entree["linux"]} {" ".join(options)} {AJOUTS}
+  linux {entree["linux"]} {" ".join(options)} ostree=/{lien} {AJOUTS}
   initrd {entree["initrd"]}
 }}
 {MARQUE} FIN
@@ -66,6 +66,28 @@ def ecrire(chemin, texte):
         f.flush()
         os.fsync(f.fileno())
     os.rename(neuf, chemin)
+    dossier = os.open(chemin.parent, os.O_RDONLY)
+    os.fsync(dossier)
+    os.close(dossier)
+
+
+def publier(systeme, entree, uuid, perso, racine):
+    """Un lien par version : une coupure laisse l'ancien Secours entier ou le nouveau, jamais un noyau et le système d'un autre."""
+    # Un lien à nous : ceux d'ostree changent de nom à chaque mise à jour, et le Secours sert justement après elles.
+    lien = racine / f"{LIEN}-{Path(systeme).name}"
+    vers = os.path.relpath(systeme, lien.parent)
+    if not lien.is_symlink() or os.readlink(lien) != vers:
+        lien.unlink(missing_ok=True)
+        lien.symlink_to(vers)
+        os.sync()
+    ancien = perso.read_text() if perso.exists() else ""
+    texte = remplacer(ancien, bloc(entree, uuid, lien.relative_to(racine)))
+    if texte != ancien:
+        ecrire(perso, texte)
+    for vieux in lien.parent.glob(Path(LIEN).name + "*"):
+        if vieux != lien:
+            vieux.unlink()
+    os.sync()
 
 
 def main():
@@ -76,17 +98,7 @@ def main():
     systeme = os.path.realpath("/sysroot" + ici)
     for point in ("/boot", "/sysroot"):
         subprocess.run(["mount", "-o", "remount,rw", point], check=True)
-    # Un lien à nous : ceux d'ostree changent de nom à chaque mise à jour, et le Secours sert justement après elles.
-    lien, neuf = Path("/sysroot", LIEN), Path("/sysroot", LIEN + ".neuf")
-    neuf.unlink(missing_ok=True)
-    neuf.symlink_to(os.path.relpath(systeme, lien.parent))
-    os.rename(neuf, lien)
-    perso = Path("/boot/grub2/custom.cfg")
-    ancien = perso.read_text() if perso.exists() else ""
-    texte = remplacer(ancien, bloc(entree, lire("findmnt", "-no", "UUID", "/boot")))
-    if texte != ancien:
-        ecrire(perso, texte)
-    os.sync()
+    publier(systeme, entree, lire("findmnt", "-no", "UUID", "/boot"), Path("/boot/grub2/custom.cfg"), Path("/sysroot"))
 
 
 if __name__ == "__main__":

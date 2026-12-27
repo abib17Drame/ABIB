@@ -20,6 +20,8 @@ pub const HAUTEUR_SURFACE: f32 = 460.0;
 pub const TUILE: f64 = 40.0;
 pub const LIGNE: f64 = 60.0;
 pub const CHAMP: f64 = 72.0;
+/// À droite du champ, la place de la croix.
+pub const CROIX: f64 = 60.0;
 const PLACE: f64 = 54.0;
 /// Largeur sous laquelle une icône ne se reconnaît plus.
 const PLACE_MIN: f64 = 32.0;
@@ -79,6 +81,8 @@ pub enum Zone {
     Film,
     Annonce,
     FermerAnnonce,
+    /// La croix d'un volet. `Échap` fait pareil, mais rien ne le dit à la souris.
+    Fermer,
     /// Dans un volet, entre ses éléments.
     Vide,
 }
@@ -252,6 +256,9 @@ impl Barre {
             captures.retain(|c| *c != deja);
         }
         tout.extend(captures.into_iter().map(|c| (c, Zone::Onglet(Onglet::Sort), true)));
+        if s.captures_inconnues {
+            tout.push((textes.dire("capture-inconnue", &[]), Zone::Onglet(Onglet::Sort), false));
+        }
         for (nom, octets) in &s.envois {
             let nom = match nom.as_str() {
                 "systeme" => textes.dire("sort-systeme", &[]),
@@ -287,15 +294,34 @@ impl Barre {
 
     pub fn signaler(&mut self, signes: Signes) {
         self.signes = signes;
-        if self.signes.ecran_partage {
+        if self.signes.regarde() && !self.arret_annonce() {
             self.annonce = None;
         }
         self.viser();
     }
 
+    /// L'arrêt en cours est montré, avec sa croix qui annule.
+    pub fn arret_annonce(&self) -> bool {
+        self.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE)
+    }
+
+    /// Rien ne remplace l'annonce d'un arrêt : la croix qui annule doit rester sous la main, même pendant un partage
+    /// (SES-007). Elle ne nomme personne.
     pub fn annoncer(&mut self, annonce: Option<Annonce>) {
-        self.annonce = annonce.filter(|_| !self.signes.ecran_partage);
+        let arret = annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE);
+        if self.arret_annonce() && !arret {
+            return;
+        }
+        self.annonce = annonce.filter(|_| arret || !self.signes.regarde());
         self.viser();
+    }
+
+    /// L'arrêt est parti, annulé, ou demande autrement.
+    pub fn retirer_l_arret(&mut self) {
+        if self.arret_annonce() {
+            self.annonce = None;
+            self.viser();
+        }
     }
 
     pub fn feuille(&mut self, feuille: crate::feuille::Feuille) {
@@ -761,6 +787,10 @@ impl Barre {
             return None;
         }
         if self.mode == Mode::Recherche {
+            let champ = if self.en_haut { 0.0 } else { h - CHAMP };
+            if x > l - CROIX && (champ..champ + CHAMP).contains(&y) {
+                return Some(Zone::Fermer);
+            }
             return self
                 .lignes
                 .iter()
@@ -864,6 +894,23 @@ mod essais {
         b.ouvrir_le_menu(vec![(crate::menu::Geste::Cote, "Une heure".into())], "Wi-Fi".into());
         b.quitter_le_menu();
         assert!(b.mode == Mode::Reglages && b.tiroir.vise == Some(2));
+    }
+
+    /// Chaque volet montre comment il se ferme, à la souris seule.
+    #[test]
+    fn chaque_volet_a_sa_croix() {
+        let mut b = barre();
+        b.tiroir.menu = vec![(crate::menu::Geste::Cote, "Ouvrir".into())];
+        for mode in [Mode::Reglages, Mode::Agenda, Mode::Arret, Mode::Menu, Mode::Tiroir] {
+            let tout = b.tiroir.disposition(mode);
+            assert_eq!(tout.iter().filter(|(z, _)| *z == Zone::Fermer).count(), 1, "{mode:?}");
+            assert_eq!(tout.last().unwrap().0, Zone::Fermer, "{mode:?} : la dernière au clavier");
+        }
+        b.basculer();
+        b.avancer(std::time::Duration::from_secs(5));
+        let (x, y, l, h) = b.cadre();
+        assert_eq!(b.zone(x + l - 30.0, y + h - CHAMP / 2.0), Some(Zone::Fermer));
+        assert_eq!(b.zone(x + l / 2.0, y + h - CHAMP / 2.0), Some(Zone::Champ));
     }
 
     fn barre() -> Barre {

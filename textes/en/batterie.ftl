@@ -23,3 +23,6 @@ sauve = Shutdown cancelled
 
 # Avis. 60.
 sauve-dit = The computer is plugged in.
+
+# Avis. 80.
+remontee-dit = { $n }% left. Plug in when you can.
