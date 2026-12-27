@@ -33,6 +33,15 @@ systemctl --user import-environment PATH LANG LANGUAGE LC_TIME LC_PAPER LC_MEASU
   QT_QPA_PLATFORMTHEME _JAVA_AWT_WM_NONREPARENTING XCURSOR_THEME XCURSOR_SIZE 2> /dev/null
 dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
 
+# Un composant masqué laisse sa place à celui de COSMIC dès l'ouverture (ARC-005). La Barre masquée emporte les avis.
+relais="$XDG_RUNTIME_DIR/systemd/user/abib-session.target.wants"
+rm -f "$relais"/abib-secours-*
+if [ "$(systemctl --user is-enabled abib-barre.service 2> /dev/null)" = masked ]; then
+  systemctl --user --runtime add-wants abib-session.target abib-secours-barre.service abib-secours-recherche.service abib-secours-avis.service
+elif [ "$(systemctl --user is-enabled abib-avis.service 2> /dev/null)" = masked ]; then
+  systemctl --user --runtime add-wants abib-session.target abib-secours-avis.service
+fi
+
 trap 'systemctl --user stop abib-session.target' TERM HUP INT
 # --wait rend la main quand le compositeur s'arrête : la connexion revient aussitôt (SES-003).
 systemctl --user start --wait abib-compositeur.service &

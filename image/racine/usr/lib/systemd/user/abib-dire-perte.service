@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Dit que l'affichage s'était arrêté, une seule fois (SES-003)
+ConditionPathExists=%S/abib/affichage-perdu
+After=abib-avis.service abib-barre.service
+
+[Service]
+Slice=background.slice
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages dire affichage-perdu
+MemoryHigh=80M
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+Nice=10

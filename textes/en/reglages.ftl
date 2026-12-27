@@ -1052,3 +1052,15 @@ v-fuseau-america-los-angeles = Los Angeles
 
 # Valeur de Fuseau horaire. 24.
 v-fuseau-etc-utc = Universal time
+
+# Titre de l'avis à l'ouverture. 40.
+affichage-perdu-titre = The display had stopped
+
+# Corps de l'avis. 150.
+affichage-perdu = Your session closed suddenly. Super+Z finds the kept state of a document.
+
+# Titre de l'avis quand la Barre tombe trois fois. 40.
+barre-arretee-titre = The Bar has stopped
+
+# Corps de l'avis. 190.
+barre-arretee = A spare bar replaces it. The Versions page in Settings brings the previous version back. The Help page prepares a report.

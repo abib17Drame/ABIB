@@ -7,8 +7,9 @@ Wants=abib-echeance.service
 # Trois échecs en une minute : la barre de COSMIC prend la place (SES-002).
 StartLimitIntervalSec=60
 StartLimitBurst=3
-OnFailure=abib-secours-barre.service
-Conflicts=abib-secours-barre.service
+# La Barre porte aussi la Recherche et montre les avis : leurs remplaçants viennent avec elle.
+OnFailure=abib-secours-barre.service abib-secours-recherche.service abib-secours-avis.service abib-secours-dire.service
+Conflicts=abib-secours-barre.service abib-secours-recherche.service
 
 [Service]
 ExecStart=/usr/libexec/abib-barre

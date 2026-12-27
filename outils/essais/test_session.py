@@ -24,6 +24,10 @@ def lire(nom, textes):
     return unite
 
 
+def lire_mot(texte, cle):
+    return {v for ligne in re.findall(rf"^{cle}=(.*)$", texte, re.MULTILINE) for v in ligne.split()}
+
+
 def boucle(textes, depart="abib-compositeur.service"):
     """Le premier cercle d'attentes, ou rien."""
     unites, reste = {}, [depart]
@@ -54,6 +58,22 @@ class Session(unittest.TestCase):
 
     def test_la_session_ne_s_attend_pas_elle_meme(self):
         self.assertIsNone(boucle(self.textes))
+
+    def test_ses_s1_la_barre_laisse_barre_recherche_et_avis(self):
+        relais = lire_mot(self.textes["abib-barre.service"], "OnFailure")
+        self.assertEqual(relais, {f"abib-secours-{n}.service" for n in ("barre", "recherche", "avis", "dire")})
+        for nom in relais:
+            self.assertIn(nom, self.textes)
+        # Les remplaçants partent quand la Barre revient, et le nom des avis se libère avant.
+        self.assertLessEqual({"abib-secours-barre.service", "abib-secours-recherche.service"}, lire_mot(self.textes["abib-barre.service"], "Conflicts"))
+        self.assertIn("abib-secours-avis.service", lire_mot(self.textes["abib-avis.service"], "Conflicts"))
+
+    def test_ses_s2_une_perte_se_dit_a_l_ouverture(self):
+        self.assertIn("abib-perte.service", lire_mot(self.textes["abib-compositeur.service"], "OnFailure"))
+        marque = "%S/abib/affichage-perdu"
+        self.assertIn(marque, self.textes["abib-perte.service"])
+        self.assertIn(f"ConditionPathExists={marque}", self.textes["abib-dire-perte.service"])
+        self.assertIn("abib-dire-perte.service", lire_mot(self.textes["abib-session.target"], "Wants"))
 
     def test_la_boucle_du_bureau_vide_se_voit(self):
         cible = self.textes["abib-session.target"]

@@ -1052,3 +1052,15 @@ v-fuseau-america-los-angeles = Los Angeles
 
 # Valeur de Fuseau horaire. 24.
 v-fuseau-etc-utc = Temps universel
+
+# Titre de l'avis à l'ouverture. 40.
+affichage-perdu-titre = L'affichage s'était arrêté
+
+# Corps de l'avis. 150.
+affichage-perdu = La session s'est fermée d'un coup. Super+Z retrouve l'état gardé d'un document.
+
+# Titre de l'avis quand la Barre tombe trois fois. 40.
+barre-arretee-titre = La Barre s'est arrêtée
+
+# Corps de l'avis. 190.
+barre-arretee = Une barre de secours la remplace. La page Mises à jour ramène la version d'avant. La page Aide prépare un rapport.

@@ -138,6 +138,10 @@ fn main() -> abib_widgets::Resultat {
             accueil::poser();
             Ok(())
         }
+        Some("dire") => {
+            services::dire(&std::env::args().nth(2).unwrap_or_default());
+            Ok(())
+        }
         Some("pays") => {
             pays::preparer();
             Ok(())

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Dit que la Barre s'est arrêtée, et quoi faire (SES-002)
+After=abib-secours-avis.service
+
+[Service]
+Slice=background.slice
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages dire barre-arretee
+MemoryHigh=80M
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+Nice=10
