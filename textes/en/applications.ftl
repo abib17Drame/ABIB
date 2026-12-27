@@ -48,6 +48,9 @@ accepter = Accept and update
 # Réussite. 60.
 acceptee = Updated.
 
+# La demande n'est plus celle qui a été lue. 140.
+accepter-change = The app now asks for something else. Read the list again before accepting.
+
 # Refus. 90.
 accepter-rate = The update did not arrive. The old version stays.
 

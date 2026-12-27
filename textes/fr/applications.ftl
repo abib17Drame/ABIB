@@ -48,6 +48,9 @@ accepter = Accepter et mettre à jour
 # Réussite. 60.
 acceptee = Mise à jour faite.
 
+# La demande n'est plus celle qui a été lue. 140.
+accepter-change = L'application demande maintenant autre chose. Relis la liste avant d'accepter.
+
 # Refus. 90.
 accepter-rate = La mise à jour n'est pas venue. L'ancienne version reste.
 

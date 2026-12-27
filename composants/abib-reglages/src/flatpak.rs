@@ -119,9 +119,15 @@ fn couvert(acces: &str, avant: &Permissions) -> bool {
     let ecrit = nu == acces;
     let large = |quoi: &str| avant.contains(quoi) || (!ecrit && avant.contains(&format!("{quoi}:ro")));
     nu.strip_prefix("filesystems=").is_some_and(|dossier| {
-        let chez_soi = dossier.starts_with("xdg-") || dossier.starts_with('~');
-        large("filesystems=host") && dossier != "host-os" && dossier != "host-etc"
-            || chez_soi && large("filesystems=home")
+        // `xdg-run` porte les prises des services, et `~/.var/app` les données des autres : ni `home` ni `host`
+        // ne les donnent.
+        let a_part = dossier.starts_with("xdg-run") || dossier.contains("..") || dossier.contains(".var");
+        let chez_soi = dossier.starts_with("xdg-") || dossier.starts_with('~') || dossier == "home";
+        let ailleurs = ["/home", "/media", "/opt", "/run/media", "/srv"]
+            .iter()
+            .any(|d| dossier.strip_prefix(d).is_some_and(|r| r.is_empty() || r.starts_with('/')));
+        !a_part
+            && ((chez_soi || ailleurs) && large("filesystems=host") || chez_soi && large("filesystems=home"))
     }) || nu == "sockets=fallback-x11" && avant.contains("sockets=x11")
         || nu.starts_with("devices=") && avant.contains("devices=all")
         || nu.starts_with("talk=") && avant.contains("sockets=session-bus")
@@ -286,8 +292,33 @@ pub(crate) fn retirer(application: &Application, effacer: bool) -> Result<(), St
     flatpak(&arguments).map(drop)
 }
 
-/// La personne accepte : la nouvelle version vient, avec ses accès.
+/// La version du dépôt demande autre chose que ce que la personne a lu.
+pub(crate) const DEMANDE_CHANGEE: &str = "la demande a changé depuis";
+
+/// Ce que la version du dépôt demande de plus que celle qui est installée.
+fn demande_de_plus(a_soi: bool, id: &str, depot: &str, branche: &str) -> Result<Permissions, String> {
+    let ancien = flatpak(&["info", "--show-metadata", ou(a_soi), id])?;
+    let nouveau =
+        flatpak(&["remote-info", "--show-metadata", ou(a_soi), depot, &format!("{id}//{branche}")])?;
+    Ok(en_plus(&permissions(&ancien).0, &permissions(&nouveau).0))
+}
+
+/// La personne accepte ce qu'elle a lu : la nouvelle version vient. Si elle demande plus qu'avant, elle attend encore.
 pub(crate) fn accepter(application: &Application) -> Result<(), String> {
+    let colonnes =
+        flatpak(&["list", "--app", ou(application.a_soi), "--columns=application:f,origin:f,branch:f"])?;
+    let place = colonnes.lines().find_map(|l| {
+        let mut champs = l.split('\t').map(str::trim);
+        (champs.next()? == application.id).then_some((champs.next()?, champs.next()?))
+    });
+    let (depot, branche) = place.ok_or("application partie")?;
+    let demande = demande_de_plus(application.a_soi, &application.id, depot, branche)?;
+    if !demande.is_subset(&application.en_plus) {
+        let mut attentes = en_attente();
+        attentes.insert(application.id.clone(), demande);
+        garder(&attentes)?;
+        return Err(DEMANDE_CHANGEE.into());
+    }
     flatpak(&["update", "--noninteractive", "-y", "--app", ou(application.a_soi), &application.id])?;
     let mut attentes = en_attente();
     attentes.remove(&application.id);
@@ -298,29 +329,29 @@ pub(crate) fn accepter(application: &Application) -> Result<(), String> {
 pub(crate) fn mettre_a_jour() -> Result<Vec<String>, String> {
     let (avant, mut attentes) = (en_attente(), Attente::new());
     for a_soi in [true, false] {
-        let texte = flatpak(&[
+        let lue = flatpak(&[
             "remote-ls",
             "--app",
             "--updates",
             ou(a_soi),
             "--columns=application:f,origin:f,branch:f",
-        ])
-        .unwrap_or_default();
+        ]);
+        // Hors ligne, on ne sait rien de neuf : ce qui attendait attend encore.
+        let Ok(texte) = lue else {
+            attentes.extend(avant.clone());
+            continue;
+        };
         for ligne in texte.lines() {
             let mut champs = ligne.split('\t').map(str::trim);
             let (Some(id), Some(depot), Some(branche)) = (champs.next(), champs.next(), champs.next()) else {
                 continue;
             };
-            let branche = format!("{id}//{branche}");
-            // Une fiche illisible ne vaut pas accord : l'ancienne version reste.
-            let (Ok(ancien), Ok(nouveau)) = (
-                flatpak(&["info", "--show-metadata", ou(a_soi), id]),
-                flatpak(&["remote-info", "--show-metadata", ou(a_soi), depot, &branche]),
-            ) else {
+            // Une fiche illisible ne vaut pas accord : l'ancienne version reste, et sa demande aussi.
+            let Ok(plus) = demande_de_plus(a_soi, id, depot, branche) else {
                 eprintln!("{id} : accès illisibles, mise à jour remise");
+                attentes.extend(avant.get_key_value(id).map(|(i, p)| (i.clone(), p.clone())));
                 continue;
             };
-            let plus = en_plus(&permissions(&ancien).0, &permissions(&nouveau).0);
             if plus.is_empty() {
                 if let Err(e) = flatpak(&["update", "--noninteractive", "-y", "--app", ou(a_soi), id]) {
                     eprintln!("{id} : {e}");
@@ -434,6 +465,21 @@ mod essais {
         assert_eq!(en_plus(&avant, &p(&["filesystems=home"])).len(), 1);
         assert_eq!(en_plus(&avant, &p(&["filesystems=xdg-documents"])).len(), 1);
         assert_eq!(en_plus(&p(&["filesystems=host"]), &p(&["filesystems=home"])).len(), 0);
+        // Une prise de service ouvre une porte que `home` et `host` n'ouvrent pas.
+        for (large, porte) in [
+            ("home", "xdg-run/podman"),
+            ("home", "xdg-run/gnupg:ro"),
+            ("host", "xdg-run/docker"),
+            ("host", "/run/docker.sock"),
+            ("host", "/var/run/docker.sock"),
+            ("host", "host-etc"),
+            ("home", "~/.var/app/org.x.Y"),
+        ] {
+            let (avant, apres) =
+                (p(&[&format!("filesystems={large}")]), p(&[&format!("filesystems={porte}")]));
+            assert_eq!(en_plus(&avant, &apres), apres, "{large} ne donne pas {porte}");
+        }
+        assert!(en_plus(&p(&["filesystems=host"]), &p(&["filesystems=/run/media:ro"])).is_empty());
         // Un accès dont on n'a pas la phrase bloque quand même.
         assert_eq!(en_plus(&avant, &p(&["features=devel"])).len(), 1);
     }

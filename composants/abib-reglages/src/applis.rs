@@ -14,9 +14,10 @@ use crate::windows::{self, Windows};
 abib_textes::textes!("applications");
 
 /// Un nom que l'on cherche, et son identifiant sur Flathub (APP-008).
-const EQUIVALENTS: [(&str, &str, &str); 18] = [
+const EQUIVALENTS: [(&str, &str, &str); 19] = [
     ("vlc", "VLC", "org.videolan.VLC"),
     ("chrome", "Google Chrome", "com.google.Chrome"),
+    ("googlechrome", "Google Chrome", "com.google.Chrome"),
     ("spotify", "Spotify", "com.spotify.Client"),
     ("discord", "Discord", "com.discordapp.Discord"),
     ("zoom", "Zoom", "us.zoom.Zoom"),
@@ -101,7 +102,11 @@ fn genre(nom: &str) -> &'static str {
 
 fn equivalent(nom: &str) -> Option<(&'static str, &'static str)> {
     let nom = nom.to_lowercase();
-    EQUIVALENTS.iter().find(|(debut, ..)| nom.contains(debut)).map(|(_, n, id)| (*n, *id))
+    // Un début de mot : « barcode_reader » n'est pas « code_ ».
+    let commence = |mot: &str| {
+        nom.match_indices(mot).any(|(i, _)| !nom.get(..i).is_some_and(|a| a.ends_with(char::is_alphanumeric)))
+    };
+    EQUIVALENTS.iter().find(|(debut, ..)| commence(debut)).map(|(_, n, id)| (*n, *id))
 }
 
 fn travailler(voix: &Dire<Message>, faire: impl FnOnce() -> Reponse + Send + 'static) {
@@ -379,6 +384,7 @@ impl Applis {
                 self.attend = true;
                 travailler(voix, move || match flatpak::accepter(&a) {
                     Ok(()) => Reponse::Fait("acceptee", true),
+                    Err(e) if e == flatpak::DEMANDE_CHANGEE => Reponse::Fait("accepter-change", false),
                     Err(_) => Reponse::Fait("accepter-rate", false),
                 });
             }
