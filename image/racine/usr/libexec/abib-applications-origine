@@ -25,5 +25,16 @@ while read -r id; do
     reste=1
   fi
 done < /usr/share/abib/applications-origine
+# Venues de la clé, elles y ont laissé les décodeurs que nous n'avons pas le droit de distribuer (ADR-080).
+completer=/var/lib/abib/applications-a-completer
+if [ -s "$completer" ]; then
+  manque=0
+  while read -r id; do
+    # Retirée entre-temps : il n'y a plus rien à compléter.
+    /usr/bin/flatpak info --system "$id" > /dev/null 2>&1 || continue
+    /usr/bin/flatpak update --system --noninteractive --assumeyes "$id" < /dev/null || manque=1
+  done < "$completer"
+  if [ "$manque" = 0 ]; then rm "$completer"; else reste=1; fi
+fi
 # Un échec se retente plus tard, tout seul.
 exit "$reste"

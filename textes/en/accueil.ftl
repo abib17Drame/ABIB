@@ -181,7 +181,7 @@ clavier-ch-fr = Swiss French
 clavier-ca = Canadian French
 
 # Sous le choix d'un réseau. 120.
-reseau-applications = The browser and office apps arrive with internet.
+reseau-applications = Office apps arrive with internet.
 
 # Nom du choix du pays, qui règle dates, papier, monnaie et heure. 30.
 pays = Country

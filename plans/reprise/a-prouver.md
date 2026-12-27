@@ -184,5 +184,7 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Fenêtre des Réglages tuée pendant un essai d'écran (REG-004, AFF-004) | Ouverte depuis la Barre, puis `kill -9` : l'ancien affichage revient en moins de 15 s | Machine virtuelle |
 | Réseau revenu après une longue attente (ISO-001) | Les applications d'origine reprennent tout de suite, sauf si une pause a été demandée | Machine virtuelle installée sans réseau |
 | Bureau d'essai qui tombe en route (INS-007) | L'écran dit « L'essai s'est arrêté », pas qu'il n'a pas pu s'ouvrir | Clé en machine virtuelle |
+| Décodeurs ajoutés à la première connexion (ADR-080) | Installée sans réseau, puis reliée : `flatpak list` montre `codecs-extra` et `openh264`, et `/var/lib/abib/applications-a-completer` a disparu | Machine virtuelle installée sans réseau |
+| Firefox retiré avant la première connexion (APP) | Il ne revient pas quand internet arrive | Machine virtuelle installée sans réseau |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

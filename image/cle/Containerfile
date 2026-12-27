@@ -4,12 +4,15 @@ ARG ORIGINE
 FROM ${ORIGINE}
 COPY image/cle/racine/ /
 COPY image/cle/blivet.sh /tmp/abib-blivet.sh
+COPY image/cle/applications.sh /tmp/abib-applications.sh
+COPY image/applications-cle.txt /tmp/abib-applications-cle.txt
 # /mnt est un vrai dossier ici : Anaconda 45 y monte la cible, et systemd-tmpfiles refuse un chemin qui passe par un
 # lien (code 73). Corrigé en amont depuis.
 RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /run/rpms/*.rpm \
  && test -x /usr/bin/dbus-run-session && test -x /usr/bin/anaconda && test -x /usr/libexec/abib-anaconda/systemctl \
  && { [ ! -L /mnt ] || { rm /mnt && mkdir -m 0755 /mnt; }; } && test ! -L /mnt \
  && /tmp/abib-blivet.sh \
+ && bash /tmp/abib-applications.sh \
  && useradd --create-home --comment ABIB --shell /usr/bin/bash abib && passwd --delete abib \
  && systemctl mask abib-majd.service abib-accueil.socket greenboot-healthcheck.service greenboot-set-rollback-trigger.service greenboot-success.target bootloader-update.service abib-entree-secours.service abib-applications-origine.service abib-entretien.timer \
  && systemctl --global mask abib-applications.timer abib-versions.timer \

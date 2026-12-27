@@ -258,7 +258,7 @@ Deux surfaces portent la lumière du bureau dans la fenêtre. La colonne des rub
 **Raison.** Dans l'image, elles pèseraient plusieurs Go, on ne pourrait pas les retirer, et leurs failles attendraient notre prochaine version.
 **Limite dite.** Sans internet, le bureau arrive sans navigateur ni bureautique. L'accueil le dit.
 **Retirer.** Une application retirée est notée comme faite : elle ne revient pas.
-**On change d'avis si** les essais auprès de personnes sans connexion montrent un blocage. La clé d'installation pourrait alors les porter.
+**On change d'avis si** les essais auprès de personnes sans connexion montrent un blocage. La clé d'installation pourrait alors les porter. Fait en partie : ADR-080.
 
 ## ADR-033 : le réseau s'appuie sur firewalld, WebKitGTK et `qrcodegen`
 
@@ -844,3 +844,21 @@ Date : 27 décembre 2026. Statut : décidé par délégation.
 **Garde.** La construction refuse un format inconnu et tout couple texte et fond sous 4,5. Les tons entre deux jetons sont un mélange de ces deux jetons.
 
 **Limite dite.** La forme des fenêtres, des menus et des barres d'outils reste celle de COSMIC. Les verts et les oranges d'état aussi.
+
+## ADR-080 : la clé porte Firefox et le lecteur PDF
+
+Date : 27 décembre 2026. Statut : accord explicite du fondateur, « Firefox et PDF ».
+
+**Constat.** INS-S1 promettait Firefox, LibreOffice et le lecteur PDF sans réseau. ADR-032 les fait venir de Flathub. Dans un essai réel, le bureau arrivait sans navigateur.
+
+**Choix.** La clé contient Firefox et Papers, posés par Flatpak dans `/var/lib/flatpak`. Le mode essai les ouvre tels quels, et l'installation recopie ce dossier sur le disque neuf. Une seule copie sert aux deux. LibreOffice et les autres viennent toujours de Flathub. INS-S1 change en ce sens.
+
+**Garde.** Flathub signe chaque morceau. `image/verrous/applications-cle.txt` fige sa version, et la clé ne se construit pas si une seule diffère (IMG-001). Une application retirée ne revient pas.
+
+**Écarté.** OpenH264, `codecs-extra`, `ffmpeg-full` et la variante « extra » de Mesa ne sont pas sur la clé : leurs brevets ou leur licence ne nous permettent pas de les distribuer sans avis. Flathub les ajoute à la première connexion.
+
+**Coût accepté.** Une clé plus lourde et une copie plus longue. Les deux sont mesurées par l'épreuve `installation`.
+
+**Limite dite.** Sans internet, une vidéo en H.264 ne se lit pas dans Firefox. Flathub efface ses anciennes versions : un vieux verrou peut cesser de se télécharger, et se refait alors avec `applications_cle.py verrouiller`.
+
+**On change d'avis si** la clé dépasse 8 Go, ou si des personnes sans connexion restent bloquées par l'absence de LibreOffice.

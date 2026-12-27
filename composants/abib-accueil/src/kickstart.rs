@@ -92,7 +92,7 @@ fn commun(langue: &str, clavier: &str) -> Vec<String> {
 
 /// Le menu d'ABIB n'est jamais régénéré. Sans ce réglage, ostree prend le `grub.cfg` d'un voisin sur la partition EFI,
 /// ou celui d'avant, pour le nôtre, et la pose s'arrête (ADR-069). Puis, d'où viendront les versions suivantes, avec
-/// leur signature exigée.
+/// leur signature exigée. Entre les deux, les applications que porte la clé : là sans internet (INS-S1, ADR-080).
 fn suite(avant: &str) -> String {
     format!(
         "%pre-install --erroronfail\n\
@@ -101,10 +101,17 @@ fn suite(avant: &str) -> String {
          ostree admin --sysroot=/mnt/sysimage init-fs /mnt/sysimage\n\
          ostree config --repo=/mnt/sysimage/ostree/repo set sysroot.bootloader none\n\
          %end\n\
+         %post --nochroot --erroronfail\n\
+         set -eu\n\
+         mkdir -p /mnt/sysroot/var/lib/abib\n\
+         cp -a /var/lib/flatpak /mnt/sysroot/var/lib/\n\
+         cp /var/lib/abib/applications-origine /var/lib/abib/applications-a-completer /mnt/sysroot/var/lib/abib/\n\
+         %end\n\
          %post --erroronfail\n\
          set -eu\n\
          bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy {DEPOT}\n\
          restorecon /var || echo \"/var garde son étiquette\"\n\
+         restorecon -R /var/lib/flatpak /var/lib/abib || echo \"les applications gardent leur étiquette\"\n\
          %end\n"
     )
 }
@@ -329,6 +336,17 @@ mod essais {
         assert_eq!(reinstaller("vda", "vda1;x", "vda2", "vda3", "fr_FR.UTF-8", "fr"), None);
         assert_eq!(reinstaller("vda", "vda1", "vda2", "vda3", "fr_FR.UTF-8", "fr quiet"), None);
         assert_eq!(reinstaller("vda", "vda1", "vda2", "vda3\"", "fr_FR.UTF-8", "fr"), None);
+    }
+
+    #[test]
+    fn ins_s1_les_applications_de_la_cle_suivent_l_installation() {
+        let neuf = kickstart(&choix(Mode::Entier)).unwrap();
+        let garder = reinstaller("vda", "vda1", "vda2", "vda3", "fr_FR.UTF-8", "fr").unwrap();
+        for texte in [neuf, garder] {
+            let copie = texte.find("cp -a /var/lib/flatpak /mnt/sysroot/var/lib/").unwrap();
+            assert!(texte.find("restorecon -R /var/lib/flatpak").unwrap() > copie);
+            assert!(texte.rfind("e2label").unwrap() > copie, "un disque sans elles se dit fini");
+        }
     }
 
     #[test]
