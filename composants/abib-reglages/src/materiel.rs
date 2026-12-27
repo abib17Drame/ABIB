@@ -166,10 +166,15 @@ fn journal() -> String {
 
 /// Un réseau qui marche avec un micrologiciel plus ancien ne manque de rien.
 fn sert(appareil: &Path) -> bool {
-    ["net", "drm", "sound", "bluetooth", "ieee80211"].iter().any(|d| {
-        let dedans = dossiers(&appareil.join(d));
-        dedans.iter().any(|p| !nom_de(p).starts_with("render"))
-    })
+    let ici = |lieu: &Path| {
+        ["net", "drm", "sound", "bluetooth", "ieee80211"].iter().any(|d| {
+            let dedans = dossiers(&lieu.join(d));
+            dedans.iter().any(|p| !nom_de(p).starts_with("render"))
+        })
+    };
+    // En USB, le réseau est rangé sous une fonction : `1-2/1-2:1.0/net/wlan0`.
+    let debut = format!("{}:", nom_de(appareil));
+    ici(appareil) || dossiers(appareil).iter().any(|f| nom_de(f).starts_with(&debut) && ici(f))
 }
 
 fn relever() -> Vec<Muet> {
@@ -256,21 +261,62 @@ pub(crate) fn examiner() {
     else {
         return;
     };
-    // Un pilote se charge, demande ses fichiers, puis renonce.
-    std::thread::sleep(Duration::from_secs(4));
-    let deja: BTreeSet<String> =
-        std::fs::read_to_string(&memoire).unwrap_or_default().lines().map(str::to_owned).collect();
-    let muets = relever();
-    for m in muets.iter().filter(|m| !deja.contains(&m.numero)) {
-        let titre = textes().dire("avis", &[("modele", m.modele.clone().into())]);
-        if let Err(e) = aviser(&titre, &format!("{} {}", m.pourquoi(), m.existe())) {
-            eprintln!("avis : {e}");
+    let usb = Path::new("/sys/bus/usb/devices");
+    loop {
+        // Le verrou retient un appareil neuf : il se juge une fois la session rouverte.
+        while retenus(usb) && verrouillee() {
+            std::thread::sleep(Duration::from_secs(5));
+        }
+        let avant = branches(usb);
+        // Un pilote se charge, demande ses fichiers, puis renonce.
+        std::thread::sleep(Duration::from_secs(4));
+        let deja: BTreeSet<String> =
+            std::fs::read_to_string(&memoire).unwrap_or_default().lines().map(str::to_owned).collect();
+        let muets: Vec<(String, Muet)> = relever().into_iter().map(|m| (branchement(usb, &m), m)).collect();
+        for (_, m) in muets.iter().filter(|(ici, _)| !deja.contains(ici)) {
+            let titre = textes().dire("avis", &[("modele", m.modele.clone().into())]);
+            if let Err(e) = aviser(&titre, &format!("{} {}", m.pourquoi(), m.existe())) {
+                eprintln!("avis : {e}");
+            }
+        }
+        let vus: String = muets.iter().map(|(ici, _)| format!("{ici}\n")).collect();
+        if let Err(e) = std::fs::write(&memoire, vus) {
+            eprintln!("appareils vus : {e}");
+        }
+        // Branché pendant l'examen : systemd ne relance pas un service qui tourne.
+        if branches(usb) == avant {
+            return;
         }
     }
-    let vus: String = muets.iter().map(|m| format!("{}\n", m.numero)).collect();
-    if let Err(e) = std::fs::write(memoire, vus) {
-        eprintln!("appareils vus : {e}");
-    }
+}
+
+/// Le noyau donne un numéro neuf à chaque branchement : rebranché, un appareil muet se dit de nouveau.
+fn branchement(usb: &Path, m: &Muet) -> String {
+    let prise = m.prise.split(':').next().unwrap_or_default();
+    format!("{} {}", m.numero, lire(&usb.join(prise).join("devnum")))
+}
+
+/// Chaque branchement, et s'il est accepté.
+fn branches(usb: &Path) -> Vec<(String, String, String)> {
+    let un = |p: &PathBuf| (nom_de(p), lire(&p.join("devnum")), lire(&p.join("authorized")));
+    dossiers(usb).iter().filter(|p| !nom_de(p).contains(':')).map(un).collect()
+}
+
+fn retenus(usb: &Path) -> bool {
+    branches(usb).iter().any(|(_, _, autorise)| autorise == "0")
+}
+
+fn verrouillee() -> bool {
+    let nom = "org.freedesktop.login1";
+    let mots = [
+        "--system",
+        "get-property",
+        nom,
+        "/org/freedesktop/login1/session/auto",
+        "org.freedesktop.login1.Session",
+        "LockedHint",
+    ];
+    sortie(Command::new("/usr/bin/busctl"), &mots).trim() == "b true"
 }
 
 pub(crate) fn lancer(voix: &Dire<Message>) {
@@ -346,6 +392,31 @@ mod essais {
                 ("1-2".to_owned(), Genre::Autre, "0bda:b812".to_owned())
             ]
         );
+    }
+
+    /// PER-002 : le second micrologiciel a pris, l'adaptateur marche. Rebranché, un appareil est un autre branchement.
+    #[test]
+    fn un_adaptateur_usb_qui_marche_n_est_pas_en_panne() {
+        let usb = std::env::temp_dir().join(format!("abib-usb-sert-{}", std::process::id()));
+        std::fs::create_dir_all(usb.join("1-2/1-2:1.0/net/wlan0")).unwrap();
+        std::fs::create_dir_all(usb.join("1-3/1-3:1.0")).unwrap();
+        std::fs::write(usb.join("1-3/authorized"), "0").unwrap();
+        std::fs::write(usb.join("1-3/devnum"), "7").unwrap();
+        assert!(sert(&usb.join("1-2")) && !sert(&usb.join("1-3")));
+        assert!(retenus(&usb));
+        let muet = Muet {
+            prise: "1-3:1.0".into(),
+            modele: String::new(),
+            genre: Genre::Reseau,
+            raison: Raison::Pilote,
+            numero: "0bda:b812".into(),
+        };
+        let avant = (branchement(&usb, &muet), branches(&usb));
+        std::fs::write(usb.join("1-3/devnum"), "8").unwrap();
+        std::fs::write(usb.join("1-3/authorized"), "1").unwrap();
+        assert!(!retenus(&usb));
+        assert!(branchement(&usb, &muet) != avant.0 && branches(&usb) != avant.1);
+        std::fs::remove_dir_all(usb).unwrap();
     }
 
     #[test]

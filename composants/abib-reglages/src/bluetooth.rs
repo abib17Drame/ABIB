@@ -303,7 +303,21 @@ fn raison(e: &zbus::Error) -> &'static str {
     }
 }
 
+/// Sans interlocuteur inscrit, aucun code ne se montrerait. À chaque fois : `bluetoothd` peut avoir redémarré.
+async fn s_inscrire(bus: &Connection) -> zbus::Result<()> {
+    let ici = ObjectPath::from_static_str_unchecked(ICI);
+    match appeler(bus, "/org/bluez", AGENTS, "RegisterAgent", &(ici.clone(), "KeyboardDisplay")).await {
+        Err(e) if !e.to_string().contains("AlreadyExists") => return Err(e),
+        _ => {}
+    }
+    appeler(bus, "/org/bluez", AGENTS, "RequestDefaultAgent", &(ici,)).await.map(drop)
+}
+
 async fn associer(bus: &Connection, objet: &str) -> Result<(), &'static str> {
+    if let Err(e) = s_inscrire(bus).await {
+        eprintln!("bluetooth, interlocuteur : {e}");
+        return Err("rate");
+    }
     match appeler(bus, objet, APPAREIL, "Pair", &()).await {
         Ok(_) => {}
         Err(e) if e.to_string().contains("AlreadyExists") => {}
@@ -338,10 +352,8 @@ fn mener(voix: &Dire<Message>, ordres: &std::sync::mpsc::Receiver<Ordre>) {
         Ok(bus) => bus,
         Err(e) => return eprintln!("bluetooth : {e}"),
     };
-    let ici = ObjectPath::from_static_str_unchecked(ICI);
     let mut dernier = None;
     let mut cherche = false;
-    let mut inscrit = false;
     loop {
         let (etat, radio) = moteur.block_on(lire(&bus));
         // Trois minutes passées : la radio s'est cachée, la recherche s'arrête avec elle.
@@ -373,16 +385,9 @@ fn mener(voix: &Dire<Message>, ordres: &std::sync::mpsc::Receiver<Ordre>) {
         };
         match ordre {
             Ordre::Chercher(oui) => {
-                if oui && !inscrit {
-                    // Sans interlocuteur inscrit, aucun code ne se montrerait.
-                    let bien = moteur.block_on(async {
-                        let nous = (ici.clone(), "KeyboardDisplay");
-                        appeler(&bus, "/org/bluez", AGENTS, "RegisterAgent", &nous).await?;
-                        appeler(&bus, "/org/bluez", AGENTS, "RequestDefaultAgent", &(ici.clone(),)).await
-                    });
-                    inscrit = bien.is_ok();
-                }
-                let bien = radio.as_ref().is_some_and(|r| moteur.block_on(chercher(&bus, r, oui)).is_ok());
+                let pret = !oui || moteur.block_on(s_inscrire(&bus)).is_ok();
+                let bien =
+                    pret && radio.as_ref().is_some_and(|r| moteur.block_on(chercher(&bus, r, oui)).is_ok());
                 cherche = oui && bien;
                 if !bien {
                     finir(Err("rate"));
@@ -666,6 +671,48 @@ mod essais {
 
     fn v(valeur: Variant<'static>) -> OwnedVariant {
         OwnedVariant::try_from(valeur).unwrap()
+    }
+
+    #[derive(Default)]
+    struct FauxAgents(Arc<Mutex<Vec<&'static str>>>, bool);
+
+    #[zbus::interface(name = "org.bluez.AgentManager1")]
+    impl FauxAgents {
+        fn register_agent(&self, _agent: ObjectPath<'_>, _capacite: String) -> Result<(), zbus::fdo::Error> {
+            self.0.lock().unwrap().push("inscrire");
+            if self.1 { Err(zbus::fdo::Error::Failed("non".into())) } else { Ok(()) }
+        }
+        fn request_default_agent(&self, _agent: ObjectPath<'_>) {}
+    }
+
+    struct FauxAppareil(Arc<Mutex<Vec<&'static str>>>);
+
+    #[zbus::interface(name = "org.bluez.Device1")]
+    impl FauxAppareil {
+        fn pair(&self) {
+            self.0.lock().unwrap().push("associer");
+        }
+        fn connect(&self) {}
+    }
+
+    /// PER-006 : personne pour montrer le code, donc pas d'association.
+    #[tokio::test]
+    async fn per_006_sans_interlocuteur_rien_ne_s_associe() {
+        for refuse in [true, false] {
+            let vus = Arc::new(Mutex::new(Vec::new()));
+            let (la, ici) = std::os::unix::net::UnixStream::pair().unwrap();
+            let serveur = zbus::connection::Builder::unix_stream(la)
+                .server(zbus::Guid::generate())
+                .p2p()
+                .serve_at("/org/bluez", FauxAgents(Arc::clone(&vus), refuse))
+                .serve_at("/a", FauxAppareil(Arc::clone(&vus)));
+            let client = zbus::connection::Builder::unix_stream(ici).p2p();
+            let (serveur, client) = tokio::join!(serveur.build(), client.build());
+            let (_serveur, client) = (serveur.unwrap(), client.unwrap());
+            let issue = associer(&client, "/a").await;
+            let attendu: &[&str] = if refuse { &["inscrire"] } else { &["inscrire", "associer"] };
+            assert_eq!((issue.is_ok(), vus.lock().unwrap().as_slice()), (!refuse, attendu));
+        }
     }
 
     #[test]

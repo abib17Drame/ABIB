@@ -33,5 +33,9 @@ zbus = { workspace = true, features = ["service"] }
 tokio = { workspace = true, features = ["io-util", "macros", "process", "sync", "time"] }
 futures-util.workspace = true
 
+[dev-dependencies]
+# Un faux BlueZ parle à la page par une prise directe, sans bus.
+zbus = { workspace = true, features = ["p2p"] }
+
 [lints]
 workspace = true
