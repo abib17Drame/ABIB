@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 import essai_cle
+import essai_livree
 import registre
 from image import RACINE
 from iso import construire
@@ -60,6 +61,11 @@ def main(version):
     m = essai_cle.machine(iso, essai_cle.ICI / "essai.raw")
     try:
         essai_cle.essayer_livree(m, mesures["installateur, en secondes"] * 1.3 + 20)
+    except Echec:
+        m.couper()
+        # Le banc est encore dans le même état : la même ISO, avec son journal, dira ce qui s'est passé. L'échec reste un échec.
+        print(f"=== la même, avec son journal : {essai_livree.essayer(iso, 1, journal=True)}", flush=True)
+        raise
     finally:
         m.couper()
 

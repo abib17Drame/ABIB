@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from epreuve_installation import ICI, MESURES, SESSION, attendre_ecran, ecouter, ecran, etape, ouvrir_sans_reseau, touches
 from machine import Echec, Machine, exiger_jetable
@@ -125,8 +126,18 @@ def bureau_a_l_ecran(m, vue):
     while time.monotonic() - debut < 60:
         if clair(voir(m, vue)[2]):
             return round(time.monotonic() - debut)
+        if round(time.monotonic() - debut) % 5 == 0:
+            temoigner(m)
         time.sleep(1)
     return None
+
+
+def temoigner(m):
+    """L'écran se fait attendre : la clé lit-elle encore, et le banc suit-il ? Sans cela, un écran gris ne dit rien de sa cause."""
+    lus = {b["device"]: (b["stats"]["rd_bytes"] // 1_000_000, b["stats"]["rd_total_time_ns"] // 1_000_000) for b in m.qmp("query-blockstats")}
+    pression = Path("/proc/pressure/io").read_text(encoding="utf-8").splitlines()[0]
+    libre = next(l for l in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines() if l.startswith("Cached"))
+    print(f"attente : clé {lus.get('cle')} (Mo lus, ms de lecture), processeurs {m.qmp('query-status')['status']}, {pression}, {libre}", flush=True)
 
 
 def chercher(m, vue, avant):

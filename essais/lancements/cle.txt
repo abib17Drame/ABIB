@@ -4,3 +4,4 @@
 3 : une minute sans toucher à rien, avant la première touche
 4 : l'avancement compte les applications, les décodeurs gardent la version
 5 : une clé à 30 Mo par seconde, avec et sans sa relecture
+6 : une clé presque arrêtée, avec la correction

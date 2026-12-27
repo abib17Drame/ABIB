@@ -145,6 +145,7 @@ class Machine:
                     pass
             if "error" in reponse:
                 raise Echec(str(reponse["error"]))
+            return reponse["return"]
 
     def touches(self, *noms):
         """Un accord : enfoncé dans l'ordre, relâché ensemble. Noms QKeyCode de QEMU."""

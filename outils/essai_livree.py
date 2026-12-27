@@ -11,7 +11,6 @@ import sys
 import time
 
 import essai_cle
-import iso_essai
 import registre
 from machine import Echec, exiger_jetable
 
@@ -47,12 +46,14 @@ def demarrer_bavarde(m, *mots):
     ecrire(m, ORDRES[-1])
 
 
-def essayer(iso, fois):
+def essayer(iso, fois, journal=False):
     bavarde = fois % 2 == 1
     m = essai_cle.machine(iso, essai_cle.ICI / "essai.raw")
     try:
         demarrer_bavarde(m) if bavarde else m.demarrer()
         essai_cle.ouvrir_livree(m, 50)
+        if journal:
+            print((m.dossier / "console.txt").read_text(errors="replace")[-60000:], flush=True)
         return None
     except Echec as e:
         m.photo(essai_cle.ICI / f"ecran-panne-{fois}.png")
@@ -73,7 +74,7 @@ def attendre(vu, delai):
     return None
 
 
-def lente(iso, nom, *mots):
+def lente(iso, nom, *mots, ensuite=DEBIT):
     """La même ISO sur une clé lente. Rend les secondes : l'installateur, puis le bureau, puis la Recherche."""
     m, vue = essai_cle.machine(iso, essai_cle.ICI / "essai.raw", DEBIT), essai_cle.ICI / "ecran-lente.ppm"
 
@@ -85,6 +86,7 @@ def lente(iso, nom, *mots):
     try:
         demarrer_bavarde(m, *mots)
         temps = [attendre(choisie, 400)]
+        m.qmp("block_set_io_throttle", device="cle", bps=0, bps_rd=ensuite, bps_wr=0, iops=0, iops_rd=0, iops_wr=0)
         for touches in (("tab", "ret"), ("ret",), ("tab", "ret")):
             time.sleep(5)
             essai_cle.touches(m, *touches)
@@ -101,6 +103,8 @@ def lente(iso, nom, *mots):
 
 
 def main(version):
+    import iso_essai  # il se sert de cet essai quand le sien échoue
+
     exiger_jetable()
     essai_cle.ICI.mkdir(parents=True, exist_ok=True)
     registre.ouvrir()
@@ -108,6 +112,7 @@ def main(version):
     # Deux fois la même clé : seule la relecture change. Ce qui les sépare est donc son prix pour la personne.
     lente(iso, "avec relecture")
     lente(iso, "sans relecture", "systemd.mask=abib-support.service")
+    lente(iso, "presque arrêtée", ensuite=3_000_000)
     pannes = {fois: panne for fois in range(FOIS) if (panne := essayer(iso, fois))}
     for fois, panne in pannes.items():
         print(f"=== essai {fois} : {panne}", flush=True)
