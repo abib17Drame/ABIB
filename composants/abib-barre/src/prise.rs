@@ -287,11 +287,10 @@ fn flux(objets: &str) -> Vec<u64> {
 async fn lire_les_flux() -> Issue<Vec<u64>> {
     let lire = || Outil::PwDump.commande().arg("--no-colors").stdin(Stdio::null()).output();
     let rendu = tokio::task::spawn_blocking(lire).await.map_err(dit)?.map_err(dit)?;
-    rendu
-        .status
-        .success()
-        .then(|| flux(&String::from_utf8_lossy(&rendu.stdout)))
-        .ok_or("PipeWire muet".into())
+    let texte = String::from_utf8_lossy(&rendu.stdout);
+    // Une réponse coupée n'est pas « aucun flux ».
+    let entiere = rendu.status.success() && serde_json::from_str::<Vec<serde_json::Value>>(&texte).is_ok();
+    entiere.then(|| flux(&texte)).ok_or("PipeWire muet".into())
 }
 
 async fn couper(flux: u64) {
@@ -307,18 +306,37 @@ fn est_fini(avant: usize, restes: usize, permis: usize) -> bool {
     restes == 0 || (restes < avant && restes <= permis)
 }
 
+/// Ce qui partage : les flux de PipeWire, et les sessions du portail.
+struct Vus {
+    flux: Vec<u64>,
+    sessions: Vec<String>,
+}
+
+/// C'est bien celle-ci qui est partie, et son flux avec. Une autre qui finit au même moment brouille la preuve : alors
+/// on ne conclut pas.
+fn prouve(session: &str, avant: &Vus, apres: &Vus) -> bool {
+    let partis = avant.flux.iter().filter(|f| !apres.flux.contains(f)).count();
+    let nouveaux = apres.flux.iter().filter(|f| !avant.flux.contains(f)).count();
+    let voulues = avant.sessions.iter().filter(|s| *s != session);
+    partis == 1 && nouveaux == 0 && voulues.eq(apres.sessions.iter())
+}
+
 /// Finit un partage, et le vérifie. Le portail oublie la session, mais son flux continue (ADR-051).
 pub async fn finir(bus: &Connection, session: &str) -> Issue<()> {
     // PipeWire muet : aucun flux ne semblera parti, donc tout se coupe.
-    let avant = lire_les_flux().await.map_or(0, |f| f.len());
-    let _ = fermer(bus, session).await;
+    let sessions = |p: &[(String, String)]| p.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>();
+    let avant =
+        Vus { flux: lire_les_flux().await.unwrap_or_default(), sessions: sessions(&partages(bus).await) };
+    let ferme = fermer(bus, session).await.is_ok();
     tokio::time::sleep(PARTI).await;
     let encore = partages(bus).await;
     let permis = encore.len() + enfants(bus, &format!("{SESSIONS}/abib")).await.len();
-    let restes = lire_les_flux().await?;
-    if est_fini(avant, restes.len(), permis) {
+    let apres = Vus { flux: lire_les_flux().await?, sessions: sessions(&encore) };
+    let compte = est_fini(avant.flux.len(), apres.flux.len(), permis);
+    if compte && (apres.flux.is_empty() || ferme && prouve(session, &avant, &apres)) {
         return Ok(());
     }
+    let restes = apres.flux;
     // Dans le doute, plus personne ne regarde.
     for (autre, _) in encore {
         let _ = fermer(bus, &autre).await;
@@ -733,6 +751,20 @@ mod essais {
         assert!(!est_fini(1, 1, 1), "une question en attente ne couvre pas le flux resté");
         assert!(!est_fini(3, 2, 1));
         assert!(!est_fini(0, 1, 1), "PipeWire était muet");
+    }
+
+    #[test]
+    fn aud_s4_la_fin_d_un_autre_partage_ne_prouve_rien() {
+        let vus = |flux: &[u64], sessions: &[&str]| Vus {
+            flux: flux.to_vec(),
+            sessions: sessions.iter().map(|s| (*s).to_owned()).collect(),
+        };
+        let avant = vus(&[4, 7], &["a", "b"]);
+        assert!(prouve("a", &avant, &vus(&[7], &["b"])));
+        assert!(!prouve("a", &avant, &vus(&[4], &["a"])), "b a fini, a regarde encore");
+        assert!(!prouve("a", &avant, &vus(&[4], &[])), "les deux sessions sont parties, un flux reste");
+        assert!(!prouve("a", &avant, &vus(&[4, 7], &["b"])));
+        assert!(!prouve("a", &avant, &vus(&[7, 9], &["b"])), "un neuf est arrivé");
     }
 
     #[test]
