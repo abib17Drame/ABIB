@@ -255,6 +255,9 @@ refus-raid = Une grappe RAID est là. Défais-la d'abord dans le micrologiciel.
 # Refus. 90.
 refus-a-cote = Il n'y a pas 40 Go libres d'un seul tenant.
 
+# Refus au dernier moment : les deux systèmes partageraient le même dossier de démarrage. 120.
+refus-voisin = Un Fedora ou un autre ABIB démarre déjà d'ici. Rien n'a été écrit. Choisis un autre disque.
+
 # Refus. 90.
 refus-recopie = Ce n'est pas le nom de ce disque.
 

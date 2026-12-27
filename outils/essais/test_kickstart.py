@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 try:
-    from pykickstart.constants import CLEARPART_TYPE_NONE
+    from pykickstart.constants import CLEARPART_TYPE_NONE, KS_SCRIPT_PREINSTALL
     from pykickstart.parser import KickstartParser
     from pykickstart.version import makeVersion
 except ImportError:
@@ -61,6 +61,12 @@ class Kickstart(unittest.TestCase):
         for ligne in self.lire("garder").btrfs.btrfsList:
             if ligne.preexist:
                 self.assertIn(ligne.mountpoint, gardes)
+
+    def test_le_menu_d_un_voisin_n_est_jamais_pris_pour_le_notre(self):
+        for nom in ("entier", "a-cote", "reprise", "garder"):
+            avant, = [s for s in self.lire(nom).scripts if s.type == KS_SCRIPT_PREINSTALL]
+            self.assertTrue(avant.errorOnFail)
+            self.assertIn("sysroot.bootloader none", avant.script)
 
     def test_un_seul_disque(self):
         for nom in ("entier", "a-cote", "reprise", "garder"):

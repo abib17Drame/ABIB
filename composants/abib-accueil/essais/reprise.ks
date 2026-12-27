@@ -31,6 +31,11 @@ for p in $(lsblk -slnpo NAME "$ici"); do
 done
 exit 1
 %end
+%pre-install --erroronfail
+set -eu
+ostree admin --sysroot=/mnt/sysimage init-fs /mnt/sysimage
+ostree config --repo=/mnt/sysimage/ostree/repo set sysroot.bootloader none
+%end
 %post --erroronfail
 set -eu
 bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy ghcr.io/abib17drame/abib:stable

@@ -46,10 +46,10 @@ fn dire(reponse: &Reponse) -> bool {
 }
 
 /// Démonté quand il sort de portée, même sur une erreur.
-struct Montage(PathBuf);
+pub(crate) struct Montage(pub(crate) PathBuf);
 
 impl Montage {
-    fn nouveau(source: &str, nom: &str, options: &str) -> Option<Self> {
+    pub(crate) fn nouveau(source: &str, nom: &str, options: &str) -> Option<Self> {
         let point = Path::new(LIEU).join(nom);
         create_dir_all(&point).ok()?;
         let ici = point.to_str()?;

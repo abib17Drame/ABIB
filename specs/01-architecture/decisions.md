@@ -715,4 +715,8 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Complète les ADR-
 
 **`/var/home` protégé dans le profil d'Anaconda.** Il conseille de reformater ce qui est sous `/var`, et sa vérification s'arrêtait sur ce dossier. Son réglage `reformat_blocklist` existe pour cela.
 
+**Le menu de démarrage jamais régénéré.** ostree cherche un `grub.cfg` dans les dossiers de la partition EFI. Il prend celui d'avant, ou celui d'Ubuntu, pour le nôtre, et lance `grub2-mkconfig`, qui échoue. `sysroot.bootloader=none` est posé avant lui, comme `bootc` le fait. Cela vaut pour les quatre façons d'installer.
+
+**À côté d'un Fedora ou d'un autre ABIB : refusé.** Le chargeur signé vit dans `EFI/fedora` : le nôtre remplacerait le leur (INS-009).
+
 **Écarté.** Poser le système nous-mêmes : c'est l'endroit où un défaut détruit des données.

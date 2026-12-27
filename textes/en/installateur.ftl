@@ -255,6 +255,9 @@ refus-raid = A RAID array is there. Undo it in the firmware first.
 # Refus. 90.
 refus-a-cote = There are not 40 GB free in one piece.
 
+# Refus au dernier moment : les deux systèmes partageraient le même dossier de démarrage. 120.
+refus-voisin = A Fedora or another ABIB already starts from here. Nothing was written. Choose another disk.
+
 # Refus. 90.
 refus-recopie = This is not the name of this disk.
 

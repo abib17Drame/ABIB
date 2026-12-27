@@ -31,6 +31,11 @@ part /boot --fstype=ext4 --label=boot --onpart=nvme0n1p2
 btrfs / --subvol --name=racine LABEL=abib
 btrfs /var --subvol --name=var LABEL=abib
 btrfs /var/home --subvol --name=home --useexisting LABEL=abib
+%pre-install --erroronfail
+set -eu
+ostree admin --sysroot=/mnt/sysimage init-fs /mnt/sysimage
+ostree config --repo=/mnt/sysimage/ostree/repo set sysroot.bootloader none
+%end
 %post --erroronfail
 set -eu
 bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy ghcr.io/abib17drame/abib:stable

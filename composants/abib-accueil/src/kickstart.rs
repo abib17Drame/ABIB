@@ -86,10 +86,17 @@ fn commun(langue: &str, clavier: &str) -> Vec<String> {
     ]
 }
 
-/// D'où viendront les versions suivantes, avec leur signature exigée.
+/// Le menu d'ABIB n'est jamais régénéré. Sans ce réglage, ostree prend le `grub.cfg` d'un voisin sur la partition EFI,
+/// ou celui d'avant, pour le nôtre, et la pose s'arrête (ADR-069). Puis, d'où viendront les versions suivantes, avec
+/// leur signature exigée.
 fn suite() -> String {
     format!(
-        "%post --erroronfail\n\
+        "%pre-install --erroronfail\n\
+         set -eu\n\
+         ostree admin --sysroot=/mnt/sysimage init-fs /mnt/sysimage\n\
+         ostree config --repo=/mnt/sysimage/ostree/repo set sysroot.bootloader none\n\
+         %end\n\
+         %post --erroronfail\n\
          set -eu\n\
          bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy {DEPOT}\n\
          restorecon /var || echo \"/var garde son étiquette\"\n\

@@ -7,11 +7,12 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use abib_disques::{Choix, Disque, Refus};
+use abib_disques::{Choix, Disque, Mode, Refus};
 use serde_json::{Value, json};
 
 use crate::journal;
 use crate::kickstart::{SOURCE, kickstart};
+use crate::secours::Montage;
 
 /// En mémoire vive, root seul : la phrase et la clé y passent.
 const DOSSIER: &str = "/run/abib-installation";
@@ -147,6 +148,13 @@ struct Constat<'a> {
     sain: &'a Path,
     presents: &'a dyn Fn() -> std::io::Result<Vec<Disque>>,
     mourant: &'a dyn Fn(&str) -> bool,
+    voisin: &'a dyn Fn(&str) -> Option<bool>,
+}
+
+/// Le dossier du chargeur signé de Fedora, que nous partageons avec lui. `None` : la partition ne se lit pas.
+fn voisin(esp: &str) -> Option<bool> {
+    let esp = Montage::nouveau(&format!("/dev/{esp}"), "esp-voisin", "ro,nosuid,nodev,noexec")?;
+    Some(esp.0.join("EFI/fedora").exists())
 }
 
 fn permettre(choix: &Choix, vu: &Constat<'_>) -> Result<(), &'static str> {
@@ -161,6 +169,12 @@ fn permettre(choix: &Choix, vu: &Constat<'_>) -> Result<(), &'static str> {
     // Relu ici : l'écran a pu ne pas attendre la réponse du disque.
     if !choix.malgre_panne && (vu.mourant)(&choix.disque.noyau) {
         return Err(Refus::Mourant.cle());
+    }
+    // Une reprise y a peut-être déjà posé le nôtre : elle passe (INS-006). À côté, on n'écrase personne (INS-009).
+    if let (Mode::ACote, Some(esp)) = (choix.mode, &choix.disque.esp)
+        && (vu.voisin)(esp).ok_or("rate")?
+    {
+        return Err("refus-voisin");
     }
     Ok(())
 }
@@ -186,6 +200,7 @@ pub(crate) fn repondre() {
         sain: Path::new(SUPPORT_SAIN),
         presents: &abib_disques::lire,
         mourant: &abib_disques::mourant,
+        voisin: &voisin,
     };
     let issue = if lue.is_ok() { installer(&ligne, &vu) } else { Err("rate") };
     dire(&match issue {
@@ -218,7 +233,12 @@ mod essais {
 
     #[test]
     fn une_demande_illisible_n_ecrit_rien() {
-        let vu = Constat { sain: Path::new("/"), presents: &|| Ok(Vec::new()), mourant: &|_| false };
+        let vu = Constat {
+            sain: Path::new("/"),
+            presents: &|| Ok(Vec::new()),
+            mourant: &|_| false,
+            voisin: &|_| None,
+        };
         assert_eq!(installer("{}", &vu), Err("rate"));
     }
 
@@ -235,7 +255,8 @@ mod essais {
     fn ins_s6_une_cle_non_verifiee_n_ecrit_rien() {
         let c = choix();
         let presents = || Ok(vec![choix().disque]);
-        let sain = Constat { sain: Path::new("/"), presents: &presents, mourant: &|_| false };
+        let sain =
+            Constat { sain: Path::new("/"), presents: &presents, mourant: &|_| false, voisin: &|_| None };
         assert_eq!(permettre(&c, &sain), Ok(()));
         let abime = Constat { sain: Path::new("/absent/marque"), ..sain };
         assert_eq!(permettre(&c, &abime), Err("refus-support-abime"));
@@ -245,11 +266,32 @@ mod essais {
     fn un_disque_mourant_ou_change_est_refuse_meme_si_l_ecran_l_a_accepte() {
         let mut c = choix();
         let presents = || Ok(vec![choix().disque]);
-        let vu = Constat { sain: Path::new("/"), presents: &presents, mourant: &|n| n == "absent0" };
+        let vu = Constat {
+            sain: Path::new("/"),
+            presents: &presents,
+            mourant: &|n| n == "absent0",
+            voisin: &|_| None,
+        };
         assert_eq!(permettre(&c, &vu), Err("refus-mourant"));
         c.malgre_panne = true;
         assert_eq!(permettre(&c, &vu), Ok(()));
         let parti = || Ok(Vec::new());
         assert_eq!(permettre(&c, &Constat { presents: &parti, ..vu }), Err("refus-change"));
+    }
+
+    #[test]
+    fn ins_009_un_fedora_voisin_garde_son_demarrage() {
+        let mut c = choix();
+        c.mode = Mode::ACote;
+        c.disque.esp = Some("absent0p1".into());
+        (c.disque.gpt, c.disque.occupe) = (true, 90_000_000_000);
+        let disque = c.disque.clone();
+        let presents = || Ok(vec![disque.clone()]);
+        let avec = |voisin: &dyn Fn(&str) -> Option<bool>, c: &Choix| {
+            permettre(c, &Constat { sain: Path::new("/"), presents: &presents, mourant: &|_| false, voisin })
+        };
+        assert_eq!(avec(&|n| Some(n == "absent0p1"), &c), Err("refus-voisin"));
+        assert_eq!(avec(&|_| Some(false), &c), Ok(()), "Windows ou Ubuntu : chacun son dossier");
+        assert_eq!(avec(&|_| None, &c), Err("rate"), "dans le doute, rien n'est écrit");
     }
 }

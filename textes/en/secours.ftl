@@ -328,7 +328,7 @@ refus-cle = Start from the installation key: it carries the new system.
 refus-abime = This disk cannot be read in full. Copy the documents first: reinstalling now would put them at risk.
 
 # Refus. 180.
-rate-reinstaller = The installation stopped. The documents were not touched. Start again, or copy them first.
+rate-reinstaller = The installation stopped. The documents were not touched. The computer may not start without the key. Start again, or copy them first.
 
 # Alerte. 200.
 rate-preuve = Personal files changed during the reinstallation. The old system is kept. Copy the documents before going on.

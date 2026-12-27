@@ -328,7 +328,7 @@ refus-cle = Démarre sur la clé d'installation : elle porte le système neuf.
 refus-abime = Ce disque ne se lit pas en entier. Copie d'abord les documents : réinstaller maintenant les risquerait.
 
 # Refus. 180.
-rate-reinstaller = L'installation s'est arrêtée. Les documents n'ont pas été touchés. Recommence, ou copie-les d'abord.
+rate-reinstaller = L'installation s'est arrêtée. Les documents n'ont pas été touchés. L'ordinateur peut ne plus démarrer sans la clé. Recommence, ou copie-les d'abord.
 
 # Alerte. 200.
 rate-preuve = Des fichiers personnels ont changé pendant la réinstallation. L'ancien système est gardé. Copie les documents avant de continuer.
