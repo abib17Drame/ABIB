@@ -392,7 +392,7 @@ impl<'a, M: Monde> Releve<'a, M> {
     /// Adresse, passerelle, noms, internet : la première étape qui manque explique les suivantes (RES-005).
     fn internet(&mut self) {
         let nm = "org.freedesktop.NetworkManager";
-        let etat = self.monde.outil(Outil::Nmcli, &["networking", "connectivity"]);
+        let etat = self.monde.outil(Outil::Nmcli, &["networking", "connectivity", "check"]);
         self.dire("connectivite", etat);
         let adresses =
             self.monde.outil(Outil::Nmcli, &["-t", "-g", "IP4.ADDRESS,IP6.ADDRESS", "device", "show"]);
