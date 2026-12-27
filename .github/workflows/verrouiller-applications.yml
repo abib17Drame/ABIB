@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Propose les versions des applications que porte la clé. Une personne ou un agent les relit, puis les commite.
+name: verrouiller-applications
+on:
+  workflow_dispatch:
+  push:
+    paths: [image/applications-cle.txt, .github/workflows/verrouiller-applications.yml]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  verrouiller:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: echo "$JETON" | sudo podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env: {JETON: "${{ github.token }}"}
+      - run: sudo python3 outils/image.py telecharger
+      - run: sudo python3 outils/applications_cle.py verrouiller
+      - run: |
+          echo "=== applications"; cat image/verrous/applications-cle.txt; echo "=== fin"
+          sudo du -sh sortie/applications
+      # La même pose, depuis le verrou : elle doit retomber sur les mêmes versions.
+      - run: sudo python3 outils/applications_cle.py telecharger

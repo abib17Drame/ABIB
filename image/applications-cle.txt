@@ -1,0 +1,3 @@
+# Portées par la clé : là dès le premier bureau, même sans internet (INS-S1, ADR-080). Les autres viennent de Flathub.
+org.mozilla.firefox
+org.gnome.Papers
