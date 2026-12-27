@@ -125,6 +125,8 @@ pub(crate) enum Reponse {
     Imprimee,
     Ratee(String),
     Progression(u32, String, u8),
+    /// Ce qui se lit dans une sauvegarde, et où on l'a demandé.
+    De(Demande, Box<Reponse>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -173,8 +175,10 @@ pub(crate) struct Copies {
     /// Une sauvegarde existe déjà à l'endroit choisi.
     deja_la: bool,
     operation: Option<(u32, String, u8)>,
-    /// Où est allée la dernière restauration.
-    vers: Option<String>,
+    /// La restauration en cours, et où elle va.
+    vers: Option<(u32, String)>,
+    /// Les fins arrivées avant le numéro de leur opération.
+    finies: Vec<(u32, String)>,
 }
 
 fn dire(cle: &str) -> String {
@@ -245,6 +249,9 @@ fn imprimer(services: &Services, id: &str, cle: &str) -> Issue<()> {
 pub(crate) fn servir<M: Send + 'static>(demande: Demande, voix: Dire<M>, emballer: fn(Reponse) -> M) {
     std::thread::spawn(move || {
         let s = Services::ouvrir();
+        // Une clé ou un mot de passe ne fait pas l'aller et retour.
+        let lit = matches!(demande, Demande::Versions(_) | Demande::Contenu(..) | Demande::Abimes(_));
+        let pour = lit.then(|| demande.clone());
         let reponse = match demande {
             Demande::Disques => s.disques_de_copie().map(|d| Reponse::Disques(d, partages())),
             Demande::Poser { genre, nom, lieu, acces, cle } => {
@@ -273,7 +280,11 @@ pub(crate) fn servir<M: Send + 'static>(demande: Demande, voix: Dire<M>, emballe
                 imprimer(&s, &id, &cle).map(|()| Reponse::Imprimee).map_err(|_| "impression".into())
             }
         };
-        voix.dire(emballer(reponse.unwrap_or_else(Reponse::Ratee)));
+        let reponse = reponse.unwrap_or_else(Reponse::Ratee);
+        voix.dire(emballer(match pour {
+            Some(pour) => Reponse::De(pour, Box::new(reponse)),
+            None => reponse,
+        }));
     });
 }
 
@@ -624,8 +635,36 @@ impl Copies {
 
     fn ordonner(&mut self, voie: &Sender<Demande>, demande: Demande) {
         self.attend = true;
+        self.finies.clear();
         self.mot.clear();
         let _ = voie.send(demande);
+    }
+
+    /// La page montre-t-elle encore ce qui a été demandé ?
+    fn vaut(&self, pour: &Demande) -> bool {
+        match pour {
+            Demande::Versions(id) => self.vue == Vue::Versions && *id == self.id,
+            Demande::Abimes(id) => self.vue == Vue::Abimes && *id == self.id,
+            Demande::Contenu(id, version, dossier) => {
+                self.vue == Vue::Dossier
+                    && *id == self.id
+                    && *dossier == self.dossier
+                    && self.version.as_ref().is_some_and(|(v, _)| v == version)
+            }
+            _ => true,
+        }
+    }
+
+    fn finir(&mut self, n: u32, etape: &str) {
+        let ou = self.vers.take_if(|(m, _)| *m == n).map(|(_, ou)| ou);
+        let mot = match (etape, ou) {
+            ("prete", Some(ou)) => textes().dire("copie-reprise-ici", &[("ou", ou.into())]),
+            (etape, _) => dire(&format!("copie-fin-{etape}")),
+        };
+        // La fin d'une copie ne coupe pas la lecture d'une autre page.
+        if self.vue == Vue::Liste {
+            self.mot(mot, etape == "echec");
+        }
     }
 
     fn ouvrir_dossier(&mut self, voie: &Sender<Demande>, dossier: String) {
@@ -801,18 +840,21 @@ impl Copies {
                 self.operation = Some((n, etape, part));
                 return Suite::Rien;
             }
-            self.operation = None;
-            let ou = self.vers.take();
-            let mot = match (etape.as_str(), ou) {
-                ("prete", Some(ou)) => textes().dire("copie-reprise-ici", &[("ou", ou.into())]),
-                (etape, _) => dire(&format!("copie-fin-{etape}")),
-            };
-            // La fin d'une copie ne coupe pas la lecture d'une autre page.
-            if self.vue == Vue::Liste {
-                self.mot(mot, etape == "echec");
+            let connue = self.vers.as_ref().is_some_and(|(m, _)| *m == n);
+            let suivie = self.operation.take_if(|(m, ..)| *m == n).is_some();
+            if self.attend && !connue {
+                // Peut-être la réponse que l'on attend, finie avant de dire son numéro.
+                self.finies.push((n, etape));
+            } else if connue || suivie || self.operation.is_none() {
+                self.finir(n, &etape);
             }
             return Suite::Rien;
         }
+        let reponse = match reponse {
+            Reponse::De(pour, _) if !self.vaut(&pour) => return Suite::Rien,
+            Reponse::De(_, reponse) => *reponse,
+            autre => autre,
+        };
         self.attend = false;
         match reponse {
             Reponse::Disques(disques, partages) => (self.disques, self.partages) = (disques, partages),
@@ -836,9 +878,14 @@ impl Copies {
                 return Suite::Tenir(Quoi::Faire(self.id.clone()));
             }
             Reponse::Partie(n, vers) => {
-                self.vers = vers;
+                self.vers = vers.map(|ou| (n, ou));
                 self.aller(Vue::Liste);
-                self.operation.get_or_insert((n, "copie".into(), 0));
+                if let Some(i) = self.finies.iter().position(|(m, _)| *m == n) {
+                    let (_, etape) = self.finies.swap_remove(i);
+                    self.finir(n, &etape);
+                } else if self.operation.as_ref().is_none_or(|(m, ..)| *m != n) {
+                    self.operation = Some((n, "copie".into(), 0));
+                }
             }
             Reponse::Versions(versions) => self.versions = versions,
             Reponse::Contenu(mut contenu) => {
@@ -859,7 +906,7 @@ impl Copies {
                 self.deja_la = self.vue == Vue::Choisir && e.contains("erreur-sauvegarde-deja-la");
                 self.mot(cause(&e), true);
             }
-            Reponse::Progression(..) => {}
+            Reponse::Progression(..) | Reponse::De(..) => {}
         }
         Suite::Rien
     }
@@ -877,6 +924,24 @@ mod essais {
         assert_eq!(lue, dire("erreur-sauvegarde-place"));
         assert_ne!(lue, "erreur-sauvegarde-place");
         assert_eq!(cause("n'importe quoi"), dire("erreur-sauvegarde-inconnue"));
+    }
+
+    #[test]
+    fn une_restauration_finie_avant_son_numero_s_annonce_une_fois() {
+        let (voie, _demandes) = channel();
+        let mut c = Copies::default();
+        c.ordonner(&voie, Demande::Restaurer("a".into(), "v".into(), Vec::new(), Facon::ACote));
+        c.recevoir(Reponse::Progression(7, "prete".into(), 100));
+        assert!(c.mot.is_empty());
+        c.recevoir(Reponse::Partie(7, Some("/ici".into())));
+        assert!(c.mot.contains("/ici") && c.operation.is_none(), "{}", c.mot);
+
+        // Une copie d'à côté finit pendant une restauration : elle ne prend ni sa place ni son adresse.
+        c.recevoir(Reponse::Partie(9, Some("/la".into())));
+        c.recevoir(Reponse::Progression(8, "prete".into(), 100));
+        assert!(c.mot.is_empty() && c.operation.as_ref().is_some_and(|o| o.0 == 9));
+        c.recevoir(Reponse::Progression(9, "prete".into(), 100));
+        assert!(c.mot.contains("/la") && c.operation.is_none());
     }
 
     #[test]

@@ -46,7 +46,8 @@ pub(crate) struct Personne {
 pub(crate) enum Reponse {
     /// Les personnes, puis vrai si le disque est chiffré.
     Lus(Vec<Personne>, bool),
-    Pese(u64),
+    /// Le compte pesé, et ses octets.
+    Pese(String, Result<u64, String>),
     Cree(String),
     Parti(Option<String>),
     Rate(String),
@@ -72,6 +73,8 @@ pub(crate) struct Comptes {
     phrase: String,
     neuve: String,
     poids: Option<u64>,
+    /// Le compte en cours de mesure.
+    pese: Option<String>,
     effacer: bool,
     attend: bool,
     mot: String,
@@ -240,7 +243,7 @@ impl Comptes {
     }
 
     fn fin(&self, page: &mut Page<Quoi>, acte: (String, Bouton, Quoi), attente: &str) {
-        if self.attend {
+        if self.attend || self.pese.is_some() {
             page.progres(None, &dire(attente));
             page.note(&dire(attente));
         }
@@ -285,6 +288,20 @@ impl Comptes {
         });
     }
 
+    /// À part des autres demandes : ouvrir une seconde fiche pendant la mesure de la première mesure la seconde.
+    fn peser(&mut self, voix: &Dire<Message>) {
+        let Some(compte) = self.vise().map(|p| p.compte.clone()) else { return };
+        if self.pese.replace(compte.clone()).as_ref() == Some(&compte) {
+            return;
+        }
+        let voix = voix.clone();
+        std::thread::spawn(move || {
+            let lu = administrer("comptes", &json!({ "acte": "peser", "compte": compte }));
+            let lu = lu.and_then(|v| v.get("octets").and_then(Value::as_u64).ok_or("rate".into()));
+            voix.dire(Message::Comptes(Reponse::Pese(compte, lu)));
+        });
+    }
+
     pub(crate) fn geste(&mut self, quoi: Quoi, geste: Geste, voix: &Dire<Message>) -> Suite<Quoi> {
         match (quoi, geste) {
             (Quoi::Nom, Geste::Ecrire(t)) => self.nom = t,
@@ -304,12 +321,7 @@ impl Comptes {
         match quoi {
             Quoi::Personne(numero) => {
                 (self.vue, self.qui, self.poids, self.effacer) = (Vue::Depart, numero, None, false);
-                if let Some(p) = self.vise() {
-                    let demande = json!({ "acte": "peser", "compte": p.compte });
-                    self.demander(voix, demande, |v| {
-                        v.get("octets").and_then(Value::as_u64).map(Reponse::Pese)
-                    });
-                }
+                self.peser(voix);
                 return Suite::Tenir(Quoi::Retour);
             }
             Quoi::Ajouter => {
@@ -379,7 +391,7 @@ impl Comptes {
 
     /// Les secrets ne restent pas dans une page fermée.
     fn vider(&mut self) {
-        self.vue = Vue::Liste;
+        (self.vue, self.pese) = (Vue::Liste, None);
         for secret in [&mut self.nom, &mut self.passe, &mut self.phrase, &mut self.neuve] {
             *secret = String::new();
         }
@@ -390,13 +402,19 @@ impl Comptes {
     }
 
     pub(crate) fn recevoir(&mut self, reponse: Reponse) -> Suite<Quoi> {
-        self.attend &= matches!(reponse, Reponse::Lus(..));
+        self.attend &= matches!(reponse, Reponse::Lus(..) | Reponse::Pese(..));
         match reponse {
             Reponse::Lus(personnes, chiffre) => (self.personnes, self.chiffre) = (personnes, chiffre),
-            Reponse::Pese(poids) => {
-                self.poids = Some(poids);
-                return Suite::Tenir(Quoi::Garder);
+            Reponse::Pese(compte, poids) if self.pese.as_ref() == Some(&compte) => {
+                self.pese = None;
+                match poids {
+                    Ok(poids) => self.poids = Some(poids),
+                    Err(cle) => self.dit(&cle, true),
+                }
+                return Suite::Tenir(if self.poids.is_some() { Quoi::Garder } else { Quoi::Retour });
             }
+            // La mesure d'un autre compte ne dit rien de celui-ci.
+            Reponse::Pese(..) => {}
             Reponse::Cree(compte) => {
                 self.vider();
                 (self.mot, self.rate) = (textes().dire("cree", &[("nom", compte.into())]), false);
@@ -430,6 +448,17 @@ mod essais {
         assert_eq!(juger(Some(0), br#"{"erreur":3}"#), Err("rate".into()));
         assert_eq!(juger(Some(1), br#"{"erreur":"rate-nom"}"#), Err("rate-nom".into()));
         assert_eq!(juger(Some(126), b""), Err("refuse".into()));
+    }
+
+    #[test]
+    fn cpt_010_le_poids_d_un_compte_ne_sert_pas_a_en_effacer_un_autre() {
+        let gens = "awa:x:1001:1001:Awa::/h:/b\nmo:x:1000:1000::/h:/b";
+        let mut page = Comptes { personnes: personnes(gens, "", 1), ..Comptes::default() };
+        (page.vue, page.qui, page.pese) = (Vue::Depart, 1000, Some("mo".into()));
+        page.recevoir(Reponse::Pese("awa".into(), Ok(12)));
+        assert!(page.poids.is_none(), "sans sa mesure, rien ne se supprime");
+        page.recevoir(Reponse::Pese("mo".into(), Ok(9)));
+        assert_eq!(page.poids, Some(9));
     }
 
     #[test]

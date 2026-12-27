@@ -474,6 +474,12 @@ essai-garder = Garder ce réglage
 # Reprend l'ancien réglage. 24.
 essai-revenir = Revenir
 
+# Pendant qu'il s'applique. 60.
+essai-pose = Le changement se met en place.
+
+# L'ancien réglage n'a pas pu revenir. 100.
+essai-reste = L'ancien réglage n'est pas revenu. Touche « Revenir » pour réessayer.
+
 # L'ancien réglage est revenu. 60.
 essai-revenu = L'ancien réglage est revenu.
 

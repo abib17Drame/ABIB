@@ -38,6 +38,7 @@ mod ecrans;
 mod energie;
 mod enligne;
 mod entretien;
+mod epreuve;
 mod famille;
 mod feuille;
 mod flatpak;
@@ -46,6 +47,7 @@ mod impression;
 mod imprimer;
 mod installateur;
 mod ipp;
+mod jeton;
 mod machine;
 mod materiel;
 mod micrologiciels;
@@ -77,6 +79,10 @@ fn main() -> abib_widgets::Resultat {
                 eprintln!("portail : {e}");
                 std::process::exit(1);
             }
+            Ok(())
+        }
+        Some("epreuve") => {
+            epreuve::servir();
             Ok(())
         }
         Some("retour") => abib_widgets::lancer::<retour::Retour>(),

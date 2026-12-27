@@ -3,24 +3,6 @@
 # Valeur. 6.
 part = { $n }%
 
-# Refus. 80.
-rate = A display refused this setting.
-
-# Titre d'une partie. 40.
-essai = Keep this layout?
-
-# Compte à rebours. 100.
-essai-dit = { $n ->
-    [one] With no answer, everything goes back in { $n } second.
-   *[other] With no answer, everything goes back in { $n } seconds.
-  }
-
-# Bouton. 30.
-garder = Keep
-
-# Bouton. 30.
-revenir = Go back
-
 # Note. 80.
 un-seul = Plug in another display: the choices will appear here.
 

@@ -3,24 +3,6 @@
 # Valeur. 6.
 part = { $n } %
 
-# Refus. 80.
-rate = Un écran a refusé ce réglage.
-
-# Titre d'une partie. 40.
-essai = Garder cette disposition ?
-
-# Compte à rebours. 100.
-essai-dit = { $n ->
-    [one] Sans réponse, tout revient dans { $n } seconde.
-   *[other] Sans réponse, tout revient dans { $n } secondes.
-  }
-
-# Bouton. 30.
-garder = Garder
-
-# Bouton. 30.
-revenir = Revenir
-
 # Note. 80.
 un-seul = Branche un autre écran : les choix apparaîtront ici.
 

@@ -88,7 +88,8 @@ pub(crate) enum Quoi {
 #[derive(Clone, Debug)]
 pub(crate) enum Reponse {
     Lus(Vec<Programme>, bool),
-    Dossier(Option<PathBuf>),
+    /// Le programme pour qui on l'a choisi.
+    Dossier(String, Option<PathBuf>),
     /// Un programme s'est fermé : son bac, et si tout s'est bien passé.
     Fini(String, bool),
     /// Une autre fenêtre des Réglages le tient déjà ouvert.
@@ -502,10 +503,12 @@ impl Windows {
             Quoi::Son => self.changer(|p| p.son = !p.son),
             Quoi::SansDossier => self.changer(|p| p.dossier = None),
             Quoi::Dossier => {
-                let voix = voix.clone();
+                let (voix, Some(id)) = (voix.clone(), self.ici.clone()) else { return Suite::Rien };
                 std::thread::spawn(move || {
                     let lu = trousseau::choisir(&dire("dossier-choisir"), true);
-                    voix.dire(Message::Windows(lu.map_or(Reponse::Rate("rate"), Reponse::Dossier)));
+                    voix.dire(Message::Windows(
+                        lu.map_or(Reponse::Rate("rate"), |d| Reponse::Dossier(id, d)),
+                    ));
                 });
             }
             Quoi::Boutique(id) => {
@@ -536,8 +539,11 @@ impl Windows {
     pub(crate) fn recevoir(&mut self, reponse: Reponse) {
         match reponse {
             Reponse::Lus(programmes, wine) => (self.programmes, self.wine) = (programmes, wine),
-            Reponse::Dossier(Some(dossier)) => self.changer(|p| p.dossier = Some(dossier)),
-            Reponse::Dossier(None) => {}
+            // Un dossier ne s'ouvre qu'au programme pour qui on l'a choisi, et tant que sa fiche est là.
+            Reponse::Dossier(id, Some(dossier)) if self.ici.as_ref() == Some(&id) => {
+                self.changer(|p| p.dossier = Some(dossier));
+            }
+            Reponse::Dossier(..) => {}
             Reponse::DejaOuvert(id) => {
                 self.tournent.remove(&id);
                 (self.mot, self.rate) = (dire("deja-ouvert"), true);

@@ -474,6 +474,12 @@ essai-garder = Keep this setting
 # Takes the old setting back. 24.
 essai-revenir = Go back
 
+# Pendant qu'il s'applique. 60.
+essai-pose = The change is being applied.
+
+# L'ancien réglage n'a pas pu revenir. 100.
+essai-reste = The old setting did not come back. Select “Go back” to try again.
+
 # The old setting is back. 60.
 essai-revenu = The old setting is back.
 

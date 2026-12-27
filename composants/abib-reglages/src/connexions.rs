@@ -7,6 +7,7 @@ use abib_machine::Outil;
 use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Dire, Geste, Page, Suite};
 
+use crate::jeton::Jeton;
 use crate::reglages::Message;
 use crate::services::{Services, champs};
 
@@ -76,7 +77,8 @@ pub(crate) struct Carte {
 pub(crate) enum Reponse {
     /// Les liens, puis vrai si rien ne sort hors du tunnel.
     Lus(Vec<Lien>, Blocage),
-    Carte(Carte),
+    /// La demande, puis le réseau et son mot de passe.
+    Carte(Jeton, Carte),
     Point(Option<Carte>),
     /// La clé du mot, puis réussite.
     Fait(&'static str, bool),
@@ -97,6 +99,8 @@ pub(crate) struct Connexions {
     liens: Vec<Lien>,
     ici: Option<String>,
     carte: Option<Carte>,
+    /// Qui attend un mot de passe. Il change dès que la fiche se quitte.
+    montre: Jeton,
     point: Option<Carte>,
     duree: usize,
     strict_en_cours: bool,
@@ -387,7 +391,7 @@ fn fichiers() -> Vec<PathBuf> {
 }
 
 /// Une personne présente tape son mot de passe avant que celui du Wi-Fi s'affiche (RES-012).
-fn montrer(lien: &Lien) -> Result<Reponse, &'static str> {
+fn montrer(lien: &Lien) -> Result<Carte, &'static str> {
     let moi = std::process::id().to_string();
     let accord = Command::new("/usr/bin/pkcheck")
         .args(["--action-id", "sn.abib.reseau.montrer", "--process", &moi, "--allow-user-interaction"])
@@ -401,7 +405,7 @@ fn montrer(lien: &Lien) -> Result<Reponse, &'static str> {
         Outil::Nmcli.lire(&["-s", "-g", quoi, "connection", "show", &lien.uuid]).ok_or("montrer-rate")?;
     let mut lignes = lu.lines().map(|l| champs(l).concat());
     let nom = lignes.next().filter(|n| !n.is_empty()).unwrap_or_else(|| lien.nom.clone());
-    Ok(Reponse::Carte(Carte { nom, passe: lignes.next().unwrap_or_default() }))
+    Ok(Carte { nom, passe: lignes.next().unwrap_or_default() })
 }
 
 /// Douze signes sans jumeaux : on les recopie d'un écran à l'autre.
@@ -467,6 +471,8 @@ impl Connexions {
 
     /// Ouvre la fiche du réseau en cours, depuis la liste des Wi-Fi.
     pub(crate) fn ouvrir(&mut self, nom: &str) -> bool {
+        self.montre.changer();
+        self.carte = None;
         self.ici = self.liens.iter().find(|l| l.actif && l.nom == nom).map(|l| l.uuid.clone());
         if self.ici.is_some() {
             self.vue = Vue::Fiche;
@@ -671,6 +677,7 @@ impl Connexions {
             }
             Quoi::Retour => {
                 // Le mot de passe quitte la mémoire de la fenêtre avec la page.
+                self.montre.changer();
                 self.vue = if self.carte.take().is_some() { Vue::Fiche } else { Vue::Rien };
             }
             Quoi::Confiance => {
@@ -679,7 +686,8 @@ impl Connexions {
             }
             Quoi::Montrer => {
                 if let Some(lien) = self.lien().cloned() {
-                    travailler(voix, move || montrer(&lien));
+                    let jeton = self.montre.changer();
+                    travailler(voix, move || montrer(&lien).map(|c| Reponse::Carte(jeton, c)));
                 }
             }
             Quoi::Oublier => {
@@ -759,7 +767,8 @@ impl Connexions {
                 self.point = self.point.take().filter(ouvert);
                 (self.liens, self.strict) = (liens, strict);
             }
-            Reponse::Carte(carte) => {
+            Reponse::Carte(jeton, _) if jeton != self.montre => {}
+            Reponse::Carte(_, carte) => {
                 self.carte = Some(carte);
                 return Suite::Tenir(Quoi::Retour);
             }
@@ -840,6 +849,23 @@ mod essais {
         let debranche = dit("abib-strict (active, disabled)", "DROP", regle);
         assert_eq!(juger(debranche.as_ref(), bloque.as_ref()), Blocage::Douteux);
         assert_eq!(juger(ouvre.as_ref(), ouvre.as_ref()), Blocage::Leve);
+    }
+
+    #[test]
+    fn le_mot_de_passe_d_un_reseau_ne_se_montre_pas_sur_un_autre() {
+        let mut page = Connexions::default();
+        let carte = || Carte { nom: "A".into(), passe: "secret".into() };
+        let lien = |uuid: &str| Lien { uuid: uuid.into(), nom: uuid.into(), actif: true, ..Lien::default() };
+        page.liens = vec![lien("a"), lien("b")];
+        page.ouvrir("a");
+        let demande = page.montre.changer();
+        page.toucher(Quoi::Retour, &Dire::nouvelle(drop));
+        page.ouvrir("b");
+        page.recevoir(Reponse::Carte(demande, carte()));
+        assert!(page.carte.is_none());
+        let demande = page.montre.changer();
+        page.recevoir(Reponse::Carte(demande, carte()));
+        assert!(page.carte.is_some());
     }
 
     #[test]
