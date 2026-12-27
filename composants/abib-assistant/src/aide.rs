@@ -66,7 +66,7 @@ mod essais {
                     page.corps.len()
                 );
             }
-            // Vingt pannes, puis venir d'un autre système et y retourner (MIG-007), et la limite des clés (PER-005), la revente (CHI-010), et ce qu'ABIB ne couvre pas (menaces.md).
+            // Vingt pannes, puis venir d'un autre système et y retourner (MIG-007), la limite des clés (PER-005), la revente (CHI-010), et ce qu'ABIB ne couvre pas (menaces.md).
             assert_eq!(pages.len(), 25);
         }
     }
@@ -82,7 +82,7 @@ mod essais {
         assert_eq!(premier(Langue::Francais, "page hôtel"), Some("portail"));
         assert!(chercher(Langue::Francais, "zzzz").is_empty());
         assert_eq!(chercher(Langue::Francais, "").len(), 25);
-        assert_eq!(premier(Langue::Francais, "limites"), Some("limites"));
+        assert_eq!(premier(Langue::Francais, "machine volée"), Some("limites"));
         assert_eq!(premier(Langue::Francais, "programme clé"), Some("cle-execution"));
         assert_eq!(premier(Langue::Francais, "retourner windows"), Some("revenir"));
     }
