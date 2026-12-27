@@ -293,6 +293,7 @@ pub(crate) fn tenir() {
     }
     // Machine éteinte : le temps a passé sans être vu. Une seule fois, l'horloge peut avancer sans preuve.
     let mut premier = true;
+    let mut refermee = 0;
     loop {
         let regles: Table<Regles> = lire(REGLES);
         if regles.is_empty() {
@@ -313,6 +314,12 @@ pub(crate) fn tenir() {
             compte.passees.clear();
         }
         let mut serre = false;
+        // Chaque session peut se dire verrouillée sans l'être. On la verrouille alors pour de vrai, chaque minute :
+        // un écran déjà fermé n'y voit rien.
+        let refermer = compte.vu - refermee >= 60;
+        if refermer {
+            refermee = compte.vu;
+        }
         for s in sessions() {
             let Some(r) = regles.get(&s.compte) else { continue };
             let accord = accords.get(&s.compte).map_or(0, |fin| (fin - compte.vu).max(0));
@@ -327,6 +334,9 @@ pub(crate) fn tenir() {
                 journal(&format!("temps restant : {e}"));
             }
             serre |= reste.is_some_and(|n| n < 2 * PREVENIR);
+            if refermer && s.fermee && s.devant && !s.texte {
+                let _ = faire(Command::new("/usr/bin/loginctl"), &["lock-session", &s.id]);
+            }
             if s.fermee || !s.devant {
                 continue;
             }

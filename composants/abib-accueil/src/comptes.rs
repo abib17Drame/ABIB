@@ -84,14 +84,18 @@ fn places_de(entete: &Value, compte: &str) -> Issue<Vec<String>> {
         texte(j, "type").as_deref() == Some(JETON) && texte(j, "compte").as_deref() == Some(compte)
     };
     let jetons = entete.get("tokens").and_then(Value::as_object);
-    let places: Vec<String> = jetons
-        .into_iter()
-        .flat_map(serde_json::Map::values)
-        .filter(est_a_lui)
-        .filter_map(|j| j.get("keyslots")?.as_array())
-        .flatten()
-        .filter_map(|p| p.as_str().map(str::to_owned))
-        .collect();
+    let jetons: Vec<&Value> = jetons.into_iter().flat_map(serde_json::Map::values).collect();
+    let nommees = |j: &&Value| -> Vec<String> {
+        let places = j.get("keyslots").and_then(Value::as_array).into_iter().flatten();
+        places.filter_map(|p| p.as_str().map(str::to_owned)).collect()
+    };
+    let mut places: Vec<String> = jetons.iter().filter(|j| est_a_lui(j)).flat_map(nommees).collect();
+    // Coupée entre la phrase et son nom : l'annonce dit à qui elle est, si personne d'autre ne la nomme.
+    let annoncees = jetons.iter().filter(|j| est_a_lui(j)).filter_map(|j| texte(j, "neuve"));
+    let prise = |p: &String| entete.get("keyslots").is_some_and(|k| k.get(p).is_some());
+    let orphelines: Vec<String> =
+        annoncees.filter(|p| prise(p) && !jetons.iter().any(|j| nommees(j).contains(p))).collect();
+    places.extend(orphelines);
     let toutes = entete.get("keyslots").and_then(Value::as_object).map_or(0, serde_json::Map::len);
     if !places.is_empty() && toutes <= places.len() { Err("rate-derniere-cle") } else { Ok(places) }
 }
@@ -115,9 +119,46 @@ impl Drop for Secrets {
     }
 }
 
-/// Une phrase de plus dans l'en-tête, à côté des autres. Rend sa place.
-pub(crate) fn ajouter_une_phrase(partition: &str, phrase: &str, neuve: &str) -> Issue<String> {
-    let place = place_libre(&entete(partition)?).ok_or("rate-places")?.to_string();
+/// Les annonces qui visent cette place.
+fn annonces(entete: &Value, place: &str) -> Vec<String> {
+    let jetons = entete.get("tokens").and_then(Value::as_object).into_iter().flatten();
+    let siennes = jetons.filter(|(_, j)| {
+        j.get("type").and_then(Value::as_str) == Some(JETON)
+            && j.get("neuve").and_then(Value::as_str) == Some(place)
+    });
+    siennes.map(|(numero, _)| numero.clone()).collect()
+}
+
+fn oublier_les_annonces(partition: &str, entete: &Value, place: &str) -> Issue<()> {
+    for numero in annonces(entete, place) {
+        let mots = ["token", "remove", "--token-id", &numero, partition];
+        faire(Command::new("/usr/sbin/cryptsetup"), &mots).map_err(|_| "rate-phrase-reste")?;
+    }
+    Ok(())
+}
+
+fn poser_un_jeton(partition: &str, jeton: &Value) -> Issue<()> {
+    let mots = ["token", "import", "--json-file", "-", partition];
+    let issue = lancer(Command::new("/usr/sbin/cryptsetup"), &mots, &jeton.to_string());
+    issue.map(drop).map_err(|_| "rate-phrase-neuve")
+}
+
+/// Une phrase de plus dans l'en-tête, à côté des autres. Rend sa place. Son propriétaire est annoncé avant : coupée
+/// au milieu, elle part quand même avec le compte (CPT-013).
+pub(crate) fn ajouter_une_phrase(
+    partition: &str,
+    phrase: &str,
+    neuve: &str,
+    compte: Option<&str>,
+) -> Issue<String> {
+    let entete = entete(partition)?;
+    let place = place_libre(&entete).ok_or("rate-places")?.to_string();
+    // Une vieille annonce donnerait cette place à quelqu'un d'autre.
+    oublier_les_annonces(partition, &entete, &place)?;
+    if let Some(compte) = compte {
+        let annonce = json!({ "type": JETON, "keyslots": [], "compte": compte, "neuve": place });
+        poser_un_jeton(partition, &annonce)?;
+    }
     let secrets = Secrets::poser(neuve)?;
     let fichier = secrets.0.to_string_lossy();
     let force = ["luksAddKey", "--batch-mode", "--pbkdf", "argon2id", "--pbkdf-memory", "524288"];
@@ -129,14 +170,24 @@ pub(crate) fn ajouter_une_phrase(partition: &str, phrase: &str, neuve: &str) -> 
 
 /// Le jeton de l'en-tête qui dit à qui est cette place.
 pub(crate) fn nommer_la_place(partition: &str, place: &str, compte: &str) -> Issue<()> {
-    let jeton = json!({ "type": JETON, "keyslots": [place], "compte": compte }).to_string();
-    let mots = ["token", "import", "--json-file", "-", partition];
-    lancer(Command::new("/usr/sbin/cryptsetup"), &mots, &jeton).map(drop).map_err(|_| "rate-phrase-neuve")
+    poser_un_jeton(partition, &json!({ "type": JETON, "keyslots": [place], "compte": compte }))?;
+    // Nommée, elle n'a plus besoin d'être annoncée. Une annonce restée ne change rien : la place a son nom.
+    let _ = entete(partition).and_then(|e| oublier_les_annonces(partition, &e, place));
+    Ok(())
+}
+
+/// Toutes les phrases de ce compte.
+fn retirer_les_phrases(partition: &str, places: &[String]) -> Issue<()> {
+    for place in places {
+        let mots = ["luksKillSlot", "--batch-mode", partition, place];
+        faire(Command::new("/usr/sbin/cryptsetup"), &mots).map_err(|_| "rate-phrase-reste")?;
+    }
+    Ok(())
 }
 
 /// Une phrase de disque à cette personne. Un jeton dans l'en-tête dit à qui elle est : il suit le disque, pas `/var`.
 fn donner_une_phrase(partition: &str, compte: &str, phrase: &str, neuve: &str) -> Issue<()> {
-    let place = ajouter_une_phrase(partition, phrase, neuve)?;
+    let place = ajouter_une_phrase(partition, phrase, neuve, Some(compte))?;
     if nommer_la_place(partition, &place, compte).is_err() {
         // Sans son nom, cette phrase ne pourrait plus être retirée avec le compte.
         let _ =
@@ -148,6 +199,10 @@ fn donner_une_phrase(partition: &str, compte: &str, phrase: &str, neuve: &str) -
 
 fn creer(nom: &str, passe: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     qui(nom, passe).map_err(Refus::cle)?;
+    // Une création coupée a pu laisser sa phrase : elle part avec le compte inachevé.
+    if let (Ok(inacheve), Some(p)) = (std::fs::read_to_string(EN_COURS), crate::comptes::partition()) {
+        retirer_les_phrases(&p, &places_de(&entete(&p)?, inacheve.trim())?)?;
+    }
     defaire(EN_COURS)?;
     let partition = if neuve.is_empty() { None } else { Some(partition().ok_or("rate-sans-chiffre")?) };
     if let Some(p) = &partition {
@@ -247,10 +302,7 @@ fn supprimer(compte: &str, garder: bool, demandeur: u32) -> Issue<Value> {
     let places = partition.as_deref().map_or(Ok(Vec::new()), |p| places_de(&entete(p)?, compte))?;
     let archive = garder.then(|| archiver(compte, &moi)).transpose()?;
     // La phrase d'abord : si elle ne part pas, rien d'autre ne part.
-    for place in &places {
-        let mots = ["luksKillSlot", "--batch-mode", partition.as_deref().unwrap_or_default(), place];
-        faire(Command::new("/usr/sbin/cryptsetup"), &mots).map_err(|_| "rate-phrase-reste")?;
-    }
+    retirer_les_phrases(partition.as_deref().unwrap_or_default(), &places)?;
     faire(Command::new("/usr/sbin/userdel"), &["--remove", "--", compte]).map_err(|_| "rate-userdel")?;
     let archive = archive.map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned());
     Ok(json!({ "archive": archive }))
@@ -300,6 +352,22 @@ mod essais {
         assert_eq!(places_de(&disque(), "moussa"), Ok(vec!["2".to_owned()]));
         assert_eq!(places_de(&disque(), "awa"), Ok(vec![]), "la clé du propriétaire n'a pas de jeton");
         assert_eq!(place_libre(&disque()), Some(3));
+    }
+
+    /// La nouvelle phrase est posée, puis la machine s'éteint avant qu'elle ait son nom.
+    #[test]
+    fn cpt_s6_une_phrase_coupee_avant_son_nom_part_aussi() {
+        let mut d = disque();
+        d["keyslots"]["3"] = json!({});
+        d["tokens"]["2"] = json!({ "type": JETON, "keyslots": [], "compte": "moussa", "neuve": "3" });
+        assert_eq!(places_de(&d, "moussa"), Ok(vec!["2".to_owned(), "3".to_owned()]));
+        assert_eq!(annonces(&d, "3"), ["2"]);
+        // Coupée avant la phrase elle-même : la place est vide, rien à retirer.
+        d["keyslots"].as_object_mut().unwrap().remove("3");
+        assert_eq!(places_de(&d, "moussa"), Ok(vec!["2".to_owned()]));
+        // Une annonce périmée ne retire jamais la clé d'un autre.
+        d["tokens"]["2"]["neuve"] = json!("1");
+        assert_eq!(places_de(&d, "moussa"), Ok(vec!["2".to_owned()]));
     }
 
     #[test]

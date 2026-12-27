@@ -87,7 +87,8 @@ fn changer(partition: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     let secours = cle_tapee(phrase);
     let connue = secours.as_deref().unwrap_or(phrase);
     let avant = trouver_la_place(partition, connue)?;
-    let place = ajouter_une_phrase(partition, connue, neuve)?;
+    let nom = if secours.is_some() { None } else { jeton_de(&entete(partition)?, avant) };
+    let place = ajouter_une_phrase(partition, connue, neuve, nom.as_ref().map(|(_, c)| c.as_str()))?;
     if trouver_la_place(partition, neuve) != place.parse::<u32>().map_err(|_| "rate") {
         let _ = retirer(partition, &place);
         return Err("rate-phrase-neuve");
@@ -95,8 +96,12 @@ fn changer(partition: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     if secours.is_some() {
         return Ok(json!({ "fait": "ajoutee" }));
     }
-    if let Some((numero, compte)) = jeton_de(&entete(partition)?, avant) {
-        nommer_la_place(partition, &place, &compte)?;
+    if let Some((numero, compte)) = nom {
+        if let Err(cle) = nommer_la_place(partition, &place, &compte) {
+            // « L'ancienne marche toujours » doit être vrai, et la neuve ne doit pas rester.
+            let _ = retirer(partition, &place);
+            return Err(cle);
+        }
         let mots = ["token", "remove", "--token-id", &numero, partition];
         faire(Command::new("/usr/sbin/cryptsetup"), &mots).map_err(|_| "rate-phrase-reste")?;
     }
