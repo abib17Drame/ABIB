@@ -59,6 +59,7 @@ const AILLEURS: &[(&str, &str)] = &[
         "finder explorateur de fichiers windows file explorer ce pc mon ordinateur this pc my computer",
     ),
     ("com.system76.cosmicedit", "bloc-notes bloc notes notepad textedit"),
+    ("org.gnome.texteditor", "editeur bloc-notes bloc notes notepad textedit"),
     ("com.system76.cosmicterm", "invite de commandes command prompt cmd powershell"),
     ("org.mozilla.firefox", "edge chrome safari internet explorer navigateur browser"),
     ("org.libreoffice.libreoffice", "microsoft office"),

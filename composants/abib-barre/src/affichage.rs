@@ -41,6 +41,7 @@ const EPINGLEES: &[&str] = &[
     "com.system76.CosmicFiles",
     "org.mozilla.firefox",
     "com.system76.CosmicEdit",
+    "org.gnome.TextEditor",
     "com.system76.CosmicTerm",
     "io.github.abib17drame.Abib.Reglages",
     "foot",

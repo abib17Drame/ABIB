@@ -7,6 +7,7 @@ use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Dire, Geste, Page, Suite};
 
 use crate::flatpak::{self, Application, Ouverte};
+use crate::origine::{self, Avancee};
 use crate::ouvrir;
 use crate::reglages::Message;
 use crate::windows::{self, Windows};
@@ -52,6 +53,9 @@ pub(crate) enum Quoi {
     Renoncer,
     Retour,
     Boutique(String),
+    /// Les applications d'origine encore attendues.
+    Attendre,
+    Reprendre,
     Windows(windows::Quoi),
 }
 
@@ -61,6 +65,7 @@ pub(crate) enum Reponse {
     /// La clé du mot, puis réussite.
     Fait(&'static str, bool),
     Retiree(String),
+    Origine(Option<Avancee>),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,6 +86,7 @@ pub(crate) struct Applis {
     /// Un fichier que rien n'ouvre : son nom, et ce qu'il est.
     sans_app: Option<(String, Option<&'static ouvrir::Genre>)>,
     windows: Windows,
+    origine: Option<Avancee>,
     demande: Demande,
     attend: bool,
     mot: String,
@@ -141,6 +147,7 @@ impl Applis {
     pub(crate) fn lire(voix: &Dire<Message>) {
         let voix = voix.clone();
         Windows::lire(&voix);
+        origine::suivre(&voix);
         std::thread::spawn(move || voix.dire(Message::Applis(Reponse::Lues(flatpak::lire()))));
     }
 
@@ -187,6 +194,9 @@ impl Applis {
     pub(crate) fn liste(&self, page: &mut Page<Quoi>, ouvertes: &[Ouverte]) {
         let t = textes();
         self.mot(page);
+        if let Some(avancee) = &self.origine {
+            avancee.montrer(page, Quoi::Attendre, Quoi::Reprendre);
+        }
         page.section(&dire("ouvertes"));
         let mut vide = true;
         for (id, _, memoire) in self.montrees(ouvertes) {
@@ -381,6 +391,15 @@ impl Applis {
                     std::process::Command::new("/usr/bin/xdg-open").arg(format!("appstream:{id}")).spawn();
             }
             _ if self.attend => {}
+            (quoi @ (Quoi::Attendre | Quoi::Reprendre), _) => {
+                let voix = voix.clone();
+                std::thread::spawn(move || {
+                    let reprendre = quoi == Quoi::Reprendre;
+                    if origine::mener(reprendre).is_err() {
+                        voix.dire(Message::Applis(Reponse::Fait("origine-rate", false)));
+                    }
+                });
+            }
             (Quoi::Acces(acces), Some(a)) => {
                 let rendre = flatpak::retire(&a, &acces);
                 travailler(voix, move || match flatpak::permettre(&a.id, &acces, rendre) {
@@ -440,6 +459,7 @@ impl Applis {
                 self.mot = dire(cle);
                 self.rate = !bien;
             }
+            Reponse::Origine(avancee) => self.origine = avancee,
             Reponse::Retiree(nom) => {
                 self.fiche = None;
                 self.rate = false;

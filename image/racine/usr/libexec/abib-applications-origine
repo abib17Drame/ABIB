@@ -17,6 +17,8 @@ reste=0
 while read -r id; do
   case "$id" in '' | '#'*) continue ;; esac
   grep -qxF -- "$id" "$faites" && continue
+  # Les Réglages la nomment pendant qu'elle arrive.
+  echo "$id" > /run/abib-applications/ici
   if /usr/bin/flatpak install --system --noninteractive --assumeyes flathub "$id" < /dev/null; then
     echo "$id" >> "$faites"
   else

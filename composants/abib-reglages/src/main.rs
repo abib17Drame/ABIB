@@ -53,6 +53,7 @@ mod materiel;
 mod micrologiciels;
 mod miniatures;
 mod numeriser;
+mod origine;
 mod ouvrier;
 mod ouvrir;
 mod pays;

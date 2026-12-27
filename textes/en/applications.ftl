@@ -356,3 +356,46 @@ inutilisee-coupee = Its access is cut. Each one can be given back below.
 
 # Fiche d'une application X11 (ISO-007). 160.
 ancienne = This app uses an older display method. Apps of this kind can watch each other, including what you type.
+
+# Section title: apps that arrive after installation. 40.
+origine-titre = Being installed
+
+# $nom: an app. $rang and $total: numbers. 120.
+origine-avance = { $nom } is being installed, { $rang } of { $total }
+
+# Before the first one. $total: a number. 120.
+origine-prepare = { $total } apps are on their way
+
+# After a failure. $rang and $total: numbers. 120.
+origine-attend = Waiting for internet or space, { $rang } of { $total }. ABIB retries by itself.
+
+# Paused by the person. $rang and $total: numbers. 120.
+origine-pause = Paused, { $rang } of { $total }. They resume at the next start.
+
+# Button. 24.
+origine-arreter = Pause
+
+# Button. 24.
+origine-reprendre = Resume
+
+# Under the progress bar. 160.
+origine-dit = They come from Flathub. You can work in the meantime, and later remove the ones you do not need.
+
+# The button did nothing. 100.
+origine-rate = Not possible for now. Ask whoever manages this computer.
+
+# The name of each original app, at the start of a sentence. $id: the end of its identifier. 40.
+origine-nom = { $id ->
+    [firefox] Firefox
+    [libreoffice] LibreOffice
+    [thunderbird] Thunderbird
+    [papers] The PDF reader
+    [showtime] The video player
+    [decibels] The music player
+    [loupe] The image viewer
+    [calculator] The calculator
+    [snapshot] The camera
+    [simplescan] The scanner app
+    [texteditor] The text editor
+   *[autre] { $id }
+}
