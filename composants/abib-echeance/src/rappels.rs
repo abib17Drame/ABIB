@@ -109,6 +109,7 @@ mod essais {
     #[test]
     fn un_rappel_survit_a_un_redemarrage_et_se_redonne_jusqu_a_l_avis() {
         let chemin = std::env::temp_dir().join(format!("abib-rappels-{}/rappels.json", std::process::id()));
+        let _ = std::fs::remove_file(&chemin);
         let mut m = moment();
         let mut r = Rappels::ouvrir(chemin.clone()).unwrap();
         let four = r.ajouter("éteindre le four", "duree:600", &m).unwrap();

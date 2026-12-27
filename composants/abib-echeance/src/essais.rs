@@ -43,7 +43,10 @@ impl Monde for Faux {
 fn chemin() -> PathBuf {
     static NUMERO: AtomicU32 = AtomicU32::new(0);
     let n = NUMERO.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("abib-echeance-{}-{n}/etat.json", std::process::id()))
+    let dossier = std::env::temp_dir().join(format!("abib-echeance-{}-{n}", std::process::id()));
+    // Un numéro de programme se redonne : sans cela, l'essai relirait l'état laissé par un ancien.
+    let _ = std::fs::remove_dir_all(&dossier);
+    dossier.join("etat.json")
 }
 
 fn faux(valeurs: &[(&str, &str)]) -> Faux {
