@@ -538,9 +538,6 @@ impl Depot {
                 partis += 1;
             }
         }
-        let disque = statvfs(&self.racine).map_err(io::Error::from)?;
-        // Une mesure ratée ne fait rien partir : le seuil de place libre, plus bas, protège encore la machine.
-        partis += self.plafonner(disque.f_blocks * disque.f_frsize).unwrap_or(0);
         let mut restent = self.base.tous()?;
         domaine::ordre_de_sacrifice(&mut restent, maintenant);
         for lot in restent.chunks(20) {
@@ -563,18 +560,23 @@ impl Depot {
         Ok(self.base.note("part")?.and_then(|v| v.parse().ok()).unwrap_or(domaine::PART))
     }
 
-    /// Rend les plus anciens points au-delà de la part choisie. Une mesure ratée ne fait rien perdre.
-    pub(crate) fn plafonner(&mut self, disque: u64) -> Result<usize, Echec> {
+    /// La taille du disque qui porte le Fil.
+    pub(crate) fn disque(&self) -> Result<u64, Echec> {
+        let disque = statvfs(&self.racine).map_err(io::Error::from)?;
+        Ok(disque.f_blocks * disque.f_frsize)
+    }
+
+    /// Rend les plus anciens points au-delà de la part choisie. La mesure dure : elle se fait avant, sans tenir le
+    /// verrou, pour qu'un enregistrement n'attende pas. Un point né depuis n'a pas de mesure, et reste.
+    pub(crate) fn plafonner(&mut self, disque: u64, mesure: &place::Mesure) -> Result<usize, Echec> {
         let maintenant = self.maintenant();
         let mut ordre = self.base.tous()?;
         let proteges: Vec<_> =
             ordre.iter().filter(|p| p.protege > maintenant).map(|p| self.du_point(&p.id)).collect();
         domaine::ordre_de_sacrifice(&mut ordre, maintenant);
         let chemins: Vec<_> = ordre.iter().map(|p| self.du_point(&p.id)).collect();
-        let lues = place::mesurer(&[chemins.as_slice(), &proteges].concat())?;
-        let vivants = place::vivants(&self.tous()?.1)?;
         let plafond = disque.saturating_mul(u64::from(self.part()?)) / 100;
-        let partent = place::de_trop(&chemins, &proteges, &lues, &vivants, plafond);
+        let partent = place::de_trop(&chemins, &proteges, &mesure.points, &mesure.documents, plafond);
         for p in ordre.iter().filter(|p| partent.contains(self.du_point(&p.id).as_path())) {
             self.effacer(&p.id)?;
         }

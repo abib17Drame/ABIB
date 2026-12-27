@@ -62,6 +62,12 @@ impl Lieu {
         self.depot.capturer(&self.document).unwrap().unwrap().id
     }
 
+    fn plafonner(&mut self, disque: u64) -> Result<usize, crate::depot::Echec> {
+        let (points, documents) = self.depot.tous()?;
+        let mesure = crate::place::relever(&points, &documents)?;
+        self.depot.plafonner(disque, &mesure)
+    }
+
     fn contenus(&self) -> Vec<String> {
         let fichier = self.depot.base.connu(&self.document).unwrap().unwrap();
         let points = self.depot.base.points(fichier, 0, 9999).unwrap();
@@ -81,10 +87,16 @@ fn fil_009_la_part_choisie_est_tenue() {
     assert_eq!(prise, 4 * 4096);
     // La moitié d'un disque de quatre blocs.
     lieu.depot.base.noter("part", "50").unwrap();
-    assert_eq!(lieu.depot.plafonner(4 * 4096).unwrap(), 2);
+    assert_eq!(lieu.plafonner(4 * 4096).unwrap(), 2);
     let restent: BTreeSet<String> = lieu.depot.base.tous().unwrap().into_iter().map(|p| p.id).collect();
     assert_eq!(restent, BTreeSet::from([ids[0].clone(), ids[3].clone()]));
-    assert_eq!(lieu.depot.plafonner(4 * 4096).unwrap(), 0);
+    // Un point né pendant la mesure n'a pas de poids connu : il reste.
+    let (points, documents) = lieu.depot.tous().unwrap();
+    let mesure = crate::place::relever(&points, &documents).unwrap();
+    let neuf = lieu.enregistrer(&texte("e"));
+    lieu.depot.plafonner(0, &mesure).unwrap();
+    assert!(lieu.depot.base.tous().unwrap().iter().any(|p| p.id == neuf));
+    assert_eq!(lieu.plafonner(4 * 4096).unwrap(), 0);
 }
 
 /// Un lien dur tient ici lieu de clone : les deux noms ont les mêmes blocs, comme sur Btrfs.
@@ -103,10 +115,10 @@ fn fil_009_un_document_encore_la_ne_chasse_pas_l_histoire() {
     let (points, documents) = lieu.depot.tous().unwrap();
     assert_eq!(crate::place::total(&points, &documents).unwrap(), 4 * 4096);
     // Trente blocs permis : la photo en compte quarante, mais n'en coûte aucun.
-    assert_eq!(lieu.depot.plafonner(300 * 4096).unwrap(), 0);
+    assert_eq!(lieu.plafonner(300 * 4096).unwrap(), 0);
     // Effacée, elle ne vit plus que dans le Fil : elle compte.
     fs::remove_file(&photo).unwrap();
-    assert!(lieu.depot.plafonner(300 * 4096).unwrap() > 0);
+    assert!(lieu.plafonner(300 * 4096).unwrap() > 0);
 }
 
 /// Un fichier déposé par-dessus avec sa vieille date et la même taille (mv, archive) est un autre contenu.

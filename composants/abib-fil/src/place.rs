@@ -115,6 +115,17 @@ pub(crate) fn vivants(documents: &[PathBuf]) -> io::Result<Vec<Etendue>> {
     Ok(lues)
 }
 
+/// Où sont les blocs des points et des documents, à un instant.
+#[derive(Debug)]
+pub(crate) struct Mesure {
+    pub(crate) points: HashMap<PathBuf, Etendue>,
+    pub(crate) documents: Vec<Etendue>,
+}
+
+pub(crate) fn relever(points: &[PathBuf], documents: &[PathBuf]) -> io::Result<Mesure> {
+    Ok(Mesure { points: mesurer(points)?, documents: vivants(documents)? })
+}
+
 /// Octets que ces points prennent en plus des documents.
 pub(crate) fn total(points: &[PathBuf], documents: &[PathBuf]) -> io::Result<u64> {
     let mut occupe = Occupe::autour(&vivants(documents)?);

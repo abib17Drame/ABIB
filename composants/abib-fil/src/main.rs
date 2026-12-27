@@ -291,6 +291,15 @@ fn racine(commun: &Path) -> PathBuf {
     commun.join(rustix::process::getuid().as_raw().to_string())
 }
 
+/// Une mesure ratée ne fait rien partir : le seuil de place libre de la purge protège encore la machine.
+fn plafonner(partage: &Arc<Mutex<Etat>>) {
+    let a_lire = prendre(partage).depot.tous();
+    let mesure = a_lire.ok().and_then(|(points, documents)| place::relever(&points, &documents).ok());
+    let Some(mesure) = mesure else { return };
+    let depot = &mut prendre(partage).depot;
+    let _ = depot.disque().and_then(|disque| depot.plafonner(disque, &mesure));
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Deux services, deux processus, un composant : garder les états passés, ici ou ailleurs (ADR-025).
     if std::env::args().nth(1).is_some_and(|a| a == "sauvegarde") {
@@ -329,6 +338,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if minute.is_multiple_of(60) {
                     let _ = etat.depot.purger();
                 }
+            }
+            if minute.is_multiple_of(60) {
+                plafonner(&entretien);
             }
             minute = minute.wrapping_add(1);
             std::thread::sleep(Duration::from_mins(1));
