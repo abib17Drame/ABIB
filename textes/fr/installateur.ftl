@@ -76,7 +76,7 @@ quoi-titre = Que veux-tu faire ?
 essayer = Essayer ABIB
 
 # Détail. 90.
-essayer-detail = Rien n'est écrit sur cet ordinateur. Tout s'oublie à l'arrêt.
+essayer-detail = Rien n'est écrit sur cet ordinateur. Pour l'installer ensuite, redémarre-le sur la clé.
 
 # Un choix. 30.
 installer = Installer ABIB

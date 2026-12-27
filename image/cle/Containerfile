@@ -10,9 +10,10 @@ RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowera
  && test -x /usr/bin/dbus-run-session && test -x /usr/bin/anaconda && test -x /usr/libexec/abib-anaconda/systemctl \
  && { [ ! -L /mnt ] || { rm /mnt && mkdir -m 0755 /mnt; }; } && test ! -L /mnt \
  && /tmp/abib-blivet.sh \
- && useradd --create-home --groups wheel --comment ABIB --shell /usr/bin/bash abib && passwd --delete abib \
- && systemctl mask abib-majd.service abib-accueil.socket greenboot-healthcheck.service greenboot-set-rollback-trigger.service greenboot-success.target bootloader-update.service abib-entree-secours.service \
- && systemctl enable abib-installation.socket abib-support.service \
+ && useradd --create-home --comment ABIB --shell /usr/bin/bash abib && passwd --delete abib \
+ && systemctl mask abib-majd.service abib-accueil.socket greenboot-healthcheck.service greenboot-set-rollback-trigger.service greenboot-success.target bootloader-update.service abib-entree-secours.service abib-applications-origine.service abib-entretien.timer \
+ && systemctl --global mask abib-applications.timer abib-versions.timer \
+ && systemctl enable abib-installation.socket abib-support.service abib-essai.path \
  && noyau=$(ls /usr/lib/modules) \
  && DRACUT_NO_XATTR=1 dracut --force --no-hostonly --add "dmsquash-live dmsquash-live-autooverlay" --kver "$noyau" "/usr/lib/modules/$noyau/initramfs.img" \
  && rm -rf /var/cache/* /var/tmp/* /tmp/*

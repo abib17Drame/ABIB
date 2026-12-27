@@ -5,6 +5,8 @@ CollectMode=inactive-or-failed
 
 [Service]
 ExecStart=/usr/libexec/abib-accueil secours
+# Tué pendant une réinstallation, il laisserait la phrase du disque en mémoire.
+ExecStopPost=/usr/bin/bash -c 'p=$$(cat /run/abib-installation/pid) && [ -d "/proc/$$p" ] || rm -rf /run/abib-installation'
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

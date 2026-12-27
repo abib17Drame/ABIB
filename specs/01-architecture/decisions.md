@@ -820,3 +820,15 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Remplace le dossie
 **Choix.** `/var/lib/abib/fil` n'est plus inscriptible que par le système. Avant chaque session, `abib-dossier-fil` crée le dossier du compte, sans suivre de lien et sans changer le propriétaire d'un dossier déjà à quelqu'un.
 
 **Limite dite.** Une place prise avant cette version le reste. Un administrateur doit l'ôter.
+
+## ADR-078 : la clé d'installation reste permissive, et l'essai ferme ses portes
+
+Date : 27 décembre 2026. Statut : décidé par délégation.
+
+**Constat.** La clé démarre avec SELinux permissif, comme le support d'installation de Fedora : ses fichiers sont rangés sans étiquettes, et Anaconda étiquette lui-même le disque neuf. Le mode essai tourne sur cette clé. Son compte administrait la machine sans mot de passe, et la prise qui installe lui répondait encore.
+
+**Choix.** Le compte de la clé n'administre plus rien. Choisir « Essayer ABIB » ferme l'installation et le Secours avant d'ouvrir le bureau, jusqu'au redémarrage. Si elles ne se ferment pas, le bureau ne s'ouvre pas. Aucune application ne se télécharge en mémoire pendant l'essai. Le système installé reste strict : l'épreuve `image` relit `getenforce`.
+
+**Limite dite.** Pendant l'essai, SELinux note et ne bloque pas. Installer après un essai demande de redémarrer sur la clé. Une application ne s'installe pas pendant l'essai : personne n'y administre.
+
+**On change d'avis dès que** l'image de la clé porte ses étiquettes et qu'une installation complète passe en mode strict.

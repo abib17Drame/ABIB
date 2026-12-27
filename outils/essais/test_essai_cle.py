@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """INS-S5 : pendant un essai depuis la clé, aucun disque interne ne s'ouvre en écriture."""
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
-REGLES = Path(__file__).resolve().parents[2] / "image/cle/racine/usr/lib/udev/rules.d/81-abib-cle.rules"
+CLE = Path(__file__).resolve().parents[2] / "image/cle"
+REGLES = CLE / "racine/usr/lib/udev/rules.d/81-abib-cle.rules"
 DEFAUT, SORTIE = "ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}=", 'GOTO="abib_cle_fin"'
 
 
@@ -24,6 +27,43 @@ class EssaiCle(unittest.TestCase):
         sorties = [l for l in self.lignes[:premiere] if SORTIE in l]
         self.assertEqual([l.split(",")[0] for l in sorties], [
             'ACTION=="remove"', 'SUBSYSTEM!="block"', 'ENV{ID_FS_USAGE}!="filesystem"', 'ENV{ID_BUS}=="usb"'])
+
+
+class PorteFermee(unittest.TestCase):
+    """INS-007 : le bureau d'essai n'a ni droits d'administrateur, ni l'installation à portée."""
+
+    def porte(self, ferme, demande=True):
+        """Lance la vraie porte, avec de faux écrans. Rend ce qui s'est ouvert, dans l'ordre."""
+        texte = (CLE / "racine/usr/libexec/abib-porte-cle").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "abib-essai").mkdir()
+            for nom, corps in (("systemd-cat", "echo installateur"), ("session", "echo bureau"),
+                               ("sleep", f"[ -e {d}/abib-essai/demande ] && {'touch' if demande else 'true'} {d}/abib-essai-ferme")):
+                (d / nom).write_text(f"#!/usr/bin/bash\n{corps}\n", encoding="utf-8")
+                (d / nom).chmod(0o755)
+            if ferme:
+                (d / "abib-essai-ferme").touch()
+            texte = texte.replace("/run/", f"{d}/").replace("/usr/libexec/abib-session", str(d / "session"))
+            fini = subprocess.run(["bash", "-c", texte], env={"PATH": f"{d}:/usr/bin:/bin", "XDG_RUNTIME_DIR": str(d)},
+                                  capture_output=True, text=True, timeout=30)
+            return fini.returncode, fini.stdout.split()
+
+    def test_le_bureau_attend_la_fermeture(self):
+        self.assertEqual(self.porte(ferme=False), (0, ["installateur", "bureau"]))
+        self.assertEqual(self.porte(ferme=False, demande=False), (1, ["installateur"]), "pas fermée : pas de bureau")
+        self.assertEqual(self.porte(ferme=True), (0, ["bureau"]), "après un essai, seulement le bureau")
+
+    def test_ni_administrateur_ni_travail_de_fond(self):
+        texte = (CLE / "Containerfile").read_text(encoding="utf-8")
+        compte = next(l for l in texte.splitlines() if "useradd" in l)
+        self.assertNotIn("wheel", compte)
+        masquees = " ".join(l for l in texte.splitlines() if " mask " in l)
+        for unite in ("abib-applications-origine.service", "abib-entretien.timer", "abib-applications.timer", "abib-versions.timer"):
+            self.assertIn(unite, masquees)
+        ferme = (CLE / "racine/usr/lib/systemd/system/abib-essai.service").read_text(encoding="utf-8")
+        for prise in (CLE / "racine/usr/lib/systemd/system").glob("abib-*.socket*"):
+            self.assertIn(prise.name.removesuffix(".d"), ferme)
 
 
 if __name__ == "__main__":

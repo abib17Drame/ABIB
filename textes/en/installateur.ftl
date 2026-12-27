@@ -76,7 +76,7 @@ quoi-titre = What do you want to do?
 essayer = Try ABIB
 
 # Détail. 90.
-essayer-detail = Nothing is written on this computer. All is forgotten when it stops.
+essayer-detail = Nothing is written on this computer. To install later, restart it from the USB stick.
 
 # Un choix. 30.
 installer = Install ABIB

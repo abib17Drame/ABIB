@@ -62,6 +62,28 @@ def attendre_ecran(m, texte, delai, chaque=2, rate=None):
     raise Echec(f"« {texte} » attendu, l'écran dit :\n{lu}")
 
 
+def sans_trace(m, phrase):
+    """La phrase n'est restée ni dans le journal, ni dans un fichier de la clé, ni sur le disque neuf hors du coffre."""
+    # Le motif passe par un fichier que la recherche écarte : dans la commande, elle se trouverait elle-même.
+    m.executer(f"umask 077; printf %s '{phrase}' > /dev/shm/motif")
+    restes = m.executer("ls -d /run/abib-installation /run/install/ks.cfg 2> /dev/null; "
+                        "grep -rlFs --exclude-dir=journal --exclude-dir=initramfs -f /dev/shm/motif /run /tmp /var/tmp /var/log /root /etc /home /var/home | head; "
+                        "journalctl -b --no-pager -o cat | grep -cF -f /dev/shm/motif | grep -v '^0$'; rm /dev/shm/motif", 180)[1].strip()
+    etape("phrase restée en clair", restes or "nulle part")
+    if restes:
+        raise Echec(f"CHI-003 : la phrase du disque est restée en clair :\n{restes}")
+
+
+def fermer_l_essai(m):
+    """« Essayer ABIB » : plus rien n'efface un disque, et le compte n'administre pas (INS-007)."""
+    code, dit = m.executer("runuser -u abib -- touch /run/abib-essai/demande; for i in $(seq 50); do [ -e /run/abib-essai-ferme ] && break; sleep 0.2; done; "
+                           "id -nG abib; ls /run/abib-*.sock; [ -e /run/abib-essai-ferme ] && ! ls /run/abib-installation.sock /run/abib-secours.sock "
+                           "&& ! id -nG abib | grep -qw wheel")
+    etape("essai fermé", dit)
+    if code:
+        raise Echec("INS-007 : le mode essai laisse l'installation ou l'administration ouverte")
+
+
 def installer(m):
     m.demarrer()
     m.attendre(400)
@@ -102,8 +124,8 @@ def installer(m):
         attendre_ecran(m, "C'est installé", 1500, 10, "installation s'est arrêtée")
         etape("durée de la copie, en secondes", round(time.monotonic() - debut))
         m.photo(ICI / "ecran-6-fin.png")
-        restes = m.executer("ls /run/abib-installation 2>&1; journalctl -b --no-pager | grep -cF -- '%s' || true" % phrase[1])[1]
-        etape("phrase restée en clair", restes)
+        fermer_l_essai(m)
+        sans_trace(m, phrase[1])
         return phrase[1], cle.lower()
     except Echec:
         m.photo(ICI / "ecran-rate.png")

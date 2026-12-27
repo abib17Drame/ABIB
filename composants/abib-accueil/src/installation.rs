@@ -16,6 +16,8 @@ use crate::secours::{Montage, demarrage};
 
 /// En mémoire vive, root seul : la phrase et la clé y passent.
 const DOSSIER: &str = "/run/abib-installation";
+/// Où Anaconda recopie ses ordres.
+const COPIE: &str = "/run/install/ks.cfg";
 /// Écrit par la clé au démarrage, une fois son empreinte vérifiée (INS-008).
 const SUPPORT_SAIN: &str = "/run/abib-support-sain";
 const CIBLE: &str = "/mnt/sysimage";
@@ -44,6 +46,8 @@ fn preparer(texte: &str, (phrase, cle): (&str, &str)) -> Result<(), &'static str
         _ => {}
     }
     DirBuilder::new().mode(0o700).create(DOSSIER).map_err(rate)?;
+    // Tué ici, `ExecStopPost` lit ce numéro et efface le dossier.
+    poser("pid", &std::process::id().to_string()).map_err(rate)?;
     poser("ks", texte).map_err(rate)?;
     poser("phrase", phrase).and_then(|()| poser("cle", cle)).map_err(rate)
 }
@@ -128,6 +132,11 @@ pub(crate) fn poser_systeme(
     let issue = preparer(texte, secrets).and_then(|()| anaconda(suivi));
     if let Err(e) = remove_dir_all(DOSSIER) {
         journal(&format!("ordres non effacés : {e}"));
+    }
+    // Anaconda garde sa propre copie des ordres, la phrase comprise.
+    match std::fs::remove_file(COPIE) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => journal(&format!("copie non effacée : {e}")),
+        _ => {}
     }
     issue
 }
