@@ -29,7 +29,7 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Épreuve de l'Assistant | 300 cas écrits par des personnes | `essais/assistant` |
 | Programmes Windows | Le vrai Wine en Wayland seul, un installateur `.msi`, les raccourcis trouvés, le retrait | `windows.rs` |
 | Diagnostic | « Agir » puis « Défaire » sur la vraie machine | `abib-assistant` |
-| Secours | Les six actions | `epreuve_secours.py` |
+| Secours | Sur une vraie machine. En machine virtuelle : tenu (épreuve 52071801695), sauf « démarrer la version précédente », jamais lancé depuis le Secours | `epreuve_secours.py` |
 | Sauvegarde | Un stockage S3 | `sauvegarde` |
 | Affichage | Fenêtre étroite, texte à 200 %, contraste élevé, lecteur d'écran sur chaque page | `abib-widgets` |
 | Chiffrement | Changer la phrase, relier la puce avec `swtpm`, code demandé au démarrage, effacement puis disque qui ne s'ouvre plus | `chiffre.rs`, CHI-S4 et CHI-S6 |
@@ -158,6 +158,7 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Annonces de la Barre au lecteur d'écran (A11-002) | Orca lit un avis, un film en cours et la croix quand une autre fenêtre a le clavier | `acces.rs` |
 | Question du portail pendant une frappe (INT-S3) | Aucune lettre perdue, puis `Tab` et `Entrée` répondent après un silence | `silence.rs` |
 | Réinstallation coupée après la pose (SEC-S4, C1) | Couper pendant « garder-apres », démarrer, recommencer : les comptes et le système actuel restent | `secours/mod.rs` |
+| Installation à côté d'Ubuntu et d'un Fedora (INS-009) | Ubuntu démarre encore, et un Fedora voisin fait refuser avant toute écriture | `installation.rs`, `kickstart.rs` |
 | Installation à côté d'un Linux chiffré avec la même phrase (INS-009) | L'en-tête du voisin ne change pas | `kickstart.rs` |
 | Lettre tapée juste après Super (REC-001) | Essai 52049624189 : 2 lettres absentes sur 200, 120 ms après l'appui. Cause non prouvée. Essai 52055907633 : 0 sur 200, et lancer l'ordre y prend parfois 33 ms. À mesurer sur la machine de référence. L'épreuve dit maintenant où part une lettre manquante | `clavier.rs`, `epreuve_bureau.py` |
 
