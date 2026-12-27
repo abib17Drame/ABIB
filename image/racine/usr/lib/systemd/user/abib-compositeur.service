@@ -8,6 +8,10 @@ OnFailure=abib-perte.service
 # cosmic-comp prévient quand il est prêt, et donne WAYLAND_DISPLAY à systemd.
 Type=notify
 ExecStart=/usr/bin/cosmic-comp
+# L'écran d'avant, dans le même compte, n'est pas un hôte.
+UnsetEnvironment=WAYLAND_DISPLAY DISPLAY
+# Assez pour une machine lente, sans une minute d'écran noir.
+TimeoutStartSec=30
 Slice=session.slice
 # Sa perte termine la session : le relancer seul laisserait des applications mortes à l'écran (SES-003).
 Restart=no

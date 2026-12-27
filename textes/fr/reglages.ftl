@@ -1076,3 +1076,15 @@ barre-arretee-titre = La Barre s'est arrêtée
 
 # Corps de l'avis. 190.
 barre-arretee = Une barre de secours la remplace. La page Mises à jour ramène la version d'avant. La page Aide prépare un rapport.
+
+# Titre plein écran, sur la clé. 40.
+essai-ferme-titre = L'essai n'a pas pu s'ouvrir
+
+# Sous le titre. 150.
+essai-ferme = Rien n'a changé sur tes disques. Redémarre pour réessayer ou pour installer.
+
+# Bouton. 40.
+essai-ferme-redemarrer = Redémarrer
+
+# Bouton. 40.
+essai-ferme-eteindre = Éteindre

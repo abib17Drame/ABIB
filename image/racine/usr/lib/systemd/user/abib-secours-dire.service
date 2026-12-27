@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
 Description=Dit que la Barre s'est arrêtée, et quoi faire (SES-002)
-After=abib-secours-avis.service
+Requisite=abib-compositeur.service
+After=abib-compositeur.service abib-secours-avis.service
 
 [Service]
 Slice=background.slice

@@ -3,7 +3,8 @@
 Description=La Barre
 PartOf=graphical-session.target
 After=abib-compositeur.service abib-echeance.service
-Wants=abib-echeance.service
+# Revenue, elle ramène aussi les avis, que le secours a pu remplacer.
+Wants=abib-echeance.service abib-avis.service
 # Trois échecs en une minute : la barre de COSMIC prend la place (SES-002).
 StartLimitIntervalSec=60
 StartLimitBurst=3
@@ -17,6 +18,8 @@ ExecStart=/usr/libexec/abib-barre
 Environment=FONTCONFIG_FILE=/usr/share/abib/polices-barre.conf
 Slice=session.slice
 Restart=on-failure
+# Entre deux relances, elle n'est pas « en échec » : le secours ne vient qu'après la dernière.
+RestartMode=direct
 # La Barre donne un signe après chaque aller-retour avec l'écran. Bloquée, ou l'écran bloqué, elle repart (MAJ-014).
 WatchdogSec=45
 NotifyAccess=main

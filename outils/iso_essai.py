@@ -19,7 +19,8 @@ NOM = "localhost/essai:telecharger"
 CLE_PUBLIQUE = "usr/share/abib-copie/copie.pub"
 # Ce qui n'a rien à faire chez une personne : la commande du banc, son exécutable, sa confiance.
 INTERDITS = ("/usr/libexec/abib-essai", "/usr/lib/systemd/system/abib-essai.service", "/usr/share/abib-essai",
-             "/etc/containers/registries.conf.d/essai.conf", "/etc/containers/registries.d/essai.yaml", "/usr/libexec/abib-lire")
+             "/etc/containers/registries.conf.d/essai.conf", "/etc/containers/registries.d/essai.yaml", "/usr/libexec/abib-lire",
+             "/etc/systemd/user/abib-barre.service.d")
 
 
 def confiance():

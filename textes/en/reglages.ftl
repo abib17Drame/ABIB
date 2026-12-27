@@ -1076,3 +1076,15 @@ barre-arretee-titre = The Bar has stopped
 
 # Corps de l'avis. 190.
 barre-arretee = A spare bar replaces it. The Versions page in Settings brings the previous version back. The Help page prepares a report.
+
+# Titre plein écran, sur la clé. 40.
+essai-ferme-titre = The trial could not open
+
+# Sous le titre. 150.
+essai-ferme = Nothing was changed on your disks. Restart to try again or to install.
+
+# Bouton. 40.
+essai-ferme-redemarrer = Restart
+
+# Bouton. 40.
+essai-ferme-eteindre = Turn off

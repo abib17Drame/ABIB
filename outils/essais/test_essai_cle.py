@@ -44,20 +44,21 @@ class Collisions(unittest.TestCase):
 class PorteFermee(unittest.TestCase):
     """INS-007 : le bureau d'essai n'a ni droits d'administrateur, ni l'installation à portée."""
 
-    def porte(self, ferme, demande=True, essayer=True):
+    def porte(self, ferme, demande=True, essayer=True, bureau=0):
         """Lance la vraie porte, avec de faux écrans. Rend ce qui s'est ouvert, dans l'ordre."""
         texte = (CLE / "racine/usr/libexec/abib-porte-cle").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             (d / "abib-essai").mkdir()
             (d / "session-d").mkdir()
-            for nom, corps in (("systemd-cat", "echo installateur" + ('; touch "$XDG_RUNTIME_DIR/abib-essai"' if essayer else "")), ("session", "echo bureau"),
+            for nom, corps in (("systemd-cat", "echo installateur" + ('; touch "$XDG_RUNTIME_DIR/abib-essai"' if essayer else "")), ("session", f"echo bureau; exit {bureau}"),
+                               ("rate", "echo sortie"),
                                ("sleep", f"[ -e {d}/abib-essai/demande ] && {'touch' if demande else 'true'} {d}/abib-essai-ferme")):
                 (d / nom).write_text(f"#!/usr/bin/bash\n{corps}\n", encoding="utf-8")
                 (d / nom).chmod(0o755)
             if ferme:
                 (d / "abib-essai-ferme").touch()
-            texte = texte.replace("/run/", f"{d}/").replace("/usr/libexec/abib-session", str(d / "session"))
+            texte = texte.replace("/run/", f"{d}/").replace("/usr/libexec/abib-session", str(d / "session")).replace("/usr/libexec/abib-essai-rate", str(d / "rate"))
             fini = subprocess.run(["bash", "-c", texte], env={"PATH": f"{d}:/usr/bin:/bin", "XDG_RUNTIME_DIR": str(d / "session-d")},
                                   capture_output=True, text=True, timeout=30)
             return fini.returncode, fini.stdout.split()
@@ -67,6 +68,10 @@ class PorteFermee(unittest.TestCase):
         self.assertEqual(self.porte(ferme=False, demande=False), (1, ["installateur"]), "pas fermée : pas de bureau")
         self.assertEqual(self.porte(ferme=False, essayer=False), (1, ["installateur"]), "une panne n'ouvre pas le bureau")
         self.assertEqual(self.porte(ferme=True), (0, ["bureau"]), "après un essai, seulement le bureau")
+
+    def test_un_bureau_qui_ne_s_ouvre_pas_laisse_une_sortie(self):
+        """L'installation est fermée jusqu'au redémarrage : relancer le même bureau en boucle enfermerait la personne."""
+        self.assertEqual(self.porte(ferme=False, bureau=1), (0, ["installateur", "bureau", "installateur", "sortie"]))
 
     def test_ni_administrateur_ni_travail_de_fond(self):
         texte = (CLE / "Containerfile").read_text(encoding="utf-8")

@@ -391,6 +391,9 @@ def solidite(m):
                        "[ -S /run/user/$(id -u essai)/abib-barre.sock ] && break; sleep 0.05; done; echo $(( ($(date +%s%N) - d) / 1000000 ))")[1]
     seuil("ARC-S1 la Barre tuée revient (ms)", duree, duree.isdigit() and int(duree) < 2000)
     seuil("ARC-S1 le programme ouvert reste", ouvert, ouvert != "" and m.executer("pgrep -u essai -x cosmic-term")[1] == ouvert)
+    # Une panne sur trois permises ne change rien d'autre : ni remplaçant, ni avis perdu.
+    seuil("SES-S1 une seule panne n'appelle pas le secours", *(lambda s: (s, s.split() == ["active", "inactive", "inactive"]))(
+        m.executer(f"sleep 3; {unite} is-active abib-avis abib-secours-avis abib-secours-barre")[1]))
     cause = m.executer("journalctl --no-pager -b USER_UNIT=abib-barre.service | grep -i 'kill' | tail -2")[1]
     seuil("ARC-S1 le journal dit la cause", cause, "KILL" in cause)
     # Bloquée, elle existe encore : seul son silence la trahit (MAJ-014).

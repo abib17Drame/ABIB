@@ -2,6 +2,8 @@
 [Unit]
 Description=Recherche de secours : reste cachée jusqu'à la touche Super
 PartOf=graphical-session.target
+# Sans le bureau, il se collerait à l'écran suivant, comme l'installateur.
+Requisite=abib-compositeur.service
 After=abib-compositeur.service
 
 [Service]

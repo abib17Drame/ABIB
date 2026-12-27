@@ -47,9 +47,71 @@ impl Fenetre for Perte {
     }
 }
 
+/// Sur la clé : le bureau d'essai n'a pas pu s'ouvrir, et l'installation est déjà fermée (INS-007).
+pub(crate) struct EssaiRate;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Choix {
+    Redemarrer,
+    Eteindre,
+}
+
+impl Fenetre for EssaiRate {
+    type Quoi = Choix;
+    type Message = ();
+    const ID: &'static str = "io.github.abib17drame.Abib.Secours";
+    const PLEINE: bool = true;
+
+    fn ouvrir(_: Dire<()>) -> Self {
+        Self
+    }
+
+    fn nom(&self) -> String {
+        textes().dire("essai-ferme-titre", &[])
+    }
+
+    fn ciel(&self) -> Option<f64> {
+        Some(3.0)
+    }
+
+    fn page(&self, page: &mut Page<Choix>) {
+        let t = textes();
+        page.titre(&t.dire("essai-ferme-titre", &[]));
+        page.texte(&t.dire("essai-ferme", &[]));
+        page.boutons([
+            (t.dire("essai-ferme-redemarrer", &[]), Bouton::Principal, Choix::Redemarrer),
+            (t.dire("essai-ferme-eteindre", &[]), Bouton::Simple, Choix::Eteindre),
+        ]);
+    }
+
+    fn geste(&mut self, quoi: Choix, geste: Geste) -> Suite<Choix> {
+        if geste == Geste::Toucher {
+            let mot = if quoi == Choix::Redemarrer { "reboot" } else { "poweroff" };
+            std::thread::spawn(move || {
+                if let Err(e) = abib_machine::Outil::Systemctl.faire(&[mot]) {
+                    eprintln!("{mot} : {e}");
+                }
+            });
+        }
+        Suite::Rien
+    }
+
+    fn recevoir(&mut self, (): ()) -> Suite<Choix> {
+        Suite::Rien
+    }
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn ins_007_un_essai_rate_laisse_deux_sorties() {
+        let mut page = Page::nouvelle(700.0, |t, _| t.chars().count() as f64 * 8.0);
+        EssaiRate.page(&mut page);
+        let choix: Vec<_> = page.pieces.into_iter().filter_map(|p| p.quoi).collect();
+        assert_eq!(choix, [Choix::Redemarrer, Choix::Eteindre]);
+    }
 
     #[test]
     fn ses_s2_l_ecran_explique_puis_laisse_la_place() {
