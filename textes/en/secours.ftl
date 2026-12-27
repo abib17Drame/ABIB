@@ -321,8 +321,8 @@ refus-recopie = That is not this disk's name.
 # Refus : la clé d'installation ne se relit pas. 100.
 refus-support = This key is damaged: nothing was touched. Make it again, then start over.
 
-# Refus : les deux systèmes partagent `EFI/fedora`. 140.
-refus-voisin = Another Fedora shares ABIB's startup folder: it would no longer start. Nothing was touched.
+# Refus : les deux systèmes partagent `EFI/fedora`. 160.
+refus-voisin = Another Fedora shares ABIB's startup and would no longer start. Nothing was touched. Copy your documents, or remove that Fedora first.
 
 # Refus : aucune partition n'est sûrement la nôtre. 160.
 refus-boot = ABIB does not recognise its startup partition. Nothing was touched. Copy your documents, then install it again.

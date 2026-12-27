@@ -321,8 +321,8 @@ refus-recopie = Ce n'est pas le nom de ce disque.
 # Refus : la clé d'installation ne se relit pas. 100.
 refus-support = Cette clé est abîmée : rien n'a été touché. Refais-la, puis recommence.
 
-# Refus : les deux systèmes partagent `EFI/fedora`. 140.
-refus-voisin = Un autre Fedora partage le dossier de démarrage d'ABIB : il ne démarrerait plus. Rien n'a été touché.
+# Refus : les deux systèmes partagent `EFI/fedora`. 160.
+refus-voisin = Un autre Fedora partage le démarrage d'ABIB et ne démarrerait plus. Rien n'a été touché. Copie tes documents, ou retire d'abord ce Fedora.
 
 # Refus : aucune partition n'est sûrement la nôtre. 160.
 refus-boot = ABIB ne reconnaît pas sa partition de démarrage. Rien n'a été touché. Copie tes documents, puis installe-le de nouveau.
