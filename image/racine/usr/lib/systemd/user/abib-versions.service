@@ -4,6 +4,7 @@ Description=Dit que des mises à jour sont retenues (PUB-012)
 After=abib-avis.service
 
 [Service]
+Slice=background.slice
 Type=oneshot
 ExecStart=/usr/libexec/abib-reglages examiner-versions
 MemoryHigh=80M

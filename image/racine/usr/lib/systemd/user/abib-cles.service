@@ -3,6 +3,7 @@
 Description=Regarde ce que cache une clé (FIC-007)
 
 [Service]
+Slice=session.slice
 Type=oneshot
 ExecStart=/usr/libexec/abib-reglages examiner-cles
 MemoryHigh=80M

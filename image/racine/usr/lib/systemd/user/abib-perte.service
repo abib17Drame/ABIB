@@ -3,6 +3,7 @@
 Description=Note que l'affichage s'est arrêté, pour le dire à la prochaine ouverture
 
 [Service]
+Slice=session.slice
 Type=oneshot
 ExecStart=/usr/bin/mkdir -p %S/abib
 ExecStart=/usr/bin/touch %S/abib/affichage-perdu

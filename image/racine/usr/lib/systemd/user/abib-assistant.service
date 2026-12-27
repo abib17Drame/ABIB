@@ -4,6 +4,7 @@ Description=Assistant : diagnostic par mesures et aide
 PartOf=graphical-session.target
 
 [Service]
+Slice=session.slice
 Type=dbus
 BusName=sn.abib.Assistant1
 ExecStart=/usr/libexec/abib-assistant

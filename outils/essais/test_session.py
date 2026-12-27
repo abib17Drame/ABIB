@@ -63,5 +63,17 @@ class Session(unittest.TestCase):
         self.assertIn("xdg-desktop-autostart.target", boucle(self.textes))
 
 
+class Memoire(unittest.TestCase):
+    """SES-005 : sans tranche écrite, systemd range un service parmi les applications, que `systemd-oomd` ferme."""
+
+    def test_ses_005_chaque_service_dit_sa_tranche(self):
+        muets = [u.name for u in UNITES.glob("*.service") if not re.search(r"^Slice=(session|background|app)\.slice$", u.read_text(encoding="utf-8"), re.MULTILINE)]
+        self.assertEqual(muets, [])
+
+    def test_ce_qui_porte_la_session_n_est_jamais_candidat(self):
+        for nom in ("barre", "compositeur", "avis", "echeance", "fil", "sauvegarde", "accord"):
+            self.assertNotIn("Slice=app.slice", (UNITES / f"abib-{nom}.service").read_text(encoding="utf-8"), nom)
+
+
 if __name__ == "__main__":
     unittest.main()

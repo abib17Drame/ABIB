@@ -150,5 +150,9 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Ancien disque Linux mal arrêté | ext4, XFS et Btrfs s'ouvrent, et l'empreinte du disque entier ne change pas | Machine virtuelle |
 | Reprendre une installation à côté de Windows, coupée | La reprise est proposée, Windows démarre encore, ABIB aussi | Machine avec Windows, ou machine virtuelle |
 | Mémoire de la Barre avec une vraie puce graphique (BUR-009) | `MemoryCurrent` sous 60 Mio, et le moteur choisi | Machine réelle |
+| Mémoire saturée (SES-S4) | Sous 5,5 Go de charge, `oomctl` montre qu'une application de derrière part d'abord, la Barre et la sauvegarde restent, la Recherche répond en 300 ms | Machine Plancher |
+| Éteindre avec un document ouvert (SES-007) | La fenêtre est nommée, un dialogue qui s'ouvre ne déplace pas le choix, la Barre relancée ne croit pas l'écran vide | `fin.rs`, vraie session |
+| Écran de la phrase du disque | Le thème ABIB, le nom du clavier, le verrou des majuscules, puis le retour au texte si le thème est abîmé | Photo de l'essai d'installation |
+| Saisie en clair au démarrage (CHI-006) | Plymouth ne sait pas la faire : à demander à l'amont, ou au fondateur de revoir l'exigence | Amont de Plymouth |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

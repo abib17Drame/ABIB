@@ -4,6 +4,7 @@ Description=Pose les questions des applications isolées (ISO-004, ISO-008)
 PartOf=graphical-session.target
 
 [Service]
+Slice=session.slice
 Type=dbus
 BusName=org.freedesktop.impl.portal.desktop.abib
 ExecStart=/usr/libexec/abib-reglages accord

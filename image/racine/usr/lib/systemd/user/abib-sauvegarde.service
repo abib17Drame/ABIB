@@ -5,6 +5,7 @@ PartOf=graphical-session.target
 After=graphical-session-pre.target abib-avis.service
 
 [Service]
+Slice=background.slice
 Type=dbus
 BusName=sn.abib.Sauvegarde1
 ExecStart=/usr/libexec/abib-fil sauvegarde

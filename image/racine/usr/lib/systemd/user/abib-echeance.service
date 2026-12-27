@@ -5,6 +5,7 @@ PartOf=graphical-session.target
 Before=graphical-session.target
 
 [Service]
+Slice=session.slice
 Type=dbus
 BusName=sn.abib.Echeance1
 ExecStart=/usr/libexec/abib-echeance

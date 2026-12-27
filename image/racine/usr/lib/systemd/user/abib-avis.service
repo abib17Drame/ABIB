@@ -9,6 +9,7 @@ OnFailure=abib-secours-avis.service
 Conflicts=abib-secours-avis.service
 
 [Service]
+Slice=session.slice
 Type=dbus
 BusName=sn.abib.Avis1
 ExecStart=/usr/libexec/abib-avis
