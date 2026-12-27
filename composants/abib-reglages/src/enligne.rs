@@ -255,8 +255,7 @@ fn basculer(chemin: &Path, propositions: bool) -> Result<(), &'static str> {
 }
 
 fn poser(chemin: &Path, choix: &Choix) -> Result<(), &'static str> {
-    let texte = serde_json::to_vec_pretty(choix).map_err(|_| "rate")?;
-    abib_etat::ecrire(chemin, &texte).map_err(|_| "rate")
+    abib_etat::completer(chemin, choix).map_err(|_| "rate")
 }
 
 /// Le modèle local, la clé, l'adresse et les propositions partent. Le diagnostic reste (ASS-008).
@@ -534,6 +533,25 @@ mod essais {
         ] {
             assert_eq!(lire_adresse(faux), None, "{faux}");
         }
+    }
+
+    /// CTR-S2 : ce qu'une version future a écrit survit à une bascule d'ici.
+    #[test]
+    fn ctr_s2_une_cle_inconnue_est_gardee() {
+        let chemin = std::env::temp_dir().join(format!("abib-futur-{}.json", std::process::id()));
+        std::fs::write(&chemin, r#"{"schema":2,"propositions":true,"adresse":"a","modele":"m","demain":7}"#)
+            .unwrap();
+        basculer(&chemin, false).unwrap();
+        let lu: serde_json::Value = abib_etat::lire(&chemin).unwrap().unwrap();
+        assert_eq!(
+            lu,
+            serde_json::json!({ "schema": 2, "propositions": false, "adresse": "a", "modele": "m", "demain": 7 })
+        );
+        std::fs::remove_file(&chemin).unwrap();
+        basculer(&chemin, false).unwrap();
+        let neuf: serde_json::Value = abib_etat::lire(&chemin).unwrap().unwrap();
+        assert_eq!(neuf["schema"], 1);
+        std::fs::remove_file(&chemin).unwrap();
     }
 
     /// Les vrais guillemets de curl, face à un document qui voudrait ajouter un ordre.

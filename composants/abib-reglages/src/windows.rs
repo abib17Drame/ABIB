@@ -238,8 +238,7 @@ fn garder(p: &Programme) -> Result<(), &'static str> {
     for dossier in ["prefixe", "maison"] {
         std::fs::create_dir_all(bac.join(dossier)).map_err(|_| "rate")?;
     }
-    let texte = serde_json::to_vec_pretty(p).map_err(|_| "rate")?;
-    abib_etat::ecrire(&bac.join("fiche.json"), &texte).map_err(|_| "rate")
+    abib_etat::completer(&bac.join("fiche.json"), p).map_err(|_| "rate")
 }
 
 /// `--sandbox` retire tous les droits de Wine, même son dossier de données. On ne rend que ce qui est écrit ici (CMP-002).

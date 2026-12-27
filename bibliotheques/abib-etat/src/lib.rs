@@ -29,6 +29,17 @@ pub fn lire<T: DeserializeOwned>(chemin: &Path) -> Result<Option<T>> {
     }
 }
 
+/// Garde les clés d'un fichier écrit par une version future, et son numéro de schéma (CTR-007). Un fichier illisible
+/// est une erreur, comme pour `lire`.
+pub fn completer<T: Serialize>(chemin: &Path, valeur: &T) -> Result<()> {
+    let mut tout: serde_json::Map<String, serde_json::Value> = lire(chemin)?.unwrap_or_default();
+    tout.entry("schema").or_insert_with(|| 1.into());
+    if let serde_json::Value::Object(notres) = serde_json::to_value(valeur).map_err(Error::other)? {
+        tout.extend(notres);
+    }
+    garder(chemin, &tout)
+}
+
 pub fn garder<T: Serialize>(chemin: &Path, valeur: &T) -> Result<()> {
     let mut texte = serde_json::to_vec_pretty(valeur).map_err(Error::other)?;
     texte.push(b'\n');
