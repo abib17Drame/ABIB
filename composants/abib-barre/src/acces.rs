@@ -342,6 +342,27 @@ mod essais {
     }
 
     #[test]
+    fn ses_007_l_arret_garde_sa_croix_malgre_un_avis_et_un_partage() {
+        let mut b = barre();
+        let annonce = |id| crate::feuille::Annonce {
+            id,
+            application: String::new(),
+            titre: "x".into(),
+            corps: String::new(),
+            importante: id == crate::fin::ANNONCE,
+        };
+        b.annoncer(Some(annonce(crate::fin::ANNONCE)));
+        b.annoncer(Some(annonce(3)));
+        assert!(b.arret_annonce(), "un avis ordinaire");
+        b.signaler(crate::feuille::Signes { ecran_partage: true, ..b.signes.clone() });
+        assert!(b.arret_annonce(), "un partage");
+        b.annoncer(None);
+        assert_eq!(zone(&b, FERMER), Some(Zone::FermerAnnonce), "la fin du délai d'un avis");
+        b.retirer_l_arret();
+        assert_eq!(zone(&b, FERMER), None);
+    }
+
+    #[test]
     fn la_frappe_se_lit_puis_le_choix_au_clavier() {
         let mut b = barre();
         b.basculer();

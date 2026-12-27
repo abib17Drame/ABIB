@@ -21,7 +21,8 @@ abib_textes::textes!("barre");
 
 #[derive(Clone, Debug)]
 pub enum Recu {
-    Feuille(Feuille),
+    /// Ce qui l'a demandée, puis elle.
+    Feuille(Demande, Box<Feuille>),
     /// Point, puis ce qui le sépare du document actuel.
     Apercu(String, String),
     Phrase(String),
@@ -810,15 +811,12 @@ impl Services {
                             continue;
                         }
                         Demande::Fermer => { s.ouverte = None; continue; }
-                        Demande::Montrer(Onglet::Copies) => {
-                            garde.demander();
+                        Demande::Montrer(_) | Demande::MontrerFil(_) | Demande::AvantOubli(_) => {
+                            if demande == Demande::Montrer(Onglet::Copies) { garde.demander(); }
                             s.ouverte = Some(demande);
                         }
-                        Demande::Montrer(_) | Demande::MontrerFil(_) | Demande::AvantOubli(_) => s.ouverte = Some(demande),
                         autre => {
-                            if let Demande::OublierFichier(document, _) = &autre {
-                                s.ouverte = Some(Demande::MontrerFil(Some(document.clone())));
-                            }
+                            if let Some(feuille) = autre.feuille() { s.ouverte = feuille; }
                             let phrase = s.agir(autre).await;
                             s.compter().await;
                             dire(Recu::Signes(s.signes.clone()));
@@ -860,8 +858,10 @@ impl Services {
                     continue;
                 }
             }
-            if let Some(feuille) = s.feuille().await {
-                dire(Recu::Feuille(feuille));
+            if let Some(feuille) = s.feuille().await
+                && let Some(pour) = s.ouverte.clone()
+            {
+                dire(Recu::Feuille(pour, Box::new(feuille)));
             }
         }
     }

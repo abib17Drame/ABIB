@@ -76,6 +76,9 @@ pub fn nom_onglet(onglet: Onglet) -> String {
 
 impl Bureau {
     pub fn demander(&self, quoi: Demande) {
+        if let Some(feuille) = quoi.feuille() {
+            self.attendue.replace(feuille);
+        }
         if let Some(voie) = &self.services {
             let _ = voie.send(quoi);
         }
@@ -107,7 +110,7 @@ impl Bureau {
             self.barre.tiroir.feuille = Feuille { onglet, titre: nom_onglet(onglet), ..Feuille::default() };
         }
         self.barre.tiroir.feuille.phrase = None;
-        self.barre.annonce = None;
+        self.barre.annoncer(None);
         self.barre.mode = Mode::Applications;
         self.barre.aller(Mode::Tiroir);
         if let (Onglet::Carte, Some(carte)) = (onglet, self.carte.clone()) {
@@ -177,7 +180,8 @@ impl Bureau {
     pub fn recevoir(&mut self, recu: Recu) -> Task<Message> {
         let feuille = &mut self.barre.tiroir.feuille;
         match recu {
-            Recu::Feuille(mut neuve) => {
+            Recu::Feuille(pour, _) if self.attendue.borrow().as_ref() != Some(&pour) => {}
+            Recu::Feuille(_, mut neuve) => {
                 // Un partage arrive avec l'identifiant de son application.
                 for r in neuve.rangees.iter_mut().filter(|r| neuve.onglet == Onglet::Sort && r.sort) {
                     if let Some(a) =
@@ -186,7 +190,7 @@ impl Bureau {
                         r.gauche.clone_from(&a.nom);
                     }
                 }
-                self.barre.feuille(neuve);
+                self.barre.feuille(*neuve);
                 self.demander_apercu();
             }
             Recu::Apercu(point, texte) => {
@@ -290,6 +294,10 @@ impl Bureau {
         if self.barre.mode != Mode::Applications {
             return Task::none();
         }
+        // Un avis ordinaire attend aussi derrière un arrêt : il est déjà dans la liste.
+        if self.barre.arret_annonce() && annonce.id != crate::fin::ANNONCE {
+            return Task::none();
+        }
         self.annonces = self.annonces.wrapping_add(1);
         let (rang, reste) = (self.annonces, annonce.importante);
         self.barre.annoncer(Some(annonce));
@@ -337,7 +345,7 @@ impl Bureau {
                 if self.barre.mode == Mode::Tiroir && onglet == self.barre.tiroir.feuille.onglet => {}
             Zone::Onglet(Onglet::Fil) => return self.ordonner("fil"),
             Zone::Onglet(onglet) => return self.ouvrir_feuille(onglet, Demande::Montrer(onglet)),
-            Zone::Annonce if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE) => {
+            Zone::Annonce if self.barre.arret_annonce() => {
                 return self.toucher_volet(Zone::Arret);
             }
             Zone::Annonce if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::prise::RANGEE) => {
@@ -351,9 +359,7 @@ impl Bureau {
                 }
                 self.barre.annoncer(None);
             }
-            Zone::FermerAnnonce
-                if self.barre.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE) =>
-            {
+            Zone::FermerAnnonce if self.barre.arret_annonce() => {
                 return self.renoncer();
             }
             Zone::FermerAnnonce => self.barre.annoncer(None),

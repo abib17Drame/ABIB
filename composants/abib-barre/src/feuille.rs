@@ -127,6 +127,16 @@ pub struct Feuille {
 }
 
 impl Demande {
+    /// La feuille que l'on attend après cette demande. `None` : elle n'y change rien.
+    pub fn feuille(&self) -> Option<Option<Self>> {
+        match self {
+            Self::Fermer => Some(None),
+            Self::Montrer(_) | Self::MontrerFil(_) | Self::AvantOubli(_) => Some(Some(self.clone())),
+            Self::OublierFichier(document, _) => Some(Some(Self::MontrerFil(Some(document.clone())))),
+            _ => None,
+        }
+    }
+
     /// Le même geste, sur la même chose ou sur une autre.
     fn meme_geste(&self, autre: &Self) -> bool {
         match (self, autre) {

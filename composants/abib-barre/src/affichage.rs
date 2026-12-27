@@ -111,6 +111,10 @@ pub struct Bureau {
     suivi: bool,
     systeme: Option<std::sync::mpsc::Sender<Ordre>>,
     pub services: Option<tokio::sync::mpsc::UnboundedSender<Demande>>,
+    /// La dernière feuille demandée. Une autre qui arrive en retard se perd.
+    pub attendue: std::cell::RefCell<Option<Demande>>,
+    /// Les fenêtres que le menu ouvert nomme. Un rang de la liste vivante peut changer de fenêtre.
+    pub nommees: Vec<String>,
     pub moment: Option<crate::pages::Provisoire>,
     /// Compte les annonces : la fin d'une ancienne ne ferme pas la suivante.
     pub annonces: u32,
@@ -736,6 +740,8 @@ impl cosmic::Application for Bureau {
             suivi: false,
             systeme: None,
             services: None,
+            attendue: std::cell::RefCell::default(),
+            nommees: Vec::new(),
             moment: None,
             annonces: 0,
             relire: None,

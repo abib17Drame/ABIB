@@ -145,6 +145,7 @@ impl Bureau {
         let connue = self.gestes.is_some();
         if matches!(quoi, Fin::Veille | Fin::Verrou) || (connue && self.fenetres.is_empty()) {
             self.arret.abandonner();
+            self.retirer_l_annonce();
             self.commander(Ordre::Finir(quoi));
             return self.accorder();
         }
@@ -186,9 +187,7 @@ impl Bureau {
     }
 
     pub fn retirer_l_annonce(&mut self) {
-        if self.barre.annonce.as_ref().is_some_and(|a| a.id == ANNONCE) {
-            self.barre.annoncer(None);
-        }
+        self.barre.retirer_l_arret();
     }
 
     /// Ni « éteindre quand même », ni une fin : la demande est oubliée, et cela se dit.

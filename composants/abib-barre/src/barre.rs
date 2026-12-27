@@ -290,15 +290,34 @@ impl Barre {
 
     pub fn signaler(&mut self, signes: Signes) {
         self.signes = signes;
-        if self.signes.regarde() {
+        if self.signes.regarde() && !self.arret_annonce() {
             self.annonce = None;
         }
         self.viser();
     }
 
+    /// L'arrêt en cours est montré, avec sa croix qui annule.
+    pub fn arret_annonce(&self) -> bool {
+        self.annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE)
+    }
+
+    /// Rien ne remplace l'annonce d'un arrêt : la croix qui annule doit rester sous la main, même pendant un partage
+    /// (SES-007). Elle ne nomme personne.
     pub fn annoncer(&mut self, annonce: Option<Annonce>) {
-        self.annonce = annonce.filter(|_| !self.signes.regarde());
+        let arret = annonce.as_ref().is_some_and(|a| a.id == crate::fin::ANNONCE);
+        if self.arret_annonce() && !arret {
+            return;
+        }
+        self.annonce = annonce.filter(|_| arret || !self.signes.regarde());
         self.viser();
+    }
+
+    /// L'arrêt est parti, annulé, ou demande autrement.
+    pub fn retirer_l_arret(&mut self) {
+        if self.arret_annonce() {
+            self.annonce = None;
+            self.viser();
+        }
     }
 
     pub fn feuille(&mut self, feuille: crate::feuille::Feuille) {

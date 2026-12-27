@@ -70,8 +70,10 @@ struct Source {
 #[derive(Default)]
 pub struct Prise {
     ecrans: Vec<Ecran>,
+    /// Les écrans que le menu ouvert nomme.
+    nommes: Vec<String>,
     /// La zone en cours de choix, sa surface, son écran, et si c'est pour un film.
-    zone: Option<(Zoneur, window::Id, usize, bool)>,
+    zone: Option<(Zoneur, window::Id, Ecran, bool)>,
     /// La Barre cachée par un film, revenue parce que la souris l'a cherchée au bord.
     revenue: bool,
     /// La dernière image ou le dernier film rangé.
@@ -477,6 +479,8 @@ impl Bureau {
     pub fn menu_de_prise(&mut self, film: bool) -> Task<Message> {
         let t = textes();
         let devant = self.ecran_devant();
+        self.prise.nommes = self.prise.ecrans.iter().map(|e| e.nom.clone()).collect();
+        self.nommees = self.fenetres.iter().map(|f| f.identifiant.clone()).collect();
         let mut menu = Vec::new();
         let seul = self.prise.ecrans.len() < 2;
         let mut ecrans: Vec<usize> = (0..self.prise.ecrans.len()).collect();
@@ -511,19 +515,26 @@ impl Bureau {
 
     /// Le menu est déjà refermé.
     pub fn prendre(&mut self, cible: Cible, film: bool) -> Task<Message> {
+        let ecran = |i| {
+            let i = crate::menu::retrouver(
+                &self.prise.nommes,
+                i,
+                self.prise.ecrans.iter().map(|e| e.nom.as_str()),
+            )?;
+            self.prise.ecrans.get(i).cloned()
+        };
         let source = match cible {
-            Cible::Zone(i) => return self.choisir_la_zone(i, film),
-            Cible::Ecran(i) => self.source_ecran(i, None),
+            Cible::Zone(i) => return self.choisir_la_zone(ecran(i), film),
+            Cible::Ecran(i) => Self::source_ecran(ecran(i).as_ref(), None),
             Cible::Fenetre(i) => {
-                let fenetre = self.fenetres.get(i).map(|f| f.identifiant.clone());
+                let fenetre = self.nommee(i).and_then(|_| self.nommees.get(i).cloned());
                 Source { ecran: None, fenetre, zone: None, redresse: None }
             }
         };
         self.commencer(source, film)
     }
 
-    fn source_ecran(&self, i: usize, zone: Option<Zoneur>) -> Source {
-        let ecran = self.prise.ecrans.get(i);
+    fn source_ecran(ecran: Option<&Ecran>, zone: Option<Zoneur>) -> Source {
         let redresse = ecran.and_then(|e| e.redresse);
         Source { ecran: ecran.map(|e| e.nom.clone()), fenetre: None, zone, redresse }
     }
@@ -604,8 +615,8 @@ impl Bureau {
         self.prise.zone.as_ref().filter(|(_, surface, ..)| *surface == id).map(|(z, ..)| z)
     }
 
-    fn choisir_la_zone(&mut self, i: usize, film: bool) -> Task<Message> {
-        let Some(ecran) = self.prise.ecrans.get(i) else {
+    fn choisir_la_zone(&mut self, ecran: Option<Ecran>, film: bool) -> Task<Message> {
+        let Some(ecran) = ecran else {
             return self.dire_la_prise(Err("aucun écran".into()));
         };
         let id = window::Id::unique();
@@ -622,7 +633,7 @@ impl Bureau {
             exclusive_zone: -1,
             ..Default::default()
         });
-        self.prise.zone = Some((Zoneur::nouveau(ecran.taille), id, i, film));
+        self.prise.zone = Some((Zoneur::nouveau(ecran.taille), id, ecran, film));
         self.barre.cachee = true;
         self.barre.annoncer(None);
         Task::batch([self.accorder(), surface])
@@ -638,8 +649,12 @@ impl Bureau {
             None => Task::none(),
             Some(Fin::Annuler) => self.quitter_la_zone(),
             Some(Fin::Prendre) => {
-                let Some((zoneur, id, i, film)) = self.prise.zone.take() else { return Task::none() };
-                let suite = self.commencer(self.source_ecran(i, Some(zoneur)), film);
+                let Some((zoneur, id, vu, film)) = self.prise.zone.take() else { return Task::none() };
+                // Un écran débranché, tourné ou d'une autre taille : le cadre ne désigne plus la même chose.
+                let pareil =
+                    |e: &&Ecran| e.nom == vu.nom && e.taille == vu.taille && e.redresse == vu.redresse;
+                let ecran = self.prise.ecrans.iter().find(pareil).cloned();
+                let suite = self.commencer(Self::source_ecran(ecran.as_ref(), Some(zoneur)), film);
                 Task::batch([destroy_layer_surface(id), suite])
             }
         }
