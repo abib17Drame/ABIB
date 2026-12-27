@@ -363,7 +363,11 @@ impl Service {
 }
 
 fn chercher(partage: &Partage) -> Result<Option<Version>, Erreur> {
-    controler(partage);
+    {
+        // Une préparation lancée pendant cette relecture perdrait son opération.
+        let _seul = un_geste();
+        controler(partage);
+    }
     // La liste et l'état se lisent avant toute image (PUB-011). Un serveur muet ne fait attendre personne d'autre.
     let adresses = prendre(partage).gardien.as_ref().map(Gardien::adresses);
     let recus = adresses.map(|a| a.map(|a| gardien::telecharger(&a)));
