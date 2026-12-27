@@ -440,7 +440,15 @@ impl Barre {
         }
         self.comprise = sue.map_or(Comprise::Rien, |(n, effet, change)| Comprise::Sue(n, effet, change));
         if self.mode == Mode::Recherche {
-            self.composer();
+            // Sans reclasser : les fenêtres et les fichiers ont pu changer pendant que l'Assistant lisait.
+            let mut lignes: Vec<Trouve> = self.lignes.iter().map(|l| l.quoi).collect();
+            if matches!(self.comprise, Comprise::Sue(..)) {
+                lignes.push(Trouve::Proposition);
+            }
+            if self.web && self.resultat.is_none() {
+                lignes.push(Trouve::Web);
+            }
+            self.placer(lignes);
             self.montrer_choix();
         }
     }
@@ -509,9 +517,13 @@ impl Barre {
         if web && self.comprise != Comprise::Attendue {
             trouves.push((0, Trouve::Web));
         }
-        let nombre = trouves.len();
+        self.placer(trouves.into_iter().map(|(_, quoi)| quoi).collect());
+    }
+
+    fn placer(&mut self, voulues: Vec<Trouve>) {
+        let nombre = voulues.len();
         let mut anciennes = std::mem::take(&mut self.lignes);
-        for (rang, (_, quoi)) in trouves.into_iter().enumerate() {
+        for (rang, quoi) in voulues.into_iter().enumerate() {
             // Le meilleur résultat est contre le champ.
             let place = if self.en_haut { rang } else { nombre - 1 - rang };
             let y = f64::from(u8::try_from(place).unwrap_or(0)) * LIGNE;
@@ -842,6 +854,16 @@ mod essais {
         assert_eq!(ordre, [Trouve::Application(1), Trouve::Proposition, Trouve::Web]);
         assert_eq!(b.choisie(), Some(Trouve::Application(1)));
         assert_eq!(b.nom(Trouve::Proposition), "Couper le réseau de Firefox");
+        // Une fenêtre s'ouvre pendant que l'Assistant lit : elle ne passe pas devant ce qui est montré (REC-003).
+        b.requete.clear();
+        b.taper("rapport final");
+        let avant: Vec<_> = b.lignes.iter().map(|l| l.quoi).collect();
+        b.titres.push((None, "Rapport final de vente".into()));
+        b.comprendre("rapport final", None);
+        let apres: Vec<_> = b.lignes.iter().map(|l| l.quoi).collect();
+        assert_eq!(apres.get(..avant.len()), Some(avant.as_slice()));
+        assert!(!apres.contains(&Trouve::Fenetre(0)));
+        b.titres.clear();
         // Une phrase que rien d'autre ne trouve : Entrée confirme la proposition.
         b.requete.clear();
         b.taper("coupe firefox");
