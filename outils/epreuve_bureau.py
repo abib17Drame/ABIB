@@ -403,6 +403,8 @@ def solidite(m):
     m.touches("esc")
     dit = m.executer("journalctl --no-pager -b -o cat USER_UNIT=abib-secours-dire.service | tail -5")[1]
     seuil("SES-S1 l'avis est parti", dit, "Finished" in dit)
+    tenu = m.executer(f"{SESSION} busctl --user status org.freedesktop.Notifications | grep ^Comm=")[1]
+    seuil("SES-002 le nom des avis change de main", tenu, "cosmic-notific" in tenu)
     # Masquée, elle laisse sa place dès l'ouverture : le même relais, demandé par abib-session.
     m.executer(f"{unite} reset-failed; {unite} start abib-avis abib-barre; sleep 4")
     seuil("la Barre reprend sa place", *(lambda s: (s, "cosmic-panel" not in s and "abib-barre" in s))(
@@ -430,6 +432,21 @@ def verrou(m):
     seuil("CPT-S2 le bureau reste fermé", mode, mode == "Applications")
 
 
+def perte(m):
+    """SES-S2 : le compositeur meurt. L'explication vient avant la connexion, en moins de cinq secondes."""
+    duree = m.executer("d=$(date +%s%N); pkill -KILL -u essai -x cosmic-comp; for i in $(seq 200); do pgrep -f 'abib-reglages perte' > /dev/null && break; sleep 0.1; done; "
+                       "echo $(( ($(date +%s%N) - d) / 1000000 ))")[1]
+    time.sleep(3)
+    m.photo(ICI / "ecran-11-perte.png")
+    seuil("SES-S2 de la panne à l'explication (ms)", duree, duree.isdigit() and int(duree) < 5000)
+    m.touches("ret")
+    code, reste = m.executer("for i in $(seq 40); do pgrep -f 'abib-reglages perte' > /dev/null || pgrep -x cosmic-greeter > /dev/null && exit 0; sleep 0.5; done; exit 1")
+    time.sleep(5)
+    m.photo(ICI / "ecran-11-connexion.png")
+    seuil("SES-S2 puis la connexion", m.executer("ls -A /run/abib-perte; pgrep -a cosmic-greeter | head -2; journalctl -b --no-pager | grep -E 'avc:.*denied' | tail -4")[1],
+          code == 0 and m.executer("pgrep -f 'abib-reglages perte'")[0] != 0)
+
+
 def main(version):
     exiger_jetable()
     ICI.mkdir(parents=True, exist_ok=True)
@@ -448,6 +465,7 @@ def main(version):
         origine(m)
         solidite(m)
         verrou(m)
+        perte(m)
         if FAUTES:
             raise Echec("seuils ratés : " + " ; ".join(FAUTES))
     finally:

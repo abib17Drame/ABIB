@@ -54,6 +54,7 @@ mod numeriser;
 mod ouvrier;
 mod ouvrir;
 mod pays;
+mod perte;
 mod reglages;
 mod reprise;
 mod retour;
@@ -138,9 +139,10 @@ fn main() -> abib_widgets::Resultat {
             accueil::poser();
             Ok(())
         }
-        Some("dire") => {
-            services::dire(&std::env::args().nth(2).unwrap_or_default());
-            Ok(())
+        Some("perte") => abib_widgets::lancer::<perte::Perte>(),
+        Some("dire-barre-arretee") => {
+            let dit = services::dire_barre_arretee();
+            std::process::exit(i32::from(!dit));
         }
         Some("pays") => {
             pays::preparer();

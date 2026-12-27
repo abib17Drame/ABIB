@@ -195,26 +195,16 @@ pub(crate) fn aviser(titre: &str, texte: &str) -> Issue<()> {
     services.demander::<_, u32>(services.session.as_ref(), adresse, "Notify", &corps).map(drop)
 }
 
-/// Ce qui s'est arrêté dans la session, dit une fois. Le service des avis vient parfois juste après nous.
-pub(crate) fn dire(quoi: &str) {
-    let (titre, texte) = match quoi {
-        "affichage-perdu" => ("affichage-perdu-titre", "affichage-perdu"),
-        "barre-arretee" => ("barre-arretee-titre", "barre-arretee"),
-        _ => return,
-    };
+/// La Barre est tombée trois fois (SES-S1). Le service des avis de secours arrive en même temps que nous. Vrai si dit.
+pub(crate) fn dire_barre_arretee() -> bool {
     let t = crate::textes();
-    let dit = (0..10).any(|_| {
-        let dit = aviser(&t.dire(titre, &[]), &t.dire(texte, &[])).is_ok();
+    (0..10).any(|_| {
+        let dit = aviser(&t.dire("barre-arretee-titre", &[]), &t.dire("barre-arretee", &[])).is_ok();
         if !dit {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
         dit
-    });
-    let maison = std::env::var_os("HOME").map(|m| std::path::PathBuf::from(m).join(".local/state"));
-    let etat = std::env::var_os("XDG_STATE_HOME").map(Into::into).or(maison);
-    if let Some(etat) = etat.filter(|_| dit && quoi == "affichage-perdu") {
-        let _ = std::fs::remove_file(etat.join("abib/affichage-perdu"));
-    }
+    })
 }
 
 /// Une fois par semaine : des versions retenues se disent même à qui n'ouvre jamais les Réglages (PUB-012).

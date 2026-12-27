@@ -67,13 +67,16 @@ class Session(unittest.TestCase):
         # Les remplaçants partent quand la Barre revient, et le nom des avis se libère avant.
         self.assertLessEqual({"abib-secours-barre.service", "abib-secours-recherche.service"}, lire_mot(self.textes["abib-barre.service"], "Conflicts"))
         self.assertIn("abib-secours-avis.service", lire_mot(self.textes["abib-avis.service"], "Conflicts"))
+        # Sans cet ordre, systemd arrêterait l'un et lancerait l'autre en même temps.
+        self.assertIn("abib-avis.service", lire_mot(self.textes["abib-secours-avis.service"], "After"))
 
-    def test_ses_s2_une_perte_se_dit_a_l_ouverture(self):
+    def test_ses_s2_une_perte_se_dit_avant_la_connexion(self):
         self.assertIn("abib-perte.service", lire_mot(self.textes["abib-compositeur.service"], "OnFailure"))
-        marque = "%S/abib/affichage-perdu"
-        self.assertIn(marque, self.textes["abib-perte.service"])
-        self.assertIn(f"ConditionPathExists={marque}", self.textes["abib-dire-perte.service"])
-        self.assertIn("abib-dire-perte.service", lire_mot(self.textes["abib-session.target"], "Wants"))
+        self.assertIn("touch /run/abib-perte/%U", self.textes["abib-perte.service"])
+        porte = (UNITES.parents[2] / "libexec/abib-porte").read_text()
+        # La marque part avant l'écran, et l'écran avant la connexion.
+        ordre = [porte.index(m) for m in ("rm -f /run/abib-perte/*", "abib-reglages perte", "exec cosmic-greeter-start")]
+        self.assertEqual(ordre, sorted(ordre))
 
     def test_la_boucle_du_bureau_vide_se_voit(self):
         cible = self.textes["abib-session.target"]
