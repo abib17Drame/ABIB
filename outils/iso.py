@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from image import RACINE, RPMS, Echec, lancer
+from image import RACINE, Echec, figes, lancer
 
 ICI = RACINE / "sortie" / "iso"
 NOM = "ABIB"
@@ -84,8 +84,9 @@ def construire(version, origine, copie, options=""):
     arbre = ICI / "arbre"
     (arbre / "LiveOS").mkdir(parents=True)
     cle = f"localhost/abib-cle:{version}"
-    lancer("podman", "build", "--network=none", "--pull=never", "--build-arg", f"ORIGINE={origine}",
-           "-v", f"{RPMS / 'cle'}:/run/rpms:ro", "-t", cle, "-f", str(RACINE / "image/cle/Containerfile"), str(RACINE))
+    with figes("cle") as rpms:
+        lancer("podman", "build", "--network=none", "--pull=never", "--build-arg", f"ORIGINE={origine}",
+               "-v", f"{rpms}:/run/rpms:ro", "-t", cle, "-f", str(RACINE / "image/cle/Containerfile"), str(RACINE))
     racine = Path(lire("podman", "image", "mount", cle))
     try:
         fat = demarrage(racine, arbre, options)

@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import hashlib
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import image  # noqa: E402
@@ -95,6 +98,29 @@ class Verrou(unittest.TestCase):
         self.assertEqual(image.ecarts({"v": self.A}, {"v": self.A}), [])
         self.assertEqual(image.ecarts({"v": self.A, "w": self.A}, {"v": self.B, "x": self.A}),
                          ["absent : w", "non verrouillé : x", "empreinte différente : v"])
+
+    def test_img_002_ce_qui_est_verifie_est_ce_qui_s_installe(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "sortie/rpms/systeme").mkdir(parents=True)
+            (d / "systeme.txt").write_text(f"{hashlib.sha256(b'bon').hexdigest()}  v-1-1.x86_64\n")
+            paquet, bis = d / "sortie/rpms/systeme/v.rpm", d / "sortie/rpms/systeme/w.rpm"
+
+            def figer():
+                faux = lambda lieu: image.ranger("".join(f"{f.name} v-1-1.x86_64\n" for f in image.paquets_de(lieu)), lieu)
+                with mock.patch.multiple(image, RACINE=d, RPMS=d / "sortie/rpms", VERROUS=d, inventorier=faux), image.figes("systeme") as lieu:
+                    return [f.name for f in Path(lieu).iterdir()]
+
+            paquet.write_bytes(b"bon")
+            self.assertEqual(figer(), ["v.rpm"])
+            paquet.write_bytes(b"change apres le telechargement")
+            self.assertRaisesRegex(image.Echec, "empreinte", figer)
+            paquet.write_bytes(b"bon")
+            bis.write_bytes(b"autre")
+            self.assertRaisesRegex(image.Echec, "double", figer)
+            bis.unlink()
+            bis.symlink_to(paquet)
+            self.assertRaisesRegex(image.Echec, "inattendus", figer)
 
     def test_version(self):
         for v in ("2026.13.1", "1.0", "2026.12.1; rm"):
