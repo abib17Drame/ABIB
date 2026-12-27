@@ -51,6 +51,12 @@ imprimante = Imprimante
 # Attente. 60.
 cherche = Recherche des imprimantes.
 
+# Le service d'impression ne répond pas. 100.
+service-arrete = Le service d'impression est arrêté. Redémarre la machine.
+
+# Bouton éteint pendant l'envoi. 60.
+envoi = Envoi à l'imprimante…
+
 # Aucune. 100.
 sans-imprimante = Aucune imprimante. Allume-la, puis rouvre cette fenêtre.
 

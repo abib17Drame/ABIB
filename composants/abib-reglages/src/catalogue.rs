@@ -266,10 +266,17 @@ fn poser_agencement(texte: &str, rang: usize, valeur: &str) -> Option<String> {
     if tous.first().is_none_or(String::is_empty) {
         tous = vec!["fr-oss".into()];
     }
-    tous.truncate(2);
+    let ancien = tous.get(rang).cloned();
     match tous.get_mut(rang) {
         Some(_) if valeur == "aucun" => tous.truncate(rang),
-        Some(place) => valeur.clone_into(place),
+        Some(place) => {
+            valeur.clone_into(place);
+            // Celui qu'on choisit était l'autre : ils échangent leurs places, aucun ne se perd (REG-004).
+            let autre = tous.iter().enumerate().position(|(i, v)| i != rang && v == valeur);
+            if let Some((place, ancien)) = autre.and_then(|i| tous.get_mut(i)).zip(ancien) {
+                *place = ancien;
+            }
+        }
         None if valeur == "aucun" => {}
         None => tous.push(valeur.to_owned()),
     }
@@ -394,6 +401,20 @@ impl Definition {
         }
     }
 
+    /// Ce qu'il faut garder avant un essai. Pour le clavier, la liste entière : l'essai du premier déplace le second.
+    pub(crate) fn garder_avant(&self) -> Option<String> {
+        let clavier = matches!(self.source, Source::Clavier(_));
+        clavier.then(|| preference(CLAVIER).unwrap_or_else(|| CLAVIER_ORIGINE.to_owned()))
+    }
+
+    /// L'état d'avant l'essai, entier quand il a été gardé.
+    pub(crate) fn revenir(&self, valeur: &str, entier: Option<&str>) -> Result<(), String> {
+        match entier {
+            Some(texte) => poser(CLAVIER, texte).map_err(|e| e.to_string()),
+            None => self.ecrire(valeur),
+        }
+    }
+
     /// La valeur d'origine redevient celle du système : le fichier de la personne disparaît.
     pub(crate) fn retablir(&self) -> Result<(), String> {
         let chemin = match self.source {
@@ -452,6 +473,16 @@ mod essais {
         suite(1, "aucun", &["us"], "compose:ralt");
         suite(0, "ca", &["ca"], "");
         suite(1, "ca", &["ca"], "");
+        // REG-004 : essayer le second en premier ne perd rien, et revenir remet tout.
+        suite(0, "fr-oss", &["fr-oss"], "");
+        suite(1, "us", &["fr-oss", "us"], "");
+        suite(0, "us", &["us", "fr-oss"], "compose:ralt");
+        suite(0, "fr-oss", &["fr-oss", "us"], "");
+        // Un troisième clavier réglé dans COSMIC reste.
+        texte = ron::changer(&texte, "layout", "fr,us,de").expect("lisible");
+        texte = ron::changer(&texte, "variant", "oss,,").expect("lisible");
+        texte = poser_agencement(&texte, 1, "gb").expect("lisible");
+        assert_eq!(agencements(&texte).expect("lisible"), ["fr-oss", "gb", "de"]);
         let sienne = CLAVIER_ORIGINE.replace("None", "Some(\"caps:swapescape\")");
         let sienne = poser_agencement(&sienne, 0, "us").expect("lisible");
         assert!(sienne.contains("options: Some(\"caps:swapescape,compose:ralt\")"), "{sienne}");

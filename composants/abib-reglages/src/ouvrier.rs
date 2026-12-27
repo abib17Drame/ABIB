@@ -64,6 +64,8 @@ pub(crate) enum Ordre {
     OublierReseau(String),
     Couper(String, bool),
     OublierTemoin,
+    /// La fin d'un essai : la valeur d'avant, et l'état entier s'il a été gardé.
+    Revenir(&'static str, String, Option<String>),
     PartDuFil(u32),
     Avis(String, &'static str),
     Verifier,
@@ -109,6 +111,9 @@ impl Etat {
                 }
             }
         }
+        if tout {
+            self.fil = services.fil();
+        }
         self.provisoires = services.provisoires();
         match ici {
             Rubrique::Reseau => self.reseaux = services.reseaux(),
@@ -132,6 +137,10 @@ impl Etat {
                 if !matches!(&self.version, Some(Ok(v)) if v.etape == "telechargement") {
                     self.progression = None;
                 }
+            }
+            Rubrique::Modifies => {
+                self.place = machine::place("/var");
+                self.fil = services.fil();
             }
             Rubrique::Stockage => {
                 self.place = machine::place("/var");
@@ -163,22 +172,39 @@ fn fichier_d_export() -> PathBuf {
     documents().join(textes().dire("export-fichier", &[]))
 }
 
-fn exporter() -> Result<(), String> {
+fn exporter(services: &Services) -> Result<(), String> {
     let garder = |d: &&Definition| d.exportable();
-    let reglages =
+    let mut reglages: BTreeMap<_, _> =
         CATALOGUE.iter().filter(garder).filter_map(|d| Some((d.id.to_owned(), d.lire()?.brute))).collect();
+    reglages.extend(services.fil().map(|(_, part)| (PART_DU_FIL.to_owned(), part.to_string())));
     let texte = serde_json::to_vec_pretty(&Export { format: FORMAT, reglages }).map_err(|e| e.to_string())?;
     abib_etat::ecrire(&fichier_d_export(), &texte).map_err(|e| e.to_string())
 }
 
+/// La part de l'historique, dans l'export.
+const PART_DU_FIL: &str = "fil-part";
+
+/// Une part plus petite efface des états anciens : cela se confirme à l'écran, jamais par un fichier (C4).
+fn part_importee(valeur: &str, ici: Option<u32>, poser: impl Fn(u32) -> bool) -> bool {
+    match (valeur.parse::<u32>(), ici) {
+        (Ok(voulue), Some(ici)) => voulue == ici || voulue > ici && poser(voulue),
+        _ => false,
+    }
+}
+
 /// Les réglages que cette machine n'a pas pris (REG-S3).
-fn importer() -> Result<Vec<String>, &'static str> {
+fn importer(services: &Services) -> Result<Vec<String>, &'static str> {
     let texte = std::fs::read(fichier_d_export()).map_err(|_| "import-absent")?;
     let export: Export = serde_json::from_slice(&texte).map_err(|_| "import-illisible")?;
     if export.format > FORMAT {
         return Err("import-illisible");
     }
     let refuse = |(id, valeur): &(String, String)| {
+        if id == PART_DU_FIL {
+            return !part_importee(valeur, services.fil().map(|(_, part)| part), |p| {
+                services.laisser_au_fil(p).is_ok()
+            });
+        }
         let Some(d) = definition(id).filter(|d| d.exportable()) else { return true };
         match d.lire() {
             None => true,
@@ -254,6 +280,10 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
                 Ok(Ordre::Regler(id, valeur)) => {
                     fait(definition(id).map_or(Ok(()), |d| d.ecrire(&valeur)), "", "rate-reglage");
                 }
+                Ok(Ordre::Revenir(id, avant, entier)) => {
+                    let issue = definition(id).map_or(Ok(()), |d| d.revenir(&avant, entier.as_deref()));
+                    fait(issue, "", "rate-reglage");
+                }
                 Ok(Ordre::Retablir(id)) => {
                     fait(definition(id).map_or(Ok(()), Definition::retablir), "", "rate-reglage");
                 }
@@ -276,8 +306,8 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
                 Ok(Ordre::Verifier) => fait(services.verifier(), "maj-cherchee", "erreur-maj-reseau"),
                 Ok(Ordre::Preparer) => fait(services.preparer(), "", "erreur-maj-inconnue"),
                 Ok(Ordre::Demarrer(v)) => fait(services.choisir_demarrage(&v), "", "erreur-maj-inconnue"),
-                Ok(Ordre::Exporter) => fait(exporter(), "exporte", "export-rate"),
-                Ok(Ordre::Importer) => match importer() {
+                Ok(Ordre::Exporter) => fait(exporter(&services), "exporte", "export-rate"),
+                Ok(Ordre::Importer) => match importer(&services) {
                     Ok(refuses) => dire.dire(Message::Importe(refuses)),
                     Err(cle) => dire.dire(Message::Fait(cle.to_owned(), false)),
                 },
@@ -289,4 +319,18 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
         }
     });
     voie
+}
+
+#[cfg(test)]
+mod essais {
+    use super::part_importee;
+
+    #[test]
+    fn un_import_n_efface_jamais_d_historique() {
+        assert!(part_importee("20", Some(10), |_| true));
+        assert!(part_importee("10", Some(10), |_| panic!("rien à écrire")));
+        assert!(!part_importee("5", Some(10), |_| panic!("effacerait des états")));
+        assert!(!part_importee("20", None, |_| true), "service arrêté");
+        assert!(!part_importee("beaucoup", Some(10), |_| true));
+    }
 }

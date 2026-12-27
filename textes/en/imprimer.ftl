@@ -51,6 +51,12 @@ imprimante = Printer
 # Attente. 60.
 cherche = Looking for printers.
 
+# The printing service does not answer. 100.
+service-arrete = The printing service has stopped. Restart the machine.
+
+# Button off while sending. 60.
+envoi = Sending to the printer…
+
 # Aucune. 100.
 sans-imprimante = No printer. Turn it on, then reopen this window.
 

@@ -240,8 +240,12 @@ fn choisir(nom: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Lancé à chaque réseau rejoint. Une autre imprimante du même nom ne reçoit rien sans accord (IMP-007).
+/// Lancé à chaque réseau rejoint, même quand NetworkManager y revient seul. Une autre imprimante du même nom ne reçoit rien sans accord (IMP-007).
 pub(crate) fn verifier() {
+    // Le réseau est là : le dernier refus du Wi-Fi n'explique plus rien (DIA-S1).
+    if let Some(passage) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let _ = std::fs::remove_file(PathBuf::from(passage).join("abib-wifi-rate"));
+    }
     std::thread::sleep(Duration::from_secs(8));
     let Ok(note) = std::fs::read_to_string(abib_machine::configuration().join(HABITUELLE)) else { return };
     let mut lignes = note.lines();

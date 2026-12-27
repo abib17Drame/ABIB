@@ -864,6 +864,9 @@ v-clavier-aucun = None
 # Section du stockage. 40.
 fil-titre = Earlier states of your files
 
+# Nom d'un réglage, dans la liste d'un import. 40.
+r-fil-part = Disk share for history
+
 # Choix. $part : nombre. 40.
 fil-part = At most { $part }% of the disk
 

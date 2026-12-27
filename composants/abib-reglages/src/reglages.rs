@@ -91,6 +91,8 @@ pub(crate) enum Quoi {
 
 /// Les parts du disque proposées pour l'historique, en pour cent.
 const PARTS: [u32; 3] = [5, 10, 20];
+/// Celle d'`abib-fil` quand personne n'a choisi.
+const PART_D_ORIGINE: u32 = 10;
 
 fn part_du_disque(total: u64, part: u32) -> u64 {
     total.saturating_mul(u64::from(part)) / 100
@@ -101,6 +103,7 @@ fn part_du_disque(total: u64, part: u32) -> u64 {
 struct Essai {
     id: &'static str,
     avant: String,
+    entier: Option<String>,
     fin: Instant,
 }
 
@@ -319,7 +322,7 @@ impl Reglages {
             Rubrique::Assistant => Some(self.en_ligne.etat()),
             Rubrique::Machine => fiche(0),
             Rubrique::Modifies => {
-                let n = u32::try_from(self.modifies().len()).unwrap_or(0);
+                let n = u32::try_from(self.changes()).unwrap_or(0);
                 Some(t.dire("modifies-n", &[("n", n.into())]))
             }
         };
@@ -543,13 +546,53 @@ impl Reglages {
                 quoi.clone(),
             );
             if self.a_confirmer.as_ref() == Some(&quoi) {
-                page.erreur(&t.dire("fil-part-perd", &mots));
-                page.boutons([
-                    (t.dire("fil-part-oui", &[]), Bouton::Irreversible, Quoi::Confirmer(Box::new(quoi))),
-                    (t.dire("renoncer", &[]), Bouton::Lien, Quoi::Renoncer),
-                ]);
+                self.confirmer_la_part(page, choix);
             }
         }
+        self.part_changee(page);
+    }
+
+    fn part_modifiee(&self) -> bool {
+        self.etat.fil.is_some_and(|(_, part)| part != PART_D_ORIGINE)
+    }
+
+    fn changes(&self) -> usize {
+        self.modifies().len() + usize::from(self.part_modifiee())
+    }
+
+    /// La part de l'historique vit dans son service, pas au catalogue. Elle suit les mêmes règles (REG-003, REG-006).
+    fn part_changee(&self, page: &mut Page<Quoi>) {
+        let Some((_, part)) = self.etat.fil.filter(|_| self.part_modifiee()) else { return };
+        let t = textes();
+        let en_mots = |part: u32| t.dire("fil-part", &[("part", part.into())]);
+        let quoi = Quoi::PartDuFil(PART_D_ORIGINE);
+        let valeur = Controle::Valeur(en_mots(part));
+        let mut ligne =
+            Ligne::nouvelle(t.dire("fil-titre", &[]), valeur, Quoi::Rubrique(self.rang_du_stockage()));
+        ligne.detail = t.dire("origine", &[("valeur", en_mots(PART_D_ORIGINE).into())]);
+        ligne.liens = vec![(t.dire("retablir", &[]), quoi.clone())];
+        page.ligne(ligne);
+        if self.ici != Rubrique::Stockage && self.a_confirmer.as_ref() == Some(&quoi) {
+            self.confirmer_la_part(page, PART_D_ORIGINE);
+        }
+    }
+
+    fn rang_du_stockage(&self) -> usize {
+        RUBRIQUES.iter().position(|(r, _)| *r == Rubrique::Stockage).unwrap_or(0)
+    }
+
+    fn confirmer_la_part(&self, page: &mut Page<Quoi>, part: u32) {
+        let t = textes();
+        let vaut = self.etat.place.map_or(0, |(total, _)| part_du_disque(total, part));
+        page.erreur(&t.dire("fil-part-perd", &[("taille", t.taille(vaut).into())]));
+        page.boutons([
+            (
+                t.dire("fil-part-oui", &[]),
+                Bouton::Irreversible,
+                Quoi::Confirmer(Box::new(Quoi::PartDuFil(part))),
+            ),
+            (t.dire("renoncer", &[]), Bouton::Lien, Quoi::Renoncer),
+        ]);
     }
 
     /// Ce choix ferait-il partir des états gardés ? Alors il prévient d'abord (C4).
@@ -606,8 +649,9 @@ impl Reglages {
             && avant != valeur
         {
             // Un second essai revient toujours à la valeur d'avant le premier.
-            let avant = self.essai.take().filter(|e| e.id == d.id).map_or(avant, |e| e.avant);
-            self.essai = Some(Essai { id: d.id, avant, fin: Instant::now() + ESSAI });
+            let (avant, entier) = (self.essai.take().filter(|e| e.id == d.id))
+                .map_or_else(|| (avant, d.garder_avant()), |e| (e.avant, e.entier));
+            self.essai = Some(Essai { id: d.id, avant, entier, fin: Instant::now() + ESSAI });
             self.ordonner(Ordre::Compter);
         }
         // La valeur se voit tout de suite. La relecture dira si elle a tenu.
@@ -620,7 +664,7 @@ impl Reglages {
             && let Some(d) = definition(essai.id)
         {
             self.etat.valeurs.insert(d.id, Valeur { brute: essai.avant.clone(), abimee: false });
-            self.ordonner(Ordre::Regler(d.id, essai.avant));
+            self.ordonner(Ordre::Revenir(d.id, essai.avant, essai.entier));
             self.annoncer("essai-revenu", false);
         }
     }
@@ -1048,7 +1092,7 @@ impl Fenetre for Reglages {
                 ici: libre && self.ici == *r,
             })
             .collect();
-        let n = self.modifies().len();
+        let n = self.changes();
         if n > 0 || self.ici == Rubrique::Modifies {
             toutes.push(abib_widgets::Rubrique {
                 nom: t.dire("rub-modifies", &[("n", u32::try_from(n).unwrap_or(0).into())]),
@@ -1142,7 +1186,8 @@ impl Fenetre for Reglages {
             for d in &tous {
                 self.montrer_reglage(page, d);
             }
-            if tous.is_empty() {
+            self.part_changee(page);
+            if tous.is_empty() && !self.part_modifiee() {
                 page.note(&t.dire("modifies-vide", &[]));
             }
             return;
@@ -1396,7 +1441,7 @@ impl Fenetre for Reglages {
             if let Some(essai) = self.essai.take()
                 && let Some(d) = definition(essai.id)
             {
-                return d.ecrire(&essai.avant).is_ok();
+                return d.revenir(&essai.avant, essai.entier.as_deref()).is_ok();
             }
         }
         true

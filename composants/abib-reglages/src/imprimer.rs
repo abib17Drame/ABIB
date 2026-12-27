@@ -58,7 +58,8 @@ pub(crate) struct Vue {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
-    Imprimantes(Vec<String>, String),
+    /// Les noms, celle d'habitude, et si le service d'impression répond.
+    Imprimantes(Vec<String>, String, bool),
     Capacites(String, Capacites),
     /// Le numéro de la demande, puis ce qu'elle a donné.
     Vue(u32, Option<Vue>),
@@ -82,6 +83,10 @@ pub(crate) struct Imprimer {
     vue: Option<Vue>,
     illisible: bool,
     parti: bool,
+    /// Un envoi est en route : un second appui imprimerait deux fois.
+    envoi: bool,
+    /// Le service d'impression répond.
+    service: bool,
     mot: String,
 }
 
@@ -199,6 +204,7 @@ impl Imprimer {
         let couchee = pose.couchee(self.vue.as_ref().is_some_and(|v| v.page.0 > v.page.1));
         let mots = ordre(nom, self.copies, self.faces, pose.par, self.reelle, couchee);
         let (voix, fichier) = (self.voix.clone(), self.fichier.clone());
+        self.envoi = true;
         std::thread::spawn(move || {
             // Le chemin est absolu : il ne peut pas passer pour une option.
             let mut lp = Command::new("/usr/bin/lp");
@@ -269,7 +275,8 @@ impl Fenetre for Imprimer {
         let dit = voix.clone();
         std::thread::spawn(move || {
             let noms = impression::lpstat(&["-e"]).lines().map(str::to_owned).collect();
-            dit.dire(Message::Imprimantes(noms, impression::habituelle()));
+            let service = std::os::unix::net::UnixStream::connect("/run/cups/cups.sock").is_ok();
+            dit.dire(Message::Imprimantes(noms, impression::habituelle(), service));
         });
         let mut ici = Self {
             voix,
@@ -288,6 +295,8 @@ impl Fenetre for Imprimer {
             vue: None,
             illisible: false,
             parti: false,
+            envoi: false,
+            service: true,
             mot: String::new(),
         };
         ici.dessiner();
@@ -358,7 +367,10 @@ impl Fenetre for Imprimer {
             (dire("fermer"), Bouton::Lien, Quoi::Fermer),
         ]);
         if self.imprimantes.is_empty() {
-            page.eteindre_quoi(&Quoi::Imprimer, &dire("sans-imprimante"));
+            let cause = if self.service { "sans-imprimante" } else { "service-arrete" };
+            page.eteindre_quoi(&Quoi::Imprimer, &dire(cause));
+        } else if self.envoi {
+            page.eteindre_quoi(&Quoi::Imprimer, &dire("envoi"));
         }
     }
 
@@ -383,7 +395,9 @@ impl Fenetre for Imprimer {
             (Quoi::Par, Geste::Choisir(i)) => (self.par, self.feuille) = (i, 0),
             (Quoi::Reelle, Geste::Toucher) => self.reelle = !self.reelle,
             (Quoi::Imprimer, Geste::Toucher) => {
-                self.envoyer();
+                if !self.envoi {
+                    self.envoyer();
+                }
                 return Suite::Rien;
             }
             (Quoi::Fermer, Geste::Toucher) => return Suite::Fermer,
@@ -395,7 +409,8 @@ impl Fenetre for Imprimer {
 
     fn recevoir(&mut self, message: Message) -> Suite<Quoi> {
         match message {
-            Message::Imprimantes(noms, habituelle) => {
+            Message::Imprimantes(noms, habituelle, service) => {
+                self.service = service;
                 self.cherchees = true;
                 self.ici = noms.iter().position(|n| *n == habituelle).unwrap_or(0);
                 self.imprimantes = noms;
@@ -418,6 +433,7 @@ impl Fenetre for Imprimer {
             },
             Message::Vue(..) => {}
             Message::Parti(bien) => {
+                self.envoi = false;
                 self.parti = bien;
                 if !bien {
                     self.mot = dire("refus");
