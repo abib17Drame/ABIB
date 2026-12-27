@@ -126,6 +126,9 @@ rate-document = This document cannot be read. It must be text or a PDF with text
 # Échec. 100.
 rate-long = This document is too long. The limit is 20,000 characters.
 
+# Le service a changé dans une autre fenêtre. 160.
+rate-change = Nothing was sent. The service has changed since. Check the address, then start again.
+
 # Échec. 120.
 rate-refus = The service refused. Check the key and the model name.
 

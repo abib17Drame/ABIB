@@ -126,6 +126,9 @@ rate-document = Ce document ne se lit pas. Il faut du texte ou un PDF avec du te
 # Échec. 100.
 rate-long = Ce document est trop long. La limite est 20 000 signes.
 
+# Le service a changé dans une autre fenêtre. 160.
+rate-change = Rien n'est parti. Le service a changé entre-temps. Vérifie l'adresse, puis recommence.
+
 # Échec. 120.
 rate-refus = Le service a refusé. Vérifie la clé et le nom du modèle.
 

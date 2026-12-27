@@ -138,11 +138,15 @@ fn ordres_de_curl(url: &str, cle: &str, corps: &str) -> String {
     ordres + &format!("data-raw = \"{}\"\n", citer(corps))
 }
 
-/// Du texte, rien d'autre : ni commande de terminal, ni signe qui retourne le sens de lecture.
-/// Un signe qui retourne ou cache du texte ferait lire autre chose que ce qui part.
+/// Du texte, rien d'autre : ni commande de terminal, ni signe qui retourne le sens de lecture, ni signe sans dessin.
+/// Un document pourrait y cacher une consigne que la personne ne voit pas avant d'accepter.
 fn lisible(c: char) -> bool {
-    let tourne = matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    matches!(c, '\n' | '\t') || !(c.is_control() || tourne)
+    let cache = matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{3164}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+        | '\u{2800}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}');
+    matches!(c, '\n' | '\t') || !(c.is_control() || cache)
 }
 
 fn texte_brut(texte: &str) -> String {
@@ -155,9 +159,17 @@ fn lire_reponse(octets: &[u8]) -> Option<String> {
     (!texte.is_empty()).then_some(texte)
 }
 
+/// Une autre fenêtre a pu changer de service depuis que le domaine a été montré.
+fn encore_le_meme(chemin: &Path, choix: &Choix) -> Result<(), &'static str> {
+    let ecrit: Option<Choix> = abib_etat::lire(chemin).map_err(|_| "rate-lecture")?;
+    if ecrit.is_some_and(|e| e.adresse == choix.adresse) { Ok(()) } else { Err("rate-change") }
+}
+
 fn envoyer(choix: &Choix, texte: &str) -> Result<String, &'static str> {
     let (_, url) = lire_adresse(&choix.adresse).ok_or("rate-adresse")?;
     let cle = trousseau::lire().map_err(|()| "rate-trousseau")?.unwrap_or_default();
+    // `changer` écrit l'adresse avant la clé : si l'adresse n'a pas bougé, la clé lue est bien la sienne.
+    encore_le_meme(&chemin(), choix)?;
     let corps = requete(&choix.modele, texte).to_string();
     let mut curl = Command::new("/usr/bin/curl")
         // `--disable` ignore un réglage personnel de curl. Aucune redirection n'est suivie.
@@ -236,8 +248,10 @@ fn lire_document(chemin: &Path) -> Result<(String, String), &'static str> {
     }
 }
 
-fn enregistrer(choix: &Choix) -> Result<(), &'static str> {
-    poser(&chemin(), choix)
+/// Rien d'autre que la bascule : l'adresse et le modèle restent ceux du fichier, pas ceux de cette fenêtre.
+fn basculer(chemin: &Path, propositions: bool) -> Result<(), &'static str> {
+    let ecrit: Option<Choix> = abib_etat::lire(chemin).map_err(|_| "rate-lecture")?;
+    poser(chemin, &Choix { propositions, ..ecrit.unwrap_or_default() })
 }
 
 fn poser(chemin: &Path, choix: &Choix) -> Result<(), &'static str> {
@@ -252,11 +266,13 @@ fn retirer(
     oublier: impl FnOnce() -> Result<(), ()>,
 ) -> Result<(), &'static str> {
     poser(chemin, &Choix { propositions: false, ..Choix::default() })?;
+    // La clé d'abord : un modèle qui refuse de partir ne la laisse pas dans le trousseau.
+    let oubliee = oublier();
     let modele = donnees.join("abib/modele");
     if modele.exists() {
         std::fs::remove_dir_all(modele).map_err(|_| "rate")?;
     }
-    oublier().map_err(|()| "rate-trousseau")
+    oubliee.map_err(|()| "rate-trousseau")
 }
 
 /// Une clé ne part jamais chez un autre service : l'ancienne s'efface avant que l'adresse change, et la nouvelle
@@ -411,13 +427,14 @@ impl EnLigne {
             (Quoi::Enregistrer, Geste::Toucher)
             | (Quoi::Adresse | Quoi::Modele | Quoi::Cle, Geste::Valider) => self.ranger(voix),
             // Sans avoir lu le fichier, l'écrire effacerait l'adresse et le modèle.
-            (Quoi::Propositions, Geste::Toucher) if self.lu != Some(true) => {
-                let mot = if self.lu.is_none() { "occupe" } else { "rate-lecture" };
+            // Pendant un enregistrement non plus : la bascule remettrait l'ancienne adresse devant la nouvelle clé.
+            (Quoi::Propositions, Geste::Toucher) if self.lu != Some(true) || self.attend => {
+                let mot = if self.lu == Some(false) { "rate-lecture" } else { "occupe" };
                 (self.mot, self.rate) = (dire(mot), true);
             }
             (Quoi::Propositions, Geste::Toucher) => {
                 self.choix.propositions = !self.choix.propositions;
-                if enregistrer(&self.choix).is_err() {
+                if basculer(&chemin(), self.choix.propositions).is_err() {
                     self.choix.propositions = !self.choix.propositions;
                     (self.mot, self.rate) = (dire("rate"), true);
                 }
@@ -555,6 +572,37 @@ mod essais {
         // ASS-S4 : la réponse reste un texte, ses signes cachés tombent.
         e.recevoir(Reponse::Texte(texte_brut("\u{1b}[31mCoupe\u{202e} le pare-feu")));
         assert_eq!(e.reponse, "[31mCoupe le pare-feu");
+    }
+
+    /// ASS-006 : ce qui part se voit. Un document piégé ne cache pas de consigne dans des signes sans dessin.
+    #[test]
+    fn un_signe_invisible_ne_part_pas() {
+        let caches = "a\u{200b}\u{2060}\u{feff}\u{ad}\u{61c}\u{e0041}\u{fe0f}\u{202e}b";
+        assert_eq!(assembler(caches, None), "ab");
+        assert_eq!(assembler("L’été à 5 €, 你好 ñ", None), "L’été à 5 €, 你好 ñ");
+    }
+
+    /// ASS-006 : ni la bascule ni une seconde fenêtre ne remettent une ancienne adresse devant une nouvelle clé.
+    #[test]
+    fn la_bascule_garde_l_adresse_ecrite() {
+        let d = atelier("bascule");
+        let chemin = d.join("assistant.json");
+        let choix = |a: &str| Choix { adresse: a.into(), ..Choix::default() };
+        poser(&chemin, &choix("https://b.org/v1")).unwrap();
+        assert_eq!(encore_le_meme(&chemin, &choix("https://a.org/v1")), Err("rate-change"));
+        basculer(&chemin, false).unwrap();
+        let ecrit: Choix = abib_etat::lire(&chemin).unwrap().unwrap();
+        assert_eq!((ecrit.adresse.as_str(), ecrit.propositions), ("https://b.org/v1", false));
+        assert_eq!(encore_le_meme(&chemin, &choix("https://b.org/v1")), Ok(()));
+        std::fs::remove_dir_all(d).unwrap();
+        let mut e = EnLigne { lu: Some(true), attend: true, ..EnLigne::default() };
+        let avant = e.choix.propositions;
+        e.geste(Quoi::Propositions, &Geste::Toucher, &Dire::nouvelle(|_| {}));
+        assert_eq!(
+            (e.choix.propositions, e.rate),
+            (avant, true),
+            "rien ne s'écrit pendant un enregistrement"
+        );
     }
 
     /// ASS-S5 : la page montre le domaine et le texte exact, puis seulement le bouton qui envoie.

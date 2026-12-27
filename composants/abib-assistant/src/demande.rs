@@ -702,10 +702,18 @@ pub(crate) fn pages() -> impl Iterator<Item = &'static str> {
     PAGES.iter().map(|(_, page)| *page).collect::<std::collections::BTreeSet<_>>().into_iter()
 }
 
-/// `texte` ne dit que des mots de `phrase`, et en dit au moins un (ASS-003).
+/// Perdre un de ces mots dit le contraire.
+const NEGATIONS: [&str; 8] = ["ne", "n", "pas", "jamais", "sans", "not", "never", "don"];
+
+/// `texte` ne dit que des mots et des signes de `phrase`, en dit au moins un, et garde ses négations (ASS-003).
 pub(crate) fn contient(phrase: &str, texte: &str) -> bool {
     let (dits, repris) = (decouper(phrase), decouper(texte));
-    !repris.is_empty() && repris.iter().all(|m| dits.iter().any(|d| d.plat == m.plat))
+    let nie = |mots: &[Mot]| mots.iter().filter(|m| NEGATIONS.contains(&m.plat.as_str())).count();
+    let signes = |c: char| c.is_alphanumeric() || c == ' ' || phrase.contains(c);
+    texte.chars().all(signes)
+        && nie(&dits) == nie(&repris)
+        && !repris.is_empty()
+        && repris.iter().all(|m| dits.iter().any(|d| d.plat == m.plat))
 }
 
 /// Le contrôle, séparé de la compréhension : bornes, réglage et application présents. Il sert aussi au moment d'agir.
