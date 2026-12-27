@@ -207,6 +207,8 @@ impl Service {
         bootc::revenir().map_err(|e| refus(&e))?;
         etat.memoire.quitter(machine.courante);
         garder(&etat.memoire);
+        drop(etat);
+        session::menu(false);
         Ok(())
     }
 

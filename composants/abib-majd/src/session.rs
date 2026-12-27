@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use zbus::export::futures_core::Stream;
 use zbus::{Connection, MatchRule, MessageStream, message::Type};
 
+use crate::domaine::Version;
 use crate::{Partage, garder, journal, prendre};
 
 /// Ce que la Barre, ou son remplaçant, doit tenir pour que la session compte comme ouverte.
@@ -23,14 +24,21 @@ const SESSION: &str = "org.freedesktop.login1.Session";
 /// Les sessions graphiques en cours : leur chemin, et leur compte.
 type Sessions = Arc<Mutex<BTreeMap<String, u32>>>;
 
+const GRUB: &str = "/boot/grub2/grubenv";
+
 /// Le menu de démarrage attend plus longtemps quand un retour est proposé, le temps de choisir.
-fn menu(attendre: bool) {
+pub(crate) fn menu(attendre: bool) {
+    let lu = Command::new("/usr/bin/grub2-editenv").env_clear().args([GRUB, "list"]).output();
+    let pose = lu.is_ok_and(|s| String::from_utf8_lossy(&s.stdout).lines().any(|l| l == "abib_retour=1"));
+    if pose == attendre {
+        return;
+    }
     let mot = if attendre { ["set", "abib_retour=1"] } else { ["unset", "abib_retour"] };
     let bien = |commande: &mut Command, mots: &[&str]| {
         commande.env_clear().args(mots).status().is_ok_and(|s| s.success())
     };
     let bien = bien(&mut Command::new("/usr/bin/mount"), &["-o", "remount,rw", "/boot"])
-        && bien(&mut Command::new("/usr/bin/grub2-editenv"), &["/boot/grub2/grubenv", mot[0], mot[1]]);
+        && bien(&mut Command::new("/usr/bin/grub2-editenv"), &[GRUB, mot[0], mot[1]]);
     if !bien {
         journal("menu de démarrage inchangé");
     }
@@ -87,25 +95,54 @@ impl Chrono {
     }
 }
 
-fn courante(partage: &Partage) -> Option<crate::domaine::Version> {
-    let machine = crate::bootc::statut().map_err(|e| journal(&e)).ok()?;
-    let sure = prendre(partage).memoire.a_ouvert(&machine.courante);
-    (!sure).then_some(machine.courante)
+/// Ce démarrage-ci : logind reprend ses numéros de session à chaque fois.
+fn demarrage() -> String {
+    read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().to_owned()
 }
 
-/// Compte chaque session fermée avant que la Barre ait tenu.
-async fn compter(
+/// Suit les sessions qui s'ouvrent et se ferment, celles déjà ouvertes comprises. Finit si le bus se ferme.
+async fn suivre(
     bus: &Connection,
     sessions: &Sessions,
     partage: &Partage,
-    version: &crate::domaine::Version,
+    version: &Version,
 ) -> zbus::Result<()> {
     let regle = MatchRule::builder()
         .msg_type(Type::Signal)
         .interface(GESTION)
         .sender("org.freedesktop.login1")
         .build()?;
+    let tenir = || sessions.lock().unwrap_or_else(PoisonError::into_inner);
+    let ouvrir = async |chemin: String| {
+        let Some(compte) = graphique(bus, &chemin).await else { return };
+        let essai = format!("{}{chemin}", demarrage());
+        tenir().insert(chemin, compte);
+        let mut etat = prendre(partage);
+        let Some(essais) = etat.memoire.session_essayee(version, &essai) else { return };
+        garder(&etat.memoire);
+        drop(etat);
+        journal(&format!("session ouverte, essai {essais} de la version {}", version.nom));
+        if essais == crate::domaine::ECHECS {
+            menu(true);
+        }
+    };
+    // D'abord l'écoute, puis la liste : une session ouverte entre les deux est dans les deux, et ne compte qu'une fois.
     let mut flux = MessageStream::for_match_rule(regle, bus, std::num::NonZeroUsize::new(64)).await?;
+    let reponse = bus
+        .call_method(
+            Some("org.freedesktop.login1"),
+            "/org/freedesktop/login1",
+            Some(GESTION),
+            "ListSessions",
+            &(),
+        )
+        .await?;
+    type Ligne = (String, u32, String, String, zbus::OwnedObjectPath);
+    let ouvertes: Vec<Ligne> = reponse.body().deserialize()?;
+    tenir().clear();
+    for (.., chemin) in ouvertes {
+        ouvrir(chemin.as_str().to_owned()).await;
+    }
     while let Some(message) = std::future::poll_fn(|cx| Pin::new(&mut flux).poll_next(cx)).await {
         let message = message?;
         let entete = message.header();
@@ -114,38 +151,59 @@ async fn compter(
             continue;
         };
         let chemin = chemin.as_str().to_owned();
-        let tenir = || sessions.lock().unwrap_or_else(PoisonError::into_inner);
-        if membre == "SessionNew" {
-            if let Some(compte) = graphique(bus, &chemin).await {
-                tenir().insert(chemin, compte);
+        match membre.as_str() {
+            "SessionNew" => ouvrir(chemin).await,
+            "SessionRemoved" => {
+                tenir().remove(&chemin);
             }
-        } else if membre == "SessionRemoved" && tenir().remove(&chemin).is_some() {
-            let mut etat = prendre(partage);
-            if etat.memoire.a_ouvert(version) {
-                return Ok(());
-            }
-            let echecs = etat.memoire.session_ratee(version);
-            garder(&etat.memoire);
-            drop(etat);
-            journal(&format!("session fermée avant que la Barre ait tenu : {echecs}"));
-            if echecs == crate::domaine::ECHECS {
-                menu(true);
-            }
+            _ => {}
+        }
+        if prendre(partage).memoire.a_ouvert(version) {
+            return Ok(());
         }
     }
     Ok(())
 }
 
+/// La version en cours, si aucune session n'y a encore tenu. Une réponse manquée se redemande.
+fn a_juger(partage: &Partage) -> Option<Version> {
+    let machine = loop {
+        match crate::bootc::statut() {
+            Ok(machine) => break machine,
+            Err(e) => journal(&e),
+        }
+        std::thread::sleep(TENUE);
+    };
+    let mut etat = prendre(partage);
+    if !etat.memoire.a_ouvert(&machine.courante) {
+        return Some(machine.courante);
+    }
+    if let Some(fautive) = etat.memoire.quittee_au_menu(&machine) {
+        // Elle démarre encore par défaut : sans ce retour, la personne la retrouverait demain.
+        let rendue = !machine.retour_choisi || crate::bootc::revenir().map_err(|e| journal(&e)).is_ok();
+        if rendue {
+            etat.memoire.quitter(fautive);
+            garder(&etat.memoire);
+        }
+    }
+    drop(etat);
+    menu(false);
+    None
+}
+
 /// S'arrête pour de bon dès qu'une session a tenu : une version sûre ne coûte plus un réveil.
 pub(crate) fn guetter(partage: &Partage, bus: &Connection) {
-    let Some(version) = courante(partage) else { return };
+    let Some(version) = a_juger(partage) else { return };
     let sessions = Sessions::default();
     {
         let (partage, bus) = (Arc::clone(partage), bus.clone());
         let (sessions, version) = (Arc::clone(&sessions), version.clone());
         std::thread::spawn(move || {
-            if let Err(e) = zbus::block_on(compter(&bus, &sessions, &partage, &version)) {
-                journal(&format!("sessions : {e}"));
+            while !prendre(&partage).memoire.a_ouvert(&version) {
+                if let Err(e) = zbus::block_on(suivre(&bus, &sessions, &partage, &version)) {
+                    journal(&format!("sessions : {e}"));
+                }
+                std::thread::sleep(PAS);
             }
         });
     }
@@ -159,13 +217,11 @@ pub(crate) fn guetter(partage: &Partage, bus: &Connection) {
         }
     }
     let mut etat = prendre(partage);
-    let proposait = etat.memoire.session_tenue(&version);
+    etat.memoire.session_tenue(&version);
     garder(&etat.memoire);
     drop(etat);
     journal(&format!("version {} : une session s'est ouverte", version.nom));
-    if proposait {
-        menu(false);
-    }
+    menu(false);
 }
 
 #[cfg(test)]

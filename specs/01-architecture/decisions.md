@@ -729,13 +729,15 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Précise MAJ-007 e
 
 **Constat.** `greenboot` juge une version sur son écran de connexion. Une version peut l'afficher et ne jamais ouvrir de bureau.
 
-**Choix.** `abib-majd` suit les sessions graphiques par `logind`. Quand la Barre, ou ce qui la remplace, a tenu 60 s, la version est notée sûre et ce guet s'arrête. Une session fermée avant compte pour un échec. Au deuxième, l'écran de connexion propose la version d'avant et le menu de démarrage attend 30 s au lieu de 2.
+**Choix.** `abib-majd` suit les sessions graphiques par `logind`. Quand la Barre, ou ce qui la remplace, a tenu 60 s, la version est notée sûre et ce guet s'arrête. Chaque ouverture compte pour un essai raté, écrit aussitôt, et effacé quand la Barre a tenu : un écran noir se quitte au bouton d'alimentation, sans que rien ne le dise. Au deuxième, l'écran de connexion propose la version d'avant et le menu de démarrage attend 30 s au lieu de 2.
 
 **La version sûre se garde.** Tant que la version en cours n'a ouvert aucune session, aucune autre ne se prépare : la poser effacerait la dernière où l'on peut travailler.
 
 **Sans mot de passe, dans ce seul cas.** Aucune session ne s'ouvre, donc personne ne peut s'identifier. Le service vérifie lui-même les deux échecs, et n'accepte que le compte de l'écran de connexion. Revenir ne change pas les documents (MAJ-008).
 
-**Limite dite.** Fermer deux fois sa session en moins d'une minute, juste après une mise à jour, montre la proposition à tort. « Réessayer » passe outre.
+**L'ancienne choisie au menu.** Le service la remet par défaut, et la version fautive n'est plus proposée.
+
+**Limite dite.** Fermer sa session ou éteindre deux fois en moins d'une minute, juste après une mise à jour, montre la proposition à tort. « Réessayer » passe outre.
 
 **Épingler.** Les Réglages appellent `ostree admin pin`. La version reste au menu de démarrage tant qu'elle est gardée.
 

@@ -70,6 +70,9 @@ pub(crate) struct Memoire {
     /// La version dont les sessions échouent, et combien de fois.
     #[serde(default)]
     pub(crate) ratees: (String, u8),
+    /// La dernière ouverture comptée : démarrage et session. Ce service relancé ne la compte pas deux fois.
+    #[serde(default)]
+    pub(crate) essai: String,
     #[serde(flatten)]
     pub(crate) autres: Map<String, Value>,
 }
@@ -115,19 +118,29 @@ impl Memoire {
         !version.empreinte.is_empty() && self.ouverte == version.empreinte
     }
 
-    /// Rend le nombre d'échecs de cette version, le nouveau compris.
-    pub(crate) fn session_ratee(&mut self, version: &Version) -> u8 {
+    /// Une session s'ouvre : elle compte pour ratée tant que la Barre n'a pas tenu. Un écran noir se quitte au bouton
+    /// d'alimentation, et rien ne dirait alors l'échec. Rend le nombre d'essais sans bureau, ou `None` si déjà comptée.
+    pub(crate) fn session_essayee(&mut self, version: &Version, essai: &str) -> Option<u8> {
+        if self.a_ouvert(version) || self.essai == essai {
+            return None;
+        }
+        essai.clone_into(&mut self.essai);
         if self.ratees.0 != version.empreinte {
             self.ratees = (version.empreinte.clone(), 0);
         }
         self.ratees.1 = self.ratees.1.saturating_add(1);
-        self.ratees.1
+        Some(self.ratees.1)
     }
 
-    /// Vrai si un retour était proposé, et ne l'est donc plus.
-    pub(crate) fn session_tenue(&mut self, version: &Version) -> bool {
+    /// La personne a choisi l'ancienne version au menu de démarrage : celle dont les sessions échouaient est quittée.
+    pub(crate) fn quittee_au_menu(&self, machine: &Machine) -> Option<Version> {
+        let fautive = |v: &&Version| v.empreinte == self.ratees.0 && self.ratees.1 >= ECHECS;
+        machine.precedente.as_ref().filter(fautive).filter(|_| self.a_ouvert(&machine.courante)).cloned()
+    }
+
+    pub(crate) fn session_tenue(&mut self, version: &Version) {
         self.ouverte.clone_from(&version.empreinte);
-        std::mem::take(&mut self.ratees).1 >= ECHECS
+        self.ratees = Default::default();
     }
 
     /// Deux sessions ratées, et une version où aller : l'écran de connexion la propose (MAJ-S6).
@@ -255,12 +268,14 @@ mod essais {
     fn maj_s6_deux_sessions_ratees_proposent_la_version_d_avant() {
         let mut m = Memoire::default();
         let ancienne = Machine { courante: v("1"), ..Machine::default() };
-        assert!(!m.session_tenue(&ancienne.courante) && !m.doit_attendre(&ancienne));
+        m.session_tenue(&ancienne.courante);
+        assert!(!m.doit_attendre(&ancienne));
         let neuve = Machine { courante: v("2"), precedente: Some(v("1")), ..Machine::default() };
         assert!(m.doit_attendre(&neuve), "la seule version sûre se garde");
-        assert_eq!(m.session_ratee(&neuve.courante), 1);
+        assert_eq!(m.session_essayee(&neuve.courante, "a/1"), Some(1));
         assert!(!m.retour_propose(&neuve));
-        assert_eq!(m.session_ratee(&neuve.courante), ECHECS);
+        assert_eq!(m.session_essayee(&neuve.courante, "a/1"), None, "le service relancé ne recompte pas");
+        assert_eq!(m.session_essayee(&neuve.courante, "b/1"), Some(ECHECS), "même après un arrêt au bouton");
         assert!(m.retour_propose(&neuve));
         assert!(!m.retour_propose(&Machine { precedente: None, ..neuve.clone() }), "nulle part où aller");
         assert!(!m.retour_propose(&Machine { retour_choisi: true, ..neuve.clone() }), "déjà choisi");
@@ -278,12 +293,27 @@ mod essais {
     fn maj_s6_une_session_qui_tient_efface_les_echecs() {
         let neuve = Machine { courante: v("2"), precedente: Some(v("1")), ..Machine::default() };
         let mut m = Memoire { ouverte: v("1").empreinte, ..Memoire::default() };
-        m.session_ratee(&neuve.courante);
-        m.session_ratee(&neuve.courante);
-        assert!(m.session_tenue(&neuve.courante), "le menu peut reprendre sa hâte");
+        m.session_essayee(&neuve.courante, "a/1");
+        m.session_essayee(&neuve.courante, "a/2");
+        m.session_tenue(&neuve.courante);
+        assert_eq!(m.session_essayee(&neuve.courante, "a/3"), None, "une version sûre ne se compte plus");
         assert!(!m.retour_propose(&neuve) && !m.doit_attendre(&neuve));
         // Les échecs d'une version ne comptent pas pour la suivante.
-        assert_eq!(m.session_ratee(&v("3")), 1);
+        assert_eq!(m.session_essayee(&v("3"), "a/4"), Some(1));
+    }
+
+    #[test]
+    fn maj_s6_l_ancienne_choisie_au_menu_quitte_la_fautive() {
+        let mut m = Memoire { ouverte: v("1").empreinte, ..Memoire::default() };
+        let au_menu = Machine { courante: v("1"), precedente: Some(v("2")), ..Machine::default() };
+        m.session_essayee(&v("2"), "a/1");
+        assert_eq!(m.quittee_au_menu(&au_menu), None, "un seul échec n'accuse personne");
+        m.session_essayee(&v("2"), "a/2");
+        assert_eq!(m.quittee_au_menu(&au_menu), Some(v("2")));
+        let fautive = Machine { courante: v("2"), precedente: Some(v("1")), ..Machine::default() };
+        assert_eq!(m.quittee_au_menu(&fautive), None);
+        m.quitter(v("2"));
+        assert_eq!(m.quittee_au_menu(&au_menu), None, "une seule fois");
     }
 
     #[test]
