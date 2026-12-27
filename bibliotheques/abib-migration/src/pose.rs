@@ -69,7 +69,7 @@ impl Partiel {
             let mut options = OpenOptions::new();
             options.read(true).write(true).mode(0o600);
             match options.clone().create_new(true).open(&chemin) {
-                Ok(fichier) => return Self::naitre(chemin, reel, fichier, source),
+                Ok(fichier) => return Ok(Self::naitre(chemin, reel, fichier, source)),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
             }
@@ -86,18 +86,16 @@ impl Partiel {
     pub(crate) fn neuf(dossier: &Path, source: &Path) -> io::Result<Self> {
         let (chemin, fichier) = abib_etat::a_cote(dossier, "abib-import")?;
         let reel = dossier.canonicalize()?.join(chemin.file_name().unwrap_or_default());
-        Self::naitre(chemin, reel, fichier, source)
+        Ok(Self::naitre(chemin, reel, fichier, source))
     }
 
-    fn naitre(chemin: PathBuf, reel: PathBuf, fichier: File, source: &Path) -> io::Result<Self> {
+    fn naitre(chemin: PathBuf, reel: PathBuf, fichier: File, source: &Path) -> Self {
         let _ = flock(&fichier, FlockOperation::NonBlockingLockExclusive);
         let partiel = Self { chemin, reel, fichier };
-        // Sans cette note, une copie coupée laisserait un reste que personne n'oserait enlever.
-        if let Err(e) = noter(&partiel.reel, source) {
-            partiel.retirer();
-            return Err(e);
-        }
-        Ok(partiel)
+        // Sans cette note, une copie coupée laisse un reste que personne n'ose enlever. Mieux vaut ce reste que de
+        // refuser de sortir ses documents d'un disque plein (C1).
+        let _ = noter(&partiel.reel, source);
+        partiel
     }
 
     pub(crate) fn retirer(&self) {
