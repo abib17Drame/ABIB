@@ -739,7 +739,7 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Précise MAJ-007 e
 
 **Limite dite.** Fermer sa session ou éteindre deux fois en moins d'une minute, juste après une mise à jour, montre la proposition à tort. « Réessayer » passe outre.
 
-**Épingler.** Les Réglages appellent `ostree admin pin`. La version reste au menu de démarrage tant qu'elle est gardée.
+**Épingler.** Les Réglages appellent `ostree admin pin`. Il faut être administrateur : plusieurs versions gardées peuvent remplir `/boot`. La version reste au menu de démarrage tant qu'elle est gardée.
 
 ## ADR-071 : réductions d'accès livrées, et accès d'une application oubliée
 

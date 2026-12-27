@@ -212,14 +212,14 @@ impl Service {
         Ok(())
     }
 
-    /// Garde la version en cours sur le disque, ou la rend au cycle normal (MAJ-007).
+    /// Garde la version en cours sur le disque, ou la rend au cycle normal (MAJ-007). Chaque version gardée occupe `/boot`.
     async fn epingler(
         &self,
         oui: bool,
         #[zbus(connection)] bus: &zbus::Connection,
         #[zbus(header)] entete: zbus::message::Header<'_>,
     ) -> Result<(), Erreur> {
-        autoriser(bus, &entete, "sn.abib.maj.preparer").await?;
+        autoriser(bus, &entete, "sn.abib.maj.revenir").await?;
         bootc::epingler(oui).map_err(|e| refus(&e))
     }
 
