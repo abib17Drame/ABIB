@@ -15,6 +15,8 @@ use crate::journal;
 const FICHES: &str = "/usr/share/abib/confiance";
 /// Hors de l'image : un retour arrière ne le ramène pas.
 const GARDE: &str = "/var/lib/abib/confiance.json";
+/// Le numéro de la dernière liste, à part : une liste abîmée ne fait pas oublier ce qu'elle révoquait.
+const NUMERO: &str = "confiance-numero.json";
 const CLES: &str = "/var/lib/abib/cles";
 const TEXTES: [&str; 2] = ["liste.json", "versions.json"];
 const POLITIQUE: &str = "/etc/containers/policy.json";
@@ -49,6 +51,8 @@ pub(crate) struct Gardien {
     fiches: PathBuf,
     /// Ce que l'on gardait a été relu. Sinon rien ne s'écrit : on effacerait la mémoire des vieux numéros.
     relue: bool,
+    /// La plus haute liste jamais adoptée ici.
+    dernier: u64,
     /// La politique sur le disque est bien celle de la liste.
     appliquee: bool,
 }
@@ -192,6 +196,7 @@ impl Gardien {
             lieu,
             fiches: fiches.to_path_buf(),
             relue: false,
+            dernier: 0,
             appliquee: false,
             garde: Garde::default(),
         };
@@ -211,6 +216,13 @@ impl Gardien {
     }
 
     fn reprendre(&mut self, maintenant: i64) -> Result<(), String> {
+        let numero = self.lieu.garde.with_file_name(NUMERO);
+        let mut dernier: Option<u64> = match abib_etat::lire(&numero) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Other => None,
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut abimee = false;
         let garde: Garde = match abib_etat::lire(&self.lieu.garde) {
             Ok(garde) => garde.unwrap_or_default(),
             // Le texte est abîmé, et le restera : on le met de côté sans le perdre, et l'image dit la suite.
@@ -218,14 +230,21 @@ impl Gardien {
                 journal(&format!("confiance gardée abîmée, mise de côté : {e}"));
                 std::fs::rename(&self.lieu.garde, self.lieu.garde.with_extension("abime"))
                     .map_err(|e| e.to_string())?;
+                abimee = true;
                 Garde::default()
             }
             Err(e) => return Err(e.to_string()),
         };
+        // Déjà abîmée une fois, et le numéro inconnu : la liste de l'image peut être plus vieille que la révocation.
+        // Seule une liste venue du serveur rouvre alors la machine.
+        let doute = garde.liste.is_none()
+            && dernier.is_none()
+            && (abimee || self.lieu.garde.with_extension("abime").exists());
+        self.dernier = dernier.take().unwrap_or(0);
         let attente = if garde.attente == 0 { maintenant } else { garde.attente };
         self.garde = Garde { liste: None, versions: None, attente, ..garde };
         // Ce que l'on a gardé se revérifie : les racines de cette version peuvent ne plus être les mêmes.
-        let de_l_image = abib_etat::lire(&self.fiches.join("liste.json")).ok().flatten();
+        let de_l_image = abib_etat::lire(&self.fiches.join("liste.json")).ok().flatten().filter(|_| !doute);
         for liste in [garde.liste, de_l_image].into_iter().flatten() {
             if self.adopter_liste(liste) == Err(Refus::Panne) {
                 return Err("vérification impossible".into());
@@ -240,6 +259,9 @@ impl Gardien {
     fn adopter_liste(&mut self, neuve: Enveloppe) -> Result<(), Refus> {
         let gardee = self.liste.as_ref().map(|l| l.numero).zip(self.garde.liste.as_ref());
         let liste = confiance::liste(&neuve, &self.racines, gardee, &verifier)?;
+        if liste.numero < self.dernier {
+            return Err(Refus::Recul(liste.numero));
+        }
         // Une clé d'état retirée emporte ce qu'elle a signé, son numéro compris. Une panne ne retire rien.
         if let Some(versions) = &self.garde.versions {
             match liste.etat(versions, None, &verifier) {
@@ -251,6 +273,7 @@ impl Gardien {
                 }
             }
         }
+        self.dernier = liste.numero;
         self.liste = Some(liste);
         self.garde.liste = Some(neuve);
         Ok(())
@@ -325,9 +348,13 @@ impl Gardien {
         let poser = || -> std::io::Result<()> {
             let chemins = self.poser_cles(horloge)?;
             let politique = politique(&self.source.depot, &chemins, false);
-            // La politique vient avant la mémoire : une coupure entre les deux laisse la plus récente en place.
-            abib_etat::garder(&self.lieu.politique, &politique)?;
-            abib_etat::garder(&self.lieu.garde, &self.garde)
+            // Le numéro d'abord : coupé ou disque plein ensuite, une ancienne liste ne reprend plus la place. Puis la
+            // liste, puis la politique, même si la liste n'a pas pu s'écrire : une révocation connue s'applique.
+            if self.liste.is_some() {
+                abib_etat::garder(&self.lieu.garde.with_file_name(NUMERO), &self.dernier)?;
+            }
+            let gardee = abib_etat::garder(&self.lieu.garde, &self.garde);
+            abib_etat::garder(&self.lieu.politique, &politique).and(gardee)
         };
         let issue = poser();
         // L'ancienne politique accepte peut-être une clé révoquée : tant qu'elle reste, rien ne se prépare.
@@ -536,6 +563,45 @@ pub(crate) mod essais {
         std::fs::write(&memoire, "{").unwrap();
         assert_eq!(banc.gardien(JANVIER).valable(JANVIER), Err(Refus::Signature));
         assert!(banc.0.join("var/confiance.abime").exists());
+    }
+
+    /// La mémoire ne s'écrit pas, ou s'abîme : hors ligne, la clé révoquée ne revient ni d'elle, ni de l'image.
+    #[test]
+    fn pub_011_une_revocation_ne_s_oublie_jamais() {
+        let banc = Banc::neuf("oubli");
+        let (une, deux) = (
+            banc.liste("1", "2027-01-01", "vieille", RACINES),
+            banc.liste("2", "2027-01-02", "neuve", RACINES),
+        );
+        let etat = banc.versions("1", "2027-01-01", "2027.01.1");
+        abib_etat::garder(&banc.0.join("fiches/liste.json"), &une).unwrap();
+        let mut g = banc.gardien(JANVIER);
+        assert_eq!(banc.acceptees(), [banc.publique("vieille")]);
+        let memoire = banc.0.join("var/confiance.json");
+        let ancienne = std::fs::read(&memoire).unwrap();
+        std::fs::remove_file(&memoire).unwrap();
+        std::fs::create_dir_all(memoire.join("pleine")).unwrap();
+        g.rafraichir_par(JANVIER, sert(&deux, &etat));
+        assert_eq!(g.valable(JANVIER), Err(Refus::Panne), "rien ne se prépare tant que tout n'est pas écrit");
+        assert_eq!(banc.acceptees(), [banc.publique("neuve")]);
+        std::fs::remove_dir_all(&memoire).unwrap();
+        for texte in [ancienne.as_slice(), b"{"] {
+            std::fs::write(&memoire, texte).unwrap();
+            let mut g = banc.gardien(JANVIER);
+            assert!(banc.acceptees().is_empty(), "redémarrée hors ligne, elle refuse tout");
+            assert_eq!(g.valable(JANVIER), Err(Refus::Signature));
+            g.rafraichir_par(JANVIER, sert(&deux, &etat));
+            assert_eq!((g.valable(JANVIER), banc.acceptees()), (Ok(()), vec![banc.publique("neuve")]));
+        }
+        // Le numéro perdu avec la liste : la liste de l'image ne suffit plus, celle du serveur si.
+        std::fs::write(&memoire, "{").unwrap();
+        std::fs::remove_file(banc.0.join("var").join(NUMERO)).unwrap();
+        for _ in 0..2 {
+            assert_eq!(banc.gardien(JANVIER).valable(JANVIER), Err(Refus::Signature));
+        }
+        let mut g = banc.gardien(JANVIER);
+        g.rafraichir_par(JANVIER, sert(&deux, &etat));
+        assert_eq!(banc.acceptees(), [banc.publique("neuve")]);
     }
 
     #[test]

@@ -119,7 +119,7 @@ async fn suivre(
         tenir().insert(chemin, compte);
         let mut etat = prendre(partage);
         let Some(essais) = etat.memoire.session_essayee(version, &essai) else { return };
-        garder(&etat.memoire);
+        garder(&etat.lieu, &etat.memoire);
         drop(etat);
         journal(&format!("session ouverte, essai {essais} de la version {}", version.nom));
         if essais == crate::domaine::ECHECS {
@@ -180,10 +180,9 @@ fn a_juger(partage: &Partage) -> Option<Version> {
     }
     if let Some(fautive) = etat.memoire.quittee_au_menu(&machine) {
         // Elle démarre encore par défaut : sans ce retour, la personne la retrouverait demain.
-        let rendue = !machine.retour_choisi || crate::bootc::revenir().map_err(|e| journal(&e)).is_ok();
-        if rendue {
-            etat.memoire.quitter(fautive);
-            garder(&etat.memoire);
+        let rendre = || crate::basculer(false, &crate::bootc::statut, &crate::bootc::revenir);
+        if let Err(e) = etat.quitter(fautive, &rendre) {
+            journal(&format!("version fautive non quittée : {e:?}"));
         }
     }
     drop(etat);
@@ -218,7 +217,7 @@ pub(crate) fn guetter(partage: &Partage, bus: &Connection) {
     }
     let mut etat = prendre(partage);
     etat.memoire.session_tenue(&version);
-    garder(&etat.memoire);
+    garder(&etat.lieu, &etat.memoire);
     drop(etat);
     journal(&format!("version {} : une session s'est ouverte", version.nom));
     menu(false);
