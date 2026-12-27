@@ -90,6 +90,18 @@ fn jeton_de(entete: &Value, place: u32) -> Option<(String, String)> {
     })
 }
 
+/// Le compte annoncé sur cette place, si elle n'a pas encore reçu son nom.
+fn annoncee_a(entete: &Value, place: u32) -> Option<String> {
+    if jeton_de(entete, place).is_some() {
+        return None;
+    }
+    let place = place.to_string();
+    entete.get("tokens")?.as_object()?.values().find_map(|j| {
+        let sienne = j.get("type")?.as_str()? == JETON && j.get("neuve")?.as_str()? == place;
+        sienne.then(|| Some(j.get("compte")?.as_str()?.to_owned()))?
+    })
+}
+
 /// La neuve d'abord, essayée, puis l'ancienne part. Coupé au milieu, les deux ouvrent, et recommencer finit.
 fn changer(partition: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     bonne(neuve, phrase)?;
@@ -101,7 +113,12 @@ fn changer(partition: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     // La clé de secours, tapée comme phrase neuve, n'en est pas une : elle resterait seule.
     let deja =
         if secours || cle_tapee(neuve).is_some() { None } else { trouver_la_place(partition, neuve).ok() };
-    let deja = deja.filter(|p| jeton_de(&ici, *p).map(|(_, compte)| compte) == nom);
+    // Coupée avant de recevoir son nom, la neuve n'a que son annonce : elle est à nous aussi, et le reçoit maintenant.
+    let annoncee = deja.filter(|p| nom.is_some() && annoncee_a(&ici, *p) == nom);
+    if let (Some(place), Some(compte)) = (annoncee, &nom) {
+        nommer_la_place(partition, &place.to_string(), compte)?;
+    }
+    let deja = deja.filter(|p| annoncee.is_some() || jeton_de(&ici, *p).map(|(_, compte)| compte) == nom);
     if deja.is_none() {
         let place = ajouter_une_phrase(partition, &connue, neuve, nom.as_deref())?;
         if trouver_la_place(partition, neuve) != place.parse::<u32>().map_err(|_| "rate") {
@@ -296,6 +313,20 @@ mod essais {
             assert_eq!(phrases(), [CLE, "une phrase toute neuve"]);
             assert_eq!(faux::voir().jetons.len(), usize::from(nommee));
         }
+    }
+
+    /// Coupé entre la phrase neuve et son nom : recommencer finit, et rien ne traîne.
+    #[test]
+    fn chi_009_coupe_avant_le_nom_recommencer_finit() {
+        let mut c = coffre(LONGUE);
+        c.places.insert(2, "une phrase toute neuve".into());
+        let annonce = json!({ "type": JETON, "keyslots": [], "compte": "awa", "neuve": "2" });
+        c.jetons.insert(1, annonce);
+        faux::poser(c);
+        assert_eq!(changer("p", LONGUE, "une phrase toute neuve"), Ok(json!({ "fait": "changee" })));
+        assert_eq!(phrases(), [CLE, "une phrase toute neuve"]);
+        assert_eq!(jeton_de(&entete("p").unwrap(), 2).map(|j| j.1), Some("awa".into()));
+        assert_eq!(faux::voir().jetons.len(), 1);
     }
 
     #[test]
