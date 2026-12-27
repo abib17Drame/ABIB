@@ -509,3 +509,46 @@ fn une_copie_datee_tient_dans_un_nom_deja_long() {
     let copie = l.depot.copier(&id, "2026-12-27 12h00").unwrap();
     assert!(copie.file_name().unwrap().len() <= 255 && copie.extension().is_some_and(|e| e == "odt"));
 }
+
+/// L'éditeur renomme `doc` en `doc.bak`, puis écrit un `doc` neuf : l'histoire reste au document.
+#[test]
+fn fil_s1_une_copie_de_secours_n_emporte_pas_l_histoire() {
+    let mut l = Lieu::nouveau();
+    l.enregistrer("v1");
+    let secours = l.racine.join("Documents/Mémoire.odt.bak");
+    for n in 2..=6 {
+        fs::rename(&l.document, &secours).unwrap();
+        l.depot.base.renommer(&l.document, &secours).unwrap();
+        l.enregistrer(&format!("v{n}"));
+    }
+    assert_eq!(l.contenus(), ["v6", "v5", "v4", "v3", "v2"]);
+}
+
+/// Un contenu qui ne s'efface pas garde sa ligne : recommencer ne répond pas « fait » pour rien.
+#[test]
+fn fil_006_oublier_a_moitie_se_dit_et_se_recommence() {
+    let mut l = Lieu::nouveau();
+    let id = l.enregistrer("secret");
+    let clone = l.depot.du_point(&id);
+    fs::remove_file(&clone).unwrap();
+    fs::create_dir(&clone).unwrap();
+    for _ in 0..2 {
+        assert!(l.depot.oublier(&l.document, false).is_err());
+        assert!(l.depot.base.point(&id).unwrap().is_some());
+    }
+    fs::remove_dir(&clone).unwrap();
+    assert!(l.depot.oublier(&l.document, false).is_ok());
+    assert!(l.depot.base.connu(&l.document).unwrap().is_none());
+}
+
+/// Le document est devenu privé : revenir en arrière mettrait son contenu dans le Fil.
+#[test]
+fn fil_006_restaurer_refuse_un_document_devenu_prive() {
+    let mut l = Lieu::nouveau();
+    let id = l.enregistrer("un");
+    fs::write(&l.document, "mot de passe").unwrap();
+    l.depot.base.interdire(&l.document).unwrap();
+    assert!(l.depot.restaurer(&id).is_err());
+    assert_eq!(fs::read_to_string(&l.document).unwrap(), "mot de passe");
+    assert_eq!(l.depot.base.tous().unwrap().len(), 1);
+}

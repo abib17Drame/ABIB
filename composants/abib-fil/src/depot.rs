@@ -357,12 +357,18 @@ impl Depot {
         if let Some(ouvert) = prive.then(|| ouvrir_sans_lien(chemin).ok()).flatten() {
             marquer(&ouvert);
         }
-        let mut premiere = Ok(());
-        // Un clone déjà absent, ou un échec, ne protège pas les suivants.
-        for id in fichier.map(|f| self.base.oublier(f, prive)).transpose()?.unwrap_or_default() {
-            premiere = premiere.and(self.jeter(&id));
+        if let Some(fichier) = fichier {
+            let mut premiere = Ok(());
+            // Un clone déjà absent, ou un échec, ne protège pas les suivants.
+            for point in self.base.points(fichier, i64::MIN, u32::MAX)? {
+                premiere = premiere.and(self.jeter(&point.id));
+            }
+            // Les contenus d'abord : tant qu'un seul reste, sa ligne aussi, et recommencer le retrouve.
+            premiere?;
+            self.base.oublier(fichier, prive)?;
         }
-        premiere
+        // Même quand la ligne est déjà partie : un disque plein a pu garder le nom dans le journal.
+        Ok(self.base.vider_le_journal()?)
     }
 
     fn jeter(&self, id: &str) -> Result<(), Echec> {

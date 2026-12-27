@@ -1,13 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! La base du Fil. Un point n'existe que s'il est ici.
+use std::cell::RefCell;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 
 use crate::domaine::{Horodatage, Point};
 
 #[derive(Debug)]
-pub(crate) struct Base(Connection);
+pub(crate) struct Base(Connection, RefCell<Vec<Cede>>);
+
+/// Un nom vient de donner son histoire à un autre. S'il renaît tout de suite, ce n'était qu'une copie de secours :
+/// beaucoup d'éditeurs renomment `doc` en `doc.bak`, puis écrivent un `doc` neuf (FIL-S1).
+#[derive(Debug)]
+struct Cede {
+    nom: std::path::PathBuf,
+    la: i64,
+    points: Vec<String>,
+    quand: Instant,
+}
+
+/// Le temps qu'un éditeur met à écrire le fichier neuf.
+const RENAIT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Trou {
@@ -57,12 +72,24 @@ impl Base {
         // « Oublier » efface vraiment les octets de la ligne (FIL-006).
         base.pragma_update(None, "secure_delete", "ON")?;
         base.execute_batch(SCHEMA)?;
-        Ok(Self(base))
+        Ok(Self(base, RefCell::default()))
     }
 
     pub(crate) fn fichier(&self, chemin: &Path) -> Result<i64> {
-        self.0.execute("INSERT OR IGNORE INTO fichiers (chemin) VALUES (?1)", [octets(chemin)])?;
-        self.0.query_row("SELECT id FROM fichiers WHERE chemin = ?1", [octets(chemin)], |l| l.get(0))
+        let neuf =
+            self.0.execute("INSERT OR IGNORE INTO fichiers (chemin) VALUES (?1)", [octets(chemin)])? > 0;
+        let ici =
+            self.0.query_row("SELECT id FROM fichiers WHERE chemin = ?1", [octets(chemin)], |l| l.get(0))?;
+        let mut cedes = self.1.borrow_mut();
+        cedes.retain(|c| c.quand.elapsed() < RENAIT);
+        if neuf && let Some(rang) = cedes.iter().rposition(|c| c.nom == chemin) {
+            let cede = cedes.remove(rang);
+            for id in &cede.points {
+                let rendre = "UPDATE points SET fichier = ?1 WHERE id = ?2 AND fichier = ?3";
+                self.0.execute(rendre, params![ici, id, cede.la])?;
+            }
+        }
+        Ok(ici)
     }
 
     pub(crate) fn connu(&self, chemin: &Path) -> Result<Option<i64>> {
@@ -101,10 +128,12 @@ impl Base {
             return self.interdire(apres);
         }
         if la != ancien && !self.prive(apres)? {
+            let points = self.points(ancien, i64::MIN, u32::MAX)?.into_iter().map(|p| p.id).collect();
             let lot = self.0.transaction()?;
             lot.execute("UPDATE points SET fichier = ?2 WHERE fichier = ?1", [ancien, la])?;
             lot.execute("DELETE FROM fichiers WHERE id = ?1", [ancien])?;
             lot.commit()?;
+            self.1.get_mut().push(Cede { nom: avant.to_owned(), la, points, quand: Instant::now() });
         }
         Ok(())
     }
@@ -116,7 +145,7 @@ impl Base {
         self.vider_le_journal()
     }
 
-    fn vider_le_journal(&self) -> Result<()> {
+    pub(crate) fn vider_le_journal(&self) -> Result<()> {
         self.0.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
     }
 
@@ -200,8 +229,7 @@ impl Base {
         self.0.prepare("SELECT * FROM points")?.query_map([], point)?.collect()
     }
 
-    pub(crate) fn oublier(&mut self, fichier: i64, prive: bool) -> Result<Vec<String>> {
-        let ids = self.points(fichier, i64::MIN, u32::MAX)?.into_iter().map(|p| p.id).collect();
+    pub(crate) fn oublier(&mut self, fichier: i64, prive: bool) -> Result<()> {
         let lot = self.0.transaction()?;
         lot.execute("DELETE FROM points WHERE fichier = ?1", [fichier])?;
         if prive {
@@ -209,9 +237,7 @@ impl Base {
         } else {
             lot.execute("DELETE FROM fichiers WHERE id = ?1", [fichier])?;
         }
-        lot.commit()?;
-        self.vider_le_journal()?;
-        Ok(ids)
+        lot.commit()
     }
 
     pub(crate) fn trouer(&self, t: &Trou) -> Result<()> {
