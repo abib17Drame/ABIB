@@ -6,6 +6,12 @@ fil-titre = Derniers documents changés
 # Sous le nom du document. 60.
 fil-sous = Sur cet ordinateur seulement, 60 jours au plus
 
+# Sous le nom d'un document. $ou : son dossier. 90.
+fil-sous-ici = Dans { $ou }, 60 jours au plus
+
+# Entrée, quand l'état choisi vient de disparaître. 80.
+fil-etat-parti = Cet état est parti. Vérifie celui qui est choisi.
+
 # Liste vide. 70.
 fil-vide = Aucun état gardé. Le premier arrive après un enregistrement.
 
@@ -647,8 +653,8 @@ fin-abandon-redemarrer = La machine ne redémarre pas
 # Bouton : efface toute l'histoire. 24.
 fil-oublier-tout = Oublier ce fichier
 
-# Sous le nom du document, avant d'effacer son histoire. 80.
-fil-oubli-sous = Effacer une histoire est définitif. Le document lui-même reste.
+# Sous le nom du document, avant d'effacer son histoire. $ou : son dossier. 130.
+fil-oubli-sous = Dans { $ou }. Effacer une histoire est définitif. Le document lui-même reste.
 
 # Premier choix. 60.
 fil-garder-dit = Garder tous ses états passés

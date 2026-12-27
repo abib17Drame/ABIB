@@ -12,6 +12,7 @@ use zbus::{Connection, MatchRule, MessageStream};
 use crate::copies::Copies;
 use crate::expliquer::{self, Idee};
 use crate::feuille::{Acte, Annonce, Demande, Feuille, Onglet, Rangee, Signes};
+use crate::fichiers::dossier_court;
 
 abib_textes::textes!("barre");
 
@@ -86,7 +87,10 @@ impl Services {
             titre: document
                 .and_then(Path::file_name)
                 .map_or_else(|| t.dire("fil-titre", &[]), |n| n.to_string_lossy().into_owned()),
-            sous: t.dire("fil-sous", &[]),
+            sous: document.map_or_else(
+                || t.dire("fil-sous", &[]),
+                |d| t.dire("fil-sous-ici", &[("ou", dossier_court(d).into())]),
+            ),
             vide: t.dire("fil-vide", &[]),
             ..Feuille::default()
         };
@@ -97,6 +101,7 @@ impl Services {
                 Err(_) => return arretee(feuille, "fil-arrete", "abib-fil.service"),
             };
         feuille.rangees = points.into_iter().map(|p| rangee_du_fil(t, p)).collect();
+        nommer_les_homonymes(&mut feuille.rangees);
         if let Some(document) = document {
             for rangee in feuille.rangees.iter_mut().filter(|r| r.point.is_some()) {
                 let oublier = Demande::AvantOubli(document.to_owned());
@@ -117,7 +122,8 @@ impl Services {
         let d = || document.to_owned();
         Feuille {
             titre: document.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-            sous: t.dire("fil-oubli-sous", &[]),
+            sous: t.dire("fil-oubli-sous", &[("ou", dossier_court(document).into())]),
+            question: true,
             rangees: vec![
                 choix("fil-garder-dit", "fil-garder", Demande::MontrerFil(Some(d()))),
                 choix("fil-oublier-dit", "fil-oublier-tout", Demande::OublierFichier(d(), false)),
@@ -534,6 +540,18 @@ fn refus(t: &Textes, erreur: &zbus::Error) -> String {
         "PlaceInsuffisante" => t.dire("fil-place", &[]),
         "ActionExpiree" => t.dire("avis-expire", &[]),
         autre => t.dire("echec", &[("raison", autre.into())]),
+    }
+}
+
+/// Deux documents du même nom se distinguent par leur dossier (FIL-002).
+fn nommer_les_homonymes(rangees: &mut [Rangee]) {
+    let noms: Vec<String> = rangees.iter().map(|r| r.milieu.clone()).collect();
+    for rangee in rangees.iter_mut() {
+        if let Some(Demande::MontrerFil(Some(chemin))) = rangee.actes.first().map(|a| &a.quoi)
+            && noms.iter().filter(|n| **n == rangee.milieu).count() > 1
+        {
+            rangee.milieu = format!("{}, {}", rangee.milieu, dossier_court(chemin));
+        }
     }
 }
 

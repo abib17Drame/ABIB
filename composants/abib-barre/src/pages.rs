@@ -267,6 +267,10 @@ impl Bureau {
     }
 
     fn accomplir(&mut self) -> Task<Message> {
+        if std::mem::take(&mut self.barre.tiroir.feuille.partie) {
+            self.barre.tiroir.feuille.phrase = Some(textes().dire("fil-etat-parti", &[]));
+            return self.accorder();
+        }
         let feuille = &self.barre.tiroir.feuille;
         let Some(acte) = feuille.choisie().and_then(|r| r.actes.get(feuille.acte)) else {
             return Task::none();
@@ -285,7 +289,7 @@ impl Bureau {
         match zone {
             Zone::Rangee(i) => {
                 let feuille = &mut self.barre.tiroir.feuille;
-                (feuille.choix, feuille.acte) = (i, 0);
+                (feuille.choix, feuille.acte, feuille.partie) = (i, 0, false);
                 self.demander_apercu();
             }
             Zone::Acte(i) => {

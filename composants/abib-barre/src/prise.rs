@@ -201,12 +201,34 @@ fn dossier(texte: &str, maison: &Path) -> Option<PathBuf> {
     )
 }
 
-/// Un nom libre : deux captures dans la même seconde ne s'écrasent pas (C1).
+/// Le nom d'une capture, pris avant d'ouvrir l'écran. Vide à la fin, il s'en va ; il n'est jamais à une autre.
+struct Place(PathBuf);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        if self.0.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == 0) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+}
+
+/// Deux captures dans la même seconde ne s'écrasent pas, même quand l'autre n'a encore rien écrit (C1).
+fn prendre(dossier: &Path, nom: &str, genre: &str) -> Issue<Place> {
+    loop {
+        let ou = libre(dossier, nom, genre);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&ou) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            issue => return issue.map(|_| Place(ou)).map_err(dit),
+        }
+    }
+}
+
+/// Un lien vers rien prend aussi la place.
 fn libre(dossier: &Path, nom: &str, genre: &str) -> PathBuf {
     let candidats = (1..).map(|n| {
         dossier.join(if n == 1 { format!("{nom}.{genre}") } else { format!("{nom} ({n}).{genre}") })
     });
-    candidats.into_iter().find(|c| !c.exists()).unwrap_or_default()
+    candidats.into_iter().find(|c| c.symlink_metadata().is_err()).unwrap_or_default()
 }
 
 /// Une capture rangée.
@@ -217,13 +239,13 @@ pub struct Rangee {
     coupee: bool,
 }
 
-fn ranger(film: bool) -> Issue<PathBuf> {
+fn ranger(film: bool) -> Issue<Place> {
     let dossier = images();
     std::fs::create_dir_all(&dossier).map_err(dit)?;
     let quand = chrono::Local::now().format("%Y-%m-%d %H.%M.%S").to_string();
     let nom =
         textes().dire(if film { "prise-fichier-film" } else { "prise-fichier" }, &[("quand", quand.into())]);
-    Ok(libre(&dossier, &nom, if film { "webm" } else { "png" }))
+    prendre(&dossier, &nom, if film { "webm" } else { "png" })
 }
 
 /// Ce qu'un film laisse. Coupé par un disque plein ou une fenêtre fermée, son début se lit encore.
@@ -322,7 +344,8 @@ async fn image(source: Source) -> Issue<Rangee> {
         .await
         .map_err(dit)?;
     // Avant d'ouvrir l'écran : sans dossier, personne ne le rendrait.
-    let ou = ranger(false)?;
+    let place = ranger(false)?;
+    let ou = place.0.clone();
     let (noeud, taille) = ouvrir(&bus, &source, false).await?;
     let mut commande = Outil::GstLaunch.commande();
     commande.args(chaine(&source, noeud, taille, false, &ou));
@@ -347,7 +370,8 @@ async fn filmer(source: Source) -> Issue<Rangee> {
         .build()
         .await
         .map_err(dit)?;
-    let ou = ranger(true)?;
+    let place = ranger(true)?;
+    let ou = place.0.clone();
     let (noeud, taille) = ouvrir(&bus, &source, true).await?;
     let mut commande = Outil::SystemdRun.commande();
     commande
@@ -663,6 +687,23 @@ mod essais {
         std::fs::create_dir_all(&dossier).unwrap();
         std::fs::write(libre(&dossier, "Capture", "png"), "1").unwrap();
         assert_eq!(libre(&dossier, "Capture", "png"), dossier.join("Capture (2).png"));
+        std::fs::remove_dir_all(dossier).unwrap();
+    }
+
+    #[test]
+    fn c1_une_capture_ratee_n_emporte_pas_celle_d_a_cote() {
+        let dossier = std::env::temp_dir().join(format!("abib-places-{}", std::process::id()));
+        std::fs::create_dir_all(&dossier).unwrap();
+        std::os::unix::fs::symlink("/absent", dossier.join("Capture.png")).unwrap();
+        let (une, deux) =
+            (prendre(&dossier, "Capture", "png").unwrap(), prendre(&dossier, "Capture", "png").unwrap());
+        let (la, ici) = (une.0.clone(), deux.0.clone());
+        assert_ne!(la, ici);
+        std::fs::write(&la, "image").unwrap();
+        drop(deux);
+        drop(une);
+        assert!(!ici.exists() && std::fs::read(&la).unwrap() == b"image");
+        assert!(prendre(&dossier.join("absent"), "Capture", "png").is_err());
         std::fs::remove_dir_all(dossier).unwrap();
     }
 
