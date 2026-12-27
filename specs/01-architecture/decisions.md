@@ -713,4 +713,6 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Complète les ADR-
 
 **Une ligne retirée à blivet, sur la clé seulement.** blivet 3.14.2 oublie la phrase à chaque nouvelle lecture des disques, contre sa documentation. L'amont fait encore de même. `image/cle/blivet.sh` retire cette ligne. L'étape échoue si le texte change : on ne livre pas un correctif qui ne corrige plus rien. À proposer à l'amont (C5).
 
+**`/var/home` protégé dans le profil d'Anaconda.** Il conseille de reformater ce qui est sous `/var`, et sa vérification s'arrêtait sur ce dossier. Son réglage `reformat_blocklist` existe pour cela.
+
 **Écarté.** Poser le système nous-mêmes : c'est l'endroit où un défaut détruit des données.

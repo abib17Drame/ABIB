@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Les ordres donnés à Anaconda, lus par l'analyseur de Fedora lui-même (INS-009)."""
+import configparser
 import unittest
 from pathlib import Path
 
@@ -52,6 +53,14 @@ class Kickstart(unittest.TestCase):
         self.assertTrue(avant.errorOnFail)
         self.assertIn('ResolveDevice("/dev/nvme0n1p3")', avant.script)
         compile(avant.script, "pre", "exec")
+
+    def test_anaconda_ne_conseille_jamais_de_reformater_les_documents(self):
+        profil = configparser.ConfigParser()
+        profil.read(Path(__file__).resolve().parents[2] / "image/cle/racine/etc/anaconda/profile.d/abib.conf")
+        gardes = profil["Storage Constraints"]["reformat_blocklist"].split()
+        for ligne in self.lire("garder").btrfs.btrfsList:
+            if ligne.preexist:
+                self.assertIn(ligne.mountpoint, gardes)
 
     def test_un_seul_disque(self):
         for nom in ("entier", "a-cote", "reprise", "garder"):
