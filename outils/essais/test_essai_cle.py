@@ -45,15 +45,15 @@ class Collisions(unittest.TestCase):
 class PorteFermee(unittest.TestCase):
     """INS-007 : le bureau d'essai n'a ni droits d'administrateur, ni l'installation à portée."""
 
-    def porte(self, ferme, demande=True, essayer=True, bureau=0):
+    def porte(self, ferme, demande=True, essayer=True, bureau=0, ouvert=0):
         """Lance la vraie porte, avec de faux écrans. Rend ce qui s'est ouvert, dans l'ordre."""
         texte = (CLE / "racine/usr/libexec/abib-porte-cle").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             (d / "abib-essai").mkdir()
             (d / "session-d").mkdir()
-            for nom, corps in (("systemd-cat", "echo installateur" + ('; touch "$XDG_RUNTIME_DIR/abib-essai"' if essayer else "")), ("session", f"echo bureau; exit {bureau}"),
-                               ("rate", "echo sortie"),
+            for nom, corps in (("systemd-cat", 'case "$*" in *essai-tombe) echo tombe ;; *) echo installateur ;; esac' + ('; touch "$XDG_RUNTIME_DIR/abib-essai"' if essayer else "")), ("session", f"echo bureau; exit {bureau}"),
+                               ("rate", "echo sortie"), ("systemctl", f"echo {ouvert}"),
                                ("sleep", f"[ -e {d}/abib-essai/demande ] && {'touch' if demande else 'true'} {d}/abib-essai-ferme")):
                 (d / nom).write_text(f"#!/usr/bin/bash\n{corps}\n", encoding="utf-8")
                 (d / nom).chmod(0o755)
@@ -73,6 +73,9 @@ class PorteFermee(unittest.TestCase):
     def test_un_bureau_qui_ne_s_ouvre_pas_laisse_une_sortie(self):
         """L'installation est fermée jusqu'au redémarrage : relancer le même bureau en boucle enfermerait la personne."""
         self.assertEqual(self.porte(ferme=False, bureau=1), (0, ["installateur", "bureau", "installateur", "sortie"]))
+
+    def test_un_essai_tombe_ne_se_dit_pas_jamais_ouvert(self):
+        self.assertEqual(self.porte(ferme=False, bureau=1, ouvert=81234567), (0, ["installateur", "bureau", "tombe", "sortie"]))
 
     def test_ni_administrateur_ni_travail_de_fond(self):
         texte = (CLE / "Containerfile").read_text(encoding="utf-8")

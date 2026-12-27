@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Les applications d'origine arrivent après l'installation, une par une (ADR-032). Ici, on les voit venir.
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use abib_machine::Outil;
@@ -67,14 +68,25 @@ fn relever() -> Option<Avancee> {
     avancee(&lire(LISTE), &lire(FAITES), &lire(ICI), &etat)
 }
 
+/// La dernière page ouverte. Une page quittée ne suit plus rien.
+static PAGE: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn cesser() {
+    PAGE.fetch_add(1, Ordering::Relaxed);
+}
+
 /// Tant que la page est ouverte et qu'il en manque. La liste se relit à chaque arrivée.
 pub(crate) fn suivre(voix: &Dire<Message>) {
     let voix = voix.clone();
+    let page = PAGE.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
     std::thread::spawn(move || {
         let mut avant = None;
         loop {
             let ici = relever();
             let fini = ici.is_none();
+            if PAGE.load(Ordering::Relaxed) != page {
+                return;
+            }
             if ici != avant {
                 let arrivee = ici.as_ref().map(Avancee::faites) != avant.as_ref().map(Avancee::faites);
                 voix.dire(Message::Applis(Reponse::Origine(ici.clone())));

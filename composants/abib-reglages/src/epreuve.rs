@@ -4,8 +4,8 @@
 //! Il applique, compte et défait, dans un seul fil : rien ne s'écrit après le retour. La fenêtre peut se figer, se
 //! fermer ou mourir : son tuyau se ferme, et l'ancien état revient quand même.
 use std::collections::VecDeque;
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -50,7 +50,11 @@ impl Acte {
                     eprintln!("{id} : {e}");
                     return false;
                 }
-                d.lire().is_some_and(|v| v.brute == *valeur)
+                // Un écran lent met un instant à se dire changé.
+                (0..3).any(|fois| {
+                    std::thread::sleep(Duration::from_millis(250 * fois));
+                    d.lire().is_some_and(|v| v.brute == *valeur)
+                })
             }
         }
     }
@@ -80,6 +84,27 @@ impl Dit {
     const fn fini(self) -> bool {
         matches!(self, Self::Garde | Self::Refuse(true) | Self::Revenu(true))
     }
+}
+
+/// Lancé par la fenêtre même, il mourrait avec elle : systemd arrête d'un coup tout ce qui vit dans une unité. Il a donc
+/// la sienne, et ses tuyaux. Sans gestionnaire de session, il n'y a pas d'unité à craindre.
+fn programme(gestionnaire: bool, soi: OsString, lire: impl Fn(&str) -> Option<OsString>) -> Command {
+    if !gestionnaire {
+        let mut seul = Command::new("/proc/self/exe");
+        seul.arg("epreuve");
+        return seul;
+    }
+    let mut unite = Command::new("/usr/bin/systemd-run");
+    unite.args(["--user", "--collect", "--quiet", "--pipe", "--slice=session.slice"]);
+    for nom in ["WAYLAND_DISPLAY", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "LANG"] {
+        if let Some(valeur) = lire(nom) {
+            let mut mot = OsString::from(format!("--setenv={nom}="));
+            mot.push(valeur);
+            unite.arg(mot);
+        }
+    }
+    unite.args([soi, "epreuve".into()]);
+    unite
 }
 
 type Faire<'a> = dyn FnMut(&Acte, &mut dyn FnMut() -> bool) -> bool + 'a;
@@ -227,10 +252,10 @@ impl Epreuve {
     }
 
     fn lancer(&mut self, voix: &Dire<Message>) -> std::io::Result<()> {
-        // Son propre groupe : ce qui arrête la fenêtre ne l'arrête pas.
-        let mut enfant = Command::new("/proc/self/exe")
-            .arg("epreuve")
-            .process_group(0)
+        let passage = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_default();
+        let gestionnaire = passage.join("systemd/private").exists();
+        let soi = std::env::current_exe()?.into_os_string();
+        let mut enfant = programme(gestionnaire, soi, |nom| std::env::var_os(nom))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
@@ -328,7 +353,13 @@ impl Epreuve {
             return true;
         }
         // Les mots d'avant cette demande ne répondent pas pour elle.
-        while self.mene.as_ref().is_some_and(|m| m.dits.try_recv().is_ok_and(|d| !d.fini())) {}
+        while let Some(Ok(dit)) = self.mene.as_ref().map(|m| m.dits.try_recv()) {
+            if dit.fini() {
+                // Gardé ou revenu, juste avant la fermeture : défaire serait contredire la réponse.
+                self.mene = None;
+                return true;
+            }
+        }
         self.revenir(voix);
         let limite = Instant::now() + RETOUR;
         while let Some(mene) = &self.mene {
@@ -439,6 +470,19 @@ mod essais {
         // L'ancien état refuse : l'essai reste ouvert, et une seconde demande essaie vraiment.
         assert_eq!(essai(&["us", "fr"], vec![Demande::Revenir]), [Dit::Refuse(false), Dit::Revenu(false)]);
         assert_eq!(essai(&["us", "fr"], vec![Demande::Garder]), [Dit::Refuse(false), Dit::Garde]);
+    }
+
+    #[test]
+    fn reg_004_l_essai_vit_dans_sa_propre_unite() {
+        let lire = |nom: &str| (nom == "WAYLAND_DISPLAY").then(|| "wayland-1".into());
+        let ordre = programme(true, "/x".into(), lire);
+        assert_eq!(ordre.get_program(), "/usr/bin/systemd-run");
+        let mots: Vec<_> = ordre.get_args().collect();
+        // Sans `--pipe`, la fermeture de la fenêtre ne se verrait pas.
+        assert!(mots.iter().any(|m| *m == "--pipe"));
+        assert!(mots.iter().any(|m| *m == "--setenv=WAYLAND_DISPLAY=wayland-1"));
+        assert_eq!(mots[mots.len() - 2..], ["/x", "epreuve"]);
+        assert_eq!(programme(false, "/x".into(), lire).get_program(), "/proc/self/exe");
     }
 
     #[test]

@@ -146,7 +146,7 @@ fn main() -> abib_widgets::Resultat {
             accueil::poser();
             Ok(())
         }
-        Some("essai-rate") => abib_widgets::lancer::<perte::EssaiRate>(),
+        Some("essai-rate" | "essai-tombe") => abib_widgets::lancer::<perte::EssaiRate>(),
         Some("perte") => abib_widgets::lancer::<perte::Perte>(),
         Some("dire-barre-arretee") => {
             let dit = services::dire_barre_arretee();

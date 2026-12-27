@@ -179,6 +179,8 @@ pub(crate) struct Copies {
     vers: Option<(u32, String)>,
     /// Les fins arrivées avant le numéro de leur opération.
     finies: Vec<(u32, String)>,
+    /// Une copie a échoué, et la liste ne l'a pas encore dit.
+    echec: bool,
 }
 
 fn dire(cle: &str) -> String {
@@ -324,6 +326,9 @@ impl Copies {
         self.vue = vue;
         self.mot.clear();
         self.rate = false;
+        if self.vue == Vue::Liste && std::mem::take(&mut self.echec) {
+            self.mot(dire("copie-fin-echec"), true);
+        }
     }
 
     fn titre(&self) -> String {
@@ -635,7 +640,8 @@ impl Copies {
 
     fn ordonner(&mut self, voie: &Sender<Demande>, demande: Demande) {
         self.attend = true;
-        self.finies.clear();
+        // Sans numéro reconnu, un échec est celui d'une autre copie : il reste à dire.
+        self.echec |= self.finies.drain(..).any(|(_, etape)| etape == "echec");
         self.mot.clear();
         let _ = voie.send(demande);
     }
@@ -661,9 +667,11 @@ impl Copies {
             ("prete", Some(ou)) => textes().dire("copie-reprise-ici", &[("ou", ou.into())]),
             (etape, _) => dire(&format!("copie-fin-{etape}")),
         };
-        // La fin d'une copie ne coupe pas la lecture d'une autre page.
+        // La fin d'une copie ne coupe pas la lecture d'une autre page. Un échec attend le retour à la liste.
         if self.vue == Vue::Liste {
             self.mot(mot, etape == "echec");
+        } else if etape == "echec" {
+            self.echec = true;
         }
     }
 
@@ -845,7 +853,7 @@ impl Copies {
             if self.attend && !connue {
                 // Peut-être la réponse que l'on attend, finie avant de dire son numéro.
                 self.finies.push((n, etape));
-            } else if connue || suivie || self.operation.is_none() {
+            } else if connue || suivie || self.operation.is_none() || etape == "echec" {
                 self.finir(n, &etape);
             }
             return Suite::Rien;
@@ -942,6 +950,16 @@ mod essais {
         assert!(c.mot.is_empty() && c.operation.as_ref().is_some_and(|o| o.0 == 9));
         c.recevoir(Reponse::Progression(9, "prete".into(), 100));
         assert!(c.mot.contains("/la") && c.operation.is_none());
+
+        // L'échec d'une autre copie se dit toujours, même pendant une attente.
+        c.recevoir(Reponse::Partie(12, None));
+        c.recevoir(Reponse::Progression(11, "echec".into(), 0));
+        assert_eq!((c.mot.as_str(), c.rate), (dire("copie-fin-echec").as_str(), true));
+        c.ordonner(&voie, Demande::Laisses);
+        c.recevoir(Reponse::Progression(10, "echec".into(), 0));
+        c.ordonner(&voie, Demande::Laisses);
+        c.aller(Vue::Liste);
+        assert_eq!((c.mot.as_str(), c.rate), (dire("copie-fin-echec").as_str(), true));
     }
 
     #[test]

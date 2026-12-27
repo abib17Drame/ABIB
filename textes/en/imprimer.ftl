@@ -120,5 +120,11 @@ a-choisir = Choose the printer first
 # The printer is no longer the one chosen. 140.
 changee = This printer is no longer the same one. Nothing was sent. Choose it again if it is the right one.
 
+# The printer no longer answers, nothing was sent. 140.
+absente = This printer no longer answers. Nothing was sent. Check that it is on, then try again.
+
+# The person closes while sending. 100.
+fin-envoi = Sending is about to finish. The window will close on its own.
+
 # No space to prepare the document. 120.
 copie-ratee = The document could not be prepared. The disk is probably short on space.

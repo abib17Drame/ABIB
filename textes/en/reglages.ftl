@@ -1083,6 +1083,12 @@ essai-ferme-titre = The trial could not open
 # Sous le titre. 150.
 essai-ferme = Nothing was changed on your disks. Restart to try again or to install.
 
+# Titre plein écran, sur la clé, après un essai coupé net. 40.
+essai-tombe-titre = The trial stopped
+
+# Sous le titre. 150.
+essai-tombe = Anything you did not copy elsewhere is lost. Nothing was changed on your disks. Restart to try again or to install.
+
 # Bouton. 40.
 essai-ferme-redemarrer = Restart
 

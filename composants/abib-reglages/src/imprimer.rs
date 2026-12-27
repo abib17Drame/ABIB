@@ -97,9 +97,20 @@ pub(crate) struct Imprimer {
     parti: bool,
     /// Un envoi est en route : un second appui imprimerait deux fois.
     envoi: bool,
+    /// La personne a fermé pendant l'envoi : la fenêtre part avec lui, pas avant.
+    ferme: bool,
     /// Le service d'impression répond.
     service: bool,
     mot: String,
+}
+
+/// L'imprimante d'il y a un instant est-elle celle d'aujourd'hui ? Absente, elle n'est pas une autre (IMP-007).
+fn toujours(avant: Option<&str>, maintenant: Option<&str>) -> Result<(), &'static str> {
+    match (avant, maintenant) {
+        (a, m) if a == m => Ok(()),
+        (Some(_), None) => Err("absente"),
+        _ => Err("changee"),
+    }
 }
 
 /// Un double sans nom, que personne d'autre ne peut ouvrir ni changer. Il disparaît avec la fenêtre.
@@ -265,9 +276,7 @@ impl Imprimer {
         std::thread::spawn(move || {
             let envoyer = || {
                 // Entre le choix et l'appui, le réseau a pu changer, et l'imprimante avec lui.
-                if impression::connue(&nom) != qui {
-                    return Err("changee");
-                }
+                toujours(qui.as_deref(), impression::connue(&nom).as_deref())?;
                 let entree = File::open(chemin(&copie)).map_err(|_| "refus")?;
                 let mut lp = Command::new("/usr/bin/lp");
                 lp.args(mots).stdin(entree);
@@ -368,6 +377,7 @@ impl Fenetre for Imprimer {
             illisible: false,
             parti: false,
             envoi: false,
+            ferme: false,
             service: true,
             mot: String::new(),
         }
@@ -515,7 +525,11 @@ impl Fenetre for Imprimer {
             Message::Vue(..) => {}
             Message::Parti(issue) => {
                 self.envoi = false;
+                let ferme = std::mem::take(&mut self.ferme);
                 self.parti = issue.is_ok();
+                if self.parti && ferme {
+                    return Suite::Fermer;
+                }
                 let Err(cause) = issue else { return Suite::Tenir(Quoi::Fermer) };
                 self.mot = dire(cause);
                 if cause == "changee" {
@@ -529,6 +543,15 @@ impl Fenetre for Imprimer {
         }
         Suite::Rien
     }
+
+    /// Partir avant la fin de l'envoi le perdrait sans un mot.
+    fn fermer(&mut self) -> bool {
+        self.ferme = self.envoi;
+        if self.envoi {
+            self.mot = dire("fin-envoi");
+        }
+        !self.envoi
+    }
 }
 
 #[cfg(test)]
@@ -536,6 +559,28 @@ mod essais {
     use std::os::unix::fs::MetadataExt;
 
     use super::*;
+
+    #[test]
+    fn imp_007_une_imprimante_absente_n_est_pas_une_autre() {
+        assert_eq!(toujours(Some("a"), Some("a")), Ok(()));
+        assert_eq!(toujours(Some("a"), Some("b")), Err("changee"));
+        assert_eq!(toujours(Some("a"), None), Err("absente"));
+        assert_eq!(toujours(None, Some("b")), Err("changee"));
+    }
+
+    #[test]
+    fn imp_007_fermer_pendant_l_envoi_attend_sa_fin() {
+        let mut f = Imprimer::ouvrir(Dire::nouvelle(|_| {}));
+        assert!(f.fermer());
+        f.envoi = true;
+        assert!(!f.fermer() && !f.mot.is_empty());
+        assert_eq!(f.recevoir(Message::Parti(Ok(()))), Suite::Fermer);
+        // Un refus reste à l'écran.
+        (f.envoi, f.parti) = (true, false);
+        assert!(!f.fermer());
+        assert_ne!(f.recevoir(Message::Parti(Err("refus"))), Suite::Fermer);
+        assert!(f.fermer());
+    }
 
     #[test]
     fn imp_006_le_verso_suit_le_sens_de_la_feuille() {

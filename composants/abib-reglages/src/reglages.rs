@@ -724,6 +724,7 @@ impl Reglages {
         if ici == Rubrique::Energie {
             Energie::suivre(&self.voix);
         }
+        crate::origine::cesser();
         // L'ancienne page rend la radio invisible en partant.
         self.bluetooth = Bluetooth::default();
         if ici == Rubrique::Reseau {

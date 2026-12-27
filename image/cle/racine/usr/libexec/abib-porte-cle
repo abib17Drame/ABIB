@@ -21,5 +21,8 @@ fi
 case "$(head -c 32 "$langue_essai" 2> /dev/null)" in en*) export LANG=en_US.UTF-8 LANGUAGE=en ;; *) export LANG=fr_FR.UTF-8 LANGUAGE=fr ;; esac
 /usr/libexec/abib-session && exit 0
 # Le bureau ne s'est pas ouvert, et l'installation est fermée : sans cet écran, la personne tournerait dans le noir.
-systemd-cat -t abib-essai-rate cosmic-comp /usr/libexec/abib-montrer essai-rate
+# S'il s'était ouvert, dire le contraire serait faux.
+ouvert=$(systemctl --user show -P ActiveEnterTimestampMonotonic abib-compositeur.service)
+[ "${ouvert:-0}" -gt 0 ] && mot=essai-tombe || mot=essai-rate
+systemd-cat -t abib-essai-rate cosmic-comp /usr/libexec/abib-montrer "$mot"
 exec /usr/libexec/abib-essai-rate

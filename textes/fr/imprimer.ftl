@@ -120,5 +120,11 @@ a-choisir = Choisis d'abord l'imprimante
 # L'imprimante n'est plus la même qu'à son choix. 140.
 changee = Cette imprimante n'est plus la même. Rien n'est parti. Choisis-la de nouveau si c'est bien elle.
 
+# L'imprimante ne répond plus, rien n'est parti. 140.
+absente = Cette imprimante ne répond plus. Rien n'est parti. Vérifie qu'elle est allumée, puis réessaie.
+
+# La personne ferme pendant l'envoi. 100.
+fin-envoi = L'envoi se termine. La fenêtre se fermera seule.
+
 # Aucune place pour préparer le document. 120.
 copie-ratee = Le document n'a pas pu être préparé. Il manque sans doute de la place sur le disque.

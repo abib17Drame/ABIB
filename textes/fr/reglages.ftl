@@ -1083,6 +1083,12 @@ essai-ferme-titre = L'essai n'a pas pu s'ouvrir
 # Sous le titre. 150.
 essai-ferme = Rien n'a changé sur tes disques. Redémarre pour réessayer ou pour installer.
 
+# Titre plein écran, sur la clé, après un essai coupé net. 40.
+essai-tombe-titre = L'essai s'est arrêté
+
+# Sous le titre. 150.
+essai-tombe = Ce que tu n'as pas copié ailleurs est perdu. Rien n'a changé sur tes disques. Redémarre pour réessayer ou pour installer.
+
 # Bouton. 40.
 essai-ferme-redemarrer = Redémarrer
 
