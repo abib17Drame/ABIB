@@ -210,6 +210,9 @@ tout-coupe = Réseau, micro et caméra coupés
 # Raccourci Super+Échap, second appui. 60.
 tout-rendu = Réseau, micro et caméra rendus
 
+# Second appui en échec. $quoi : ce qui reste coupé. 60.
+tout-tenu = Toujours coupé : { $quoi }
+
 # Raccourci Super+Échap en échec. $quoi : ce qui n'est pas coupé. 60.
 tout-echec = Toujours ouvert : { $quoi }
 

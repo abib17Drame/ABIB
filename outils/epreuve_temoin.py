@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Épreuve du Témoin sur un réseau fermé : TEM-S1, S2, S6, S7 et TEM-007, avec le vrai noyau.
+"""Épreuve du Témoin sur un réseau fermé : TEM-S1, S2, S4 à S7 et TEM-007, avec le vrai noyau.
 
     epreuve_temoin.py [ecrire]   en administrateur. Ne touche qu'à ses propres cgroups, réseau et dossiers.
 """
@@ -163,6 +163,23 @@ def scenarios(b):
     seuil("TEM-003 : octets d'une relance coupée", emis() - avant, emis() == avant and q.poll() is None)
     autre = b.envoyer("app-org.exemple.Autre@1.service", 1_000)
     seuil("une autre application passe", autre.wait(3), autre.returncode == 0)
+
+    b.appeler("ToutCouper", "b", "true")
+    bloquee = b.envoyer("app-org.exemple.Autre@2.service", 1_000)
+    avant = emis()
+    time.sleep(1)
+    seuil("TEM-S5 : octets sortis, tout coupé", emis() - avant, emis() == avant and bloquee.poll() is None)
+    bloquee.kill()
+    b.appeler("ToutCouper", "b", "false")
+    debut = time.monotonic()
+    rendue = b.envoyer("app-org.exemple.Autre@3.service", 1_000)
+    code = rendue.wait(3)
+    seuil("TEM-S5 : le réseau revient, s", round(time.monotonic() - debut, 2), code == 0 and time.monotonic() - debut < 1)
+    avant = emis()
+    ancienne = b.envoyer(relance, 1_000)
+    time.sleep(1)
+    seuil("TEM-S5 : la coupure plus ancienne reste", emis() - avant, emis() == avant and ancienne.poll() is None)
+    ancienne.kill()
 
     b.tuer()
     avant = emis()

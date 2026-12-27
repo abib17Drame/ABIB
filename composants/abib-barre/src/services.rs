@@ -463,7 +463,8 @@ impl Services {
     /// Le même geste coupe, puis rend (TEM-008). Dit ce qui n'a pas pu l'être.
     async fn tout_couper(&self) -> String {
         let t = textes();
-        let coupe = crate::systeme::marque_tout_coupe();
+        // Le Témoin s'en souvient après une nouvelle session, pas la marque : le geste rend alors, sans recouper.
+        let coupe = crate::systeme::marque_tout_coupe() || self.tout_est_coupe().await;
         let mut restes = Vec::new();
         if self.temoin("ToutCouper", &!coupe).await.is_err() {
             restes.push(t.dire("reglage-reseau", &[]));
@@ -472,12 +473,24 @@ impl Services {
         if !crate::systeme::couper_micro(!coupe) {
             restes.push(t.dire("capture-micro", &[]));
         }
-        crate::systeme::marquer_tout_coupe(!coupe);
-        match (coupe, restes.is_empty()) {
+        let entier = restes.is_empty();
+        // Ce qui n'a pas pu être rendu reste à rendre : le même geste réessaie.
+        crate::systeme::marquer_tout_coupe(!coupe || !entier);
+        match (coupe, entier) {
             (false, false) => t.dire("tout-echec", &[("quoi", restes.join(", ").into())]),
             (false, true) => t.dire("tout-coupe", &[]),
-            (true, _) => t.dire("tout-rendu", &[]),
+            (true, false) => t.dire("tout-tenu", &[("quoi", restes.join(", ").into())]),
+            (true, true) => t.dire("tout-rendu", &[]),
         }
+    }
+
+    async fn tout_est_coupe(&self) -> bool {
+        let Some(bus) = &self.systeme else { return false };
+        let (nom, chemin) = ("sn.abib.Temoin1", "/sn/abib/Temoin1");
+        let proprietes = Some("org.freedesktop.DBus.Properties");
+        let issue = bus.call_method(Some(nom), chemin, proprietes, "Get", &(nom, "ToutEstCoupe")).await;
+        let lu = issue.ok().and_then(|r| r.body().deserialize::<zbus::OwnedVariant>().ok());
+        lu.and_then(|v| bool::try_from(v).ok()).unwrap_or(false)
     }
 
     async fn apercu(&self, point: &str) -> Option<String> {

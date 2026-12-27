@@ -151,6 +151,7 @@ pub fn marquer_tout_coupe(coupe: bool) {
         if marque().exists() { Ok(()) } else { std::fs::write(marque(), "") }
     } else {
         std::fs::remove_file(marque())
+            .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
     };
     if let Err(erreur) = issue {
         eprintln!("tout couper : {erreur}");
