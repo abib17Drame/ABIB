@@ -30,3 +30,4 @@
 32 : lots 0 à 3 de la revue, l'essai ferme l'installation
 33 : lots 0 à 4 de la revue, le service qui ferme l'installation n'écrase plus celui du banc
 34 : l'essai réel de l'ISO 2026.12.1, « Essayer ABIB » au clavier, puis un compte qui s'appelle lea
+35 : une pose ratée rend la main, le thème des fichiers liés, la relecture du lot 5
