@@ -64,7 +64,8 @@ pub(crate) struct Releve {
 pub(crate) enum Reponse {
     Lu(Releve),
     Scanners(Vec<Scanner>),
-    Pages(Vec<PathBuf>),
+    /// Vrai : la lecture s'est arrêtée avant la dernière feuille.
+    Pages(Vec<PathBuf>, bool),
     Fait(PathBuf),
     Rate(&'static str),
 }
@@ -466,10 +467,10 @@ impl Impression {
                     return Suite::Rien;
                 };
                 (self.travaille, self.fait) = (true, None);
-                let (deja, tout) = (self.pages.len(), matches!(quoi, Quoi::Chargeur(_)));
+                let tout = matches!(quoi, Quoi::Chargeur(_));
                 std::thread::spawn(move || {
-                    let reponse = match numeriser::lire(&scanner, deja, tout) {
-                        Ok(pages) => Reponse::Pages(pages),
+                    let reponse = match numeriser::lire(&scanner, tout) {
+                        Ok((pages, arretee)) => Reponse::Pages(pages, arretee),
                         Err(e) => {
                             eprintln!("numérisation : {e}");
                             Reponse::Rate("rate-lecture")
@@ -509,7 +510,10 @@ impl Impression {
                 (self.scanners, self.travaille) = (Some(s), false);
                 return Suite::Tenir(suite);
             }
-            Reponse::Pages(p) => {
+            Reponse::Pages(p, arretee) => {
+                if arretee {
+                    self.mot = dire("lecture-arretee");
+                }
                 self.pages.extend(p);
                 self.travaille = false;
                 return Suite::Tenir(Quoi::Page(0));

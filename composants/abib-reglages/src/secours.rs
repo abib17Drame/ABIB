@@ -704,3 +704,36 @@ impl Secours {
         Suite::Rien
     }
 }
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    /// SEC-002 : le disque choisi débranché, l'autre ne reçoit rien tant que personne ne l'a choisi.
+    #[test]
+    fn sec_002_un_autre_disque_ne_prend_jamais_la_place_de_celui_choisi() {
+        let sortie = |d: &str| Sortie {
+            id: d.into(),
+            noyau: format!("{d}1"),
+            disque: d.into(),
+            nom: d.into(),
+            format: "exfat".into(),
+            taille: 1,
+        };
+        let vue = |d: &[&str]| {
+            Reponse::Vue(Vue { sorties: d.iter().map(|d| sortie(d)).collect(), ..Vue::default() })
+        };
+        let mut s = <Secours as Fenetre>::ouvrir(Dire::nouvelle(|_| {}));
+        s.reponse(vue(&["sdb"]));
+        assert_eq!(s.sortie.as_deref(), Some("sdb"), "seul, il est proposé");
+        s.sortie = None;
+        s.reponse(vue(&["sdb", "sdc"]));
+        assert_eq!(s.sortie, None, "deux disques : la personne choisit");
+        s.toucher(Quoi::Sortie(0));
+        s.reponse(vue(&["sdc"]));
+        s.reponse(vue(&["sdc"]));
+        assert_eq!(s.sortie, None);
+        s.toucher(Quoi::Sortie(0));
+        assert_eq!(s.sortie.as_deref(), Some("sdc"));
+    }
+}

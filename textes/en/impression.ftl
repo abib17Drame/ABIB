@@ -154,6 +154,9 @@ rate-annuler = The document could not be cancelled.
 # Refus. 100.
 rate-reprendre = Printing did not resume. Cancel the document and print it again.
 
+# Chargeur arrêté en route. 140.
+lecture-arretee = Scanning stopped before the end. Check the pages, then scan the missing sheets.
+
 # Refus. 100.
 rate-lecture = The page was not scanned. Pages already scanned are kept.
 

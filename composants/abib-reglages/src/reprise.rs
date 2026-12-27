@@ -85,7 +85,8 @@ pub(crate) enum Reponse {
     /// Les comptes trouvés, et le volume à refermer.
     Ouvert(Vec<Compte>, String),
     /// Le poids de chaque genre du compte choisi : fichiers, octets.
-    Pesee(Vec<(u64, u64)>),
+    /// Fichiers, octets, et vrai si une partie ne se lit pas.
+    Pesee(Vec<(u64, u64, bool)>),
     Avance(u64, u64),
     Fini(Bilan),
     Rate(String),
@@ -103,7 +104,7 @@ pub(crate) struct Reprise {
     compte: Option<Compte>,
     /// Genre, clé du texte, dossiers, coché.
     choix: Vec<(Genre, &'static str, Vec<PathBuf>, bool)>,
-    poids: Vec<(u64, u64)>,
+    poids: Vec<(u64, u64, bool)>,
     lus: (u64, u64),
     bilan: Bilan,
     mot: String,
@@ -156,6 +157,18 @@ fn ouvrir(volume: &Volume, cle: &str) -> Result<Reponse, String> {
     };
     let point = disques.monter(&clair).map_err(|_| dire("disque-refuse"))?;
     Ok(Reponse::Ouvert(comptes(&point), clair))
+}
+
+/// Ce que pèsent ces dossiers. Un dossier illisible n'est pas un dossier vide.
+fn poids(dossiers: &[PathBuf], arret: &AtomicBool) -> (u64, u64, bool) {
+    dossiers.iter().fold((0, 0, false), |(f, o, mal), d| match peser(d, |_| !arret.load(Ordering::Relaxed)) {
+        Ok(p) => {
+            let ici = p.laisses.iter().any(|(r, _)| *r == Raison::Illisible);
+            (f + p.fichiers, o + p.octets, mal || ici)
+        }
+        Err(Refus::Annule) => (f, o, mal),
+        Err(_) => (f, o, true),
+    })
 }
 
 fn copier(
@@ -228,7 +241,12 @@ impl Reprise {
 
     fn total(&self) -> (u64, u64) {
         let coches = self.choix.iter().zip(&self.poids).filter(|((.., oui), _)| *oui);
-        coches.fold((0, 0), |(f, o), (_, (a, b))| (f + a, o + b))
+        coches.fold((0, 0), |(f, o), (_, (a, b, _))| (f + a, o + b))
+    }
+
+    /// Un dossier qui ne se lit pas se tente quand même : le bilan dira ce qui manque (MIG-002).
+    fn a_copier(&self) -> bool {
+        self.choix.iter().zip(&self.poids).any(|((.., oui), (n, _, mal_lu))| *oui && (*n > 0 || *mal_lu))
     }
 
     pub(crate) fn page(&self, page: &mut Page<Quoi>) {
@@ -292,23 +310,26 @@ impl Reprise {
                 for (i, (_, cle, _, oui)) in self.choix.iter().enumerate() {
                     let detail = self.poids.get(i).map_or_else(
                         || dire("pesee"),
-                        |(n, o)| t.dire("poids", &[("n", (*n).into()), ("taille", t.taille(*o).into())]),
+                        |(n, o, mal_lu)| {
+                            let cle = if *mal_lu { "poids-mal-lu" } else { "poids" };
+                            t.dire(cle, &[("n", (*n).into()), ("taille", t.taille(*o).into())])
+                        },
                     );
                     page.option(&dire(cle), &detail, *oui, Quoi::Genre(i));
                 }
                 page.rangee(&dire("nav-titre"), &dire("nav-sous"), "", false, Some(Quoi::Navigateurs));
-                let (n, octets) = self.total();
+                let (_, octets) = self.total();
                 let mot = if self.poids.is_empty() {
                     dire("copier")
                 } else {
                     t.dire("copier-tant", &[("taille", t.taille(octets).into())])
                 };
                 page.boutons([(mot, Bouton::Principal, Quoi::Copier), retour()]);
-                if self.poids.is_empty() || n == 0 {
+                if !self.a_copier() {
                     // Le bouton est l'avant-dernière pièce : on le rend muet tant qu'il n'a rien à copier.
                     page.eteindre_quoi(
                         &Quoi::Copier,
-                        &dire(if n == 0 && !self.poids.is_empty() { "rien-choisi" } else { "pesee" }),
+                        &dire(if self.poids.is_empty() { "pesee" } else { "rien-choisi" }),
                     );
                 }
             }
@@ -427,12 +448,7 @@ impl Reprise {
         self.arret = Arc::default();
         let (arret, dossiers) = (self.arret.clone(), self.choix.clone());
         travailler(voix, move |_| {
-            let peser = |dossiers: &Vec<PathBuf>| {
-                let pesees =
-                    dossiers.iter().filter_map(|d| peser(d, |_| !arret.load(Ordering::Relaxed)).ok());
-                pesees.fold((0, 0), |(f, o), p| (f + p.fichiers, o + p.octets))
-            };
-            Ok(Reponse::Pesee(dossiers.iter().map(|(_, _, d, _)| peser(d)).collect()))
+            Ok(Reponse::Pesee(dossiers.iter().map(|(_, _, d, _)| poids(d, &arret)).collect()))
         });
     }
 
@@ -547,9 +563,10 @@ impl Reprise {
             }
             Reponse::Pesee(poids) => {
                 // Un dossier vide n'est pas un choix.
-                let mut pleins = poids.iter().map(|(n, _)| *n > 0);
+                let plein = |(n, _, mal_lu): &(u64, u64, bool)| *n > 0 || *mal_lu;
+                let mut pleins = poids.iter().map(plein);
                 self.choix.retain(|_| pleins.next().unwrap_or(true));
-                self.poids = poids.into_iter().filter(|(n, _)| *n > 0).collect();
+                self.poids = poids.into_iter().filter(plein).collect();
                 return Suite::Tenir(if self.choix.is_empty() { Quoi::Fermer } else { Quoi::Genre(0) });
             }
             Reponse::Avance(fichiers, octets) => self.lus = (fichiers, octets),
@@ -590,6 +607,24 @@ mod essais {
         assert_eq!(dossier(dirs, Genre::Images).as_deref(), Some("Images"));
         assert_eq!(dossier(dirs, Genre::Bureau), None, "« $HOME/ » veut dire : pas de dossier");
         assert_eq!(dossier(dirs, Genre::Videos), None);
+    }
+
+    #[test]
+    fn mig_002_un_dossier_illisible_reste_un_choix() {
+        let ici = std::env::temp_dir().join(format!("abib-poids-{}", std::process::id()));
+        std::fs::create_dir_all(ici.join("Images")).unwrap();
+        std::fs::create_dir_all(ici.join("Vide")).unwrap();
+        std::fs::write(ici.join("Images/a.jpg"), "a").unwrap();
+        let genres = [(Genre::Documents, "Absent"), (Genre::Images, "Images"), (Genre::Videos, "Vide")];
+        let mut r = Reprise::default();
+        r.vue = Vue::Choix;
+        r.choix = genres.iter().map(|(g, n)| (*g, "x", vec![ici.join(n)], true)).collect();
+        let pesee = r.choix.iter().map(|c| poids(&c.2, &AtomicBool::default())).collect();
+        r.recevoir(Reponse::Pesee(pesee), &Dire::nouvelle(|_| {}));
+        assert_eq!(r.choix.iter().map(|c| c.0).collect::<Vec<_>>(), [Genre::Documents, Genre::Images]);
+        r.choix[1].3 = false;
+        assert!(r.a_copier(), "il se tente quand même");
+        std::fs::remove_dir_all(ici).unwrap();
     }
 
     #[test]

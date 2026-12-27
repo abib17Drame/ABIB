@@ -154,6 +154,9 @@ rate-annuler = Le document n'a pas pu être annulé.
 # Refus. 100.
 rate-reprendre = L'impression n'a pas repris. Annule le document et relance-le.
 
+# Chargeur arrêté en route. 140.
+lecture-arretee = La lecture s'est arrêtée avant la fin. Vérifie les pages, puis lis les feuilles qui manquent.
+
 # Refus. 100.
 rate-lecture = La page n'a pas été lue. Les pages déjà lues sont gardées.
 

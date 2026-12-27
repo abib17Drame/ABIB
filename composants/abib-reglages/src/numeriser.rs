@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Plusieurs feuilles, un seul PDF (IMP-008). `scanimage` lit la vitre, ce fichier écrit le PDF.
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Une bonne lecture pour du texte, sans peser.
 const POINTS: u32 = 300;
@@ -57,16 +59,40 @@ pub(crate) fn chercher() -> Vec<Scanner> {
     liste.lines().filter_map(un).collect()
 }
 
-/// Le dossier des pages en attente. Il disparaît avec la session.
-fn atelier() -> Option<PathBuf> {
-    let d = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("abib-numeriser");
-    std::fs::create_dir_all(&d).ok()?;
-    Some(d)
+/// Un dossier à cette lecture, et à elle seule : une page d'avant n'entre jamais dans le document d'aujourd'hui.
+/// Il disparaît avec la session, ou à la lecture suivante si la fenêtre qui l'a fait n'est plus là.
+fn atelier(session: &Path) -> std::io::Result<PathBuf> {
+    static RANG: AtomicU32 = AtomicU32::new(0);
+    let commun = session.join("abib-numeriser");
+    std::fs::create_dir_all(&commun)?;
+    for reste in std::fs::read_dir(&commun)?.flatten() {
+        let nom = reste.file_name().to_string_lossy().into_owned();
+        let a = nom.split_once('-').and_then(|(p, _)| p.parse::<u32>().ok());
+        if a.is_some_and(|p| !Path::new("/proc").join(p.to_string()).exists()) {
+            let _ = std::fs::remove_dir_all(reste.path());
+        }
+    }
+    loop {
+        let rang = RANG.fetch_add(1, Ordering::Relaxed);
+        let nous = commun.join(format!("{}-{rang}", std::process::id()));
+        match std::fs::DirBuilder::new().mode(0o700).create(&nous) {
+            // Un vieux dossier, d'un programme qui portait notre numéro.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            issue => return issue.map(|()| nous),
+        }
+    }
 }
 
-/// Les pages lues, dans l'ordre. Une erreur garde celles qui sont déjà là.
-pub(crate) fn lire(scanner: &Scanner, deja: usize, tout_le_chargeur: bool) -> Result<Vec<PathBuf>, String> {
-    let atelier = atelier().ok_or("pas de dossier de travail")?;
+/// Une image finie : ses données ont commencé, et la marque de fin est là. Sinon la page est coupée.
+fn entiere(jpeg: &[u8]) -> bool {
+    let reste = jpeg.iter().rposition(|o| *o != 0).and_then(|i| jpeg.get(..=i)).unwrap_or_default();
+    mesure(jpeg).is_some() && reste.ends_with(&[0xff, 0xd9]) && jpeg.windows(2).any(|d| d == [0xff, 0xda])
+}
+
+/// Les pages lues, dans l'ordre, et vrai si la lecture s'est arrêtée avant la dernière feuille.
+pub(crate) fn lire(scanner: &Scanner, tout_le_chargeur: bool) -> Result<(Vec<PathBuf>, bool), String> {
+    let session = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").ok_or("pas de session")?);
+    let atelier = atelier(&session).map_err(|e| e.to_string())?;
     let (points, large, haut) =
         (POINTS.to_string(), scanner.cadre.0.to_string(), scanner.cadre.1.to_string());
     let mut ordre = scanimage();
@@ -75,24 +101,31 @@ pub(crate) fn lire(scanner: &Scanner, deja: usize, tout_le_chargeur: bool) -> Re
         ordre.args(["--mode", "Color"]);
     }
     let modele = atelier.join("page-%03d.jpg");
-    let premiere = (deja + 1).to_string();
     if let Some(source) = scanner.chargeur.as_ref().filter(|_| tout_le_chargeur) {
         ordre.args(["--source", source]);
     } else {
         ordre.arg("--batch-count=1");
     }
-    ordre.arg(format!("--batch={}", modele.display())).args(["--batch-start", &premiere]);
+    ordre.arg(format!("--batch={}", modele.display()));
     let issue = ordre.output().map_err(|e| e.to_string())?;
+    let dit = String::from_utf8_lossy(&issue.stderr).trim().to_owned();
+    // Un chargeur qui se vide finit par une erreur : celle-là dit que tout est lu.
+    let finie = issue.status.success() || dit.contains("out of documents");
+    let (pages, coupee) = ramasser(&atelier);
+    if pages.is_empty() { Err(dit) } else { Ok((pages, coupee || !finie)) }
+}
+
+/// Les pages entières de cette lecture, jusqu'à la première qui manque ou qui est coupée.
+fn ramasser(atelier: &Path) -> (Vec<PathBuf>, bool) {
     let mut pages = Vec::new();
-    for n in deja + 1.. {
+    for n in 1.. {
         let page = atelier.join(format!("page-{n:03}.jpg"));
-        if std::fs::metadata(&page).map_or(0, |m| m.len()) == 0 {
-            break;
+        match std::fs::read(&page) {
+            Ok(jpeg) if entiere(&jpeg) => pages.push(page),
+            lue => return (pages, !lue.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)),
         }
-        pages.push(page);
     }
-    // Un chargeur qui se vide finit par une erreur : ce qui compte est ce qui a été lu.
-    if pages.is_empty() { Err(String::from_utf8_lossy(&issue.stderr).trim().to_owned()) } else { Ok(pages) }
+    (pages, false)
 }
 
 /// Largeur, hauteur et nombre de couleurs d'une image JPEG.
@@ -164,7 +197,11 @@ fn pdf(pages: &[Vec<u8>]) -> Option<Vec<u8>> {
 /// Le PDF, dans Documents. Un fichier du même nom n'est jamais remplacé.
 pub(crate) fn enregistrer(pages: &[PathBuf], dossier: &Path, base: &str) -> Result<PathBuf, String> {
     let lues: Result<Vec<_>, _> = pages.iter().map(std::fs::read).collect();
-    let contenu = pdf(&lues.map_err(|e| e.to_string())?).ok_or("page illisible")?;
+    let lues = lues.map_err(|e| e.to_string())?;
+    if let Some(n) = lues.iter().position(|p| !entiere(p)) {
+        return Err(format!("page {} coupée", n + 1));
+    }
+    let contenu = pdf(&lues).ok_or("page illisible")?;
     let libre = (1..1000)
         .map(|n| dossier.join(if n == 1 { format!("{base}.pdf") } else { format!("{base} ({n}).pdf") }))
         .find(|c| !c.exists())
@@ -177,6 +214,8 @@ pub(crate) fn enregistrer(pages: &[PathBuf], dossier: &Path, base: &str) -> Resu
 pub(crate) fn oublier(pages: &[PathBuf]) {
     for page in pages {
         let _ = std::fs::remove_file(page);
+        // Le dossier de cette lecture part avec sa dernière page.
+        let _ = page.parent().map(std::fs::remove_dir);
     }
 }
 
@@ -189,6 +228,31 @@ mod essais {
         let texte = "    --source Flatbed|ADF|ADF Duplex [Flatbed]\n  -x 0..215.9mm [215.9]\n  -y 0..200mm (in steps) [200]\n";
         assert_eq!(options(texte), (Some("ADF".into()), (210, 200)));
         assert_eq!(options("rien"), (None, (210, 297)));
+    }
+
+    #[test]
+    fn imp_008_une_page_coupee_ou_ancienne_n_entre_pas() {
+        let session = std::env::temp_dir().join(format!("abib-scan-{}", std::process::id()));
+        std::fs::create_dir_all(session.join("abib-numeriser/4194999-0")).unwrap();
+        let coupee = vec![0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0x0d, 0xb4, 0x09, 0xb0, 1, 0, 0, 0];
+        let mut bonne = coupee.clone();
+        bonne.extend([0xff, 0xda, 0, 2, 0x12, 0xff, 0xd9]);
+        assert!(entiere(&bonne) && !entiere(&coupee));
+        let (avant, ici) = (atelier(&session).unwrap(), atelier(&session).unwrap());
+        assert!(!session.join("abib-numeriser/4194999-0").exists(), "une fenêtre disparue ne laisse rien");
+        for n in 1..=3 {
+            std::fs::write(avant.join(format!("page-00{n}.jpg")), &bonne).unwrap();
+        }
+        assert_eq!(ramasser(&ici), (Vec::new(), false));
+        std::fs::write(ici.join("page-001.jpg"), &bonne).unwrap();
+        assert_eq!(ramasser(&ici), (vec![ici.join("page-001.jpg")], false), "aucune page d'avant");
+        std::fs::write(ici.join("page-002.jpg"), &coupee).unwrap();
+        let (pages, arretee) = ramasser(&ici);
+        assert!(pages.len() == 1 && arretee);
+        let toutes = [ici.join("page-001.jpg"), ici.join("page-002.jpg")];
+        assert!(enregistrer(&toutes, &session, "x").is_err() && toutes.iter().all(|p| p.exists()));
+        assert!(enregistrer(&pages, &session, "x").is_ok() && !pages[0].exists());
+        std::fs::remove_dir_all(session).unwrap();
     }
 
     #[test]
