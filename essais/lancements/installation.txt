@@ -11,3 +11,4 @@
 13 : la machine installée démarre sur son écran, et un échec se raconte en entier
 14 : le disque du Secours comparé bloc par bloc, politique de la clé réglée au démarrage
 15 : la prise de commande de QEMU est attendue avant de taper au menu du Secours
+16 : l'épreuve du Secours prend la place de l'écran ouvert, chaque service borne ses appels, thème de la phrase du disque

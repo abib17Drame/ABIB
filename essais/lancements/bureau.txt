@@ -11,3 +11,4 @@ bureau : relance 17:55, la session ne s'attend plus elle-même, thème uni et so
 bureau : captures, saisie, historique des copies et mémoire de la Barre avec ses seules polices
 bureau : captures au clavier mesurées, sans l'avis et à la zone exacte
 bureau : sans vraie puce graphique, la Barre peint au processeur, mémoire mesurée de nouveau
+bureau : services bornés dans leurs appels, tout couper, et une coupure pendant l'accueil

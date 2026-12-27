@@ -161,6 +161,10 @@ def main():
         exiger("le menu ouvre le Secours", m.executer("grep -c abib.secours /proc/cmdline")[1] == "1", m.executer("cat /proc/cmdline")[1])
         time.sleep(10)
         m.photo(ICI / "ecran-secours-menu.png")
+        # La prise ne sert qu'un écran à la fois, et il est ouvert : l'épreuve prend sa place après la photo.
+        libre = m.executer("systemctl stop cosmic-greeter; for i in $(seq 40); do "
+                           "systemctl list-units --no-legend 'abib-secours@*' | grep -q . || exit 0; sleep 0.5; done; exit 1", 60)[0]
+        exiger("l'écran fermé rend la main", libre == 0, "la connexion de l'écran reste ouverte")
         etape("Secours du menu", dire(m, {"Ouvrir": {"volume": volume, "secret": ""}}, "Verifier"))
         etape("services en échec", m.executer("systemctl --failed --no-legend --plain")[1])
         ecritures(m)
