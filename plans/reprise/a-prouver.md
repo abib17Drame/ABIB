@@ -181,5 +181,8 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Fermer une application depuis l'aide (DIA-004) | Un document non enregistré : elle demande, et rien n'est perdu | Machine virtuelle |
 | VPN strict appliqué (RES-S4) | `firewall-cmd --info-policy=abib-strict` rend les mêmes règles avec et sans `--permanent`, dans le même texte | Machine virtuelle, avec un vrai VPN |
 | Application de tous changée pendant sa mise à jour (APP-003) | L'accès de plus est coupé, et il attend un oui | Dépôt Flatpak d'essai |
+| Fenêtre des Réglages tuée pendant un essai d'écran (REG-004, AFF-004) | Ouverte depuis la Barre, puis `kill -9` : l'ancien affichage revient en moins de 15 s | Machine virtuelle |
+| Réseau revenu après une longue attente (ISO-001) | Les applications d'origine reprennent tout de suite, sauf si une pause a été demandée | Machine virtuelle installée sans réseau |
+| Bureau d'essai qui tombe en route (INS-007) | L'écran dit « L'essai s'est arrêté », pas qu'il n'a pas pu s'ouvrir | Clé en machine virtuelle |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.
