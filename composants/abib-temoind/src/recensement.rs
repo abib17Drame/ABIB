@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, Reader, WatchFlags};
 use rustix::io::Errno;
 
-use crate::domaine::{Application, SYSTEME, situer};
+use crate::domaine::{Application, situer};
 
 #[derive(Debug)]
 pub(crate) struct Recensement {
@@ -18,35 +18,71 @@ pub(crate) struct Recensement {
     suivis: HashMap<i32, PathBuf>,
     /// L'identifiant reste après la fin : ses derniers octets se comptent encore.
     pub(crate) connus: HashMap<u64, Application>,
+    /// Le compte de celles qui n'ont pas encore de nom, et leur dossier.
+    lieux: HashMap<u64, (u32, PathBuf)>,
 }
 
 /// Le premier programme d'une unité sans nom d'application, comme un document ouvert par `xdg-open`.
-fn programme(unite: &Path) -> Option<String> {
-    let premier = std::fs::read_to_string(unite.join("cgroup.procs")).ok()?.lines().next()?.to_owned();
+///
+/// `presse` : un paquet attend. Un script qui envoie lui-même est alors le programme, sinon son réseau ne s'ouvrirait
+/// jamais dès qu'une autre application est coupée.
+fn programme(unite: &Path, presse: bool) -> Option<String> {
+    let tous = std::fs::read_to_string(unite.join("cgroup.procs")).ok()?;
     // Le chemin du programme demanderait un privilège de plus que ceux de TEM-009. Son nom suffit.
-    let nom = std::fs::read_to_string(format!("/proc/{premier}/comm")).ok()?.trim_end().to_owned();
+    let noms = tous.lines().filter_map(|n| std::fs::read_to_string(format!("/proc/{n}/comm")).ok());
+    choisir(&noms.map(|n| n.trim_end().to_owned()).collect::<Vec<_>>(), presse)
+}
+
+fn choisir(noms: &[String], presse: bool) -> Option<String> {
     // Ceux-là ne font que passer.
-    (!["xdg-open", "bash", "sh", "dash", "gio", "systemd-executor"].contains(&nom.as_str())).then_some(nom)
+    let passe =
+        |nom: &&String| ["xdg-open", "bash", "sh", "dash", "gio", "systemd-executor"].contains(&nom.as_str());
+    if presse {
+        noms.iter().find(|n| !passe(n)).or(noms.first()).cloned()
+    } else {
+        noms.first().filter(|n| !passe(n)).cloned()
+    }
 }
 
 impl Recensement {
     pub(crate) fn nouveau(racine: PathBuf) -> std::io::Result<Self> {
         let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
-        Ok(Self { racine, fd, suivis: HashMap::new(), connus: HashMap::new() })
+        Ok(Self { racine, fd, suivis: HashMap::new(), connus: HashMap::new(), lieux: HashMap::new() })
     }
 
     /// Lit l'arbre des comptes. Rend les applications neuves.
     pub(crate) fn tout_lire(&mut self) -> Vec<(u64, Application)> {
-        self.suivre(self.racine.join("user.slice"))
+        self.suivre(self.racine.join("user.slice"), false)
     }
 
-    fn suivre(&mut self, depart: PathBuf) -> Vec<(u64, Application)> {
+    /// Un paquet attend : tout se reconnaît, au besoin par son script.
+    pub(crate) fn reconnaitre_tout(&mut self) -> Vec<(u64, Application)> {
+        self.suivre(self.racine.join("user.slice"), true)
+    }
+
+    /// À qui est cet envoi. Rien : personne ne le sait, et aucun compte ne doit le lire à la place d'un autre.
+    pub(crate) fn de(&self, id: u64) -> Option<Application> {
+        if id == 0 {
+            return Some(Application::systeme());
+        }
+        let sans_nom = || self.lieux.get(&id).map(|(compte, _)| Application::sans_nom(*compte));
+        let hors_unite = || crate::noyau::hors_unite(id).map(Application::sans_nom);
+        self.connus.get(&id).cloned().or_else(sans_nom).or_else(hors_unite)
+    }
+
+    /// Oublie les applications finies dont plus rien ne se compte.
+    pub(crate) fn oublier(&mut self, compte_encore: impl Fn(u64) -> bool) {
+        self.lieux.retain(|id, (_, dossier)| compte_encore(*id) || dossier.is_dir());
+        self.connus.retain(|id, _| self.lieux.contains_key(id));
+    }
+
+    fn suivre(&mut self, depart: PathBuf, presse: bool) -> Vec<(u64, Application)> {
         let (mut attente, mut neuves) = (vec![depart], Vec::new());
         while let Some(dossier) = attente.pop() {
             let relatif =
                 dossier.strip_prefix(&self.racine).unwrap_or(&dossier).to_string_lossy().into_owned();
             if let Some((compte, application, unite)) = situer(&relatif) {
-                neuves.extend(self.reconnaitre(&dossier, compte, application, unite));
+                neuves.extend(self.reconnaitre(&dossier, compte, application, unite, presse));
                 continue;
             }
             // La surveillance d'abord : une unité née entre les deux est vue deux fois, pas zéro.
@@ -65,22 +101,26 @@ impl Recensement {
         compte: u32,
         application: bool,
         unite: &str,
+        presse: bool,
     ) -> Option<(u64, Application)> {
         let id = std::fs::metadata(dossier).ok()?.ino();
         if self.connus.contains_key(&id) {
             return None;
         }
-        let cle = if application {
+        self.lieux.insert(id, (compte, dossier.to_owned()));
+        // Les programmes d'ABIB n'ont rien à cacher à qui partage la machine. Tout le reste est à la personne.
+        let sans_nom =
+            if unite.starts_with("abib-") { Application::systeme() } else { Application::sans_nom(compte) };
+        let qui = if application {
             // Une unité vide n'a pas encore de programme : elle sera reconnue à son premier paquet.
             match abib_machine::application_de(unite) {
-                Some(cle) => cle,
-                None if unite.starts_with("run-") => programme(dossier)?,
-                None => SYSTEME.into(),
+                Some(cle) => Application::nommee(compte, cle),
+                None if unite.starts_with("run-") => Application::nommee(compte, programme(dossier, presse)?),
+                None => sans_nom,
             }
         } else {
-            SYSTEME.into()
+            sans_nom
         };
-        let qui = if cle == SYSTEME { Application::systeme() } else { Application { compte, cle } };
         self.connus.insert(id, qui.clone());
         Some((id, qui))
     }
@@ -108,7 +148,7 @@ impl Recensement {
         if perdu {
             return self.tout_lire();
         }
-        nes.into_iter().flat_map(|n| self.suivre(n)).collect()
+        nes.into_iter().flat_map(|n| self.suivre(n, false)).collect()
     }
 }
 
@@ -118,6 +158,37 @@ mod essais {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn tem_006_ce_qui_n_a_pas_de_nom_reste_a_son_compte() {
+        let racine = std::env::temp_dir().join(format!("abib-cgroups-a-moi-{}", std::process::id()));
+        let session = racine.join("user.slice/user-1000.slice/user@1000.service");
+        let ino = |u: &str| std::fs::metadata(session.join(u)).unwrap().ino();
+        for unite in ["session.slice/perso.service", "app.slice/run-1.scope", "app.slice/app-systeme-1.scope"]
+        {
+            fs::create_dir_all(session.join(unite)).unwrap();
+        }
+        let mut r = Recensement::nouveau(racine.clone()).unwrap();
+        r.tout_lire();
+        assert_eq!(r.de(ino("session.slice/perso.service")), Some(Application::sans_nom(1000)));
+        // Pas encore de programme : déjà un propriétaire.
+        assert_eq!(r.de(ino("app.slice/run-1.scope")), Some(Application::sans_nom(1000)));
+        assert_eq!(r.de(ino("app.slice/app-systeme-1.scope")).unwrap().cle, "run-systeme");
+        assert_eq!((r.de(0), r.de(7)), (Some(Application::systeme()), None));
+        assert_eq!(r.de((1 << 62) | 1001), Some(Application::sans_nom(1001)), "hors de toute unité");
+        fs::remove_dir_all(&racine).unwrap();
+        r.oublier(|_| false);
+        assert!(r.connus.is_empty() && r.lieux.is_empty(), "la mémoire ne grossit pas à chaque application");
+    }
+
+    #[test]
+    fn un_script_qui_envoie_finit_par_etre_reconnu() {
+        let noms = |n: &[&str]| n.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert_eq!(choisir(&noms(&["bash"]), false), None);
+        assert_eq!(choisir(&noms(&["bash"]), true).as_deref(), Some("bash"));
+        assert_eq!(choisir(&noms(&["sh", "curl"]), true).as_deref(), Some("curl"));
+        assert_eq!(choisir(&[], true), None);
+    }
 
     #[test]
     fn une_application_lancee_est_reconnue_avant_son_premier_paquet() {

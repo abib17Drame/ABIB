@@ -12,6 +12,8 @@
 #define SYSTEME 0
 #define REPOS_NS 400000000ULL
 #define TOUJOURS (~0ULL)
+#define PERSONNE 1000
+#define HORS_UNITE (1ULL << 62)
 
 #define TABLE(nom, genre, taille, cle, valeur)        \
 	struct {                                      \
@@ -94,13 +96,20 @@ int sortie(struct __sk_buff *paquet)
 	if (paquet->ifindex == BOUCLE)
 		return LAISSER;
 
-	__u64 *total = bpf_map_lookup_elem(&envois, &id);
+	// Hors d'une unité, comme une connexion à distance : le compte reste celui de la personne, pas le système.
+	__u64 qui = id;
+	if (id == SYSTEME) {
+		__u32 compte = bpf_get_socket_uid(paquet);
+		if (compte >= PERSONNE && compte < 65534)
+			qui = HORS_UNITE | compte;
+	}
+	__u64 *total = bpf_map_lookup_elem(&envois, &qui);
 	if (total)
 		__sync_fetch_and_add(total, taille);
 	else
-		bpf_map_update_elem(&envois, &id, &taille, BPF_ANY);
+		bpf_map_update_elem(&envois, &qui, &taille, BPF_ANY);
 
-	struct destination vers = {.application = id};
+	struct destination vers = {.application = qui};
 	long lu = -1;
 	if (paquet->protocol == bpf_htons(ETH_P_IP)) {
 		// La forme « ::ffff:a.b.c.d ».

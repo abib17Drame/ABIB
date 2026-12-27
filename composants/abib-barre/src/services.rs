@@ -472,8 +472,12 @@ impl Services {
         // Le Témoin s'en souvient après une nouvelle session, pas la marque : le geste rend alors, sans recouper.
         let coupe = crate::systeme::marque_tout_coupe() || self.tout_est_coupe().await;
         let mut restes = Vec::new();
-        if self.temoin("ToutCouper", &!coupe).await.is_err() {
-            restes.push(t.dire("reglage-reseau", &[]));
+        if let Err(erreur) = self.temoin("ToutCouper", &!coupe).await {
+            // Le réseau tient parfois sans la caméra. L'inverse ne se sait pas : on nomme les deux.
+            let camera = matches!(&erreur, zbus::Error::MethodError(nom, ..) if nom.ends_with(".CameraRestante"));
+            if !camera {
+                restes.push(t.dire("reglage-reseau", &[]));
+            }
             restes.push(t.dire("capture-camera", &[]));
         }
         if !crate::systeme::couper_micro(!coupe) {
