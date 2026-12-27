@@ -6,8 +6,22 @@ use std::process::{Command, Stdio};
 use crate::journal;
 
 /// La sortie, ou le code de fin. `None` : le programme n'a pas démarré.
-pub(crate) fn lancer(mut commande: Command, arguments: &[&str], entree: &str) -> Result<String, Option<i32>> {
+pub(crate) fn lancer(commande: Command, arguments: &[&str], entree: &str) -> Result<String, Option<i32>> {
+    lancer_avec(commande, arguments, entree, &[])
+}
+
+/// `secrets` : pour un programme qui ne les lit que dans son environnement. Seul root peut l'y voir.
+pub(crate) fn lancer_avec(
+    mut commande: Command,
+    arguments: &[&str],
+    entree: &str,
+    secrets: &[(&str, &str)],
+) -> Result<String, Option<i32>> {
     let nom = commande.get_program().to_string_lossy().into_owned();
+    #[cfg(test)]
+    if let Some(rendu) = crate::faux::repondre(&nom, arguments, entree, secrets) {
+        return rendu;
+    }
     let rate = |e: std::io::Error| {
         journal(&format!("{nom} : {e}"));
         None
@@ -17,6 +31,7 @@ pub(crate) fn lancer(mut commande: Command, arguments: &[&str], entree: &str) ->
         .env_clear()
         .env("LC_ALL", "C.UTF-8")
         .env("PATH", "/usr/sbin:/usr/bin")
+        .envs(secrets.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

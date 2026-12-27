@@ -17,6 +17,9 @@ mod comptes;
 mod domaine;
 mod entretien;
 mod famille;
+#[cfg(test)]
+#[allow(clippy::indexing_slicing, clippy::panic, clippy::unwrap_used, reason = "essai")]
+mod faux;
 mod installation;
 mod kickstart;
 mod secours;

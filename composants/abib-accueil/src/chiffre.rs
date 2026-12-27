@@ -4,7 +4,7 @@
 //! Lancé par `pkexec`, comme les comptes. La clé de secours n'est jamais retirée par un changement de phrase (CHI-009).
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use abib_disques::secours::cle_tapee;
 use abib_disques::{PHRASE_MIN, signe_perdu};
@@ -12,12 +12,15 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::comptes::{JETON, ajouter_une_phrase, entete, nommer_la_place, partition};
-use crate::secours::outils::{faire, lancer};
+use crate::secours::outils::{faire, lancer, lancer_avec};
 use crate::secours::ouvrir_luks;
 use crate::{Issue, journal, rate};
 
 /// Lisible par tous : les Réglages disent ainsi si la puce sert, sans demander un administrateur.
+#[cfg(not(test))]
 const MARQUE: &str = "/var/lib/abib/puce";
+#[cfg(test)]
+const MARQUE: &str = "/tmp/abib-puce-essai/puce";
 /// Sans cette option, l'écran de démarrage ne demanderait que la phrase.
 const OPTION: &str = "rd.luks.options=tpm2-device=auto";
 
@@ -64,6 +67,17 @@ fn trouver_la_place(partition: &str, phrase: &str) -> Issue<u32> {
     place_ouverte(&dit).ok_or("rate-entete")
 }
 
+/// Ce que la personne a tapé, sous la forme qui ouvre, et si c'est la clé de secours. Telle quelle d'abord : une
+/// phrase peut avoir les lettres d'une clé.
+pub(crate) fn qui_ouvre(partition: &str, tape: &str) -> Issue<(String, bool)> {
+    ouvrir_luks(partition, tape, None)?;
+    let cle = cle_tapee(tape);
+    if trouver_la_place(partition, tape).is_ok() {
+        return Ok((tape.to_owned(), cle.as_deref() == Some(tape)));
+    }
+    cle.map(|c| (c, true)).ok_or("rate-phrase")
+}
+
 /// Le compte nommé sur cette place, et le numéro de son jeton.
 fn jeton_de(entete: &Value, place: u32) -> Option<(String, String)> {
     let place = place.to_string();
@@ -82,18 +96,16 @@ fn retirer(partition: &str, place: &str) -> Issue<()> {
 /// La neuve d'abord, essayée, puis l'ancienne part. Coupé au milieu, les deux ouvrent.
 fn changer(partition: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     bonne(neuve, phrase)?;
-    ouvrir_luks(partition, phrase, None)?;
     // La clé de secours ouvre aussi. Elle ajoute une phrase, et reste.
-    let secours = cle_tapee(phrase);
-    let connue = secours.as_deref().unwrap_or(phrase);
-    let avant = trouver_la_place(partition, connue)?;
-    let nom = if secours.is_some() { None } else { jeton_de(&entete(partition)?, avant) };
-    let place = ajouter_une_phrase(partition, connue, neuve, nom.as_ref().map(|(_, c)| c.as_str()))?;
+    let (connue, secours) = qui_ouvre(partition, phrase)?;
+    let avant = trouver_la_place(partition, &connue)?;
+    let nom = if secours { None } else { jeton_de(&entete(partition)?, avant) };
+    let place = ajouter_une_phrase(partition, &connue, neuve, nom.as_ref().map(|(_, c)| c.as_str()))?;
     if trouver_la_place(partition, neuve) != place.parse::<u32>().map_err(|_| "rate") {
         let _ = retirer(partition, &place);
         return Err("rate-phrase-neuve");
     }
-    if secours.is_some() {
+    if secours {
         return Ok(json!({ "fait": "ajoutee" }));
     }
     if let Some((numero, compte)) = nom {
@@ -109,17 +121,10 @@ fn changer(partition: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     Ok(json!({ "fait": "changee" }))
 }
 
-/// `systemd-cryptenroll` lit les secrets dans son environnement, que seul root peut voir.
 fn inscrire(partition: &str, mots: &[&str], secrets: &[(&str, &str)]) -> Issue<()> {
-    let mut commande = Command::new("/usr/bin/systemd-cryptenroll");
-    commande.args(mots).arg(partition).env_clear().env("LC_ALL", "C.UTF-8").stdin(Stdio::null());
-    commande.envs(secrets.iter().copied());
-    let issue = commande.output().map_err(rate("systemd-cryptenroll"))?;
-    if issue.status.success() {
-        return Ok(());
-    }
-    journal(&format!("puce : {}", String::from_utf8_lossy(&issue.stderr).trim()));
-    Err("rate-puce")
+    let mots = [mots, &[partition]].concat();
+    let commande = Command::new("/usr/bin/systemd-cryptenroll");
+    lancer_avec(commande, &mots, "", secrets).map(drop).map_err(|_| "rate-puce")
 }
 
 /// `ostree` sait poser cette option sur les versions déjà là, pas la retirer. Sans place de puce, elle ne fait rien.
@@ -130,16 +135,22 @@ fn option_de_demarrage() -> Issue<()> {
 
 fn relier(partition: &str, phrase: &str, code: &str) -> Issue<Value> {
     bon_code(code)?;
-    ouvrir_luks(partition, phrase, None)?;
-    let secours = cle_tapee(phrase);
-    let connue = secours.as_deref().unwrap_or(phrase);
+    let (connue, _) = qui_ouvre(partition, phrase)?;
+    // La marque d'abord : disque plein, rien n'a encore changé. Une puce reliée sans marque ne pourrait plus se délier.
+    let marque = Path::new(MARQUE);
+    let deja = marque.exists();
+    abib_etat::ecrire(marque, b"reliee\n").map_err(rate("marque"))?;
     // Registre 7 : Secure Boot et ses clés. Un micrologiciel changé redemande la phrase (CHI-S4).
     // `--wipe-slot` retire la place de l'ancienne inscription, après la neuve. La phrase et la clé restent.
     let mots = ["--tpm2-device=auto", "--tpm2-with-pin=yes", "--tpm2-pcrs=7", "--wipe-slot=tpm2"];
-    inscrire(partition, &mots, &[("PASSWORD", connue), ("NEWPIN", code)])?;
+    if let Err(cle) = inscrire(partition, &mots, &[("PASSWORD", &connue), ("NEWPIN", code)]) {
+        if !deja {
+            let _ = std::fs::remove_file(marque);
+        }
+        return Err(cle);
+    }
     ouvrir_luks(partition, phrase, None).map_err(|_| "rate-puce")?;
     option_de_demarrage()?;
-    abib_etat::ecrire(Path::new(MARQUE), b"reliee\n").map_err(rate("marque"))?;
     Ok(json!({ "fait": "reliee" }))
 }
 
@@ -193,6 +204,7 @@ pub(crate) fn repondre() {
 #[cfg(test)]
 mod essais {
     use super::*;
+    use crate::faux::{self, Coffre};
 
     #[test]
     fn chi_009_la_phrase_neuve_est_verifiee_avant_tout() {
@@ -213,6 +225,66 @@ mod essais {
         assert_eq!(jeton_de(&entete, 3), Some(("4".into(), "awa".into())));
         assert_eq!(jeton_de(&entete, 2), None, "la place de la puce n'est à personne");
         assert_eq!(jeton_de(&json!({}), 0), None);
+    }
+
+    const CLE: &str = "cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv";
+    /// Trente-deux lettres sans accent : cette phrase ressemble à une clé de secours.
+    const LONGUE: &str = "papyrus vortex cupide colibri tuteur";
+
+    fn coffre(phrase: &str) -> Coffre {
+        Coffre {
+            places: [(0, phrase.to_owned()), (1, CLE.to_owned())].into(),
+            jetons: [(0, json!({ "type": JETON, "keyslots": ["0"], "compte": "awa" }))].into(),
+            ..Coffre::default()
+        }
+    }
+
+    fn phrases() -> Vec<String> {
+        faux::voir().places.into_values().collect()
+    }
+
+    /// Un seul fichier de secret pour tout l'essai : ces gestes ne se croisent pas, comme sur la machine.
+    #[test]
+    fn chi_009_changer_garde_toujours_la_cle_de_secours() {
+        for phrase in [LONGUE, "lune sable foret mangue pont"] {
+            faux::poser(coffre(phrase));
+            assert_eq!(changer("p", phrase, "une phrase toute neuve"), Ok(json!({ "fait": "changee" })));
+            assert_eq!(phrases(), [CLE, "une phrase toute neuve"], "l'ancienne part, la clé reste");
+            let entete = entete("p").unwrap();
+            assert_eq!(jeton_de(&entete, 2).map(|j| j.1), Some("awa".into()), "la neuve porte le même nom");
+        }
+        // Tapée à la main, sans tirets et en capitales, la clé ajoute une phrase et ne retire rien.
+        faux::poser(coffre(LONGUE));
+        let tapee = CLE.replace('-', " ").to_uppercase();
+        assert_eq!(changer("p", &tapee, "une phrase toute neuve"), Ok(json!({ "fait": "ajoutee" })));
+        assert_eq!(phrases(), [LONGUE, CLE, "une phrase toute neuve"]);
+        assert_eq!(changer("p", "pas la bonne phrase", "encore une autre phrase"), Err("rate-phrase"));
+        assert_eq!(phrases().len(), 3);
+    }
+
+    #[test]
+    fn chi_007_la_puce_demande_un_code_et_les_autres_cles_restent() {
+        for tape in [LONGUE, CLE] {
+            faux::poser(coffre(LONGUE));
+            assert_eq!(relier("p", tape, "482193"), Ok(json!({ "fait": "reliee" })));
+            assert_eq!(faux::voir().puce.as_deref(), Some("482193"), "la puce n'ouvre pas sans son code");
+            assert_eq!(phrases(), [LONGUE, CLE]);
+            assert!(Path::new(MARQUE).exists());
+            delier("p").unwrap();
+            assert!(faux::voir().puce.is_none() && !Path::new(MARQUE).exists());
+        }
+    }
+
+    /// CHI-S6 : après l'effacement, plus aucune phrase, clé ni puce. Un effacement qui n'a rien fait se dit.
+    #[test]
+    fn chi_s6_l_effacement_ne_laisse_aucune_cle() {
+        faux::poser(Coffre { puce: Some("482193".into()), ..coffre(LONGUE) });
+        assert_eq!(effacer("p", "pas la bonne phrase"), Err("rate-phrase"));
+        assert_eq!(phrases().len(), 2, "sans la phrase, rien ne part");
+        assert_eq!(effacer("p", LONGUE), Ok(json!({ "fait": "efface" })));
+        assert!(phrases().is_empty() && faux::voir().puce.is_none());
+        faux::poser(Coffre { sourd: true, ..coffre(LONGUE) });
+        assert_eq!(effacer("p", LONGUE), Err("rate-effacement"));
     }
 
     #[test]

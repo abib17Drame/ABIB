@@ -13,6 +13,7 @@ use abib_disques::signe_perdu;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::chiffre::qui_ouvre;
 use crate::domaine::{Refus, comptes, personne, qui};
 use crate::secours::outils::{faire, lancer};
 use crate::secours::ouvrir_luks;
@@ -20,7 +21,10 @@ use crate::{Issue, PASSWD, defaire, effacer_marque, inscrire, journal, rate};
 
 const EN_COURS: &str = "/var/lib/abib/compte-en-cours";
 /// En mémoire : une phrase de disque ne touche jamais le disque.
+#[cfg(not(test))]
 const SECRETS: &str = "/run/abib-comptes";
+#[cfg(test)]
+const SECRETS: &str = "/tmp/abib-comptes-essai";
 pub(crate) const JETON: &str = "abib-compte";
 
 #[derive(Deserialize)]
@@ -216,7 +220,8 @@ fn creer(nom: &str, passe: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     }
     let compte = inscrire(nom, passe, false, connus()?, EN_COURS)?;
     if let Some(p) = &partition
-        && let Err(cle) = donner_une_phrase(p, &compte, phrase, neuve)
+        && let Err(cle) =
+            qui_ouvre(p, phrase).and_then(|(connue, _)| donner_une_phrase(p, &compte, &connue, neuve))
     {
         // Entier ou pas du tout.
         defaire(EN_COURS)?;

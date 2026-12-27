@@ -196,8 +196,10 @@ pub fn regarder() -> std::io::Result<Vue> {
 pub fn cle_tapee(texte: &str) -> Option<String> {
     let lettres: Vec<char> =
         texte.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
+    // `systemd-cryptenroll` n'écrit une clé qu'avec ces seize lettres, faciles à taper sur tous les claviers.
+    let alphabet = lettres.iter().all(|c| "cbdefghijklnrtuv".contains(*c));
     let groupes: Vec<String> = lettres.chunks(4).map(|g| g.iter().collect()).collect();
-    (lettres.len() == 32).then(|| groupes.join("-"))
+    (lettres.len() == 32 && alphabet).then(|| groupes.join("-"))
 }
 
 /// Le nom recopié est-il celui du disque ? La même règle que l'installateur (INS-004).
@@ -236,5 +238,10 @@ mod essais {
         let posee = "cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv";
         assert_eq!(cle_tapee("CBDE FGHI JKLN RTUV CBDE FGHI JKLN RTUV").as_deref(), Some(posee));
         assert_eq!(cle_tapee("canard violon pluie"), None);
+        assert_eq!(
+            cle_tapee("papyrus vortex cupide colibri tuteur"),
+            None,
+            "trente-deux lettres, mais pas les siennes"
+        );
     }
 }
