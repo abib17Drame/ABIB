@@ -39,6 +39,13 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Téléphones | Un Android et un appareil photo paraissent dans Fichiers | `gvfs-mtp`, `gvfs-gphoto2` |
 | Santé du disque | Une vérification Btrfs entière, un octet abîmé exprès, le fichier nommé, l'avis chez son propriétaire seulement | `entretien.rs`, STO-S3 |
 | Versions | La page des mises à jour avec une vraie version prête | `abib-majd` |
+| Essai en échec | Le panneau « L'essai n'a pas pu s'ouvrir » sur une vraie clé, puis la console de texte si même lui ne s'ouvre pas | `abib-porte-cle`, `perte.rs` |
+| Applications d'origine | L'avancée, la pause et la reprise pendant un vrai téléchargement, puis un disque plein | `origine.rs`, `54-abib-applications.rules` |
+| Boutique | Le temps de la première ouverture, avec et sans internet | COSMIC Store |
+| Invité | Une session qui s'ouvre sur un système installé, sans écran noir | `abib-invite-fin` |
+| Netteté | Le texte à 125 % et 150 % sur un écran réel | `abib-widgets` |
+| Terminal et Fichiers | Le thème d'ABIB après un passage du jour à la nuit, application ouverte | `theme.py`, ADR-079 |
+| Permissions | Une vraie application isolée qui propose des choix avec sa question | `accord.rs` |
 
 ## Déjà prouvé
 
