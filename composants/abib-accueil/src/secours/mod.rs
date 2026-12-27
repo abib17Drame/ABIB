@@ -111,26 +111,30 @@ const TAILLE_BOOT: u64 = 2048 * MIO;
 const NOTEE: &str = "abib-demarrage";
 
 /// La partition de démarrage de ce système, et d'aucun autre : un voisin chiffré a aussi la sienne, du même nom (INS-009).
-/// Le système dit laquelle, puis la note d'une réinstallation coupée. Sans l'un ni l'autre, elle n'est sûre que seule
-/// avec notre coffre sur le disque. On ne devine jamais entre deux.
+/// Le système dit laquelle. Puis la note d'une réinstallation coupée, si la partition est vide ou porte encore le nom
+/// provisoire : un autre système a pu la prendre depuis. Sans l'un ni l'autre, elle n'est sûre que seule avec notre
+/// coffre sur le disque. On ne devine jamais entre deux.
 fn boot_de<'a>(parts: &'a [Part], coffre: &str, fstab: &str, notee: &str) -> Option<&'a Part> {
-    let sienne = fstab.lines().find_map(|l| {
+    let siennes = fstab.lines().filter_map(|l| {
         let mut mots = l.split_whitespace();
         let source = mots.next()?.strip_prefix("UUID=")?;
         (mots.next()? == "/boot").then(|| source.trim_matches('"'))
     });
-    let dite = sienne.filter(|u| !u.is_empty()).and_then(|u| parts.iter().find(|p| p.uuid == u));
+    let dite = siennes.filter(|u| !u.is_empty()).find_map(|u| parts.iter().find(|p| p.uuid == u));
     let notee = notee.trim();
-    dite.or_else(|| parts.iter().find(|p| !notee.is_empty() && p.partuuid == notee)).or_else(|| {
-        let autres: Vec<&Part> = parts.iter().filter(|p| p.genre != ESP && p.noyau != coffre).collect();
-        let coffre = parts.iter().find(|p| p.noyau == coffre)?;
-        let [seule] = autres.as_slice() else { return None };
-        let ecart = coffre.debut.checked_sub(seule.debut.saturating_add(seule.taille))?;
-        let sure = ecart <= 2 * MIO
-            && seule.taille.abs_diff(TAILLE_BOOT) <= 2 * MIO
-            && ["", "ext4"].contains(&seule.format.as_str());
-        sure.then_some(*seule)
-    })
+    let en_cours = |p: &Part| p.format.is_empty() || p.etiquette == kickstart::REFAITE;
+    dite.or_else(|| parts.iter().find(|p| !notee.is_empty() && p.partuuid == notee && en_cours(p))).or_else(
+        || {
+            let autres: Vec<&Part> = parts.iter().filter(|p| p.genre != ESP && p.noyau != coffre).collect();
+            let coffre = parts.iter().find(|p| p.noyau == coffre)?;
+            let [seule] = autres.as_slice() else { return None };
+            let ecart = coffre.debut.checked_sub(seule.debut.saturating_add(seule.taille))?;
+            let sure = ecart <= 2 * MIO
+                && seule.taille.abs_diff(TAILLE_BOOT) <= 2 * MIO
+                && ["", "ext4"].contains(&seule.format.as_str());
+            sure.then_some(*seule)
+        },
+    )
 }
 
 fn parts(json: &str) -> Option<Vec<Part>> {
@@ -195,7 +199,13 @@ impl Malade {
     }
 
     fn boot(&self) -> Issue<Part> {
-        let fstab = self.systeme().and_then(|s| read_to_string(s.join("etc/fstab")).ok()).unwrap_or_default();
+        // Le système de côté et le neuf : coupée juste après la pose, seul le neuf dit vrai.
+        let lieu = self.racine.as_ref().map(|r| r.0.as_path());
+        let systemes = PAIRES[0];
+        let fstab: String = [systemes.0, systemes.1]
+            .iter()
+            .filter_map(|nom| read_to_string(deploiement(&lieu?.join(nom))?.join("etc/fstab")).ok())
+            .fold(String::new(), |tout, un| tout + &un + "\n");
         let note =
             self.racine.as_ref().and_then(|r| read_to_string(r.0.join(NOTEE)).ok()).unwrap_or_default();
         boot_de(&self.parts()?, &self.volume.noyau, &fstab, &note).cloned().ok_or("rate-boot")
@@ -364,7 +374,8 @@ impl Secours {
             constats.push(Constat::Arborescence);
         }
         dire(&Reponse::Etape("verif-demarrage".into(), None));
-        let boot = m.lire_boot().is_some_and(|b| demarrage::demarrable(&b.0));
+        // Sans système lisible, rien ne dit où il démarre : l'arborescence est déjà dans les constats.
+        let boot = m.racine.is_none() || m.lire_boot().is_some_and(|b| demarrage::demarrable(&b.0));
         let esp = m
             .esp()
             .ok()
@@ -612,8 +623,7 @@ impl Secours {
             let m = ouvrir(coffre.ouvrir()?)?;
             finir_la_pose(&m.0, comptes, &jeter).map_err(ecriture)?;
             let anciens = identites(&vrai_systeme(&m.0).ok_or("refus-abime")?);
-            demarrage::poser(&m.0.join(NOTEE), coffre.boot.as_bytes()).map_err(ecriture)?;
-            ecarter(&m.0, &jeter).map_err(ecriture)?;
+            noter_et_ecarter(&m.0, &coffre.boot, &jeter).map_err(ecriture)?;
             anciens
         };
         // Anaconda rouvre le coffre sous son propre nom, celui que le système neuf attendra.
@@ -763,6 +773,12 @@ fn fini(ancien: &str) -> String {
     format!("{ancien}-fini")
 }
 
+/// D'abord la note : coupé juste après, on saura encore quelle partition refaire.
+fn noter_et_ecarter(lieu: &Path, boot: &str, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
+    demarrage::poser(&lieu.join(NOTEE), boot.as_bytes())?;
+    ecarter(lieu, jeter)
+}
+
 /// Met l'ancien système de côté. Un ancien déjà de côté vient d'une réinstallation coupée : il reste, et c'est le
 /// système à moitié posé qui part.
 fn ecarter(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
@@ -799,10 +815,13 @@ fn oublier(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
     for (_, ancien) in PAIRES {
         jeter(&lieu.join(fini(ancien)));
     }
-    match std::fs::remove_file(lieu.join(POSEE)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+    for marque in [NOTEE, POSEE] {
+        match std::fs::remove_file(lieu.join(marque)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
     }
+    Ok(())
 }
 
 fn jeter(sous_volume: &Path) {
@@ -928,13 +947,21 @@ mod essais {
         let trouve = |d: &[Part], c: &str, f: &str, n: &str| boot_de(d, c, f, n).map(|p| p.noyau.clone());
         assert_eq!(trouve(&disque, "vda5", fstab, "").as_deref(), Some("vda4"));
         // Coupée pendant le formatage : plus d'identité, ou une neuve. La note, dans le coffre, la retrouve.
-        for (format, uuid) in [("", ""), ("ext4", "neuve")] {
-            disque[3] = part(4, format, uuid, "", 11_265, 2048);
+        for (format, uuid, nom) in [("", "", ""), ("ext4", "neuve", kickstart::REFAITE)] {
+            disque[3] = part(4, format, uuid, nom, 11_265, 2048);
             assert_eq!(trouve(&disque, "vda5", fstab, "p-4\n").as_deref(), Some("vda4"), "{format} {uuid}");
             // Sans note, à côté d'un voisin, même collée au coffre : ce pourrait être la sienne.
             assert_eq!(trouve(&disque, "vda5", fstab, ""), None);
             assert_eq!(trouve(&disque, "vda5", "", "p-9"), None);
         }
+        // Un autre système l'a prise et formatée depuis : la note ne vaut plus.
+        for nom in ["", "boot"] {
+            disque[3] = part(4, "ext4", "fedora", nom, 11_265, 2048);
+            assert_eq!(trouve(&disque, "vda5", fstab, "p-4"), None, "{nom}");
+        }
+        // Coupée juste après la pose : l'ancien `fstab`, puis le neuf.
+        let deux = format!("{fstab}UUID=fedora /boot ext4 defaults 1 2\n");
+        assert_eq!(trouve(&disque, "vda5", &deux, "").as_deref(), Some("vda4"));
         // Seule avec notre coffre, elle est forcément la nôtre.
         let seuls = [disque[0].clone(), disque[3].clone(), disque[4].clone()];
         assert_eq!(trouve(&seuls, "vda5", fstab, "").as_deref(), Some("vda4"));
@@ -978,6 +1005,10 @@ mod essais {
         for nom in ["racine", "var", "home"] {
             poser(nom, "ancien");
         }
+        // La note est écrite avant tout le reste, même si la suite échoue.
+        assert!(noter_et_ecarter(&lieu.join("var"), "p-4", &jeter).is_err());
+        assert_eq!(read_to_string(lieu.join("var").join(NOTEE)).unwrap(), "p-4");
+        std::fs::write(lieu.join(NOTEE), "p-4").unwrap();
         // Coupée entre les deux changements de nom.
         std::fs::rename(lieu.join("racine"), lieu.join("racine-avant")).unwrap();
         ecarter(&lieu, &jeter).unwrap();

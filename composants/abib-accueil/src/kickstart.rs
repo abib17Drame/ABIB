@@ -2,6 +2,10 @@
 //! Les choix de la personne, dans la langue d'Anaconda (ADR-010). Anaconda partitionne, chiffre et copie.
 use abib_disques::{Choix, INACHEVE, Mode};
 
+/// Le nom de `/boot` pendant qu'une réinstallation la refait. Jamais [`INACHEVE`] : l'installateur y verrait une pose à
+/// reprendre, et reformaterait le coffre.
+pub(crate) const REFAITE: &str = "abib-refaite";
+
 /// Le système à poser, sur la clé.
 pub(crate) const SOURCE: &str = "/run/install/repo/abib";
 /// D'où viendront les mises à jour.
@@ -149,11 +153,12 @@ pub(crate) fn reinstaller(
         format!("ignoredisk --only-use={disque}"),
         "clearpart --none".into(),
         format!("part /boot/efi --fstype=efi --noformat --onpart={esp}"),
-        format!("part /boot --fstype=ext4 --label=boot --onpart={boot}"),
+        format!("part /boot --fstype=ext4 --label={REFAITE} --onpart={boot}"),
         "btrfs / --subvol --name=racine LABEL=abib".into(),
         "btrfs /var --subvol --name=var LABEL=abib".into(),
         "btrfs /var/home --subvol --name=home --useexisting LABEL=abib".into(),
         suite(),
+        finir(),
     ]);
     Some(lignes.join("\n"))
 }
@@ -181,15 +186,18 @@ pub(crate) fn kickstart(choix: &Choix) -> Option<String> {
     );
     lignes.push(suite());
     // Le tout dernier ordre : avant lui, un disque coupé en route se dit inachevé (INS-006).
-    lignes.push(
-        "%post --nochroot --erroronfail\n\
-         set -eu\n\
-         e2label \"$(findmnt -nro SOURCE -M /mnt/sysimage/boot | head -n1)\" boot\n\
-         sync\n\
-         %end\n"
-            .into(),
-    );
+    lignes.push(finir());
     Some(lignes.join("\n"))
+}
+
+/// Le vrai nom de `/boot`, donné en tout dernier.
+fn finir() -> String {
+    "%post --nochroot --erroronfail\n\
+     set -eu\n\
+     e2label \"$(findmnt -nro SOURCE -M /mnt/sysimage/boot | head -n1)\" boot\n\
+     sync\n\
+     %end\n"
+        .into()
 }
 
 #[cfg(test)]
@@ -294,6 +302,9 @@ mod essais {
             assert!(!texte.contains(interdit), "{interdit}");
         }
         assert!(texte.contains("--noformat --onpart=vda1"));
+        // Le nom provisoire n'est jamais celui d'une installation à reprendre : elle formaterait le coffre (C1).
+        assert!(texte.contains(REFAITE) && !texte.contains(INACHEVE));
+        assert!(texte.rfind("e2label").unwrap() > texte.rfind("bootc switch").unwrap());
         assert_eq!(reinstaller("vda", "vda1;x", "vda2", "vda3", "fr_FR.UTF-8", "fr"), None);
         assert_eq!(reinstaller("vda", "vda1", "vda2", "vda3", "fr_FR.UTF-8", "fr quiet"), None);
         assert_eq!(reinstaller("vda", "vda1", "vda2", "vda3\"", "fr_FR.UTF-8", "fr"), None);

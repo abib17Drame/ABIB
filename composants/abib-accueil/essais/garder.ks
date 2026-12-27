@@ -27,7 +27,7 @@ if not disques.UnlockDevice(disques.ResolveDevice("/dev/nvme0n1p3"), phrase):
 ignoredisk --only-use=nvme0n1
 clearpart --none
 part /boot/efi --fstype=efi --noformat --onpart=nvme0n1p1
-part /boot --fstype=ext4 --label=boot --onpart=nvme0n1p2
+part /boot --fstype=ext4 --label=abib-refaite --onpart=nvme0n1p2
 btrfs / --subvol --name=racine LABEL=abib
 btrfs /var --subvol --name=var LABEL=abib
 btrfs /var/home --subvol --name=home --useexisting LABEL=abib
@@ -40,4 +40,10 @@ ostree config --repo=/mnt/sysimage/ostree/repo set sysroot.bootloader none
 set -eu
 bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy ghcr.io/abib17drame/abib:stable
 restorecon /var || echo "/var garde son étiquette"
+%end
+
+%post --nochroot --erroronfail
+set -eu
+e2label "$(findmnt -nro SOURCE -M /mnt/sysimage/boot | head -n1)" boot
+sync
 %end
