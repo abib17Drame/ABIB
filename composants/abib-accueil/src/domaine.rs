@@ -123,6 +123,35 @@ pub(crate) fn comptes(passwd: &str) -> Vec<(String, u32)> {
     passwd.lines().filter_map(lire).collect()
 }
 
+/// La seconde ligne de la marque : le dossier personnel n'existait pas avant ce compte.
+const DOSSIER_NEUF: &str = "dossier neuf";
+
+/// Un compte commencé, dont on ne sait pas s'il a été fini.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Inacheve<'a> {
+    pub(crate) nom: &'a str,
+    dossier_neuf: bool,
+}
+
+/// Ce que la marque retient avant de créer un compte.
+pub(crate) fn marquer(nom: &str, dossier_absent: bool) -> String {
+    if dossier_absent { format!("{nom}\n{DOSSIER_NEUF}\n") } else { format!("{nom}\n") }
+}
+
+/// Lit la marque. Sans la seconde ligne, on ne sait pas : le dossier reste.
+pub(crate) fn inacheve(marque: &str) -> Inacheve<'_> {
+    let mut lignes = marque.lines().map(str::trim);
+    let nom = lignes.next().unwrap_or_default();
+    Inacheve { nom, dossier_neuf: lignes.next() == Some(DOSSIER_NEUF) }
+}
+
+impl<'a> Inacheve<'a> {
+    /// Les mots de `userdel`.
+    pub(crate) fn retirer(&self) -> Vec<&'a str> {
+        if self.dossier_neuf { vec!["--remove", "--", self.nom] } else { vec!["--", self.nom] }
+    }
+}
+
 /// Une personne, pas un service.
 pub(crate) const fn personne(numero: u32) -> bool {
     numero >= 1000 && numero < 60_000
@@ -192,6 +221,18 @@ mod essais {
             lus.iter().filter(|(_, n)| personne(*n)).map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
             ["awa"]
         );
+    }
+
+    /// C1 : après une réinstallation, le dossier était là avant le compte. Défaire le compte ne touche pas aux documents.
+    #[test]
+    fn sec_004_defaire_un_compte_garde_un_dossier_plus_ancien_que_lui() {
+        assert_eq!(inacheve(&marquer("awa", false)).retirer(), ["--", "awa"]);
+        assert_eq!(inacheve(&marquer("awa", true)).retirer(), ["--remove", "--", "awa"]);
+        // Une marque d'avant cette règle, ou coupée : dans le doute, le dossier reste.
+        for marque in ["awa", "awa\n", "awa\ndoss"] {
+            assert_eq!(inacheve(marque).retirer(), ["--", "awa"], "{marque:?}");
+        }
+        assert_eq!(inacheve("").nom, "");
     }
 
     #[test]

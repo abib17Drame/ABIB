@@ -79,7 +79,7 @@ def accueil(m):
         raise Echec(f"l'accueil ne s'ouvre pas : {sortie}")
     attendre_image(m, ICI / "ecran-0-accueil.png")
     # ACC-S3 : une coupure pendant la création laisse sa marque et un compte à moitié fait. L'accueil revient quand même.
-    code, sortie = m.executer("printf coupe > /var/lib/abib/accueil-en-cours && sync && useradd --create-home coupe && systemctl restart cosmic-greeter; "
+    code, sortie = m.executer("printf 'coupe\\ndossier neuf\\n' > /var/lib/abib/accueil-en-cours && sync && useradd --create-home coupe && systemctl restart cosmic-greeter; "
                               "sleep 3; for i in $(seq 60); do pgrep -f 'abib-reglages accueil' > /dev/null && exit 0; sleep 1; done; exit 1", 90)
     seuil("ACC-S3 : l'accueil reprend après une coupure", sortie or "ouvert", code == 0)
     attendre_image(m, ICI / "ecran-0-accueil.png")

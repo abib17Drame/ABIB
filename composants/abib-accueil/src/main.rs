@@ -31,7 +31,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use domaine::{Demande, Refus, comptes, identifiant, numero_libre, personne};
+use domaine::{Demande, Refus, comptes, identifiant, inacheve, numero_libre, personne};
 
 /// Présent : ce compte n'est pas fini. Il part au prochain essai.
 const EN_COURS: &str = "/var/lib/abib/accueil-en-cours";
@@ -74,17 +74,18 @@ fn effacer_marque(marque: &str) -> std::io::Result<()> {
     File::open(DOSSIER)?.sync_all()
 }
 
-/// Un compte commencé puis coupé n'a jamais ouvert de session : la marque part avant la réponse.
+/// Un compte commencé puis coupé n'a jamais ouvert de session : la marque part avant la réponse. Son dossier ne part que
+/// si la marque dit qu'il est né avec lui : celui d'avant une réinstallation porte des documents (C1, SEC-004).
 fn defaire(marque: &str) -> Issue<()> {
-    let inacheve = match read_to_string(marque) {
-        Ok(nom) => nom.trim().to_owned(),
+    let marquee = match read_to_string(marque) {
+        Ok(texte) => texte,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(rate("marque illisible")(e)),
     };
+    let inacheve = inacheve(&marquee);
     let passwd = read_to_string(PASSWD).map_err(rate("comptes"))?;
-    if comptes(&passwd).iter().any(|(nom, n)| *nom == inacheve && personne(*n)) {
-        lancer(Command::new("/usr/sbin/userdel"), &["--remove", "--", &inacheve], "")
-            .map_err(rate("userdel"))?;
+    if comptes(&passwd).iter().any(|(nom, n)| *nom == inacheve.nom && personne(*n)) {
+        lancer(Command::new("/usr/sbin/userdel"), &inacheve.retirer(), "").map_err(rate("userdel"))?;
         journal("compte inachevé retiré");
     }
     effacer_marque(marque).map_err(rate("marque"))
@@ -111,7 +112,9 @@ fn inscrire(
     let pris: Vec<String> = connus.into_iter().map(|(nom, _)| nom).collect();
     let nom = identifiant(entier, &pris);
 
-    abib_etat::ecrire(Path::new(marque), nom.as_bytes()).map_err(rate("marque"))?;
+    let absent = matches!(Path::new("/var/home").join(&nom).symlink_metadata(), Err(e) if e.kind() == ErrorKind::NotFound);
+    abib_etat::ecrire(Path::new(marque), domaine::marquer(&nom, absent).as_bytes())
+        .map_err(rate("marque"))?;
     let affiche = domaine::affiche(entier);
     let numero = numero_libre(&nom, &lies).to_string();
     let mut compte =

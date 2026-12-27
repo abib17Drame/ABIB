@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::chiffre::qui_ouvre;
-use crate::domaine::{Refus, comptes, personne, qui};
+use crate::domaine::{self, Refus, comptes, personne, qui};
 use crate::secours::outils::{faire, lancer};
 use crate::secours::ouvrir_luks;
 use crate::{Issue, PASSWD, defaire, effacer_marque, inscrire, journal, rate};
@@ -205,7 +205,7 @@ fn creer(nom: &str, passe: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     qui(nom, passe).map_err(Refus::cle)?;
     // Une création coupée a pu laisser sa phrase : elle part avec le compte inachevé.
     if let (Ok(inacheve), Some(p)) = (std::fs::read_to_string(EN_COURS), crate::comptes::partition()) {
-        retirer_les_phrases(&p, &places_de(&entete(&p)?, inacheve.trim())?)?;
+        retirer_les_phrases(&p, &places_de(&entete(&p)?, domaine::inacheve(&inacheve).nom)?)?;
     }
     defaire(EN_COURS)?;
     let partition = if neuve.is_empty() { None } else { Some(partition().ok_or("rate-sans-chiffre")?) };
