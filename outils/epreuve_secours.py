@@ -20,6 +20,10 @@ from registre import lancer
 ICI = RACINE / "sortie" / "secours"
 MESURES, FAUTES = {}, []
 MIO = 1 << 20
+# Ce qu'il faut lire quand Anaconda ou la suite s'arrête.
+PANNE = ("grep -H luks- /proc/[0-9]*/mountinfo | sort -u -k5,5 | cut -c1-200 | head -30; tail -n 40 /tmp/ks-script-*.log; "
+         "grep -vE 'DEBUG|DBG' /tmp/storage.log | tail -80; grep -v udevadm /tmp/program.log | tail -60; "
+         "tail -n 60 /tmp/anaconda.log; journalctl -b --no-pager -u 'abib-secours@*' -u 'abib-installation@*' | grep -v Anaconda.Modules | tail -80")
 # Parle au programme en root comme le fait l'écran : une demande, puis ses réponses jusqu'à la dernière.
 CLIENT = r'''
 import json, socket, sys
@@ -124,6 +128,84 @@ sync""", 200)
     time.sleep(3)
 
 
+def poser(m, choix):
+    """Parle à l'installateur comme son écran, et rend sa dernière réponse."""
+    code, sortie = m.executer(f"""python3 - <<'FIN' '{json.dumps(choix)}'
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect("/run/abib-installation.sock"); f = s.makefile("rw")
+f.write(sys.argv[1] + chr(10)); f.flush()
+print([json.loads(l) for l in f if "etape" not in l][-1])
+FIN""", 1800)
+    return sortie if code == 0 else f"code {code} : {sortie}"
+
+
+def a_cote(m, disque, cle, phrase):
+    """Un voisin chiffré, avec sa partition `boot` et son menu : ABIB s'installe, puis se réinstalle, sans y toucher."""
+    code, dit = m.executer(f"""set -e
+for d in /dev/vda*; do blockdev --setrw $d; done
+wipefs -aq /dev/vda
+printf 'label: gpt\\n,1G,U\\n,2G,L\\n,8G,L\\n' | sfdisk -q --wipe always --wipe-partitions always /dev/vda
+udevadm settle
+mkfs.vfat -F 32 /dev/vda1 >/dev/null
+mkfs.ext4 -qL boot /dev/vda2
+printf %s '{phrase}' | cryptsetup luksFormat -q --key-file - /dev/vda3
+mkdir -p /mnt/e; mount /dev/vda2 /mnt/e; echo voisin > /mnt/e/vmlinuz; umount /mnt/e
+mount /dev/vda1 /mnt/e; mkdir -p /mnt/e/EFI/fedora
+echo "search --no-floppy --root-dev-only --fs-uuid --set=dev $(blkid -s UUID -o value /dev/vda2)" > /mnt/e/EFI/fedora/grub.cfg
+umount /mnt/e; sync; udevadm trigger --settle --action=change /dev/vda1 /dev/vda2 /dev/vda3
+lsblk -Jbo NAME,SIZE,START,MODEL,SERIAL /dev/vda""", 180)
+    if code:
+        raise Echec(f"voisin : {dit}")
+    vda = json.loads(dit[dit.index("{"):])["blockdevices"][0]
+    fin = max(p["start"] * 512 + p["size"] for p in vda["children"])
+    clef = "cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv"
+    choix = {"disque": {"noyau": "vda", "modele": (vda["model"] or "").strip(), "serie": (vda["serial"] or "").strip(), "taille": vda["size"],
+                        "externe": False, "support": False, "contenus": ["Linux"], "occupe": sum(p["size"] for p in vda["children"]),
+                        "libre": vda["size"] - MIO - fin, "esp": "vda1", "gpt": True, "reprise": None},
+             "mode": "ACote", "recopie": "", "phrase": phrase, "cle": clef, "cle_retapee": clef,
+             "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}
+    voisin = "sha256sum /dev/vda2; head -c 64M /dev/vda3 | sha256sum"
+    # L'installateur refuse tant que la clé n'est pas relue en entier (INS-008).
+    if m.executer("for i in $(seq 240); do [ -e /run/abib-support-sain ] && exit 0; sleep 5; done; exit 1", 1250)[0]:
+        raise Echec("la clé ne se dit pas saine")
+    avant = m.executer(voisin, 120)[1]
+    etape("le voisin", avant)
+    lu = poser(m, choix)
+    exiger("INS-009 un Fedora voisin fait refuser", "refus-voisin" in lu and m.executer(voisin, 120)[1] == avant, lu)
+    # Le même disque, avec Ubuntu : son menu est ailleurs, mais ostree le voit (ADR-069).
+    m.executer("mount /dev/vda1 /mnt/e; mv /mnt/e/EFI/fedora /mnt/e/EFI/ubuntu; umount /mnt/e; sync")
+    lu = poser(m, choix)
+    if "fini" not in lu:
+        print(m.executer(PANNE, 60)[1])
+    exiger("INS-S7 installé à côté", "fini" in lu, lu)
+    exiger("INS-009 le voisin n'a pas changé", m.executer(voisin, 120)[1] == avant, "ses partitions ont changé")
+
+    def demarrer(nom):
+        m.couper()
+        m.cle = None
+        allumer(m, phrase)
+        ubuntu = m.executer("cat /boot/efi/EFI/ubuntu/grub.cfg; lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS")
+        etape(nom, ubuntu[1])
+        exiger(f"{nom} : le menu d'Ubuntu reste", ubuntu[0] == 0 and "search" in ubuntu[1], ubuntu)
+
+    demarrer("INS-S7 ABIB démarre à côté")
+    m.executer("useradd -m -c Awa awa; echo garde > /var/home/awa/note; chown awa:awa /var/home/awa/note; sync")
+    m.couper()
+    m.cle = cle
+    allumer(m)
+    volumes = dire(m, "Regarder")[0]["Vue"]["volumes"]
+    noyau = next(v["noyau"] for v in volumes if v["noyau"] != "vda3")
+    vu = dire(m, {"Ouvrir": {"volume": noyau, "secret": phrase}},
+              {"Reinstaller": {"secret": phrase, "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}}, delai=1800)
+    if vu[1] != "Fait":
+        print(m.executer(PANNE, 60)[1])
+    exiger("C1 réinstallé à côté", vu[1] == "Fait", vu)
+    exiger("C1 le voisin n'a toujours pas changé", m.executer(voisin, 120)[1] == avant, "ses partitions ont changé")
+    demarrer("C1 ABIB démarre encore")
+    exiger("C1 le document est là", m.executer("cat /var/home/awa/note")[1] == "garde", "note absente")
+    return m
+
+
 def main():
     exiger_jetable()
     ICI.mkdir(parents=True, exist_ok=True)
@@ -198,7 +280,7 @@ def main():
         allumer(m)
         vu = dire(m, ouvrir, {"Reinstaller": {"secret": phrase, "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}}, delai=1800)
         if vu[1] != "Fait":
-            print(m.executer("grep -H luks- /proc/[0-9]*/mountinfo | sort -u -k5,5 | cut -c1-200 | head -30; tail -n 40 /tmp/ks-script-*.log; grep -vE 'DEBUG|DBG' /tmp/storage.log | tail -80; grep -v udevadm /tmp/program.log | tail -60; tail -n 60 /tmp/anaconda.log; journalctl -b --no-pager -u 'abib-secours@*' | grep -v Anaconda.Modules | tail -80", 60)[1])
+            print(m.executer(PANNE, 60)[1])
         exiger("SEC-S4 réinstallation", vu[1] == "Fait", vu)
         m.couper()
         m.cle = None
@@ -219,6 +301,7 @@ def main():
                and vu[3]["Vue"]["volumes"] == [], vu)
         ecouter(m)
         attendre_ecran(m, "Bonjour", 120)
+        m = a_cote(m, disque, cle, phrase)
         if FAUTES:
             raise Echec(" ; ".join(FAUTES))
     except Echec:
