@@ -9,6 +9,8 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RACINE / "outils"))
+sys.path.insert(0, str(RACINE / "image/etapes"))
+import image  # noqa: E402
 import regles  # noqa: E402
 
 ICONES = sorted((RACINE / "design/icones").glob("*.svg"))
@@ -243,9 +245,30 @@ class Paquets(unittest.TestCase):
         origine = (RACINE / "image/racine/usr/share/abib/applications-origine").read_text(encoding="utf-8")
         self.assertIn("org.mozilla.firefox", origine)
 
-    def test_img_006_l_inventaire_et_la_provenance_accompagnent_l_image(self):
-        finir = (RACINE / "image/etapes/finir.sh").read_text(encoding="utf-8")
-        self.assertIn("/usr/share/abib/inventaire.spdx.json", finir)
+    def test_pub_007_la_provenance_nomme_la_revision_et_la_base(self):
+        import provenance
+        fiche = provenance.decrire("2027.01.1", "a" * 40, "ghcr.io/x/base@sha256:" + "b" * 64, RACINE / "image/verrous")
+        sources = fiche["predicate"]["buildDefinition"]["resolvedDependencies"]
+        self.assertEqual((sources[0]["digest"], sources[1]["digest"]), ({"gitCommit": "a" * 40}, {"sha256": "b" * 64}))
+        self.assertIn("systeme.txt", [s.get("name") for s in sources])
+        with self.assertRaises(SystemExit):
+            provenance.decrire("2027.01.1", "inconnue", "x@sha256:" + "b" * 64, RACINE / "image/verrous")
+        recette = (RACINE / "image/Containerfile").read_text(encoding="utf-8")
+        self.assertIn("python3 /etapes/provenance.py", recette)
+
+    def test_img_s2_un_correctif_n_emporte_que_lui(self):
+        verrou = {"openssl-libs-1:3.5.1-1.fc45.x86_64": "a", "bash-5.3-1.fc45.x86_64": "b", "glibc-2.44-3.fc45.i686": "c", "glibc-2.44-3.fc45.x86_64": "d"}
+        neuf = image.corrige(verrou, {"openssl-libs-1:3.5.4-2.fc45.x86_64": "z", "glibc-2.44-4.fc45.x86_64": "y"}, ["openssl-libs"])
+        self.assertEqual(neuf, {"openssl-libs-1:3.5.4-2.fc45.x86_64": "z", "bash-5.3-1.fc45.x86_64": "b",
+                                "glibc-2.44-3.fc45.i686": "c", "glibc-2.44-4.fc45.x86_64": "y"})
+        with self.assertRaises(image.Echec):
+            image.corrige(verrou, {}, ["openssl-libs"])
+
+    def test_vul_001_on_sait_ou_signaler(self):
+        fiche = (RACINE / ".well-known/security.txt").read_text(encoding="utf-8")
+        lignes = dict(l.split(": ", 1) for l in fiche.splitlines() if not l.startswith("#"))
+        self.assertLessEqual({"Contact", "Expires"}, set(lignes))
+        self.assertIn(lignes["Contact"], (RACINE / "SECURITY.md").read_text(encoding="utf-8"))
 
 
 class Essais(unittest.TestCase):

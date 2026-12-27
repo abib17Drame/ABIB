@@ -7,6 +7,7 @@
     image.py verrouiller-cle      résout ce que la clé d'installation ajoute, sans toucher aux autres verrous
     image.py telecharger-cle      remplit sortie/rpms/cle
     image.py construire VERSION   construit sans réseau
+    image.py corriger PAQUET...   voie rapide : ces paquets seuls, sur la base figée (IMG-008, VUL-003)
 """
 import base64
 import hashlib
@@ -193,6 +194,41 @@ def resoudre_cle():
     print(f"cle : {len(trouves)} paquets verrouillés")
 
 
+def identite_rpm(nevra):
+    """`openssl-libs-1:3.5.4-2.fc45.x86_64` : le nom et l'architecture, sans la version."""
+    reste, _, architecture = nevra.rpartition(".")
+    return reste.rsplit("-", 2)[0], architecture
+
+
+def corrige(verrou, nouveaux, demandes):
+    """Le verrou avec les seuls paquets corrigés. Refuse un correctif qui n'apporte pas ce qu'on a demandé."""
+    absents = set(demandes) - {identite_rpm(n)[0] for n in nouveaux}
+    if absents:
+        raise Echec("aucun correctif chez Fedora pour : " + ", ".join(sorted(absents)))
+    remplaces = {identite_rpm(n) for n in nouveaux}
+    return {n: e for n, e in verrou.items() if identite_rpm(n) not in remplaces} | nouveaux
+
+
+def corriger(*demandes):
+    """La base et les autres verrous ne bougent pas. Le diff du verrou montre tout ce que le correctif emporte."""
+    if any(not re.fullmatch(r"[A-Za-z0-9][\w.+-]*", d) for d in demandes):
+        raise Echec("nom de paquet illisible")
+    telecharger()
+    construire_identite("2000.01.0")
+    dossier = RPMS / "correctif"
+    preparer(dossier)
+    dans_la_base(
+        "dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /systeme/*.rpm /identite/*.rpm > /dev/null; "
+        f"{DNF} upgrade --store=/tmp/t {' '.join(demandes)}; find /tmp/t -name '*.rpm' -exec mv -t /rpms {{}} +",
+        (RPMS / "systeme", "/systeme:ro"), (IDENTITE, "/identite:ro"), (dossier, "/rpms"))
+    nouveaux = inventorier(dossier) if any(dossier.glob("*.rpm")) else {}
+    chemin = VERROUS / "systeme.txt"
+    neuf = corrige(lire_verrou(chemin.read_text(encoding="utf-8")), nouveaux, demandes)
+    corps = "".join(f"{e}  {n}\n" for n, e in sorted(neuf.items()))
+    chemin.write_text(f"# Écrit par outils/image.py corriger. Ne pas éditer.\n{corps}", encoding="utf-8")
+    print("correctif : " + ", ".join(sorted(nouveaux)))
+
+
 def telecharger_cle():
     telecharger(("cle",))
 
@@ -227,6 +263,7 @@ def construire(version):
     lancer(
         "podman", "build", "--network=none", "--pull=missing", "--timestamp", date_source(),
         "--build-arg", f"BASE={base()}", "--build-arg", f"ABIB_VERSION={version}", "--build-arg", f"SOURCE_DATE_EPOCH={date_source()}",
+        "--build-arg", f"ABIB_REVISION={revision}",
         "--label", f"org.opencontainers.image.version={version}", "--label", f"org.opencontainers.image.revision={revision}",
         "-v", f"{RPMS / 'systeme'}:/run/rpms:ro", "-v", f"{IDENTITE}:/run/identite:ro",
         "-v", f"{composants}:/run/composants:ro",
@@ -235,6 +272,8 @@ def construire(version):
 
 def main(args):
     commandes = {"verrouiller": (verrouiller, 0), "verrouiller-cle": (verrouiller_cle, 0), "telecharger-cle": (telecharger_cle, 0), "telecharger": (telecharger, 0), "construire": (construire, 1)}
+    if args[:1] == ["corriger"] and len(args) > 1:
+        commandes["corriger"] = (corriger, len(args) - 1)
     if not args or args[0] not in commandes or len(args) - 1 != commandes[args[0]][1]:
         print(__doc__, file=sys.stderr)
         return 2
