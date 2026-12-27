@@ -12,6 +12,9 @@ chiffre-dit = Ta phrase ouvre le disque au démarrage.
 # État. 140.
 reliee-dit = Un code et la puce de la machine ouvrent le disque. Ta phrase marche toujours.
 
+# Sous l'état, quand la puce est reliée. 220.
+reliee-raison = La phrase est redemandée au lieu du code ? Le démarrage a changé, souvent après une mise à jour du micrologiciel. Si tu en as fait une, refais le lien.
+
 # Bouton et titre. 40.
 changer = Changer la phrase
 

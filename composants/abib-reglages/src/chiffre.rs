@@ -114,7 +114,8 @@ impl Chiffre {
         page.note(&dire(if self.etat.reliee { "reliee-dit" } else { "chiffre-dit" }));
         let mut gestes = vec![(dire("changer"), Bouton::Simple, Quoi::Changer)];
         if self.etat.reliee {
-            // Un micrologiciel changé a brouillé la mesure : refaire le lien suffit (CHI-S4).
+            // Un micrologiciel changé a brouillé la mesure : la raison se dit, et refaire le lien suffit (CHI-S4).
+            page.note(&dire("reliee-raison"));
             gestes.push((dire("refaire"), Bouton::Simple, Quoi::Relier));
             gestes.push((dire("delier"), Bouton::Simple, Quoi::Delier));
         } else if self.etat.puce {

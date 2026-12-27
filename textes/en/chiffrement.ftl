@@ -12,6 +12,9 @@ chiffre-dit = Your passphrase opens the disk at startup.
 # État. 140.
 reliee-dit = A code and the computer's chip open the disk. Your passphrase still works.
 
+# Sous l'état, quand la puce est reliée. 220.
+reliee-raison = Asked for the passphrase instead of the code? Startup has changed, often after a firmware update. If you made one, link the chip again.
+
 # Bouton et titre. 40.
 changer = Change the passphrase
 
