@@ -703,10 +703,19 @@ pub(crate) fn pages() -> impl Iterator<Item = &'static str> {
 }
 
 /// Perdre un de ces mots dit le contraire.
-const NEGATIONS: [&str; 16] = [
-    "ne", "n", "pas", "jamais", "sans", "aucun", "aucune", "sauf", "not", "never", "don", "dont", "cannot",
-    "without", "except", "unless",
+const NEGATIONS: [&str; 26] = [
+    "ne", "n", "pas", "jamais", "sans", "aucun", "aucune", "sauf", "rien", "evite", "eviter", "not", "never",
+    "no", "nobody", "none", "nothing", "neither", "nor", "avoid", "dont", "cannot", "cant", "without",
+    "except", "unless",
 ];
+
+/// Combien de négations. « Shouldn't », « won't », « can't » : l'anglais les finit toutes par un `t` seul.
+fn negations(mots: &[Mot]) -> usize {
+    let abrege = |a: &str| a.ends_with('n');
+    let finit = |i: usize| i.checked_sub(1).and_then(|i| mots.get(i)).is_some_and(|m| abrege(&m.plat));
+    let nie = |(i, m): &(usize, &Mot)| NEGATIONS.contains(&m.plat.as_str()) || (m.plat == "t" && finit(*i));
+    mots.iter().enumerate().filter(nie).count()
+}
 
 /// La phrase nie quelque chose, et cette demande agit : « Ne coupe pas Firefox » ne le coupe jamais. On ne sait pas
 /// ce qui est nié, alors on ne sait pas (ASS-007). « Ne me dérange pas » est la seule négation qui demande un réglage.
@@ -721,16 +730,15 @@ pub(crate) fn contredit(phrase: &str, demande: &Demande) -> bool {
         | Demande::Restaurer { .. } => true,
         Demande::Chercher { .. } | Demande::Diagnostiquer { .. } | Demande::Rappeler { .. } => false,
     };
-    agit && decouper(phrase).iter().any(|m| NEGATIONS.contains(&m.plat.as_str()))
+    agit && negations(&decouper(phrase)) > 0
 }
 
 /// `texte` ne dit que des mots et des signes de `phrase`, en dit au moins un, et garde ses négations (ASS-003).
 pub(crate) fn contient(phrase: &str, texte: &str) -> bool {
     let (dits, repris) = (decouper(phrase), decouper(texte));
-    let nie = |mots: &[Mot]| mots.iter().filter(|m| NEGATIONS.contains(&m.plat.as_str())).count();
     let signes = |c: char| c.is_alphanumeric() || c == ' ' || phrase.contains(c);
     texte.chars().all(signes)
-        && nie(&dits) == nie(&repris)
+        && negations(&dits) == negations(&repris)
         && !repris.is_empty()
         && repris.iter().all(|m| dits.iter().any(|d| d.plat == m.plat))
 }
@@ -853,3 +861,27 @@ impl Demande {
 #[cfg(test)]
 #[path = "demande_essais.rs"]
 pub(crate) mod essais;
+
+#[cfg(test)]
+mod negations {
+    use super::{Demande, contredit};
+
+    #[test]
+    fn nier_en_anglais_ou_en_francais_n_agit_jamais() {
+        let couper = Demande::Couper { application: "org.mozilla.firefox".into(), fin: None };
+        for phrase in [
+            "you shouldn't block Firefox",
+            "I won’t block Firefox",
+            "I can't let you block Firefox",
+            "nobody should block Firefox",
+            "no need to block Firefox",
+            "évite de couper Firefox",
+            "ne coupe pas Firefox",
+        ] {
+            assert!(contredit(phrase, &couper), "{phrase}");
+        }
+        for phrase in ["block Firefox", "coupe Firefox", "coupe internet à Firefox"] {
+            assert!(!contredit(phrase, &couper), "{phrase}");
+        }
+    }
+}
