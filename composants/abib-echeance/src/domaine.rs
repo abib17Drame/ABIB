@@ -158,6 +158,9 @@ pub(crate) struct Echeance {
     /// Finie, mais ces réglages n'ont pas pu revenir. L'essai se refait en silence jusqu'à ce qu'ils reviennent.
     #[serde(default)]
     pub en_attente: bool,
+    /// Le son a déjà été coupé pour elle. Le rendre à la main est un geste, et il gagne (ECH-003, ECH-007).
+    #[serde(default)]
+    pub tue: bool,
     /// Ce qu'une version plus récente a écrit (CTR-007).
     #[serde(flatten)]
     pub autres: Map<String, Value>,
@@ -201,8 +204,14 @@ impl Registre {
         }
         self.schema = self.schema.max(SCHEMA);
         self.prochaine += 1;
-        let echeance =
-            Echeance { condition, reglages, annoncee: false, en_attente: false, autres: Map::new() };
+        let echeance = Echeance {
+            condition,
+            reglages,
+            annoncee: false,
+            en_attente: false,
+            tue: false,
+            autres: Map::new(),
+        };
         self.echeances.insert(self.prochaine, echeance);
         Ok(self.prochaine)
     }
@@ -212,6 +221,17 @@ impl Registre {
             echeance.reglages.retain(|p| p.reglage != reglage);
         }
         self.echeances.retain(|_, e| !e.reglages.is_empty());
+    }
+
+    /// La personne a rendu le son après notre silence : plus rien de ce qui sonne n'est dû.
+    pub(crate) fn son_rendu(&mut self) -> bool {
+        let mut change = false;
+        for e in self.echeances.values_mut().filter(|e| e.en_attente && e.tue) {
+            e.reglages.retain(|p| !sonne(p));
+            change = true;
+        }
+        self.echeances.retain(|_, e| !e.reglages.is_empty());
+        change
     }
 
     /// Compare avec le réel : une valeur changée à la main n'est plus provisoire (ECH-003). Rend vrai si on oublie.

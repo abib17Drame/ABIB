@@ -167,6 +167,26 @@ fn ech_s7_conversation_privee() {
     assert_eq!(m.monde.lire("muet").unwrap(), "true");
 }
 
+/// La sortie d'avant a disparu avec l'appareil : le silence n'est dû qu'une fois.
+#[test]
+fn ech_007_le_son_rendu_a_la_main_le_reste() {
+    let mut m = moteur(&[("sortie", "hdmi"), ("muet", "false")]);
+    m.monde.autour.peripheriques = vec!["casque".into()];
+    m.appliquer(demande(&[("sortie", "casque")]), "peripherique:casque").unwrap();
+    m.monde.autour.peripheriques.clear();
+    m.monde.absents.push("hdmi");
+    passer(&mut m, 1);
+    assert_eq!(m.monde.lire("muet").unwrap(), "true");
+    // Personne n'a touché au son : le retour s'essaie encore, en silence.
+    assert!(passer(&mut m, 10).is_empty() && !m.registre.echeances.is_empty());
+    m.monde.ecrire("muet", "false").unwrap();
+    for _ in 0..3 {
+        passer(&mut m, 10);
+        assert_eq!(m.monde.lire("muet").unwrap(), "false");
+    }
+    assert!(m.registre.echeances.is_empty());
+}
+
 #[test]
 fn une_fin_qui_surprend_s_annonce_une_fois() {
     let mut m = moteur(&[("muet", "false"), ("silence", "false")]);

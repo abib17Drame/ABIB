@@ -176,7 +176,7 @@ impl<M: Monde> Moteur<M> {
         if restes.is_empty() {
             self.registre.echeances.remove(&id);
         } else if let Some(e) = self.registre.echeances.get_mut(&id) {
-            (e.reglages, e.en_attente) = (restes, true);
+            (e.reglages, e.en_attente, e.tue) = (restes, true, taire && muet);
         }
         if muet {
             suites.push(if taire { Suite::SonCoupe(id) } else { Suite::Retabli(id) });
@@ -225,7 +225,9 @@ impl<M: Monde> Moteur<M> {
                 autour.inconnu.peripheriques || c.finie(moment, &autour)
             }
         };
+        let rendu = lire("muet").as_deref() == Some("false");
         self.a_garder |= self.registre.observer(lire, parti);
+        self.a_garder |= rendu && self.registre.son_rendu();
     }
 
     /// Au lancement, avant l'affichage.
