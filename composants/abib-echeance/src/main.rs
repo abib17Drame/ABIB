@@ -173,14 +173,33 @@ fn rappeler(bus: &zbus::Connection, partage: &Mutex<Rappels>) {
 }
 
 /// Un registre abîmé se met de côté, il n'arrête pas le service : sans lui, plus aucun rappel ni retour de réglage.
+/// Rend aussi « il était abîmé » : la personne doit le savoir (ECH-005). Un disque qui refuse n'est pas un registre
+/// abîmé : l'erreur remonte, systemd relance, et le registre reste à sa place.
 #[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
-fn ouvrir<T>(chemin: &std::path::Path, lire: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
-    lire().or_else(|e| {
-        let cote = chemin.with_extension("illisible");
+fn ouvrir<T>(chemin: &std::path::Path, lire: impl Fn() -> std::io::Result<T>) -> std::io::Result<(T, bool)> {
+    lire().map(|lu| (lu, false)).or_else(|e| {
+        // Les octets se lisent, donc c'est leur contenu qui est en cause.
+        std::fs::read(chemin)?;
+        let rang = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let cote = chemin.with_extension(format!("{}.illisible", rang.as_nanos()));
         eprintln!("{} ne se lit pas ({e}), gardé dans {}", chemin.display(), cote.display());
         std::fs::rename(chemin, cote)?;
-        lire()
+        Ok((lire()?, true))
     })
+}
+
+/// Les avis arrivent parfois après nous : on attend qu'ils soient là.
+fn prevenir_des_pertes(bus: &zbus::Connection, pertes: &[&str]) {
+    for cle in pertes {
+        let t = dit::textes();
+        let (titre, texte) = (t.dire(cle, &[]), t.dire(&format!("{cle}-dit"), &[]));
+        for _ in 0..60 {
+            if avis(bus, 0, "dialog-warning", &titre, &texte, true).is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -196,12 +215,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => {}
     }
     let echeances = registre();
-    let mut moteur = ouvrir(&echeances, || Moteur::ouvrir(monde::Reel, echeances.clone()))?;
+    let (mut moteur, reglages_perdus) =
+        ouvrir(&echeances, || Moteur::ouvrir(monde::Reel, echeances.clone()))?;
     // Avant de répondre à qui que ce soit : la Barre ne doit pas montrer une valeur périmée (ECH-004).
     let mut suites = moteur.reprendre();
     let partage = Arc::new(Mutex::new(moteur));
     let chemin = registre().with_file_name("rappels.json");
-    let rappels = Arc::new(Mutex::new(ouvrir(&chemin, || Rappels::ouvrir(chemin.clone()))?));
+    let (liste, rappels_perdus) = ouvrir(&chemin, || Rappels::ouvrir(chemin.clone()))?;
+    let rappels = Arc::new(Mutex::new(liste));
     let bus = zbus::block_on(
         zbus::connection::Builder::session()
             .name("sn.abib.Echeance1")
@@ -211,6 +232,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sortie = SignalEmitter::new(&bus, "/sn/abib/Echeance1")?;
     let ligne = bus.clone();
     std::thread::spawn(move || batterie::garder(&ligne));
+    let ligne = bus.clone();
+    let pertes = [(reglages_perdus, "reglages-perdus"), (rappels_perdus, "rappels-perdus")];
+    let pertes: Vec<&str> = pertes.into_iter().filter(|(oui, _)| *oui).map(|(_, cle)| cle).collect();
+    std::thread::spawn(move || prevenir_des_pertes(&ligne, &pertes));
     let ligne = bus.clone();
     // À part : un bureau d'avis lent ne retarde aucun retour de réglage.
     std::thread::spawn(move || {
@@ -244,10 +269,30 @@ mod essais_du_registre {
         let dossier = std::env::temp_dir().join(format!("abib-abime-{}", std::process::id()));
         std::fs::create_dir_all(&dossier).unwrap();
         let chemin = dossier.join("rappels.json");
-        std::fs::write(&chemin, "{\"coupé").unwrap();
-        let rappels = ouvrir(&chemin, || Rappels::ouvrir(chemin.clone())).unwrap();
-        assert!(rappels.lister(&monde::Reel.moment()).is_empty());
-        assert_eq!(std::fs::read_to_string(dossier.join("rappels.illisible")).unwrap(), "{\"coupé");
+        assert!(
+            !ouvrir(&chemin, || Rappels::ouvrir(chemin.clone())).unwrap().1,
+            "rien à lire n'est pas une perte"
+        );
+        // Deux incidents : le second n'écrase pas ce que le premier a mis de côté.
+        for contenu in ["{\"coupé", "autre"] {
+            std::fs::write(&chemin, contenu).unwrap();
+            let (rappels, perdus) = ouvrir(&chemin, || Rappels::ouvrir(chemin.clone())).unwrap();
+            assert!(perdus && rappels.lister(&monde::Reel.moment()).is_empty());
+        }
+        let echeances = dossier.join("echeances.json");
+        std::fs::write(&echeances, "{\"coupé").unwrap();
+        assert!(ouvrir(&echeances, || Moteur::ouvrir(monde::Reel, echeances.clone())).unwrap().1);
+        let mut gardes: Vec<String> = std::fs::read_dir(&dossier)
+            .unwrap()
+            .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+            .collect();
+        gardes.sort();
+        assert_eq!(gardes, ["autre", "{\"coupé", "{\"coupé"]);
+        // Un disque qui refuse : rien n'est mis de côté, l'erreur remonte.
+        std::fs::create_dir(dossier.join("refus.json")).unwrap();
+        let refus = dossier.join("refus.json");
+        assert!(ouvrir(&refus, || Rappels::ouvrir(refus.clone())).is_err());
+        assert!(refus.exists());
         std::fs::remove_dir_all(dossier).unwrap();
     }
 }

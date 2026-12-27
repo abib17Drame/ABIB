@@ -101,11 +101,19 @@ fn remettre_la_limite() {
 }
 
 /// La Barre prie chaque application de se fermer. Faux : elle n'est pas là, et rien n'est à attendre.
-fn fermer_les_fenetres() -> bool {
+fn dire_a_la_barre(ordre: &[u8]) -> bool {
     let Some(dossier) = std::env::var_os("XDG_RUNTIME_DIR") else { return false };
     UnixStream::connect(PathBuf::from(dossier).join("abib-barre.sock"))
-        .and_then(|mut prise| prise.write_all(b"batterie-vide\n"))
+        .and_then(|mut prise| prise.write_all(ordre))
         .is_ok()
+}
+
+/// L'avis promet que brancher annule : cela reste vrai pendant que les fenêtres se ferment (ENE-S2).
+fn revenu(delai: Duration, secteur: impl Fn() -> bool, dormir: impl Fn(Duration)) -> bool {
+    (0..delai.as_secs()).any(|_| {
+        dormir(Duration::from_secs(1));
+        secteur()
+    })
 }
 
 #[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
@@ -135,9 +143,13 @@ pub(crate) fn garder(bus: &zbus::Connection) {
             }
             Some(Acte::Eteindre) => {
                 eprintln!("batterie à {part} % : extinction");
-                if fermer_les_fenetres() {
+                if dire_a_la_barre(b"batterie-vide\n") {
                     // La Barre éteint dès que tout est fermé. Au-delà, personne n'est attendu (SES-007).
-                    std::thread::sleep(LAISSEES);
+                    if revenu(LAISSEES, abib_machine::secteur, std::thread::sleep) {
+                        dire_a_la_barre(b"batterie-revenue\n");
+                        garde = Garde::default();
+                        continue;
+                    }
                 }
                 if let Err(e) = Outil::Systemctl.faire(&["poweroff", "--ignore-inhibitors"]) {
                     eprintln!("extinction : {e}");
@@ -153,6 +165,17 @@ pub(crate) fn garder(bus: &zbus::Connection) {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn brancher_pendant_la_fermeture_annule_encore() {
+        let secondes = std::cell::Cell::new(0);
+        let dormir = |_| secondes.set(secondes.get() + 1);
+        assert!(revenu(LAISSEES, || secondes.get() == 4, dormir));
+        assert_eq!(secondes.get(), 4);
+        secondes.set(0);
+        assert!(!revenu(LAISSEES, || false, dormir));
+        assert_eq!(secondes.get(), LAISSEES.as_secs());
+    }
 
     #[test]
     fn ene_s2_le_secteur_annule_l_extinction() {
