@@ -152,6 +152,9 @@ def ouvrir_livree(m, attente):
         time.sleep(3)
     vue, vus = ICI / "ecran-livree.ppm", []
     duree = bureau_a_l_ecran(m, vue)
+    # Avant la première touche : c'est là que l'écran est redevenu gris, dans l'épreuve 52129798183.
+    if duree is not None and (seconde := reste_a_l_ecran(m, vue)) is not None:
+        raise Echec(f"SES-003 : le bureau d'essai a disparu après {seconde} s sans toucher à rien")
     # Super ouvre la Recherche : elle n'apparaît que si la vraie Barre tourne, et l'installateur n'y répond pas.
     for nom in ("essai", "recherche"):
         m.photo(ICI / f"ecran-l-{nom}.png")
@@ -165,9 +168,6 @@ def ouvrir_livree(m, attente):
         raise Echec("SES-003 : la personne reste devant un écran vide, sans toucher à rien")
     if vus[1] < vus[0] + LIGNE:
         raise Echec("l'ISO à télécharger n'ouvre pas son bureau d'essai")
-    touches(m, "esc")
-    if (seconde := reste_a_l_ecran(m, vue)) is not None:
-        raise Echec(f"SES-003 : le bureau d'essai a disparu après {seconde} s sans toucher à rien")
 
 
 def reste_a_l_ecran(m, vue):
