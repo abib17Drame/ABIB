@@ -361,6 +361,9 @@ page-comptes = Comptes
 page-stockage = Stockage et Fil
 
 # Un résultat de la Recherche. 40.
+page-avis = Avis
+
+# Un résultat de la Recherche. 40.
 page-versions = Mises à jour
 
 # Un résultat de la Recherche. 40.

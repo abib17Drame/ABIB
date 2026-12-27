@@ -200,12 +200,20 @@ pub(crate) fn aviser(titre: &str, texte: &str) -> Issue<()> {
 pub(crate) fn dire_barre_arretee() -> bool {
     let t = crate::textes();
     (0..10).any(|_| {
-        let dit = aviser(&t.dire("barre-arretee-titre", &[]), &t.dire("barre-arretee", &[])).is_ok();
+        // Sur la clé, il n'y a pas de version d'avant.
+        let corps = if abib_machine::sur_la_cle() { "barre-arretee-cle" } else { "barre-arretee" };
+        let dit = aviser(&t.dire("barre-arretee-titre", &[]), &t.dire(corps, &[])).is_ok();
         if !dit {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
         dit
     })
+}
+
+/// Sans mot de passe, un verrou ne se rouvrirait pas : la clé et l'Invité n'en ont pas (CPT-003).
+pub(crate) fn dire_rien_a_verrouiller() -> bool {
+    let t = crate::textes();
+    aviser(&t.dire("verrou-rien-titre", &[]), &t.dire("verrou-rien", &[])).is_ok()
 }
 
 /// Une fois par semaine : des versions retenues se disent même à qui n'ouvre jamais les Réglages (PUB-012).

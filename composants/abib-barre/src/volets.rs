@@ -115,6 +115,7 @@ impl Bureau {
             Zone::Rangee(_) | Zone::Acte(_) | Zone::Onglet(_) | Zone::Annonce | Zone::FermerAnnonce => {
                 return self.toucher_feuille(zone);
             }
+            Zone::Fermer => return self.fermer_le_volet(),
             Zone::Film => return self.arreter_le_film(),
             Zone::Mois(sens) => self.barre.tiroir.decalage += sens,
             Zone::TousLesReglages => {
@@ -124,6 +125,20 @@ impl Bureau {
             Zone::Fin(quoi) => return self.finir(quoi, false),
             _ => {}
         }
+        self.accorder()
+    }
+
+    /// La croix d'un volet. Un menu rend d'abord ce qu'il couvrait, comme `Échap` (INT-004).
+    pub fn fermer_le_volet(&mut self) -> Task<Message> {
+        match self.barre.mode {
+            Mode::Menu => self.barre.quitter_le_menu(),
+            Mode::Tiroir => {
+                self.barre.refermer();
+                self.demander(Demande::Fermer);
+            }
+            _ => self.barre.refermer(),
+        }
+        self.reveiller();
         self.accorder()
     }
 
@@ -173,7 +188,7 @@ pub fn nom(zone: Zone) -> &'static str {
         Zone::Arret | Zone::Fin(Fin::Eteindre) => t.eteindre,
         Zone::Mois(sens) if sens < 0 => t.mois_avant,
         Zone::Mois(_) => t.mois_apres,
-        Zone::FermerAnnonce => t.fermer,
+        Zone::Fermer | Zone::FermerAnnonce => t.fermer,
         _ => "",
     }
 }
@@ -199,7 +214,7 @@ pub fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
         Zone::Onglet(Onglet::Echeances) => icone!("echeance"),
         Zone::Onglet(Onglet::Sort) => icone!("temoin"),
         Zone::Onglet(Onglet::Avis) => icone!("avis"),
-        Zone::FermerAnnonce => icone!("fermer"),
+        Zone::Fermer | Zone::FermerAnnonce => icone!("fermer"),
         Zone::Heure => icone!("calendrier"),
         Zone::Suite => icone!("applications"),
         Zone::Champ => icone!("document"),
@@ -317,7 +332,7 @@ impl Peinture<'_> {
             }
             Mode::Agenda => self.agenda(cadre, p, opacite),
             Mode::Menu => {
-                let nom = tenir(&tiroir.menu_nom, large - 52.0, Style::TexteFort);
+                let nom = tenir(&tiroir.menu_nom, large - 92.0, Style::TexteFort);
                 ecrit(cadre, &nom, Point::new(26.0, px(MARGE) + 18.0), Style::TexteFort, discret);
             }
             Mode::Applications | Mode::Recherche | Mode::Tiroir => {}

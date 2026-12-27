@@ -18,6 +18,7 @@ const CURSEUR: f64 = 64.0;
 const TUILE: f64 = 92.0;
 const ECART: f64 = 10.0;
 const ROND: f64 = 44.0;
+const CROIX: f64 = 36.0;
 const JOUR: f64 = 42.0;
 pub const LIGNE_MENU: f64 = 40.0;
 const LARGEUR_MENU: f64 = 340.0;
@@ -157,10 +158,9 @@ impl Tiroir {
                     tout.push((Zone::Bascule(*quoi), ou));
                 }
                 y += petit(bascules.len().div_ceil(3)) * (TUILE + ECART);
-                for (i, zone) in
-                    [Zone::TousLesReglages, Zone::Fin(Fin::Verrou), Zone::Arret].into_iter().enumerate()
-                {
-                    let x = LARGEUR - MARGE - (3.0 - petit(i)) * (ROND + 8.0) + 8.0;
+                let ronds = [Zone::TousLesReglages, Zone::Fin(Fin::Verrou), Zone::Arret, Zone::Fermer];
+                for (i, zone) in ronds.into_iter().enumerate() {
+                    let x = LARGEUR - MARGE - (4.0 - petit(i)) * (ROND + 4.0) + 4.0;
                     tout.push((zone, (x, y + 4.0, ROND, ROND)));
                 }
             }
@@ -168,17 +168,21 @@ impl Tiroir {
                 for (i, fin) in FINS.into_iter().enumerate() {
                     tout.push((Zone::Fin(fin), (MARGE + petit(i) * (114.0 + ECART), MARGE, 114.0, 104.0)));
                 }
+                let droite = self.taille(mode).0 - MARGE;
+                tout.push((Zone::Fermer, (droite - CROIX, 122.0, CROIX, CROIX)));
             }
             Mode::Menu => {
                 for i in 0..self.menu.len() {
                     let y = MARGE + LIGNE_MENU * petit(i + 1);
                     tout.push((Zone::Menu(i), (8.0, y, LARGEUR_MENU - 16.0, LIGNE_MENU)));
                 }
+                tout.push((Zone::Fermer, (LARGEUR_MENU - 12.0 - CROIX, MARGE - 2.0, CROIX, CROIX)));
             }
             Mode::Agenda => {
                 let droite = MARGE + 7.0 * JOUR;
-                tout.push((Zone::Mois(-1), (droite - 80.0, MARGE, 36.0, 36.0)));
-                tout.push((Zone::Mois(1), (droite - 38.0, MARGE, 36.0, 36.0)));
+                tout.push((Zone::Mois(-1), (droite - 122.0, MARGE, CROIX, CROIX)));
+                tout.push((Zone::Mois(1), (droite - 80.0, MARGE, CROIX, CROIX)));
+                tout.push((Zone::Fermer, (droite - 38.0, MARGE, CROIX, CROIX)));
             }
         }
         tout

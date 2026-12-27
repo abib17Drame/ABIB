@@ -1088,3 +1088,18 @@ essai-ferme-redemarrer = Restart
 
 # Bouton. 40.
 essai-ferme-eteindre = Turn off
+
+# Window title. $page: the open page. 60.
+reglages-page = { $page }, Settings
+
+# On the USB drive, instead of the versions. 120.
+maj-cle = The trial drive does not update. Once installed, ABIB gets its updates here.
+
+# Notification body, on the USB drive. 190.
+barre-arretee-cle = A spare bar takes its place. Restart to get it back.
+
+# Notification title. 40.
+verrou-rien-titre = Nothing to lock
+
+# Notification body. 120.
+verrou-rien = This session has no password. Once locked, it could not be opened again.

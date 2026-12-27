@@ -16,8 +16,8 @@ use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedOutput, SctkLayerSurfaceSettings,
 };
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
-    Anchor, KeyboardInteractivity, Layer, get_layer_surface, set_anchor, set_exclusive_zone, set_input_zone,
-    set_size,
+    Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface, set_anchor,
+    set_exclusive_zone, set_input_zone, set_size,
 };
 use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
@@ -96,6 +96,8 @@ pub enum Message {
     Ecran(OutputEvent, crate::prise::Ecran),
     /// La souris a quitté la Barre.
     Sortie,
+    /// Un appui à côté du volet ouvert.
+    Dehors,
     Zone(crate::zoneur::GesteZone),
     /// Une image ou un film est rangé, ou n'a pas pu l'être.
     Prise(Result<crate::prise::Rangee, String>),
@@ -107,6 +109,8 @@ pub struct Bureau {
     /// Pour demander et rendre le clavier.
     voie: Option<Sender<Commande>>,
     pub ouverte: bool,
+    /// Derrière les fenêtres, un voile par écran : le fond du bureau ne dit rien quand on le touche.
+    dehors: Vec<window::Id>,
     /// Le volet des réglages est ouvert, le système se relit chaque seconde.
     suivi: bool,
     systeme: Option<std::sync::mpsc::Sender<Ordre>>,
@@ -286,6 +290,7 @@ impl Bureau {
                 }
             }
         }
+        let voiles = self.tendre_les_voiles();
         let suivi = self.barre.mode == Mode::Reglages;
         if std::mem::replace(&mut self.suivi, suivi) != suivi {
             self.commander(Ordre::Suivre(suivi));
@@ -293,9 +298,40 @@ impl Bureau {
         let forme = set_input_zone(self.id, Some(vec![zone]));
         if self.arret.au_choix() && self.barre.mode != Mode::Menu {
             // Le menu s'est refermé sans choix : la demande est oubliée.
-            return Task::batch([forme, self.renoncer()]);
+            return Task::batch([forme, voiles, self.renoncer()]);
         }
-        forme
+        Task::batch([forme, voiles])
+    }
+
+    /// Un volet ouvert se ferme d'un appui sur le fond du bureau. Une fenêtre touchée le ferme déjà, par le clavier perdu.
+    fn tendre_les_voiles(&mut self) -> Task<Message> {
+        let voulus = self.barre.mode != Mode::Applications && !self.zone_ouverte();
+        if voulus != self.dehors.is_empty() {
+            return Task::none();
+        }
+        if !voulus {
+            return Task::batch(std::mem::take(&mut self.dehors).into_iter().map(destroy_layer_surface));
+        }
+        let mut sorties = self.sorties();
+        if sorties.is_empty() {
+            sorties.push(IcedOutput::Active);
+        }
+        Task::batch(sorties.into_iter().map(|output| {
+            let id = window::Id::unique();
+            self.dehors.push(id);
+            get_layer_surface(SctkLayerSurfaceSettings {
+                id,
+                layer: Layer::Bottom,
+                keyboard_interactivity: KeyboardInteractivity::None,
+                anchor: Anchor::all(),
+                output,
+                namespace: "abib-dehors".into(),
+                size: Some((None, None)),
+                size_limits: Limits::NONE,
+                exclusive_zone: -1,
+                ..Default::default()
+            })
+        }))
     }
 
     /// Une fois par lettre, sans retarder ce qui s'affiche déjà (REC-002).
@@ -351,6 +387,13 @@ impl Bureau {
                 return Task::batch([self.dimensionner(), self.accorder()]);
             }
             Message::Zone(geste) => return self.regler_la_zone(Err(geste)),
+            Message::Dehors if self.barre.mode != Mode::Applications => {
+                if self.barre.mode == Mode::Menu {
+                    self.barre.mode = Mode::Applications;
+                }
+                return self.fermer_le_volet();
+            }
+            Message::Dehors => {}
             Message::Prise(issue) => return self.dire_la_prise(issue),
             Message::Clavier(Nouvelle::Frappe(frappe)) if self.zone_ouverte() => {
                 return self.regler_la_zone(Ok(&frappe));
@@ -737,6 +780,7 @@ impl cosmic::Application for Bureau {
             id,
             voie: None,
             ouverte: false,
+            dehors: Vec::new(),
             suivi: false,
             systeme: None,
             services: None,
@@ -846,6 +890,13 @@ impl cosmic::Application for Bureau {
         if let Some(zoneur) = self.voile(id) {
             let voile = crate::zoneur::Voile { zoneur, palette: self.barre.palette() };
             return Canvas::new(voile).width(Length::Fill).height(Length::Fill).into();
+        }
+        if self.dehors.contains(&id) {
+            let vide = cosmic::iced::widget::Space::new().width(Length::Fill).height(Length::Fill);
+            return cosmic::iced::widget::mouse_area(vide)
+                .on_press(Message::Dehors)
+                .on_right_press(Message::Dehors)
+                .into();
         }
         if id != self.id {
             return cosmic::iced::widget::Space::new().into();

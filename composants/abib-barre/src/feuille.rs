@@ -277,9 +277,10 @@ impl Feuille {
             x += l + 8.0;
         }
         for (i, onglet) in Onglet::TOUS.into_iter().enumerate() {
-            let x = LARGEUR - MARGE - (4.0 - nombre(i)) * (ONGLET + 4.0) + 4.0;
+            let x = LARGEUR - MARGE - (5.0 - nombre(i)) * (ONGLET + 4.0) + 4.0;
             tout.push((Zone::Onglet(onglet), (x, 12.0, ONGLET, ONGLET)));
         }
+        tout.push((Zone::Fermer, (LARGEUR - MARGE - ONGLET, 12.0, ONGLET, ONGLET)));
         tout
     }
 }

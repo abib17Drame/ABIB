@@ -81,7 +81,12 @@ fn joueuses(status: &str) -> Vec<(String, String)> {
                 }
             }
             // `output_FL`, sans lien : un canal, pas une application.
-            (false, Some((numero, nom, _))) if !nom.starts_with("output_") && !nom.starts_with("input_") => {
+            (false, Some((numero, nom, _)))
+                if !nom.starts_with("output_")
+                && !nom.starts_with("input_")
+                // Le module muet de la voix : un nom technique, sans son à régler.
+                && !nom.starts_with("speech-dispatcher-dummy") =>
+            {
                 toutes.push((numero, nom, false));
             }
             _ => {}

@@ -394,6 +394,18 @@ fn compte(n: usize) -> f64 {
 }
 
 impl<F: Fenetre> Vue<F> {
+    /// Le nom que lisent la capture, la liste des fenêtres et le lecteur d'écran. Il suit la page ouverte.
+    /// `Core::set_title` ne fait rien : libcosmic demande le titre à `set_window_title`.
+    fn titrer(&mut self) -> Task<Interne<F::Message>> {
+        match self.core.main_window_id() {
+            Some(id) if !F::VOILE && cosmic::ApplicationExt::title(self, id) != self.nom => {
+                let nom = self.nom.clone();
+                cosmic::ApplicationExt::set_window_title(self, nom, id)
+            }
+            _ => Task::none(),
+        }
+    }
+
     pub(crate) const fn palette(&self) -> &Palette {
         &self.teintes.ici
     }
@@ -1408,10 +1420,7 @@ impl<F: Fenetre> Application for Vue<F> {
         vue.decor.poser_ciel(vue.app.ciel());
         vue.teintes = Teintes::pose(*palette(vue.ambiance(), vue.apparence.contraste));
         vue.rafraichir();
-        let titre = match vue.core.main_window_id() {
-            Some(id) if !F::VOILE => vue.core.set_title(Some(id), vue.nom.clone()),
-            _ => Task::none(),
-        };
+        let titre = vue.titrer();
         let pleine = match vue.core.main_window_id() {
             Some(id) if F::VOILE => poser_devant(id),
             Some(id) if F::PLEINE => window::set_mode(id, window::Mode::Fullscreen),
@@ -1435,7 +1444,8 @@ impl<F: Fenetre> Application for Vue<F> {
         if voix {
             self.dire_a_voix();
         }
-        suite
+        let titre = self.titrer();
+        Task::batch([suite, titre])
     }
 
     fn on_close_requested(&self, id: window::Id) -> Option<Self::Message> {

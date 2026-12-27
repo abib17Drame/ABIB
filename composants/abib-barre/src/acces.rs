@@ -118,7 +118,8 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
         }
         Mode::Recherche => {
             racine.set_label(dire("voix-recherche", &[]));
-            racine.set_children([CHAMP, LISTE, ANNONCE]);
+            racine.set_children([CHAMP, LISTE, ANNONCE, FERMER]);
+            noeuds.push((FERMER, bouton(volets::nom(Zone::Fermer))));
             noeuds.extend(champ(&barre.requete));
             let mut liste = Node::new(Role::ListBox);
             liste.set_label(dire("voix-resultats", &[]));
@@ -240,6 +241,9 @@ pub fn zone(barre: &Barre, cible: NodeId) -> Option<Zone> {
         if cible == FERMER {
             return Some(Zone::FermerAnnonce);
         }
+    }
+    if barre.mode == Mode::Recherche && cible == FERMER {
+        return Some(Zone::Fermer);
     }
     let marques = barre.marques();
     if let Some((_, (_, zone, _))) = marques.iter().enumerate().find(|(i, _)| numero(MARQUES, *i) == cible) {

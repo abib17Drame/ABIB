@@ -51,6 +51,10 @@ const REGLAGES: &[(Trouve, &str)] = &[
 /// Le nom que la même chose porte sur un autre système (MIG-004). Sans accent, dans les deux langues.
 const AILLEURS: &[(&str, &str)] = &[
     (
+        "com.system76.cosmicstore",
+        "boutique magasin installer logiciels programmes telecharger store shop install software download",
+    ),
+    (
         "com.system76.cosmicfiles",
         "finder explorateur de fichiers windows file explorer ce pc mon ordinateur this pc my computer",
     ),
@@ -124,6 +128,7 @@ pub const PAGES: &[(&[&str], &str, &str)] = &[
         "disque place espace sauvegarde historique restaurer time machine explorateur de stockage nettoyage de \
          disque backup storage restore ancien ordinateur reprendre migration",
     ),
+    (&["avis"], "page-avis", "avis notifications alertes ne pas deranger silence alerts do not disturb"),
     (&["versions"], "page-versions", "mise a jour windows update version logicielle software upgrade"),
     (
         &["aide"],

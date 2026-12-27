@@ -361,6 +361,9 @@ page-comptes = Accounts
 page-stockage = Storage and Thread
 
 # Un résultat de la Recherche. 40.
+page-avis = Notifications
+
+# Un résultat de la Recherche. 40.
 page-versions = Updates
 
 # Un résultat de la Recherche. 40.

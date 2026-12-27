@@ -484,13 +484,13 @@ impl Peinture<'_> {
             (teinte(p.barre_texte, opacite), teinte(p.barre_texte, self.barre.pale(DISCRET) * opacite));
         ecrit(
             cadre,
-            &tenir(&f.titre, 420.0, Style::TexteFort),
+            &tenir(&f.titre, 376.0, Style::TexteFort),
             Point::new(24.0, 24.0),
             Style::TexteFort,
             blanc,
         );
         let (sous, encre) = f.phrase.as_ref().map_or((&f.sous, discret), |phrase| (phrase, blanc));
-        ecrit(cadre, &tenir(sous, 420.0, Style::Note), Point::new(24.0, 45.0), Style::Note, encre);
+        ecrit(cadre, &tenir(sous, 376.0, Style::Note), Point::new(24.0, 45.0), Style::Note, encre);
         if f.rangees.is_empty() {
             let vide = tenir(&f.vide, large - 48.0, Style::Note);
             ecrit(cadre, &vide, Point::new(24.0, 64.0 + px(RANGEE) / 2.0), Style::Note, discret);
@@ -529,6 +529,14 @@ impl Peinture<'_> {
                     let encre = if ici { p.barre } else { p.barre_texte };
                     let dedans = Rectangle::new(Point::new(cx - 10.0, cy - 10.0), Size::new(20.0, 20.0));
                     poser(cadre, dessin(zone, true), dedans, teinte(encre, opacite));
+                }
+                Zone::Fermer => {
+                    if self.barre.survol == Some(zone) {
+                        let fond = teinte(p.barre_texte, 0.1 * opacite);
+                        cadre.fill(&Path::circle(Point::new(cx, cy), ou.width / 2.0), fond);
+                    }
+                    let dedans = Rectangle::new(Point::new(cx - 10.0, cy - 10.0), Size::new(20.0, 20.0));
+                    poser(cadre, dessin(zone, true), dedans, blanc);
                 }
                 _ => {}
             }

@@ -11,11 +11,14 @@ import theme
 MINIATURES = Path("/usr/share/thumbnailers")
 COSMIC = Path("/usr/share/cosmic")
 BARRE = "/usr/libexec/abib-barre"
-ORDRES = {"Launcher": f"{BARRE} basculer", "AppLibrary": f"{BARRE} basculer", "PowerOff": f"{BARRE} arret", "LogOut": f"{BARRE} arret"}
+ORDRES = {"Launcher": f"{BARRE} basculer", "AppLibrary": f"{BARRE} basculer", "PowerOff": f"{BARRE} arret", "LogOut": f"{BARRE} arret",
+          "LockScreen": "/usr/libexec/abib-verrouiller"}
 # Le réglage d'origine de chaque compte. La personne le change ; ce fichier reste ce à quoi « Rétablir » revient.
 ORIGINE = {
     "com.system76.CosmicTheme.Mode/v1/is_dark": "false",
     "com.system76.CosmicTheme.Mode/v1/auto_switch": "false",
+    # L'heure sur 24 h, comme la Barre, dans les applications de COSMIC.
+    "com.system76.CosmicAppletTime/v1/military_time": "true",
     "com.system76.CosmicBackground/v1/same-on-all": "true",
     "com.system76.CosmicBackground/v1/all": '(output: "all", source: Path("/usr/share/backgrounds/abib/jour.jpg"), filter_by_theme: false, '
         "rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)",

@@ -457,6 +457,9 @@ impl Reglages {
 
     fn versions(&self, page: &mut Page<Quoi>) {
         let t = textes();
+        if abib_machine::sur_la_cle() {
+            return page.texte(&t.dire("maj-cle", &[]));
+        }
         let v = match &self.etat.version {
             None => return page.progres(None, &t.dire("lecture", &[])),
             Some(Err(_)) => return page.texte(&t.dire("maj-absente", &[])),
@@ -1058,7 +1061,8 @@ impl Fenetre for Reglages {
     }
 
     fn nom(&self) -> String {
-        textes().dire("reglages", &[])
+        let page = RUBRIQUES.iter().find(|(r, _)| *r == self.ici).map_or("", |(_, cle)| cle);
+        textes().dire("reglages-page", &[("page", textes().dire(page, &[]).into())])
     }
 
     fn apparence(&self) -> Apparence {

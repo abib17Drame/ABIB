@@ -20,6 +20,8 @@ pub const HAUTEUR_SURFACE: f32 = 460.0;
 pub const TUILE: f64 = 40.0;
 pub const LIGNE: f64 = 60.0;
 pub const CHAMP: f64 = 72.0;
+/// À droite du champ, la place de la croix.
+pub const CROIX: f64 = 60.0;
 const PLACE: f64 = 54.0;
 /// Largeur sous laquelle une icône ne se reconnaît plus.
 const PLACE_MIN: f64 = 32.0;
@@ -79,6 +81,8 @@ pub enum Zone {
     Film,
     Annonce,
     FermerAnnonce,
+    /// La croix d'un volet. `Échap` fait pareil, mais rien ne le dit à la souris.
+    Fermer,
     /// Dans un volet, entre ses éléments.
     Vide,
 }
@@ -783,6 +787,10 @@ impl Barre {
             return None;
         }
         if self.mode == Mode::Recherche {
+            let champ = if self.en_haut { 0.0 } else { h - CHAMP };
+            if x > l - CROIX && (champ..champ + CHAMP).contains(&y) {
+                return Some(Zone::Fermer);
+            }
             return self
                 .lignes
                 .iter()
@@ -886,6 +894,23 @@ mod essais {
         b.ouvrir_le_menu(vec![(crate::menu::Geste::Cote, "Une heure".into())], "Wi-Fi".into());
         b.quitter_le_menu();
         assert!(b.mode == Mode::Reglages && b.tiroir.vise == Some(2));
+    }
+
+    /// Chaque volet montre comment il se ferme, à la souris seule.
+    #[test]
+    fn chaque_volet_a_sa_croix() {
+        let mut b = barre();
+        b.tiroir.menu = vec![(crate::menu::Geste::Cote, "Ouvrir".into())];
+        for mode in [Mode::Reglages, Mode::Agenda, Mode::Arret, Mode::Menu, Mode::Tiroir] {
+            let tout = b.tiroir.disposition(mode);
+            assert_eq!(tout.iter().filter(|(z, _)| *z == Zone::Fermer).count(), 1, "{mode:?}");
+            assert_eq!(tout.last().unwrap().0, Zone::Fermer, "{mode:?} : la dernière au clavier");
+        }
+        b.basculer();
+        b.avancer(std::time::Duration::from_secs(5));
+        let (x, y, l, h) = b.cadre();
+        assert_eq!(b.zone(x + l - 30.0, y + h - CHAMP / 2.0), Some(Zone::Fermer));
+        assert_eq!(b.zone(x + l / 2.0, y + h - CHAMP / 2.0), Some(Zone::Champ));
     }
 
     fn barre() -> Barre {

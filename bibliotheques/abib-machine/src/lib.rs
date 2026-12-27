@@ -136,6 +136,11 @@ pub fn configuration() -> PathBuf {
     )
 }
 
+/// Le système tourne depuis la clé d'installation, pas depuis un disque.
+pub fn sur_la_cle() -> bool {
+    std::path::Path::new("/run/initramfs/live").exists()
+}
+
 /// Une préférence COSMIC ou ABIB : un fichier par valeur.
 pub fn preference(chemin: &str) -> Option<String> {
     read_to_string(configuration().join(chemin)).ok().map(|t| t.trim().to_owned())

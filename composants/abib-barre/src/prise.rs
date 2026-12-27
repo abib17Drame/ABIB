@@ -459,6 +459,10 @@ impl Bureau {
         }
     }
 
+    pub fn sorties(&self) -> Vec<IcedOutput> {
+        self.prise.ecrans.iter().map(|e| IcedOutput::Output(e.sortie.clone())).collect()
+    }
+
     /// L'écran de la fenêtre de devant.
     fn ecran_devant(&self) -> usize {
         let devant = self.fenetres.iter().find(|f| f.active);

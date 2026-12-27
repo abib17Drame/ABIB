@@ -151,6 +151,9 @@ fn main() -> abib_widgets::Resultat {
             let dit = services::dire_barre_arretee();
             std::process::exit(i32::from(!dit));
         }
+        Some("dire-rien-a-verrouiller") => {
+            std::process::exit(i32::from(!services::dire_rien_a_verrouiller()));
+        }
         Some("pays") => {
             pays::preparer();
             Ok(())
