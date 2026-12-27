@@ -703,10 +703,11 @@ pub(crate) fn pages() -> impl Iterator<Item = &'static str> {
 }
 
 /// Perdre un de ces mots dit le contraire.
-const NEGATIONS: [&str; 26] = [
+const NEGATIONS: [&str; 38] = [
     "ne", "n", "pas", "jamais", "sans", "aucun", "aucune", "sauf", "rien", "evite", "eviter", "not", "never",
     "no", "nobody", "none", "nothing", "neither", "nor", "avoid", "dont", "cannot", "cant", "without",
-    "except", "unless",
+    "except", "unless", "wont", "shouldnt", "couldnt", "wouldnt", "isnt", "arent", "wasnt", "doesnt",
+    "didnt", "havent", "hasnt", "mustnt",
 ];
 
 /// Combien de négations. « Shouldn't », « won't », « can't » : l'anglais les finit toutes par un `t` seul.
