@@ -30,7 +30,10 @@ pub struct Disques(zbus::Connection);
 
 impl Disques {
     pub fn ouvrir() -> zbus::Result<Self> {
-        zbus::block_on(zbus::Connection::system()).map(Self)
+        zbus::block_on(
+            zbus::connection::Builder::system().method_timeout(std::time::Duration::from_secs(120)).build(),
+        )
+        .map(Self)
     }
 
     /// Les volumes qui peuvent porter un ancien système. Celui d'ABIB est écarté : udisks le dit « système ».

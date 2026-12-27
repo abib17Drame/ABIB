@@ -55,7 +55,10 @@ fn sans_fenetre(fenetre: &OwnedObjectPath) -> zbus::Result<()> {
 
 pub(crate) fn ranger(nom: &str, cle: &str) -> Result<(), ()> {
     attendre(async {
-        let bus = Connection::session().await?;
+        let bus = zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(25))
+            .build()
+            .await?;
         let session = session(&bus).await?;
         let proprietes = HashMap::from([
             ("org.freedesktop.Secret.Item.Label", Variant::from(nom)),
@@ -71,7 +74,10 @@ pub(crate) fn ranger(nom: &str, cle: &str) -> Result<(), ()> {
 /// `None` : aucune clé n'est rangée.
 pub(crate) fn lire() -> Result<Option<String>, ()> {
     attendre(async {
-        let bus = Connection::session().await?;
+        let bus = zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(25))
+            .build()
+            .await?;
         let (ouverts, fermes) = trouver(&bus).await?;
         let Some(objet) = ouverts.first() else {
             return if fermes.is_empty() {
@@ -88,7 +94,10 @@ pub(crate) fn lire() -> Result<Option<String>, ()> {
 
 pub(crate) fn oublier() -> Result<(), ()> {
     attendre(async {
-        let bus = Connection::session().await?;
+        let bus = zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(25))
+            .build()
+            .await?;
         let (ouverts, fermes) = trouver(&bus).await?;
         for objet in ouverts.iter().chain(&fermes) {
             let fenetre: OwnedObjectPath = appeler(&bus, objet.as_str(), "Item.Delete", &()).await?;
@@ -101,7 +110,10 @@ pub(crate) fn oublier() -> Result<(), ()> {
 /// La personne choisit un fichier, ou un dossier, dans la fenêtre du système. `None` : elle a renoncé.
 pub(crate) fn choisir(titre: &str, dossier: bool) -> Result<Option<PathBuf>, ()> {
     let adresse = attendre(async {
-        let bus = Connection::session().await?;
+        let bus = zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(25))
+            .build()
+            .await?;
         // Le chemin de la réponse se calcule d'avance : elle peut arriver avant qu'on l'écoute.
         let jeton = format!("abib{}", std::process::id());
         let moi = bus.unique_name().map(|n| n.trim_start_matches(':').replace('.', "_")).unwrap_or_default();

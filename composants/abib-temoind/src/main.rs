@@ -397,6 +397,7 @@ fn main() -> Resultat<()> {
     let partage = Arc::new(Mutex::new(etat));
     let bus = zbus::block_on(
         zbus::connection::Builder::system()
+            .method_timeout(std::time::Duration::from_secs(120))
             .serve_at("/sn/abib/Temoin1", Service(Arc::clone(&partage)))
             .name("sn.abib.Temoin1")
             .build(),

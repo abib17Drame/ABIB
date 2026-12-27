@@ -225,6 +225,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rappels = Arc::new(Mutex::new(liste));
     let bus = zbus::block_on(
         zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(25))
             .name("sn.abib.Echeance1")
             .serve_at("/sn/abib/Echeance1", Service(Arc::clone(&partage), Arc::clone(&rappels)))
             .build(),

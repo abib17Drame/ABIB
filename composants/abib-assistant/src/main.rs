@@ -433,7 +433,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         savoir: Arc::new(domaine::savoir()?),
     };
     let _bus = zbus::block_on(
-        zbus::connection::Builder::session().serve_at(CHEMIN, service).name("sn.abib.Assistant1").build(),
+        zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(120))
+            .serve_at(CHEMIN, service)
+            .name("sn.abib.Assistant1")
+            .build(),
     )?;
     loop {
         std::thread::park();

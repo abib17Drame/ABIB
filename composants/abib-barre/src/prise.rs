@@ -316,7 +316,11 @@ async fn rendre_l_ecran(bus: &Connection, noeud: u32) {
 
 async fn image(source: Source) -> Issue<Rangee> {
     tokio::time::sleep(CACHEE).await;
-    let bus = Connection::session().await.map_err(dit)?;
+    let bus = zbus::connection::Builder::session()
+        .method_timeout(std::time::Duration::from_secs(25))
+        .build()
+        .await
+        .map_err(dit)?;
     // Avant d'ouvrir l'écran : sans dossier, personne ne le rendrait.
     let ou = ranger(false)?;
     let (noeud, taille) = ouvrir(&bus, &source, false).await?;
@@ -338,7 +342,11 @@ async fn image(source: Source) -> Issue<Rangee> {
 /// Finit quand on l'arrête, ou quand la fenêtre filmée se ferme. Le film a sa mémoire à lui.
 async fn filmer(source: Source) -> Issue<Rangee> {
     tokio::time::sleep(CACHEE).await;
-    let bus = Connection::session().await.map_err(dit)?;
+    let bus = zbus::connection::Builder::session()
+        .method_timeout(std::time::Duration::from_secs(25))
+        .build()
+        .await
+        .map_err(dit)?;
     let ou = ranger(true)?;
     let (noeud, taille) = ouvrir(&bus, &source, true).await?;
     let mut commande = Outil::SystemdRun.commande();

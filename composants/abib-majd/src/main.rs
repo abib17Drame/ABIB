@@ -412,6 +412,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let partage = Arc::new(Mutex::new(Etat { memoire, gardien, ..Etat::default() }));
     let bus = zbus::block_on(
         zbus::connection::Builder::system()
+            .method_timeout(std::time::Duration::from_secs(120))
             .serve_at("/sn/abib/Maj1", Service(Arc::clone(&partage)))
             .name("sn.abib.Maj1")
             .build(),

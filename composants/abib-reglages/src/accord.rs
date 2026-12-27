@@ -173,7 +173,12 @@ pub(crate) fn servir() -> Result<(), Box<dyn std::error::Error>> {
     tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()?.block_on(async {
         let (posees, reveil) = (Arc::new(AtomicU32::new(0)), Arc::new(Notify::new()));
         let portail = Portail { une: Mutex::new(()), posees: posees.clone(), reveil: reveil.clone() };
-        let _bus = zbus::connection::Builder::session().serve_at(CHEMIN, portail).name(NOM).build().await?;
+        let _bus = zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(25))
+            .serve_at(CHEMIN, portail)
+            .name(NOM)
+            .build()
+            .await?;
         loop {
             let tranquille = tokio::time::timeout(REPOS, reveil.notified()).await.is_err();
             if tranquille && posees.load(Ordering::SeqCst) == 0 {

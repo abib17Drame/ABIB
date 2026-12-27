@@ -122,7 +122,11 @@ pub(crate) async fn faire(
             Reglage::trouver(&cle).ok_or("réglage inconnu")?.ecrire(&valeur)?;
         }
         Demande::Couper { application, fin } => {
-            let systeme = Connection::system().await.map_err(|e| e.to_string())?;
+            let systeme = zbus::connection::Builder::system()
+                .method_timeout(std::time::Duration::from_secs(120))
+                .build()
+                .await
+                .map_err(|e| e.to_string())?;
             let duree = secondes(fin.as_deref(), maintenant.naive_local());
             appeler(&systeme, "Temoin1", "Couper", &(application, duree)).await?;
         }

@@ -625,6 +625,7 @@ pub(crate) fn servir() -> Result<(), Box<dyn std::error::Error>> {
     let partage = Arc::new(Mutex::new(Etat { registre, ..Etat::default() }));
     let bus = zbus::block_on(
         zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(25))
             .serve_at(CHEMIN, Service(Arc::clone(&partage)))
             .name("sn.abib.Sauvegarde1")
             .build(),

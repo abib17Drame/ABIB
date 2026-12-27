@@ -165,7 +165,11 @@ fn icone(entree: &DesktopEntryData) -> Option<Icone> {
 /// Une unité systemd par application : c'est ce que le Témoin compte et coupe (F5).
 async fn ouvrir(entree: &DesktopEntryData, chemins: &[&str]) -> Result<(), String> {
     let lancement = cosmic_launch::Launcher::new(entree);
-    let issue = match zbus::Connection::session().await {
+    let issue = match zbus::connection::Builder::session()
+        .method_timeout(std::time::Duration::from_secs(25))
+        .build()
+        .await
+    {
         Ok(session) => lancement.spawn(&session, chemins).await,
         Err(erreur) => {
             eprintln!("session D-Bus absente, lancement direct : {erreur}");

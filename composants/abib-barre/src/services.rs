@@ -679,8 +679,15 @@ pub async fn servir(
     mut captures: UnboundedReceiver<(Vec<&'static str>, bool)>,
     dire: impl Fn(Recu),
 ) -> Issue<()> {
-    let session = Connection::session().await?;
-    let systeme = Connection::system().await.ok();
+    let session = zbus::connection::Builder::session()
+        .method_timeout(std::time::Duration::from_secs(120))
+        .build()
+        .await?;
+    let systeme = zbus::connection::Builder::system()
+        .method_timeout(std::time::Duration::from_secs(120))
+        .build()
+        .await
+        .ok();
     let mut signaux = ecouter(&session).await?;
     let mut signaux_systeme = match &systeme {
         Some(bus) => ecouter(bus).await.ok(),

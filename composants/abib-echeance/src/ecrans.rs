@@ -108,7 +108,11 @@ pub(crate) fn reveiller(demande: bool) {
     for ordre in trouvees.iter().flat_map(simple) {
         bien |= randr(&ordre).is_some();
     }
-    if bien && let Ok(bus) = zbus::block_on(zbus::Connection::session()) {
+    if bien
+        && let Ok(bus) = zbus::block_on(
+            zbus::connection::Builder::session().method_timeout(std::time::Duration::from_secs(25)).build(),
+        )
+    {
         let t = textes();
         let _ =
             crate::avis(&bus, 0, "video-display", &t.dire("simple", &[]), &t.dire("simple-dit", &[]), false);
