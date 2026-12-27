@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Les programmes Windows : la vérité d'abord, puis un bac par programme (CMP, ADR-042).
 //! Ouvrir un fichier ne lance rien. Wine tourne sans réseau, sans micro et sans dossier de la personne.
+use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::fs::File;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Dire, Geste, Page, Suite};
@@ -86,8 +89,10 @@ pub(crate) enum Quoi {
 pub(crate) enum Reponse {
     Lus(Vec<Programme>, bool),
     Dossier(Option<PathBuf>),
-    /// Le programme s'est fermé : son bac, et si tout s'est bien passé.
-    Fini(bool),
+    /// Un programme s'est fermé : son bac, et si tout s'est bien passé.
+    Fini(String, bool),
+    /// Une autre fenêtre des Réglages le tient déjà ouvert.
+    DejaOuvert(String),
     Rate(&'static str),
 }
 
@@ -97,7 +102,8 @@ pub(crate) struct Windows {
     wine: bool,
     ici: Option<String>,
     retirer: bool,
-    tourne: bool,
+    /// Les bacs dont un programme est ouvert.
+    tournent: BTreeSet<String>,
     mot: String,
     rate: bool,
 }
@@ -174,10 +180,48 @@ fn raccourcis(bac: &Path) -> Vec<(String, PathBuf)> {
     trouves
 }
 
+/// Ce qui attend d'être effacé. Ce nom n'est jamais celui d'un bac : `identifiant` n'écrit que des lettres et chiffres.
+const PARTI: &str = ".parti-";
+
+/// Tient le bac tant que le programme vit, même si les Réglages se ferment : le verrou passe à Flatpak.
+fn tenir(racine: &Path, id: &str) -> Option<File> {
+    let verrou = File::create(racine.join(id).join("ouvert")).ok()?;
+    verrou.try_lock().ok()?;
+    Some(verrou)
+}
+
+/// Un dossier peut être en lecture seule : on le rend d'abord modifiable. Les liens ne sont pas suivis.
+fn effacer(dossier: &Path) -> bool {
+    fn ouvrir(dossier: &Path) {
+        let _ = std::fs::set_permissions(dossier, std::fs::Permissions::from_mode(0o700));
+        for entree in std::fs::read_dir(dossier).into_iter().flatten().flatten() {
+            if entree.file_type().is_ok_and(|g| g.is_dir()) {
+                ouvrir(&entree.path());
+            }
+        }
+    }
+    ouvrir(dossier);
+    std::fs::remove_dir_all(dossier).is_ok()
+}
+
+/// Seul le bac part. D'abord d'un coup, par son nom : un échec ne laisse jamais un bac à moitié vide dans la liste.
+fn retirer(racine: &Path, id: &str) -> &'static str {
+    let Some(_verrou) = tenir(racine, id) else { return "tourne-encore" };
+    let parti = racine.join(format!("{PARTI}{id}"));
+    if parti.exists() && !effacer(&parti) || std::fs::rename(racine.join(id), &parti).is_err() {
+        return "rate";
+    }
+    if effacer(&parti) { "retire" } else { "retire-reste" }
+}
+
 fn lire() -> Reponse {
     let mut lus = Vec::new();
     for entree in std::fs::read_dir(racine()).into_iter().flatten().flatten() {
         let bac = entree.path();
+        if entree.file_name().to_string_lossy().starts_with(PARTI) {
+            effacer(&bac);
+            continue;
+        }
         if let Ok(Some(mut p)) = abib_etat::lire::<Programme>(&bac.join("fiche.json")) {
             p.id = entree.file_name().to_string_lossy().into_owned();
             p.raccourcis = raccourcis(&bac);
@@ -317,7 +361,7 @@ impl Windows {
         let t = textes();
         page.tete(&p.nom, &t.dire("bac", &[("taille", t.taille(p.poids).into())]));
         self.mot(page);
-        if self.tourne {
+        if self.tournent.contains(&p.id) {
             page.progres(None, &dire("tourne"));
         }
         page.section(&dire("ouvrir"));
@@ -375,19 +419,26 @@ impl Windows {
     }
 
     fn lancer(&mut self, p: &Programme, cible: &Path, voix: &Dire<Message>) {
-        if std::mem::replace(&mut self.tourne, true) {
+        if self.tournent.contains(&p.id) {
+            (self.mot, self.rate) = (dire("deja-ouvert"), true);
             return;
         }
         if !cible.is_file() {
-            self.tourne = false;
             (self.mot, self.rate) = (dire("fichier-parti"), true);
             return;
         }
-        let args = ordres(p, &racine(), cible);
+        self.tournent.insert(p.id.clone());
+        let (args, id) = (ordres(p, &racine(), cible), p.id.clone());
         let voix = voix.clone();
         std::thread::spawn(move || {
-            let issue = Command::new("/usr/bin/flatpak").args(args).stdin(Stdio::null()).status();
-            voix.dire(Message::Windows(Reponse::Fini(issue.is_ok_and(|s| s.success()))));
+            let reponse = match tenir(&racine(), &id) {
+                None => Reponse::DejaOuvert(id),
+                Some(verrou) => {
+                    let issue = Command::new("/usr/bin/flatpak").args(args).stdin(verrou).status();
+                    Reponse::Fini(id, issue.is_ok_and(|s| s.success()))
+                }
+            };
+            voix.dire(Message::Windows(reponse));
             voix.dire(Message::Windows(lire()));
         });
     }
@@ -468,12 +519,13 @@ impl Windows {
             Quoi::Renoncer => return Suite::Tenir(Quoi::Retirer),
             Quoi::Confirmer => {
                 self.retirer = false;
-                if self.tourne {
-                    (self.mot, self.rate) = (dire("tourne-encore"), true);
-                } else if let Some(p) = self.ici.take().filter(|id| !id.is_empty() && !id.contains('/')) {
-                    // Seul le bac part. Le dossier choisi et le fichier d'origine restent.
-                    let parti = std::fs::remove_dir_all(racine().join(p)).is_ok();
-                    (self.mot, self.rate) = (dire(if parti { "retire" } else { "rate" }), !parti);
+                if let Some(id) = self.ici.clone().filter(|id| !id.is_empty() && !id.contains('/')) {
+                    // Le dossier choisi et le fichier d'origine restent.
+                    let mot = retirer(&racine(), &id);
+                    (self.mot, self.rate) = (dire(mot), mot != "retire");
+                    if mot.starts_with("retire") {
+                        self.ici = None;
+                    }
                     Self::lire(voix);
                 }
             }
@@ -487,8 +539,12 @@ impl Windows {
             Reponse::Lus(programmes, wine) => (self.programmes, self.wine) = (programmes, wine),
             Reponse::Dossier(Some(dossier)) => self.changer(|p| p.dossier = Some(dossier)),
             Reponse::Dossier(None) => {}
-            Reponse::Fini(bien) => {
-                self.tourne = false;
+            Reponse::DejaOuvert(id) => {
+                self.tournent.remove(&id);
+                (self.mot, self.rate) = (dire("deja-ouvert"), true);
+            }
+            Reponse::Fini(id, bien) => {
+                self.tournent.remove(&id);
                 (self.mot, self.rate) = (dire(if bien { "ferme" } else { "arrete" }), !bien);
             }
             Reponse::Rate(cle) => (self.mot, self.rate) = (dire(cle), true),
@@ -563,6 +619,65 @@ mod essais {
     fn un_nom_de_bac_est_net_et_seul() {
         assert_eq!(identifiant("../../Mon Logiciel (2)", |_| false), "monlogiciel2-1");
         assert_eq!(identifiant("éé", |id| id == "programme-1"), "programme-2");
+    }
+
+    fn atelier(nom: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("abib-windows-{nom}-{}", std::process::id()));
+        effacer(&d);
+        std::fs::create_dir_all(d.join("a-1/prefixe/ferme")).unwrap();
+        std::fs::write(d.join("a-1/prefixe/ferme/x"), "x").unwrap();
+        std::fs::write(d.join("a-1/fiche.json"), "{}").unwrap();
+        d
+    }
+
+    #[test]
+    fn retirer_efface_tout_ou_ne_touche_a_rien() {
+        let d = atelier("retrait");
+        std::fs::set_permissions(d.join("a-1/prefixe/ferme"), std::fs::Permissions::from_mode(0o500))
+            .unwrap();
+        // Un programme ouvert, même depuis une autre fenêtre, garde son bac entier.
+        let ouvert = tenir(&d, "a-1").unwrap();
+        assert_eq!(retirer(&d, "a-1"), "tourne-encore");
+        assert!(d.join("a-1/fiche.json").exists() && d.join("a-1/prefixe/ferme/x").exists());
+        drop(ouvert);
+        assert_eq!(retirer(&d, "a-1"), "retire");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
+        effacer(&d);
+    }
+
+    /// Deux programmes s'ouvrent ensemble. Le second ne se dit pas ouvert quand seul le premier l'est.
+    #[test]
+    fn chaque_programme_dit_s_il_est_ouvert() {
+        let mut w = Windows { tournent: ["compta-1".to_owned()].into(), ..Windows::default() };
+        w.programmes =
+            vec![programme(), Programme { id: "autre-1".into(), nom: "Autre".into(), ..programme() }];
+        let lue = |w: &Windows| {
+            let mut page = Page::nouvelle(600.0, |t, _| f64::from(u32::try_from(t.len()).unwrap()) * 7.0);
+            w.page(&mut page);
+            page.pieces.iter().map(|p| p.nom.clone()).collect::<Vec<_>>()
+        };
+        w.ici = Some("compta-1".into());
+        assert!(lue(&w).contains(&dire("tourne")));
+        w.ici = Some("autre-1".into());
+        assert!(!lue(&w).contains(&dire("tourne")));
+        w.recevoir(Reponse::Fini("autre-1".into(), true));
+        assert!(w.tournent.contains("compta-1"), "la fin de l'un n'est pas celle de l'autre");
+    }
+
+    /// CMP-S1 : un programme inconnu se dit « Non testé », et rien ne se lance sans que la personne le demande.
+    #[test]
+    fn cmp_s1_rien_ne_se_lance_sans_decision() {
+        let w = Windows { wine: true, ..Windows::default() };
+        let mut page = Page::nouvelle(600.0, |t, _| f64::from(u32::try_from(t.len()).unwrap()) * 7.0);
+        w.fichier(&mut page, "impots2026.exe", None);
+        assert!(page.pieces.iter().any(|p| p.nom == dire("non-teste")), "« Non testé » doit se lire");
+        let gestes: Vec<_> = page.pieces.iter().filter_map(|p| p.quoi.clone()).collect();
+        assert_eq!(
+            gestes,
+            [Quoi::Essayer, Quoi::Retour],
+            "lancer est un choix, jamais une suite de l'ouverture"
+        );
+        assert!(w.tournent.is_empty() && w.programmes.is_empty());
     }
 
     /// CMP-S2 : le vrai Flatpak, et un faux Wine qui fouille. Lancé par `outils/epreuve_windows.sh`.

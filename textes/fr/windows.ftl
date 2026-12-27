@@ -148,6 +148,12 @@ fichier-parti = Ce fichier n'est plus à sa place.
 tourne-encore = Ferme d'abord le programme.
 
 # Échec. 80.
+deja-ouvert = Ce programme est déjà ouvert.
+
+# Une partie n'a pas pu être effacée. 160.
+retire-reste = Le programme est retiré, mais une partie de ses fichiers prend encore de la place. ABIB réessaiera.
+
+# Échec. 80.
 rate = Rien n'a changé. Réessaie.
 
 # Une date. $jour, $mois, $annee. 24.

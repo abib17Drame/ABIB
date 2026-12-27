@@ -148,6 +148,12 @@ fichier-parti = This file is no longer there.
 tourne-encore = Close the program first.
 
 # Échec. 80.
+deja-ouvert = This program is already open.
+
+# Une partie n'a pas pu être effacée. 160.
+retire-reste = The program is removed, but some of its files still take up space. ABIB will try again.
+
+# Échec. 80.
 rate = Nothing changed. Try again.
 
 # Une date. $jour, $mois, $annee. 24.
