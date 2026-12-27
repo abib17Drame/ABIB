@@ -117,6 +117,39 @@ fn copier(source: &Path, cible: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn est_uuid(mot: &str) -> bool {
+    let tailles: Vec<usize> = mot.split('-').map(str::len).collect();
+    tailles == [8, 4, 4, 4, 12] && mot.chars().all(|c| c == '-' || c.is_ascii_hexdigit())
+}
+
+/// Vrai si un autre système que `nous` démarre par le dossier du chargeur signé de Fedora, que nous partageons avec
+/// lui (INS-009). Son menu nomme son disque : disparu, le dossier n'est qu'un reste. `None` : la partition ne se lit pas.
+pub(crate) fn voisin(esp: &Path, nous: Option<&str>, present: &dyn Fn(&str) -> bool) -> Option<bool> {
+    let dossier = esp.join("EFI/fedora");
+    if !dossier.try_exists().ok()? {
+        return Some(false);
+    }
+    // Le menu de Fedora écrit l'identité lui-même. Celui de `bootupd`, le nôtre, la range à côté.
+    for nom in ["grub.cfg", "bootuuid.cfg"] {
+        let texte = match read(dossier.join(nom)) {
+            Ok(t) => String::from_utf8_lossy(&t).into_owned(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        };
+        let mots = texte.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'));
+        if let Some(uuid) = mots.into_iter().find(|m| est_uuid(m)) {
+            return Some(nous != Some(uuid) && present(uuid));
+        }
+    }
+    // Un chargeur sans menu lisible : au Secours, c'est le nôtre, à réparer. À l'installation, le doute protège.
+    Some(nous.is_none() && read_dir(&dossier).ok()?.next().is_some())
+}
+
+/// Ce système de fichiers est sur un disque de cette machine.
+pub(crate) fn present(uuid: &str) -> bool {
+    Path::new("/dev/disk/by-uuid").join(uuid).exists()
+}
+
 /// Remet nos fichiers sur l'ESP. `Microsoft/` et les autres dossiers ne sont ni lus ni changés.
 /// Rend le chemin du programme de démarrage, vu par le micrologiciel.
 pub(super) fn esp(systeme: &Path, esp: &Path, uuid_boot: &str) -> Result<String, &'static str> {
@@ -198,6 +231,37 @@ pub(super) fn micrologiciel(
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn ins_009_un_reste_n_est_pas_un_voisin_et_un_doute_en_est_un() {
+        let lieu = std::env::temp_dir().join(format!("abib-voisin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lieu);
+        let (la, nous) = ("11111111-2222-3333-4444-555555555555", "aaaaaaaa-2222-3333-4444-555555555555");
+        let present = |u: &str| u == la || u == nous;
+        let vu = |qui| voisin(&lieu, qui, &present);
+        assert_eq!(vu(None), Some(false));
+        let ici = lieu.join("EFI/fedora");
+        create_dir_all(&ici).unwrap();
+        assert_eq!(vu(None), Some(false), "un dossier vide");
+        std::fs::write(ici.join("shimx64.efi"), "").unwrap();
+        assert_eq!((vu(None), vu(Some(nous))), (Some(true), Some(false)));
+        std::fs::write(ici.join("grub.cfg"), "search --fs-uuid \"${BOOT_UUID}\" --set prefix\n").unwrap();
+        std::fs::write(ici.join("bootuuid.cfg"), format!("set BOOT_UUID=\"{nous}\"\n")).unwrap();
+        assert_eq!((vu(None), vu(Some(nous))), (Some(true), Some(false)));
+        // Un Fedora posé après nous a remplacé le menu, et laissé notre second fichier.
+        let menu = |u: &str| {
+            format!("search --no-floppy --root-dev-only --fs-uuid --set=dev {u}\nset prefix=($dev)/grub2\n")
+        };
+        std::fs::write(ici.join("grub.cfg"), menu(la)).unwrap();
+        assert_eq!((vu(None), vu(Some(nous))), (Some(true), Some(true)));
+        std::fs::write(ici.join("grub.cfg"), menu("99999999-2222-3333-4444-555555555555")).unwrap();
+        assert_eq!((vu(None), vu(Some(nous))), (Some(false), Some(false)), "effacé depuis");
+        // Un menu illisible n'est pas une absence.
+        std::fs::remove_file(ici.join("grub.cfg")).unwrap();
+        create_dir_all(ici.join("grub.cfg")).unwrap();
+        assert_eq!(vu(None), None);
+        std::fs::remove_dir_all(&lieu).unwrap();
+    }
 
     const EFI: &str = "BootCurrent: 0003\nTimeout: 1 seconds\nBootOrder: 0000,0003,0001\n\
         Boot0000* Windows Boot Manager\tHD(1,GPT,AAAA-1,0x800,0x200000)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)\n\

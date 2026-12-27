@@ -2,11 +2,11 @@
 //! Le Secours (SEC). Tous les disques sont verrouillés en lecture seule. Une action qui écrit n'ouvre que ce qu'elle
 //! change, le temps de le changer, et l'écran l'a décrite avant (SEC-001).
 mod copie;
-mod demarrage;
+pub(crate) mod demarrage;
 mod garder;
 pub(crate) mod outils;
 
-use std::fs::{DirBuilder, File, create_dir_all, read_dir, read_to_string};
+use std::fs::{DirBuilder, File, read_dir, read_to_string};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
@@ -51,7 +51,8 @@ pub(crate) struct Montage(pub(crate) PathBuf);
 impl Montage {
     pub(crate) fn nouveau(source: &str, nom: &str, options: &str) -> Option<Self> {
         let point = Path::new(LIEU).join(nom);
-        create_dir_all(&point).ok()?;
+        // À root seul : les documents se montent ici.
+        DirBuilder::new().recursive(true).mode(0o700).create(&point).ok()?;
         let ici = point.to_str()?;
         faire(mount(), &["-o", options, source, ici]).ok()?;
         Some(Self(point))
@@ -98,11 +99,40 @@ struct Part {
     format: String,
     uuid: String,
     etiquette: String,
+    debut: u64,
+    taille: u64,
+}
+
+const MIO: u64 = 1 << 20;
+/// Comme `kickstart.rs` la demande.
+const TAILLE_BOOT: u64 = 2048 * MIO;
+
+/// La partition de démarrage de ce système, et d'aucun autre : un voisin chiffré a aussi la sienne, du même nom. Le
+/// système dit laquelle. Une réinstallation coupée l'a peut-être refaite : c'est alors celle, à notre taille, qui
+/// touche le coffre (INS-009).
+fn boot_de<'a>(parts: &'a [Part], coffre: &str, fstab: &str) -> Option<&'a Part> {
+    let sienne = fstab.lines().find_map(|l| {
+        let mut mots = l.split_whitespace();
+        let source = mots.next()?.strip_prefix("UUID=")?;
+        (mots.next()? == "/boot").then(|| source.trim_matches('"'))
+    });
+    let dite = sienne.and_then(|u| parts.iter().find(|p| p.uuid == u));
+    dite.or_else(|| {
+        let coffre = parts.iter().find(|p| p.noyau == coffre)?;
+        parts.iter().find(|p| {
+            let ecart = coffre.debut.checked_sub(p.debut.saturating_add(p.taille));
+            ecart.is_some_and(|e| e <= 2 * MIO)
+                && p.taille.abs_diff(TAILLE_BOOT) <= 2 * MIO
+                && ["", "ext4"].contains(&p.format.as_str())
+                && ["", "boot"].contains(&p.etiquette.as_str())
+        })
+    })
 }
 
 fn parts(json: &str) -> Option<Vec<Part>> {
     let lu: Value = serde_json::from_str(json).ok()?;
     let texte = |v: &Value, c: &str| v.get(c).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let nombre = |v: &Value, c: &str| v.get(c).and_then(Value::as_u64).unwrap_or(0);
     let enfants = lu.get("blockdevices")?.get(0)?.get("children")?.as_array()?;
     let numero = |v: &Value| {
         let n = v.get("partn")?;
@@ -119,6 +149,9 @@ fn parts(json: &str) -> Option<Vec<Part>> {
                 format: texte(v, "fstype"),
                 uuid: texte(v, "uuid"),
                 etiquette: texte(v, "label"),
+                // `lsblk` compte les débuts en secteurs de 512 octets, quel que soit le disque.
+                debut: nombre(v, "start").saturating_mul(512),
+                taille: nombre(v, "size"),
             })
             .collect(),
     )
@@ -152,12 +185,14 @@ impl Malade {
 
     fn parts(&self) -> Issue<Vec<Part>> {
         let disque = dev(&self.volume.disque).ok_or("rate")?;
-        let colonnes = ["-J", "-o", "NAME,PARTN,PARTTYPE,PARTUUID,FSTYPE,UUID,LABEL", &disque];
+        let colonnes =
+            ["-J", "-b", "-o", "NAME,PARTN,PARTTYPE,PARTUUID,FSTYPE,UUID,LABEL,START,SIZE", &disque];
         faire(Command::new("/usr/bin/lsblk"), &colonnes).ok().and_then(|t| parts(&t)).ok_or("rate")
     }
 
     fn boot(&self) -> Issue<Part> {
-        self.parts()?.into_iter().find(|p| p.format == "ext4" && p.etiquette == "boot").ok_or("rate-boot")
+        let fstab = self.systeme().and_then(|s| read_to_string(s.join("etc/fstab")).ok()).unwrap_or_default();
+        boot_de(&self.parts()?, &self.volume.noyau, &fstab).cloned().ok_or("rate-boot")
     }
 
     fn esp(&self) -> Issue<Part> {
@@ -437,10 +472,17 @@ impl Secours {
         let m = self.malade()?;
         let systeme = m.systeme().ok_or("rate-reserve")?;
         let (boot, esp) = (m.boot()?, m.esp()?);
+        // Sans versions à démarrer, remettre les fichiers de l'ESP ne réparerait rien.
+        if !m.lire_boot().is_some_and(|b| demarrage::demarrable(&b.0)) {
+            return Err("rate-boot");
+        }
         let _ecriture = Ecriture::ouvrir(&[&m.volume.disque, &esp.noyau])?;
         let programme = {
             let montage = Montage::nouveau(&dev(&esp.noyau).ok_or("rate")?, "esp", "rw,nosuid,nodev,noexec")
                 .ok_or("rate-esp")?;
+            if demarrage::voisin(&montage.0, Some(&boot.uuid), &demarrage::present).is_some_and(|v| v) {
+                return Err("refus-voisin");
+            }
             demarrage::esp(&systeme, &montage.0, &boot.uuid)?
         };
         let disque = dev(&m.volume.disque).ok_or("rate")?;
@@ -508,7 +550,14 @@ impl Secours {
         }
         dire(&Reponse::Etape("support".into(), None));
         attendre_support(Path::new(SUPPORT_SAIN), Path::new(SUPPORT_ABIME), RELECTURE)?;
-        let (boot, esp) = (m.boot()?, m.esp()?);
+        let (boot, esp) = (m.boot().map_err(|_| "refus-boot")?, m.esp()?);
+        {
+            let source = dev(&esp.noyau).ok_or("rate")?;
+            let lieu = Montage::nouveau(&source, "esp", "ro,nosuid,nodev,noexec").ok_or("rate-esp")?;
+            if demarrage::voisin(&lieu.0, Some(&boot.uuid), &demarrage::present).ok_or("rate-esp")? {
+                return Err("refus-voisin");
+            }
+        }
         let v = &m.volume;
         let texte = kickstart::reinstaller(&v.disque, &esp.noyau, &boot.noyau, &v.noyau, langue, clavier)
             .ok_or("rate")?;
@@ -563,7 +612,7 @@ impl Secours {
         };
         // Anaconda rouvre le coffre sous son propre nom, celui que le système neuf attendra.
         degager(&coffre.noyau);
-        let pose = installation::poser_systeme(texte, Some((&coffre.secret, "")), &mut |cle, part| {
+        let pose = installation::poser_systeme(texte, (&coffre.secret, ""), &mut |cle, part| {
             #[allow(clippy::cast_possible_truncation, reason = "une barre d'avancement")]
             dire(&Reponse::Etape(cle.into(), part.map(|p| p as f32)));
         });
@@ -842,6 +891,41 @@ mod essais {
                      93 30 8:1 / /mnt/sysroot-autre rw - ext4 e rw\n";
         assert_eq!(montes(table), ["/mnt/sysroot", "/mnt/sysimage/var", "/mnt/sysimage"]);
         assert!(montes("").is_empty());
+    }
+
+    /// C1, INS-009 : à côté d'un autre Linux chiffré, sa partition `boot` n'est jamais prise pour la nôtre.
+    #[test]
+    fn ins_009_le_demarrage_d_un_voisin_n_est_jamais_le_notre() {
+        let part = |n: u32, format: &str, uuid: &str, etiquette: &str, debut: u64, taille: u64| Part {
+            noyau: format!("vda{n}"),
+            numero: n,
+            genre: String::new(),
+            partuuid: String::new(),
+            format: format.into(),
+            uuid: uuid.into(),
+            etiquette: etiquette.into(),
+            debut: debut * MIO,
+            taille: taille * MIO,
+        };
+        let mut disque = vec![
+            part(1, "vfat", "E", "", 1, 1024),
+            part(2, "ext4", "voisin", "boot", 1025, 2048),
+            part(3, "crypto_LUKS", "L1", "", 3073, 8192),
+            part(4, "ext4", "nous", "boot", 11_265, 2048),
+            part(5, "crypto_LUKS", "L2", "", 13_313, 40_000),
+        ];
+        let fstab = "# fstab\nUUID=x / btrfs subvol=racine 0 0\nUUID=nous /boot ext4 defaults 1 2\n";
+        let trouve = |d: &[Part], c: &str, f: &str| boot_de(d, c, f).map(|p| p.noyau.clone());
+        assert_eq!(trouve(&disque, "vda5", fstab).as_deref(), Some("vda4"));
+        // Coupée pendant le formatage : plus d'étiquette, plus d'identité, ou une neuve.
+        for (format, uuid, etiquette) in [("", "", ""), ("ext4", "neuve", "boot")] {
+            disque[3] = part(4, format, uuid, etiquette, 11_265, 2048);
+            assert_eq!(trouve(&disque, "vda5", fstab).as_deref(), Some("vda4"), "{format} {uuid}");
+        }
+        // Rien ne dit laquelle est la nôtre : aucune.
+        disque[3] = part(4, "ext4", "autre", "racine", 11_265, 2048);
+        assert_eq!(trouve(&disque, "vda5", fstab), None);
+        assert_eq!(trouve(&disque, "vda5", ""), None);
     }
 
     #[test]

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::journal;
 use crate::kickstart::{SOURCE, kickstart};
-use crate::secours::Montage;
+use crate::secours::{Montage, demarrage};
 
 /// En mémoire vive, root seul : la phrase et la clé y passent.
 const DOSSIER: &str = "/run/abib-installation";
@@ -34,7 +34,7 @@ fn poser(nom: &str, texte: &str) -> std::io::Result<()> {
     fichier.write_all(texte.as_bytes())
 }
 
-fn preparer(texte: &str, secrets: Option<(&str, &str)>) -> Result<(), &'static str> {
+fn preparer(texte: &str, (phrase, cle): (&str, &str)) -> Result<(), &'static str> {
     let rate = |e: std::io::Error| {
         journal(&format!("préparation : {e}"));
         "rate"
@@ -45,7 +45,6 @@ fn preparer(texte: &str, secrets: Option<(&str, &str)>) -> Result<(), &'static s
     }
     DirBuilder::new().mode(0o700).create(DOSSIER).map_err(rate)?;
     poser("ks", texte).map_err(rate)?;
-    let Some((phrase, cle)) = secrets else { return Ok(()) };
     poser("phrase", phrase).and_then(|()| poser("cle", cle)).map_err(rate)
 }
 
@@ -123,7 +122,7 @@ fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str
 /// Écrit les ordres en mémoire, lance Anaconda, puis efface les ordres. `secrets` : la phrase et la clé de secours.
 pub(crate) fn poser_systeme(
     texte: &str,
-    secrets: Option<(&str, &str)>,
+    secrets: (&str, &str),
     suivi: &mut dyn FnMut(&str, Option<f64>),
 ) -> Result<(), &'static str> {
     let issue = preparer(texte, secrets).and_then(|()| anaconda(suivi));
@@ -151,10 +150,9 @@ struct Constat<'a> {
     voisin: &'a dyn Fn(&str) -> Option<bool>,
 }
 
-/// Le dossier du chargeur signé de Fedora, que nous partageons avec lui. `None` : la partition ne se lit pas.
 fn voisin(esp: &str) -> Option<bool> {
     let esp = Montage::nouveau(&format!("/dev/{esp}"), "esp-voisin", "ro,nosuid,nodev,noexec")?;
-    Some(esp.0.join("EFI/fedora").exists())
+    demarrage::voisin(&esp.0, None, &demarrage::present)
 }
 
 fn permettre(choix: &Choix, vu: &Constat<'_>) -> Result<(), &'static str> {
@@ -185,7 +183,7 @@ fn installer(ligne: &str, vu: &Constat<'_>) -> Result<(), &'static str> {
     permettre(&choix, vu)?;
     journal(&format!("installation : {choix:?}"));
     let texte = kickstart(&choix).ok_or("rate")?;
-    poser_systeme(&texte, Some((&choix.phrase, &choix.cle)), &mut |cle, part| {
+    poser_systeme(&texte, (&choix.phrase, &choix.cle), &mut |cle, part| {
         dire(&json!({ "etape": [cle, part] }));
     })
 }

@@ -717,6 +717,8 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Complète les ADR-
 
 **Le menu de démarrage jamais régénéré.** ostree cherche un `grub.cfg` dans les dossiers de la partition EFI. Il prend celui d'avant, ou celui d'Ubuntu, pour le nôtre, et lance `grub2-mkconfig`, qui échoue. `sysroot.bootloader=none` est posé avant lui, comme `bootc` le fait. Cela vaut pour les quatre façons d'installer.
 
-**À côté d'un Fedora ou d'un autre ABIB : refusé.** Le chargeur signé vit dans `EFI/fedora` : le nôtre remplacerait le leur (INS-009).
+**À côté d'un Fedora ou d'un autre ABIB : refusé.** Le chargeur signé vit dans `EFI/fedora` : le nôtre remplacerait le leur (INS-009). Le menu qui s'y trouve nomme son disque. Disparu, ce dossier n'est qu'un reste et n'empêche rien. Le Secours fait la même vérification avant de réparer ou de réinstaller.
+
+**La partition `/boot` reconnue, jamais devinée.** Un voisin chiffré a souvent la sienne, du même nom. Le `fstab` du système dit laquelle est la nôtre. Si une pose coupée l'a refaite, c'est celle, à notre taille, qui touche le coffre. Sinon, le Secours refuse (C1).
 
 **Écarté.** Poser le système nous-mêmes : c'est l'endroit où un défaut détruit des données.
