@@ -832,3 +832,15 @@ Date : 27 décembre 2026. Statut : décidé par délégation.
 **Limite dite.** Pendant l'essai, SELinux note et ne bloque pas. Installer après un essai demande de redémarrer sur la clé. Une application ne s'installe pas pendant l'essai : personne n'y administre.
 
 **On change d'avis dès que** l'image de la clé porte ses étiquettes et qu'une installation complète passe en mode strict.
+
+## ADR-079 : les applications de COSMIC portent le thème d'ABIB
+
+Date : 27 décembre 2026. Statut : décidé par délégation.
+
+**Constat.** Fichiers, le Terminal et la boutique gardaient les gris, l'accent, les coins et la police de COSMIC : trois fenêtres d'un autre système. Le thème de COSMIC 1.12 a changé de format, et nos icônes, posées dans l'ancien, n'étaient plus lues. Dans un essai réel, le Terminal a montré du texte de jour sur un fond de nuit.
+
+**Choix.** L'image traduit les fichiers de thème livrés par COSMIC : chaque gris devient le ton d'ABIB de même clarté, l'accent devient encre le jour et soufre la nuit. Les coins, les polices et les icônes sont les nôtres. Le Terminal reçoit deux jeux de couleurs qui portent chacun leur fond : le texte et le fond ne se séparent plus. Aucun code de COSMIC n'est modifié (C5).
+
+**Garde.** La construction refuse un format inconnu et tout couple texte et fond sous 4,5. Les tons entre deux jetons sont un mélange de ces deux jetons.
+
+**Limite dite.** La forme des fenêtres, des menus et des barres d'outils reste celle de COSMIC. Les verts et les oranges d'état aussi.
