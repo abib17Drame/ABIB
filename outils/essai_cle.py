@@ -181,11 +181,11 @@ def reste_a_l_ecran(m, vue):
     return None
 
 
-def machine(iso, disque):
+def machine(iso, disque, debit=None):
     """Un disque vide : l'essai n'a rien à y lire, ni à y écrire."""
     disque.unlink(missing_ok=True)
     lancer("truncate", "-s", "2G", disque)
-    return Machine(disque, ICI / "vm-essai", memoire=4096, cle=iso, reseau=False)
+    return Machine(disque, ICI / "vm-essai", memoire=4096, cle=iso, reseau=False, debit=debit)
 
 
 def main(iso):
