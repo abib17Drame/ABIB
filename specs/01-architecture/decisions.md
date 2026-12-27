@@ -702,3 +702,15 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Complète l'ADR-03
 **Limite dite.** Pendant ce compte d'essais, passer au menu écrit encore une ligne dans `grubenv`, sur la partition de démarrage. Les documents n'y sont pas.
 
 **Réinstaller.** La clé se relit en entier avant toute écriture (INS-008), ce qui dure quelques minutes. Le Secours attend cette relecture au lieu de refuser. Il distingue « pas de clé » et « clé abîmée ».
+
+## ADR-069 : réinstaller, en donnant la phrase à Anaconda par son interface
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Complète les ADR-029 et ADR-030.
+
+**Constat.** L'épreuve a vu la réinstallation échouer avant toute écriture sur la cible. Anaconda referme le disque chiffré quand il commence. Ses ordres écrits savent créer un disque chiffré, mais pas en ouvrir un qui existe.
+
+**Choix.** Un script `%pre` appelle `UnlockDevice`, comme la fenêtre d'Anaconda le fait quand une personne tape sa phrase. La phrase vient d'un fichier en mémoire vive, jamais des ordres ni d'une ligne de commande. Anaconda ouvre donc le coffre sous le nom que le système neuf attendra au démarrage.
+
+**Une ligne retirée à blivet, sur la clé seulement.** blivet 3.14.2 oublie la phrase à chaque nouvelle lecture des disques, contre sa documentation. L'amont fait encore de même. `image/cle/blivet.sh` retire cette ligne. L'étape échoue si le texte change : on ne livre pas un correctif qui ne corrige plus rien. À proposer à l'amont (C5).
+
+**Écarté.** Poser le système nous-mêmes : c'est l'endroit où un défaut détruit des données.

@@ -97,18 +97,40 @@ fn suite() -> String {
     )
 }
 
+/// Les ordres écrits d'Anaconda ne savent pas ouvrir un disque déjà chiffré. Son interface le sait : c'est l'appel de sa
+/// propre fenêtre (ADR-069). La phrase vient d'un fichier en mémoire.
+fn donner_la_phrase(disque: &str, coffre: &str) -> String {
+    format!(
+        "%pre --interpreter=/usr/bin/python3 --erroronfail\n\
+         import sys\n\
+         sys.path.pop(0)\n\
+         from pyanaconda.modules.common.constants.objects import DEVICE_TREE, DISK_SELECTION\n\
+         from pyanaconda.modules.common.constants.services import STORAGE\n\
+         from pyanaconda.modules.common.task import sync_run_task\n\
+         STORAGE.get_proxy(DISK_SELECTION).ExclusiveDisks = [\"{disque}\"]\n\
+         sync_run_task(STORAGE.get_proxy(STORAGE.get_proxy().ScanDevicesWithTask()))\n\
+         disques = STORAGE.get_proxy(DEVICE_TREE)\n\
+         with open(\"/run/abib-installation/phrase\", encoding=\"utf-8\", newline=\"\") as fichier:\n\
+         \x20   phrase = fichier.read()\n\
+         if not disques.UnlockDevice(disques.ResolveDevice(\"/dev/{coffre}\"), phrase):\n\
+         \x20   sys.exit(\"le coffre ne s'ouvre pas\")\n\
+         %end"
+    )
+}
+
 /// Un système neuf dans le volume déjà ouvert. `home` et la partition EFI sont gardés tels quels (SEC-004).
 pub(crate) fn reinstaller(
     disque: &str,
     esp: &str,
     boot: &str,
+    coffre: &str,
     langue: &str,
     clavier: &str,
 ) -> Option<String> {
     let simple = |t: &str| {
         !t.is_empty() && !t.starts_with('-') && t.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
     };
-    if ![disque, esp, boot].iter().all(|n| sur(n))
+    if ![disque, esp, boot, coffre].iter().all(|n| sur(n))
         || !simple(clavier)
         || !matches!(langue, "fr_FR.UTF-8" | "en_US.UTF-8")
     {
@@ -116,11 +138,11 @@ pub(crate) fn reinstaller(
     }
     let mut lignes = commun(langue, clavier);
     lignes.extend([
+        donner_la_phrase(disque, coffre),
         format!("ignoredisk --only-use={disque}"),
         "clearpart --none".into(),
         format!("part /boot/efi --fstype=efi --noformat --onpart={esp}"),
         format!("part /boot --fstype=ext4 --label=boot --onpart={boot}"),
-        "btrfs none --label=abib --useexisting LABEL=abib".into(),
         "btrfs / --subvol --name=racine LABEL=abib".into(),
         "btrfs /var --subvol --name=var LABEL=abib".into(),
         "btrfs /var/home --subvol --name=home --useexisting LABEL=abib".into(),
@@ -260,18 +282,20 @@ mod essais {
     /// Lu par le vrai analyseur de Fedora dans `outils/essais/test_kickstart.py`.
     #[test]
     fn sec_004_reinstaller_ne_formate_que_les_versions() {
-        let texte = reinstaller("vda", "vda1", "vda2", "fr_FR.UTF-8", "fr").unwrap();
+        let texte = reinstaller("vda", "vda1", "vda2", "vda3", "fr_FR.UTF-8", "fr").unwrap();
         for interdit in ["zerombr", "--initlabel", "clearpart --all", "--drives", "--grow", "--encrypted"] {
             assert!(!texte.contains(interdit), "{interdit}");
         }
         assert!(texte.contains("--noformat --onpart=vda1"));
-        assert_eq!(reinstaller("vda", "vda1;x", "vda2", "fr_FR.UTF-8", "fr"), None);
-        assert_eq!(reinstaller("vda", "vda1", "vda2", "fr_FR.UTF-8", "fr quiet"), None);
+        assert_eq!(reinstaller("vda", "vda1;x", "vda2", "vda3", "fr_FR.UTF-8", "fr"), None);
+        assert_eq!(reinstaller("vda", "vda1", "vda2", "vda3", "fr_FR.UTF-8", "fr quiet"), None);
+        assert_eq!(reinstaller("vda", "vda1", "vda2", "vda3\"", "fr_FR.UTF-8", "fr"), None);
     }
 
     #[test]
     fn l_exemple_verifie_par_pykickstart_est_a_jour() {
-        let garder = reinstaller("nvme0n1", "nvme0n1p1", "nvme0n1p2", "fr_FR.UTF-8", "fr").unwrap();
+        let garder =
+            reinstaller("nvme0n1", "nvme0n1p1", "nvme0n1p2", "nvme0n1p3", "fr_FR.UTF-8", "fr").unwrap();
         let entier = kickstart(&choix(Mode::Entier)).unwrap();
         let a_cote = kickstart(&choix(Mode::ACote)).unwrap();
         let reprise = kickstart(&choix(Mode::Reprise)).unwrap();

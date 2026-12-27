@@ -506,7 +506,8 @@ impl Secours {
         dire(&Reponse::Etape("support".into(), None));
         attendre_support(Path::new(SUPPORT_SAIN), Path::new(SUPPORT_ABIME), RELECTURE)?;
         let (boot, esp) = (m.boot()?, m.esp()?);
-        let texte = kickstart::reinstaller(&m.volume.disque, &esp.noyau, &boot.noyau, langue, clavier)
+        let v = &m.volume;
+        let texte = kickstart::reinstaller(&v.disque, &esp.noyau, &boot.noyau, &v.noyau, langue, clavier)
             .ok_or("rate")?;
         m.systeme().ok_or("refus-abime")?;
         let comptes = m.comptes();
@@ -539,18 +540,18 @@ impl Secours {
             .is_ok()
         });
         let bon = cle.or(bon).ok_or("rate-phrase")?;
-        lancer(Command::new("/usr/sbin/cryptsetup"), &["open", "--key-file", "-", &partition, CLAIR], &bon)
-            .map_err(|_| "rate-ecriture")?;
-        let issue = Self::remplacer(&texte, avant, &comptes);
-        let _ = faire(Command::new("/usr/sbin/cryptsetup"), &["close", CLAIR]);
+        let coffre = Coffre { noyau, partition, secret: bon };
+        let issue = Self::remplacer(&texte, avant, &comptes, &coffre);
+        degager(&coffre.noyau);
         issue
     }
 
-    fn remplacer(texte: &str, avant: garder::Preuve, comptes: &[String]) -> Issue<()> {
+    fn remplacer(texte: &str, avant: garder::Preuve, comptes: &[String], coffre: &Coffre) -> Issue<()> {
         let source = format!("/dev/mapper/{CLAIR}");
         let ouvrir = || {
             Montage::nouveau(&source, "systeme", "rw,nosuid,nodev,noexec,subvolid=5").ok_or("rate-ecriture")
         };
+        coffre.ouvrir()?;
         let anciens = {
             let m = ouvrir()?;
             finir_la_pose(&m.0, comptes, &jeter).map_err(ecriture)?;
@@ -558,10 +559,14 @@ impl Secours {
             ecarter(&m.0, &jeter).map_err(ecriture)?;
             anciens
         };
-        let pose = installation::poser_systeme(texte, None, &mut |cle, part| {
+        // Anaconda rouvre le coffre sous son propre nom, celui que le système neuf attendra.
+        degager(&coffre.noyau);
+        let pose = installation::poser_systeme(texte, Some((&coffre.secret, "")), &mut |cle, part| {
             #[allow(clippy::cast_possible_truncation, reason = "une barre d'avancement")]
             dire(&Reponse::Etape(cle.into(), part.map(|p| p as f32)));
         });
+        degager(&coffre.noyau);
+        coffre.ouvrir()?;
         let m = ouvrir()?;
         if pose.is_err() {
             // L'ancien système reprend sa place. Les documents n'ont pas été touchés.
@@ -585,6 +590,39 @@ impl Secours {
             "rate-comptes"
         })?;
         oublier(&m.0, &jeter).map_err(ecriture)
+    }
+}
+
+/// Le disque chiffré qu'on réinstalle, et ce qui l'ouvre.
+struct Coffre {
+    noyau: String,
+    partition: String,
+    secret: String,
+}
+
+impl Coffre {
+    fn ouvrir(&self) -> Issue<()> {
+        let arguments = ["open", "--key-file", "-", &self.partition, CLAIR];
+        lancer(Command::new("/usr/sbin/cryptsetup"), &arguments, &self.secret)
+            .map(drop)
+            .map_err(|_| "rate-ecriture")
+    }
+}
+
+/// Démonte la cible d'Anaconda et referme le coffre, sous tous les noms qu'on lui a donnés. Un échec va au journal, et
+/// l'ouverture suivante le voit.
+fn degager(noyau: &str) {
+    for cible in ["/mnt/sysroot", "/mnt/sysimage"] {
+        let montee = read_to_string("/proc/self/mounts")
+            .is_ok_and(|t| t.lines().any(|l| l.split(' ').nth(1) == Some(cible)));
+        if montee {
+            let _ = faire(Command::new("/usr/bin/umount"), &["--recursive", cible]);
+        }
+    }
+    let tenants = Path::new("/sys/class/block").join(noyau).join("holders");
+    for tenant in read_dir(tenants).into_iter().flatten().flatten() {
+        let nom = read_to_string(tenant.path().join("dm/name")).unwrap_or_default();
+        let _ = faire(Command::new("/usr/sbin/cryptsetup"), &["close", nom.trim()]);
     }
 }
 

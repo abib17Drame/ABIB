@@ -47,6 +47,12 @@ class Kickstart(unittest.TestCase):
         self.assertEqual([(p.onPart, p.format) for p in lu.partition.partitions], [("nvme0n1p1", False), ("nvme0n1p2", True)])
         self.assertEqual({b.name: b.preexist for b in lu.btrfs.btrfsList if b.subvol}, {"racine": False, "var": False, "home": True})
 
+    def test_reinstaller_donne_la_phrase_sans_l_ecrire(self):
+        avant, = [s for s in self.lire("garder").scripts if s.interp == "/usr/bin/python3"]
+        self.assertTrue(avant.errorOnFail)
+        self.assertIn('ResolveDevice("/dev/nvme0n1p3")', avant.script)
+        compile(avant.script, "pre", "exec")
+
     def test_un_seul_disque(self):
         for nom in ("entier", "a-cote", "reprise", "garder"):
             self.assertEqual(self.lire(nom).ignoredisk.onlyuse, ["nvme0n1"])
