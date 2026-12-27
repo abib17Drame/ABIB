@@ -6,3 +6,4 @@ image : le thème de la phrase du disque dans l'initramfs, et les services hors 
 image : le menu n'écrit « boot_success » que pendant un compte d'essais, le retour automatique doit tenir
 image : provenance jointe, garde des sessions et délais entre services
 image : code final, sessions comptées dès l'ouverture, menu rapide après un retour
+image : lots 0 à 3 de la revue, version relue avant d'être posée, écran qui répond

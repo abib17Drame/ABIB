@@ -27,3 +27,4 @@
 29 : tout ce qui restait à coder, avant la fusion dans main
 30 : la fiche du disque dit s'il est mécanique, l'essai d'avant envoyait l'ancienne
 31 : code exact de la fusion dans main, l'ISO à essayer sur un vrai ordinateur
+32 : lots 0 à 3 de la revue, l'essai ferme l'installation
