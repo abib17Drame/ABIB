@@ -45,6 +45,7 @@ restorecon /var || echo "/var garde son étiquette"
 
 %post --nochroot --erroronfail
 set -eu
+sync
 e2label "$(findmnt -nro SOURCE -M /mnt/sysimage/boot | head -n1)" boot
 sync
 %end

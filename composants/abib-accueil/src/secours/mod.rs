@@ -238,6 +238,13 @@ impl Malade {
         Montage::nouveau(&dev(&self.boot().ok()?.noyau)?, "boot", "ro,noload,nosuid,nodev,noexec")
     }
 
+    fn demarrable(&self) -> bool {
+        // `racine/ostree/deploy/default/deploy/<système>` : la racine est cinq étages plus haut.
+        let systeme = self.systeme();
+        let racine = systeme.as_deref().and_then(|s| s.ancestors().nth(5));
+        self.lire_boot().is_some_and(|b| demarrage::demarrable(&b.0, racine))
+    }
+
     fn comptes(&self) -> Vec<String> {
         let entrees = self.homes().and_then(|h| read_dir(h).ok()).into_iter().flatten().flatten();
         let personne = |e: &std::fs::DirEntry| e.metadata().is_ok_and(|m| m.is_dir() && m.uid() >= 1000);
@@ -386,8 +393,7 @@ impl Secours {
         }
         dire(&Reponse::Etape("verif-demarrage".into(), None));
         // Sans système lisible, à côté d'un autre, rien ne dit où il démarre : l'arborescence est déjà un constat.
-        let boot = (m.racine.is_none() && m.boot().is_err())
-            || m.lire_boot().is_some_and(|b| demarrage::demarrable(&b.0));
+        let boot = (m.racine.is_none() && m.boot().is_err()) || m.demarrable();
         let esp = m
             .esp()
             .ok()
@@ -509,7 +515,7 @@ impl Secours {
         let systeme = m.systeme().ok_or("rate-reserve")?;
         let (boot, esp) = (m.boot()?, m.esp()?);
         // Sans versions à démarrer, remettre les fichiers de l'ESP ne réparerait rien.
-        if !m.lire_boot().is_some_and(|b| demarrage::demarrable(&b.0)) {
+        if !m.demarrable() {
             return Err("rate-boot");
         }
         let libre = m.libre()?;
@@ -620,13 +626,7 @@ impl Secours {
             .is_ok()
         });
         let bon = cle.or(bon).ok_or("rate-phrase")?;
-        let coffre = Coffre {
-            noyau,
-            partition,
-            secret: bon,
-            boot: format!("{}\n{}\n", boot.partuuid, boot.uuid),
-            _libre: libre,
-        };
+        let coffre = Coffre { noyau, partition, secret: bon, boot, _libre: libre };
         let issue = Self::remplacer(&texte, avant, &comptes, &coffre);
         degager(&coffre.noyau);
         issue
@@ -682,8 +682,8 @@ struct Coffre {
     noyau: String,
     partition: String,
     secret: String,
-    /// La note [`NOTEE`] : notre partition de démarrage, qu'Anaconda va refaire.
-    boot: String,
+    /// Notre partition de démarrage, qu'Anaconda va refaire.
+    boot: Part,
     /// Sans cette preuve, rien ne se réinstalle.
     _libre: demarrage::Libre,
 }
@@ -792,8 +792,8 @@ fn fini(ancien: &str) -> String {
 }
 
 /// D'abord la note : coupé juste après, on saura encore quelle partition refaire.
-fn noter_et_ecarter(lieu: &Path, boot: &str, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
-    demarrage::poser(&lieu.join(NOTEE), boot.as_bytes())?;
+fn noter_et_ecarter(lieu: &Path, boot: &Part, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
+    demarrage::poser(&lieu.join(NOTEE), format!("{}\n{}\n", boot.partuuid, boot.uuid).as_bytes())?;
     ecarter(lieu, jeter)
 }
 
@@ -817,17 +817,21 @@ fn ecarter(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
 }
 
 fn revenir(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
-    // Le neuf part : l'identité qu'il a donnée à `/boot` ne doit pas partir avec lui.
+    // Le neuf part : l'identité qu'il a donnée à `/boot` ne doit pas partir avec lui. Disque plein, la note attend la
+    // place que le neuf va rendre : elle n'empêche jamais l'ancien de revenir.
+    let mut reste = None;
     if let (Some(neuf), Ok(note)) = (deploiement(&lieu.join(PAIRES[0].0)), read_to_string(lieu.join(NOTEE))) {
         let fstab = read_to_string(neuf.join("etc/fstab")).unwrap_or_default();
         let note = demarrages(&fstab).fold(note, |n, u| n + u + "\n");
-        demarrage::poser(&lieu.join(NOTEE), note.as_bytes())?;
+        if demarrage::poser(&lieu.join(NOTEE), note.as_bytes()).is_err() {
+            reste = Some(note);
+        }
     }
     for (ici, la) in PAIRES.into_iter().rev() {
         jeter(&lieu.join(ici));
         std::fs::rename(lieu.join(la), lieu.join(ici))?;
     }
-    Ok(())
+    reste.map_or(Ok(()), |note| demarrage::poser(&lieu.join(NOTEE), note.as_bytes()))
 }
 
 /// Tous changent de nom d'abord : coupé pendant l'effacement, l'ancien ne passe pas pour un système à reprendre.
@@ -1004,7 +1008,7 @@ mod essais {
             std::fs::write(etc.join("passwd"), "").unwrap();
             std::fs::write(etc.join("fstab"), format!("UUID={uuid} /boot ext4 defaults 1 2\n")).unwrap();
         };
-        let trouve = |uuid: &str| {
+        let disque = |uuid: &str| {
             let json = format!(
                 r#"{{"blockdevices":[{{"children":[
                 {{"name":"vda2","partuuid":"p-2","fstype":"ext4","uuid":"voisin","label":"boot"}},
@@ -1012,18 +1016,22 @@ mod essais {
                 {{"name":"vda4","partuuid":"p-4","fstype":"ext4","uuid":"{uuid}","label":"boot"}},
                 {{"name":"vda5","partuuid":"p-5","fstype":"crypto_LUKS","uuid":"N"}}]}}]}}"#
             );
+            parts(&json).unwrap()
+        };
+        let quatre = |uuid: &str| disque(uuid).remove(2);
+        let trouve = |uuid: &str| {
             let note = read_to_string(lieu.join(NOTEE)).unwrap_or_default();
-            boot_de(&parts(&json).unwrap(), "vda5", &fstabs(&lieu), &note).map(|p| p.noyau.clone())
+            boot_de(&disque(uuid), "vda5", &fstabs(&lieu), &note).map(|p| p.noyau.clone())
         };
         systeme("racine", "vieille");
         std::fs::create_dir_all(lieu.join("var")).unwrap();
-        noter_et_ecarter(&lieu, "p-4\nvieille\n", &jeter).unwrap();
+        noter_et_ecarter(&lieu, &quatre("vieille"), &jeter).unwrap();
         // La pose finie, le courant part avant la marque.
         systeme("racine", "neuve");
         std::fs::create_dir_all(lieu.join("var")).unwrap();
         assert_eq!(trouve("neuve").as_deref(), Some("vda4"));
         // On recommence, et le courant part avant le formatage.
-        noter_et_ecarter(&lieu, "p-4\nneuve\n", &jeter).unwrap();
+        noter_et_ecarter(&lieu, &quatre("neuve"), &jeter).unwrap();
         assert_eq!(trouve("neuve").as_deref(), Some("vda4"));
         assert_eq!(trouve("fedora"), None, "un autre système l'a prise");
         // Anaconda se plaint après avoir tout fini : l'ancien revient, la partition reste connue.
@@ -1031,6 +1039,13 @@ mod essais {
         std::fs::create_dir_all(lieu.join("var")).unwrap();
         revenir(&lieu, &jeter).unwrap();
         assert_eq!(trouve("troisieme").as_deref(), Some("vda4"));
+        // La note refuse de s'écrire : l'ancien revient quand même.
+        noter_et_ecarter(&lieu, &quatre("troisieme"), &jeter).unwrap();
+        systeme("racine", "quatrieme");
+        std::fs::create_dir_all(lieu.join("var")).unwrap();
+        std::fs::create_dir_all(lieu.join(NOTEE).with_extension("abib-neuf")).unwrap();
+        assert!(revenir(&lieu, &jeter).is_err());
+        assert!(lieu.join("racine").is_dir() && !lieu.join("racine-avant").exists());
         std::fs::remove_dir_all(&lieu).unwrap();
     }
 
@@ -1070,9 +1085,11 @@ mod essais {
         for nom in ["racine", "var", "home"] {
             poser(nom, "ancien");
         }
+        let json = r#"{"blockdevices":[{"children":[{"name":"vda4","partuuid":"p-4","uuid":"u-4"}]}]}"#;
+        let boot = parts(json).unwrap().remove(0);
         // La note est écrite avant tout le reste, même si la suite échoue.
-        assert!(noter_et_ecarter(&lieu.join("var"), "p-4", &jeter).is_err());
-        assert_eq!(read_to_string(lieu.join("var").join(NOTEE)).unwrap(), "p-4");
+        assert!(noter_et_ecarter(&lieu.join("var"), &boot, &jeter).is_err());
+        assert_eq!(read_to_string(lieu.join("var").join(NOTEE)).unwrap(), "p-4\nu-4\n");
         std::fs::write(lieu.join(NOTEE), "p-4").unwrap();
         // Coupée entre les deux changements de nom.
         std::fs::rename(lieu.join("racine"), lieu.join("racine-avant")).unwrap();

@@ -194,6 +194,7 @@ pub(crate) fn kickstart(choix: &Choix) -> Option<String> {
 fn finir() -> String {
     "%post --nochroot --erroronfail\n\
      set -eu\n\
+     sync\n\
      e2label \"$(findmnt -nro SOURCE -M /mnt/sysimage/boot | head -n1)\" boot\n\
      sync\n\
      %end\n"

@@ -14,6 +14,8 @@ pub(super) struct Entree {
     rang: u32,
     pub(super) titre: String,
     noyau: String,
+    /// Le système qu'elle lance, vu depuis sa racine.
+    lance: Option<String>,
 }
 
 fn champ<'a>(texte: &'a str, nom: &str) -> Option<&'a str> {
@@ -25,6 +27,9 @@ fn entree(texte: &str) -> Option<Entree> {
         rang: champ(texte, "version")?.parse().ok()?,
         titre: champ(texte, "title")?.to_owned(),
         noyau: champ(texte, "linux")?.to_owned(),
+        lance: champ(texte, "options")
+            .and_then(|o| o.split_whitespace().find_map(|m| m.strip_prefix("ostree=")))
+            .map(|c| c.trim_start_matches('/').to_owned()),
     })
 }
 
@@ -43,13 +48,15 @@ pub(super) fn numero(titre: &str) -> String {
     mots.clone().find(numero).unwrap_or(titre).to_owned()
 }
 
-/// Vrai si une version au moins a son noyau sur la partition.
-pub(super) fn demarrable(boot: &Path) -> bool {
+/// Vrai si une version au moins a son noyau sur la partition, et son système dans `racine`. Après une réinstallation
+/// ratée, `/boot` peut ne connaître que le système neuf, qui n'est plus là.
+pub(super) fn demarrable(boot: &Path, racine: Option<&Path>) -> bool {
+    let la = |e: &Entree| racine.zip(e.lance.as_ref()).is_none_or(|(r, c)| r.join(c).exists());
     let present = |e: &Entree| {
         let chemin = e.noyau.trim_start_matches('/');
         boot.join(chemin).exists() || boot.join(chemin.trim_start_matches("boot/")).exists()
     };
-    versions(boot).iter().any(present) && boot.join("grub2/grub.cfg").exists()
+    versions(boot).iter().any(|e| present(e) && la(e)) && boot.join("grub2/grub.cfg").exists()
 }
 
 /// Une fois seulement : au démarrage d'après, l'ordre habituel revient.
@@ -342,13 +349,18 @@ mod essais {
             create_dir_all(d).unwrap();
         }
         for (n, titre) in [(1, "ABIB 2026.11.4"), (2, "ABIB 2026.12.1")] {
-            let texte = format!("title {titre}\nversion {n}\nlinux /ostree/a/vmlinuz\noptions root=x\n");
+            let texte = format!(
+                "title {titre}\nversion {n}\nlinux /ostree/a/vmlinuz\noptions root=x ostree=/ostree/boot.1/default/a{n}/0\n"
+            );
             std::fs::write(boot.join(format!("loader/entries/ostree-{n}.conf")), texte).unwrap();
         }
-        assert!(!demarrable(&boot));
+        assert!(!demarrable(&boot, None));
         std::fs::write(boot.join("ostree/a/vmlinuz"), "").unwrap();
         std::fs::write(boot.join("grub2/grub.cfg"), "").unwrap();
-        assert!(demarrable(&boot));
+        assert!(demarrable(&boot, None));
+        assert!(!demarrable(&boot, Some(&lieu)), "le système que le menu lance n'est plus là");
+        create_dir_all(lieu.join("ostree/boot.1/default/a1/0")).unwrap();
+        assert!(demarrable(&boot, Some(&lieu)));
         assert_eq!(versions(&boot)[0].titre, "ABIB 2026.12.1");
 
         let reserve = systeme.join("usr/lib/efi/shim/16/EFI");
