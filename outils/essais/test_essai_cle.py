@@ -99,6 +99,12 @@ class BarreALEcran(unittest.TestCase):
         self.assertGreater(essai_cle.soufre(700, 200, ciel[:700 * 140 * 3] + ligne), essai_cle.LIGNE)
         self.assertEqual(essai_cle.soufre(700, 200, ligne + ciel[:700 * 140 * 3]), 0, "le haut de l'écran ne compte pas")
 
+    def test_un_ecran_vide_n_est_pas_un_bureau(self):
+        """Le compositeur peint ce gris avant que la Barre et le fond arrivent : une personne n'y voit rien (SES-003)."""
+        import essai_cle
+        self.assertFalse(essai_cle.clair(bytes((39, 41, 42)) * 20000))
+        self.assertTrue(essai_cle.clair(bytes((184, 201, 208)) * 20000))
+
 
 if __name__ == "__main__":
     unittest.main()

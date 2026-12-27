@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 
-from epreuve_installation import ICI, MESURES, SESSION, attendre_ecran, ecouter, ecran, etape, touches
+from epreuve_installation import ICI, MESURES, SESSION, attendre_ecran, ecouter, ecran, etape, ouvrir_sans_reseau, touches
 from machine import Echec, Machine, exiger_jetable
 from registre import lancer
 
@@ -82,6 +82,8 @@ def essayer(m):
     touches(m, "meta_l")
     attendre_ecran(m, "'Recherche'", 10)
     m.photo(ICI / "ecran-0-essai-recherche.png")
+    touches(m, "esc")
+    ouvrir_sans_reseau(m, SESSION, "ecran-0-essai")
 
 
 def lire_ppm(chemin):
@@ -98,6 +100,35 @@ def soufre(largeur, hauteur, points):
     return sum(r > 230 and 180 < v < 215 and b < 40 for r, v, b in zip(bas[::3], bas[1::3], bas[2::3]))
 
 
+def voir(m, vue):
+    m.qmp("screendump", filename=str(vue.resolve()), format="ppm")
+    return lire_ppm(vue)
+
+
+def clair(points):
+    """Le bureau s'ouvre de jour, l'installateur reste de nuit, et un écran sans rien est gris sombre."""
+    echantillon = points[::997]
+    return sum(echantillon) / len(echantillon) > 120
+
+
+def bureau_a_l_ecran(m, vue):
+    """Les secondes avant de voir le bureau, sans toucher à rien. `None` : il n'est pas venu en une minute."""
+    debut = time.monotonic()
+    while time.monotonic() - debut < 60:
+        if clair(voir(m, vue)[2]):
+            return round(time.monotonic() - debut)
+        time.sleep(1)
+    return None
+
+
+def chercher(m, vue, avant):
+    """La Recherche a dix secondes pour montrer sa ligne."""
+    for _ in range(10):
+        if soufre(*voir(m, vue)) > avant + LIGNE:
+            return
+        time.sleep(1)
+
+
 def essayer_livree(m, attente):
     """L'ISO à télécharger, au clavier seulement. `attente` : le temps mesuré jusqu'à l'installateur, avec de la marge."""
     m.demarrer()
@@ -107,15 +138,18 @@ def essayer_livree(m, attente):
         touches(m, *noms)
         time.sleep(3)
     vue, vus = ICI / "ecran-livree.ppm", []
-    time.sleep(30)
+    duree = bureau_a_l_ecran(m, vue)
     # Super ouvre la Recherche : elle n'apparaît que si la vraie Barre tourne, et l'installateur n'y répond pas.
     for nom in ("essai", "recherche"):
         m.photo(ICI / f"ecran-l-{nom}.png")
-        m.qmp("screendump", filename=str(vue.resolve()), format="ppm")
-        vus.append(soufre(*lire_ppm(vue)))
+        vus.append(soufre(*voir(m, vue)))
         if nom == "essai":
             touches(m, "meta_l")
-    etape("ISO à télécharger : points soufre avant et après Super", vus)
+            chercher(m, vue, vus[0])
+    etape("points soufre avant et après Super", vus)
+    etape("bureau d'essai à l'écran, en secondes", duree)
+    if duree is None or duree > 15:
+        raise Echec("SES-003 : la personne reste devant un écran vide, sans toucher à rien")
     if vus[1] < vus[0] + LIGNE:
         raise Echec("l'ISO à télécharger n'ouvre pas son bureau d'essai")
 
@@ -134,6 +168,15 @@ def main(iso):
     try:
         essai_rate(m)
         essayer(m)
+    finally:
+        m.couper()
+    # Les mêmes touches que sur l'ISO livrée, sans lecteur d'écran. Ici, un défaut laisse un journal.
+    m = machine(iso, ICI / "essai.raw")
+    try:
+        essayer_livree(m, MESURES["installateur, en secondes"] * 1.3 + 20)
+    except Echec:
+        print(m.executer("journalctl -b --no-pager -o short-monotonic -n 400", 60)[1], flush=True)
+        raise
     finally:
         m.couper()
 

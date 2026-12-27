@@ -161,9 +161,8 @@ def premier_demarrage(m, phrase):
     etape("cartes réseau", m.executer("ls /sys/class/net")[1])
     if MESURES["cartes réseau"] != "lo":
         raise Echec("INS-S1 : cette machine a un réseau, l'épreuve ne prouve rien")
-    # ADR-032 : Firefox et LibreOffice viennent de Flathub avec internet. On note ce qui manque, sans le cacher.
     etape("applications sans réseau", m.executer(
-        "flatpak list --app --columns=application; ls /usr/share/applications", 60)[1])
+        "flatpak list --app --columns=application,version; ls -Zd /var/lib/flatpak/app /var/lib/flatpak/repo; du -sh /var/lib/flatpak; ls /usr/share/applications", 60)[1])
     luks = m.executer("p=$(blkid -t TYPE=crypto_LUKS -o device); cryptsetup luksDump $p | grep -E 'Version|PBKDF|Memory|Keyslots|^  [0-9]: luks2'")[1]
     etape("chiffrement", luks)
     if luks.count("argon2id") != 2:
@@ -181,6 +180,20 @@ def premier_demarrage(m, phrase):
         m.photo(ICI / "ecran-9-demande.png")
         print(m.executer("journalctl -b --no-pager -t abib-accueil -u cosmic-greeter | tail -40")[1], flush=True)
         raise Echec("l'accueil ne s'ouvre pas après l'installation")
+
+
+def ouvrir_sans_reseau(m, session, nom):
+    """INS-S1 : Firefox et le lecteur PDF s'ouvrent, sans internet. Leur fenêtre se voit sur la photo."""
+    for id_, court in (("org.mozilla.firefox", "firefox"), ("org.gnome.Papers", "pdf")):
+        m.executer(f"{session} systemd-run --user --unit=banc-{court} /usr/bin/flatpak run {id_}")
+        time.sleep(20)
+        m.photo(ICI / f"{nom}-{court}.png")
+        code, dit = m.executer(f"{session} flatpak ps --columns=application | grep -x {id_} && {session} systemctl --user is-active banc-{court}")
+        journal = m.executer(f"journalctl -b --no-pager -o cat _SYSTEMD_USER_UNIT=banc-{court}.service | tail -20")[1]
+        etape(f"{court} sans réseau", dit + "\n" + journal)
+        m.executer(f"{session} systemctl --user stop banc-{court}")
+        if code:
+            raise Echec(f"INS-S1 : {id_} ne s'ouvre pas sans réseau")
 
 
 def premiere_session(m, nom="lea"):
@@ -204,6 +217,7 @@ def premiere_session(m, nom="lea"):
     if code or dit.split("\n")[1:] != ["active", "active", "active", "inactive", "Enforcing"]:
         raise Echec("SES-001 : le bureau d'un compte neuf ne s'ouvre pas entier\n" + m.executer(
             "journalctl -b --no-pager -p warning | tail -60; journalctl -b --no-pager -t abib-accueil | tail -20")[1])
+    ouvrir_sans_reseau(m, session.removesuffix(" systemctl --user"), "ecran-9")
     m.touches("meta_l", "l")
     time.sleep(4)
     m.photo(ICI / "ecran-9-verrou.png")
