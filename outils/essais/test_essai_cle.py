@@ -85,6 +85,8 @@ class PorteFermee(unittest.TestCase):
         self.assertIsNotNone(rang["abib-support.service"])
         self.assertLessEqual(rang["stop abib-installation.socket"], rang["abib-support.service"], "ce qui efface un disque se ferme d'abord")
         self.assertLess(rang["abib-support.service"], rang["touch"], "avant que le bureau parte")
+        relecture = (CLE / "racine/usr/lib/systemd/system/abib-support.service").read_text(encoding="utf-8")
+        self.assertIn("\nSuccessExitStatus=TERM\n", relecture, "arrêtée exprès, elle n'est pas en panne")
 
     def test_ni_administrateur_ni_travail_de_fond(self):
         texte = (CLE / "Containerfile").read_text(encoding="utf-8")

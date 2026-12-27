@@ -9,6 +9,8 @@ RemainAfterExit=yes
 ExecStartPre=/usr/libexec/abib-majd cle
 ExecStart=/usr/libexec/abib-support
 Restart=no
+# « Essayer ABIB » l'arrête. Aucune marque n'est posée : l'installation reste refusée.
+SuccessExitStatus=TERM
 Nice=10
 IOSchedulingClass=idle
 MemoryHigh=200M
