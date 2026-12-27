@@ -153,14 +153,14 @@ mkdir -p /mnt/e; mount /dev/vda2 /mnt/e; echo voisin > /mnt/e/vmlinuz; umount /m
 mount /dev/vda1 /mnt/e; mkdir -p /mnt/e/EFI/fedora
 echo "search --no-floppy --root-dev-only --fs-uuid --set=dev $(blkid -s UUID -o value /dev/vda2)" > /mnt/e/EFI/fedora/grub.cfg
 umount /mnt/e; sync; udevadm trigger --settle --action=change /dev/vda1 /dev/vda2 /dev/vda3
-lsblk -Jbo NAME,SIZE,START,MODEL,SERIAL /dev/vda""", 180)
+lsblk -Jbo NAME,SIZE,START,MODEL,SERIAL,ROTA /dev/vda""", 180)
     if code:
         raise Echec(f"voisin : {dit}")
     vda = json.loads(dit[dit.index("{"):])["blockdevices"][0]
     fin = max(p["start"] * 512 + p["size"] for p in vda["children"])
     clef = "cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv"
     choix = {"disque": {"noyau": "vda", "modele": (vda["model"] or "").strip(), "serie": (vda["serial"] or "").strip(), "taille": vda["size"],
-                        "externe": False, "support": False, "contenus": ["Linux"], "occupe": sum(p["size"] for p in vda["children"]),
+                        "externe": False, "support": False, "mecanique": vda["rota"], "contenus": ["Linux"], "occupe": sum(p["size"] for p in vda["children"]),
                         "libre": vda["size"] - MIO - fin, "esp": "vda1", "gpt": True, "reprise": None},
              "mode": "ACote", "recopie": "", "phrase": phrase, "cle": clef, "cle_retapee": clef,
              "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}
