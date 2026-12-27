@@ -304,7 +304,7 @@ rate-precedente = Il n'y a pas de version précédente sur ce disque.
 rate-ecriture = Le disque refuse l'écriture. Copie tes documents avant tout.
 
 # Refus. 120.
-rate-boot = La partition des versions ne se lit plus. Il faut réinstaller.
+rate-boot = Plus aucune version ne peut démarrer. Il faut réinstaller.
 
 # Refus. 120.
 rate-esp = La partition de démarrage est introuvable ou illisible. Copie tes documents sur un autre disque.

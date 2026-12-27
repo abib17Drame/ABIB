@@ -304,7 +304,7 @@ rate-precedente = There is no previous version on this disk.
 rate-ecriture = The disk refuses writing. Copy your documents first of all.
 
 # Refus. 120.
-rate-boot = The partition holding the versions can no longer be read. You need to reinstall.
+rate-boot = No version can start any more. You need to reinstall.
 
 # Refus. 120.
 rate-esp = The startup partition is missing or unreadable. Copy your documents to another disk.

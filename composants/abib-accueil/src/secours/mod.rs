@@ -128,6 +128,15 @@ fn fstabs(lieu: &Path) -> String {
     [neuf, ancien].into_iter().filter_map(lire).collect::<Vec<_>>().join("\n")
 }
 
+/// Ce menu lance-t-il ce système ? Après une réinstallation ratée, `/boot` a été refaite pour un autre : même quand les
+/// deux ont le même noyau, l'ancien attend une partition qui n'existe plus.
+fn demarre(systeme: &Path, boot: &Path, uuid: &str) -> bool {
+    let fstab = read_to_string(systeme.join("etc/fstab")).unwrap_or_default();
+    // `racine/ostree/deploy/default/deploy/<système>` : la racine est cinq étages plus haut.
+    let racine = systeme.ancestors().nth(5);
+    racine.is_some() && demarrages(&fstab).any(|u| u == uuid) && demarrage::demarrable(boot, racine)
+}
+
 /// La partition de démarrage de ce système, et d'aucun autre : un voisin chiffré a aussi la sienne, du même nom (INS-009).
 /// Le système dit laquelle. Puis la note d'une réinstallation coupée, si la partition est vide, porte encore le nom
 /// provisoire, ou un `UUID` à nous : un autre système a pu la prendre depuis. Sans l'un ni l'autre, elle n'est sûre que seule avec notre
@@ -239,10 +248,13 @@ impl Malade {
     }
 
     fn demarrable(&self) -> bool {
-        // `racine/ostree/deploy/default/deploy/<système>` : la racine est cinq étages plus haut.
-        let systeme = self.systeme();
-        let racine = systeme.as_deref().and_then(|s| s.ancestors().nth(5));
-        self.lire_boot().is_some_and(|b| demarrage::demarrable(&b.0, racine))
+        let (Ok(part), Some(boot)) = (self.boot(), self.lire_boot()) else { return false };
+        match (&self.racine, self.systeme()) {
+            // L'arborescence ne se lit plus : seul le menu peut encore répondre.
+            (None, _) => demarrage::demarrable(&boot.0, None),
+            (_, None) => false,
+            (_, Some(systeme)) => demarre(&systeme, &boot.0, &part.uuid),
+        }
     }
 
     fn comptes(&self) -> Vec<String> {
@@ -994,6 +1006,30 @@ mod essais {
         assert_eq!(trouve(&loin, "vda5", fstab, ""), None);
     }
 
+    /// SEC-003 : un menu fait pour un système disparu ne passe pas pour bon, même avec le même noyau.
+    #[test]
+    fn sec_003_le_menu_doit_lancer_ce_systeme_ci() {
+        let lieu = std::env::temp_dir().join(format!("abib-menu-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lieu);
+        let (racine, boot) = (lieu.join("racine"), lieu.join("boot"));
+        let systeme = racine.join("ostree/deploy/default/deploy/a.0");
+        for d in [systeme.join("etc"), boot.join("loader/entries"), boot.join("grub2"), boot.join("ostree/a")]
+        {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(systeme.join("etc/fstab"), "UUID=u-4 /boot ext4 defaults 1 2\n").unwrap();
+        std::fs::write(boot.join("grub2/grub.cfg"), "").unwrap();
+        std::fs::write(boot.join("ostree/a/vmlinuz"), "").unwrap();
+        let menu =
+            "title ABIB 1\nversion 1\nlinux /ostree/a/vmlinuz\noptions ostree=/ostree/boot.1/default/a/0\n";
+        std::fs::write(boot.join("loader/entries/ostree-1.conf"), menu).unwrap();
+        assert!(!demarre(&systeme, &boot, "u-4"), "le menu lance un système absent");
+        std::fs::create_dir_all(racine.join("ostree/boot.1/default/a/0")).unwrap();
+        assert!(demarre(&systeme, &boot, "u-4"));
+        assert!(!demarre(&systeme, &boot, "refaite"), "le système attend une autre partition");
+        std::fs::remove_dir_all(&lieu).unwrap();
+    }
+
     /// `/boot` a repris son vrai nom, et la pose n'est pas encore marquée finie : le neuf seul connaît son identité.
     #[test]
     fn sec_s4_coupee_a_la_toute_fin_la_partition_se_retrouve_encore() {
@@ -1046,6 +1082,21 @@ mod essais {
         std::fs::create_dir_all(lieu.join(NOTEE).with_extension("abib-neuf")).unwrap();
         assert!(revenir(&lieu, &jeter).is_err());
         assert!(lieu.join("racine").is_dir() && !lieu.join("racine-avant").exists());
+        assert_eq!(trouve("quatrieme"), None);
+        // Disque plein, puis le neuf rend sa place : la note s'écrit alors.
+        noter_et_ecarter(&lieu, &quatre("troisieme"), &|_| {}).unwrap_err();
+        let obstacle = lieu.join(NOTEE).with_extension("abib-neuf");
+        std::fs::remove_dir_all(&obstacle).unwrap();
+        noter_et_ecarter(&lieu, &quatre("troisieme"), &jeter).unwrap();
+        systeme("racine", "cinquieme");
+        std::fs::create_dir_all(lieu.join("var")).unwrap();
+        std::fs::create_dir_all(&obstacle).unwrap();
+        let rendre = |p: &Path| {
+            jeter(p);
+            jeter(&obstacle);
+        };
+        revenir(&lieu, &rendre).unwrap();
+        assert_eq!(trouve("cinquieme").as_deref(), Some("vda4"));
         std::fs::remove_dir_all(&lieu).unwrap();
     }
 
