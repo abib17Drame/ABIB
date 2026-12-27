@@ -9,6 +9,6 @@ mod phrase;
 pub mod secours;
 
 pub use choix::{Choix, Mode, Refus};
-pub use disque::{Contenu, DISQUE_MIN, Disque, INACHEVE, PLACE_MIN, Reprise, lire};
+pub use disque::{COFFRE, Contenu, DISQUE_MIN, Disque, INACHEVE, PLACE_MIN, Reprise, lire};
 pub use examen::{Examen, examiner, mourant};
 pub use phrase::{PHRASE_MIN, cle_de_secours, phrase, signe_perdu};

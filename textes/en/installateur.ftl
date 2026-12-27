@@ -252,6 +252,9 @@ refus-petit = A disk of at least 58 GB is needed.
 # Refus. 120.
 refus-raid = A RAID array is there. Undo it in the firmware first.
 
+# Refus. 120.
+refus-illisible = A partition on this disk cannot be read. ABIB will not write to it.
+
 # Refus. 90.
 refus-a-cote = There are not 40 GB free in one piece.
 

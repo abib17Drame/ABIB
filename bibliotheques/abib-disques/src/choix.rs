@@ -49,6 +49,8 @@ pub enum Refus {
     Support,
     Petit,
     Raid,
+    /// La place de ses partitions ne se lit pas.
+    Illisible,
     /// Le disque annonce sa panne.
     Mourant,
     /// Rien n'est libre, ou il n'y a pas de partition de démarrage.
@@ -67,6 +69,7 @@ impl Refus {
             Self::Support => "refus-support",
             Self::Petit => "refus-petit",
             Self::Raid => "refus-raid",
+            Self::Illisible => "refus-illisible",
             Self::Mourant => "refus-mourant",
             Self::PasACote => "refus-a-cote",
             Self::Recopie => "refus-recopie",
@@ -85,6 +88,9 @@ impl Disque {
         }
         if self.contient(Contenu::Raid) {
             return Err(Refus::Raid);
+        }
+        if self.illisible {
+            return Err(Refus::Illisible);
         }
         if self.taille < DISQUE_MIN {
             return Err(Refus::Petit);

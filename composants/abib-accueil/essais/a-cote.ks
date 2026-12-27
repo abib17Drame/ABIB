@@ -33,6 +33,15 @@ exit 1
 %end
 %pre-install --erroronfail
 set -eu
+udevadm settle
+demarrage=$(lsblk -dno PARTUUID "$(findmnt -nro SOURCE -M /mnt/sysimage/boot | head -n1)")
+test -n "$demarrage"
+coffre=
+for p in $(lsblk -slnpo NAME "$(findmnt -nvro SOURCE -T /mnt/sysimage)"); do
+  if cryptsetup isLuks "$p"; then coffre=$p; break; fi
+done
+cryptsetup config --label "abib-$demarrage" "$coffre"
+sync
 ostree admin --sysroot=/mnt/sysimage init-fs /mnt/sysimage
 ostree config --repo=/mnt/sysimage/ostree/repo set sysroot.bootloader none
 %end

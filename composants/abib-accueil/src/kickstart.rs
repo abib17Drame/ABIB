@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Les choix de la personne, dans la langue d'Anaconda (ADR-010). Anaconda partitionne, chiffre et copie.
-use abib_disques::{Choix, INACHEVE, Mode};
+use abib_disques::{COFFRE, Choix, INACHEVE, Mode};
 
 /// Le nom de `/boot` pendant qu'une réinstallation la refait. Jamais [`INACHEVE`] : l'installateur y verrait une pose à
 /// reprendre, et reformaterait le coffre.
@@ -93,10 +93,11 @@ fn commun(langue: &str, clavier: &str) -> Vec<String> {
 /// Le menu d'ABIB n'est jamais régénéré. Sans ce réglage, ostree prend le `grub.cfg` d'un voisin sur la partition EFI,
 /// ou celui d'avant, pour le nôtre, et la pose s'arrête (ADR-069). Puis, d'où viendront les versions suivantes, avec
 /// leur signature exigée.
-fn suite() -> String {
+fn suite(avant: &str) -> String {
     format!(
         "%pre-install --erroronfail\n\
          set -eu\n\
+         {avant}\
          ostree admin --sysroot=/mnt/sysimage init-fs /mnt/sysimage\n\
          ostree config --repo=/mnt/sysimage/ostree/repo set sysroot.bootloader none\n\
          %end\n\
@@ -157,7 +158,7 @@ pub(crate) fn reinstaller(
         "btrfs / --subvol --name=racine LABEL=abib".into(),
         "btrfs /var --subvol --name=var LABEL=abib".into(),
         "btrfs /var/home --subvol --name=home --useexisting LABEL=abib".into(),
-        suite(),
+        suite(""),
         finir(),
     ]);
     Some(lignes.join("\n"))
@@ -184,10 +185,26 @@ pub(crate) fn kickstart(choix: &Choix) -> Option<String> {
          %end"
         .into(),
     );
-    lignes.push(suite());
+    lignes.push(suite(&nommer_le_coffre()));
     // Le tout dernier ordre : avant lui, un disque coupé en route se dit inachevé (INS-006).
     lignes.push(finir());
     Some(lignes.join("\n"))
+}
+
+/// Avant la première copie : notre coffre porte le nom de notre partition de démarrage. Coupée ensuite, l'installation se
+/// reprend sur cette paire, et jamais sur le coffre d'un voisin (INS-006, C1).
+fn nommer_le_coffre() -> String {
+    format!(
+        "udevadm settle\n\
+         demarrage=$(lsblk -dno PARTUUID \"$(findmnt -nro SOURCE -M /mnt/sysimage/boot | head -n1)\")\n\
+         test -n \"$demarrage\"\n\
+         coffre=\n\
+         for p in $(lsblk -slnpo NAME \"$(findmnt -nvro SOURCE -T /mnt/sysimage)\"); do\n\
+         \x20 if cryptsetup isLuks \"$p\"; then coffre=$p; break; fi\n\
+         done\n\
+         cryptsetup config --label \"{COFFRE}$demarrage\" \"$coffre\"\n\
+         sync\n"
+    )
 }
 
 /// Le vrai nom de `/boot`, donné en tout dernier.
@@ -226,6 +243,7 @@ mod essais {
                     coffre: "nvme0n1p5".into(),
                     taille: 60_000_000_000,
                 }),
+                illisible: false,
             },
             mode,
             recopie: String::new(),
@@ -284,6 +302,7 @@ mod essais {
         for mode in [Mode::Entier, Mode::ACote, Mode::Reprise] {
             let texte = kickstart(&choix(mode)).unwrap();
             assert!(texte.contains(&format!("--label={INACHEVE}")));
+            assert!(texte.contains(&format!("cryptsetup config --label \"{COFFRE}$demarrage\"")));
             let fin = texte.rfind("e2label").unwrap();
             assert!(["luksAddKey", "bootc switch"].iter().all(|o| texte.rfind(o).unwrap() < fin));
         }

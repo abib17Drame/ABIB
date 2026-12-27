@@ -14,13 +14,15 @@ const BOOT: u64 = 2048 * MIO;
 const COFFRE_MIN: u64 = 29_990 * MIO;
 /// Partition réservée de Microsoft : présente dès que Windows a préparé le disque.
 const RESERVE_MICROSOFT: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
+/// Le début du nom que porte notre coffre tant que l'installation n'est pas finie. La suite est le `PARTUUID` de notre
+/// partition de démarrage : cette paire-là, et aucune autre, vient d'une même installation (INS-006, C1).
+pub const COFFRE: &str = "abib-";
 /// Le nom de la partition de démarrage tant que l'installation n'est pas finie. Le dernier ordre l'efface (INS-006).
 pub const INACHEVE: &str = "abib-inacheve";
 pub(crate) const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 
 /// Les colonnes à demander à `lsblk -J -b -o`.
-pub(crate) const COLONNES: &str =
-    "NAME,TYPE,SIZE,START,MODEL,SERIAL,TRAN,ROTA,RM,RO,HOTPLUG,FSTYPE,LABEL,PARTTYPE,MOUNTPOINTS,PTTYPE";
+pub(crate) const COLONNES: &str = "NAME,TYPE,SIZE,START,MODEL,SERIAL,TRAN,ROTA,RM,RO,HOTPLUG,FSTYPE,LABEL,PARTTYPE,MOUNTPOINTS,PTTYPE,PARTUUID";
 
 #[derive(Deserialize)]
 pub(crate) struct Liste {
@@ -51,6 +53,7 @@ pub(crate) struct Brut {
     #[serde(default)]
     pub(crate) mountpoints: Vec<Option<String>>,
     pub(crate) pttype: Option<String>,
+    pub(crate) partuuid: Option<String>,
     #[serde(default)]
     pub(crate) children: Vec<Self>,
 }
@@ -94,6 +97,9 @@ pub struct Disque {
     /// Ce qu'une installation « à côté » coupée a laissé, quand on le reconnaît sans doute possible.
     #[serde(default)]
     pub reprise: Option<Reprise>,
+    /// Une partition ne dit pas où elle commence. On ne sait donc pas ce qui est occupé : rien ne s'écrit (C1).
+    #[serde(default)]
+    pub illisible: bool,
 }
 
 /// Les deux partitions qu'ABIB avait créées. Elles seules se refont (INS-006).
@@ -106,7 +112,7 @@ pub struct Reprise {
 
 impl Disque {
     pub fn vide(&self) -> bool {
-        self.contenus.is_empty() && self.occupe == 0
+        self.contenus.is_empty() && self.occupe == 0 && !self.illisible
     }
 
     pub fn contient(&self, contenu: Contenu) -> bool {
@@ -192,18 +198,16 @@ fn trou(taille: u64, parts: &[(u64, u64)]) -> u64 {
 fn disque(brut: &Brut) -> Disque {
     let mut noeuds = Vec::new();
     tous(brut, &mut noeuds);
-    let parts: Vec<(u64, u64)> = brut
-        .children
-        .iter()
-        .filter(|p| p.genre == "part")
-        .filter_map(|p| Some((p.start?.saturating_mul(SECTEUR), p.size)))
-        .collect();
+    let siennes = || brut.children.iter().filter(|p| p.genre == "part");
+    let parts: Vec<(u64, u64)> =
+        siennes().filter_map(|p| Some((p.start?.saturating_mul(SECTEUR), p.size))).collect();
+    let illisible = siennes().any(|p| p.start.is_none());
     // Un système de fichiers posé sans table occupe tout le disque.
-    let occupe = if brut.fstype.is_some() { brut.size } else { parts.iter().map(|(_, l)| l).sum() };
-    let libre = if brut.fstype.is_some() { 0 } else { trou(brut.size, &parts) };
+    let occupe = if brut.fstype.is_some() { brut.size } else { siennes().map(|p| p.size).sum() };
+    let libre = if brut.fstype.is_some() || illisible { 0 } else { trou(brut.size, &parts) };
     let esp = brut.children.iter().find(|p| p.parttype.as_deref() == Some(ESP)).map(|p| p.name.clone());
     let gpt = brut.pttype.as_deref() == Some("gpt");
-    let reprise = reprise(brut, libre).filter(|_| gpt && esp.is_some());
+    let reprise = reprise(brut, libre).filter(|_| gpt && esp.is_some() && !illisible);
     // Notre coffre inachevé n'est pas un système Linux de plus.
     let a_nous = |n: &Brut| reprise.as_ref().is_some_and(|r| r.coffre == n.name);
     let mut contenus: Vec<Contenu> =
@@ -224,7 +228,14 @@ fn disque(brut: &Brut) -> Disque {
         esp,
         gpt,
         reprise,
+        illisible,
     }
+}
+
+/// Le nom que l'installation donne au coffre, avant de copier quoi que ce soit.
+fn nomme_par(coffre: &Brut, boot: &Brut) -> bool {
+    let nom = boot.partuuid.as_deref().filter(|u| !u.is_empty()).map(|u| format!("{COFFRE}{u}"));
+    nom.is_some() && coffre.label == nom
 }
 
 /// Une partition assez grande pour être le coffre d'ABIB, chiffrée ou pas encore formatée.
@@ -234,6 +245,9 @@ fn coffre_possible(p: &Brut) -> bool {
         && matches!(p.fstype.as_deref(), None | Some("crypto_LUKS"))
 }
 
+/// Le coffre doit porter le nom de sa partition de démarrage. La place et la taille ne prouvent rien : elles servent de
+/// second avis. Coupée avant ce nom, l'installation ne se reprend pas toute seule.
+///
 /// Anaconda pose le coffre juste après `/boot`, et lui donne toute la place. Au moindre doute, `None` : une autre
 /// partition chiffrée, ou de la place encore libre, et le voisin pourrait être celui de quelqu'un d'autre.
 fn reprise(brut: &Brut, libre: u64) -> Option<Reprise> {
@@ -245,7 +259,8 @@ fn reprise(brut: &Brut, libre: u64) -> Option<Reprise> {
     let ecart = coffre.start?.saturating_mul(SECTEUR).checked_sub(fin)?;
     let voisins =
         parts().any(|p| ![&boot.name, &coffre.name].contains(&&p.name) && p.parttype.as_deref() != Some(ESP));
-    let sur = possibles.next().is_none()
+    let sur = nomme_par(coffre, boot)
+        && possibles.next().is_none()
         && ecart <= 2 * MIO
         && libre < PLACE_MIN
         && boot.size.abs_diff(BOOT) <= 2 * MIO
@@ -285,6 +300,7 @@ pub fn lire() -> std::io::Result<Vec<Disque>> {
 #[cfg(test)]
 pub(crate) mod essais {
     use super::*;
+    use crate::{Mode, Refus};
 
     const GIO: u64 = 1 << 30;
 
@@ -367,7 +383,7 @@ pub(crate) mod essais {
             r#"{{"blockdevices":[{{"name":"vda","type":"disk","size":{t},"start":null,"mountpoints":[null],"pttype":"gpt","children":[
             {{"name":"vda1","type":"part","size":{GIO},"start":2048,"fstype":"vfat","parttype":"{ESP}","mountpoints":[null]}},
             {{"name":"vda2","type":"part","size":{w},"start":{d2},"fstype":"ntfs","label":"Windows","mountpoints":[null]}},
-            {{"name":"vda3","type":"part","size":{BOOT},"start":{d3},"fstype":"ext4","label":"{INACHEVE}","mountpoints":[null]}}{coffre}{apres}]}}]}}"#,
+            {{"name":"vda3","type":"part","size":{BOOT},"start":{d3},"fstype":"ext4","label":"{INACHEVE}","partuuid":"p-3","mountpoints":[null]}}{coffre}{apres}]}}]}}"#,
             t = 200 * GIO,
             w = 100 * GIO,
             d2 = s(1),
@@ -383,17 +399,25 @@ pub(crate) mod essais {
 
     #[test]
     fn ins_s4_seules_les_partitions_d_abib_se_reprennent() {
-        let part = |nom: &str, debut: &str, gio: u64, format: &str| {
+        let nommee = |nom: &str, debut: &str, gio: u64, format: &str, etiquette: &str| {
             format!(
-                r#",{{"name":"{nom}","type":"part","size":{},"start":{debut},"fstype":{format},"mountpoints":[null]}}"#,
+                r#",{{"name":"{nom}","type":"part","size":{},"start":{debut},"fstype":{format},"label":{etiquette},"mountpoints":[null]}}"#,
                 gio * GIO
             )
+        };
+        let part = |nom: &str, debut: &str, gio: u64, format: &str| {
+            nommee(nom, debut, gio, format, &format!("\"{COFFRE}p-3\""))
         };
         let luks = r#""crypto_LUKS""#;
         let bon = part("vda4", "DEBUT", 96, luks);
         let r = coupee(&bon, 103, "").unwrap();
         assert_eq!((r.boot.as_str(), r.coffre.as_str(), r.taille), ("vda3", "vda4", 98 * GIO));
-        assert!(coupee(&part("vda4", "DEBUT", 96, "null"), 103, "").is_some(), "coupée avant le chiffrement");
+        // La bonne place et la bonne taille, sans le nom que notre installation donne : il est peut-être à quelqu'un.
+        for (format, etiquette) in
+            [(luks, "null"), (luks, r#""abib-p-9""#), (luks, r#""abib-""#), ("null", "null")]
+        {
+            assert_eq!(coupee(&nommee("vda4", "DEBUT", 96, format, etiquette), 103, ""), None, "{etiquette}");
+        }
         // Un autre système chiffré : on ne sait plus à qui est le voisin.
         let autre = part("vda5", &(GIO / 512 * 160 + 2048).to_string(), 35, luks);
         assert_eq!(coupee(&part("vda4", "DEBUT", 50, luks), 103, &autre), None);
@@ -411,6 +435,24 @@ pub(crate) mod essais {
         assert_eq!(trou(10 * GIO, &[]), 10 * GIO - 2 * MIO);
         assert_eq!(trou(10 * GIO, &[(4 * GIO, 2 * GIO)]), 4 * GIO - MIO);
         assert_eq!(trou(10 * GIO, &[(MIO, 10 * GIO)]), 0);
+    }
+
+    /// C1 : une partition dont le début manque compte quand même, et rien ne s'installe sur ce disque.
+    #[test]
+    fn une_partition_sans_debut_n_est_jamais_de_la_place_libre() {
+        let json = format!(
+            r#"{{"blockdevices":[{{"name":"sda","type":"disk","size":{},"start":null,"mountpoints":[null],"pttype":"gpt","children":[
+            {{"name":"sda1","type":"part","size":{GIO},"start":2048,"fstype":"vfat","parttype":"{ESP}","mountpoints":[null]}},
+            {{"name":"sda2","type":"part","size":{},"start":null,"fstype":null,"mountpoints":[null]}}]}}]}}"#,
+            100 * GIO,
+            40 * GIO
+        );
+        let disque = &analyser(&json).unwrap()[0];
+        assert!(!disque.vide());
+        assert_eq!((disque.occupe, disque.libre), (41 * GIO, 0));
+        for mode in [Mode::Entier, Mode::ACote, Mode::Reprise] {
+            assert_eq!(disque.convient(mode), Err(Refus::Illisible));
+        }
     }
 
     #[test]

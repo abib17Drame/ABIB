@@ -252,6 +252,9 @@ refus-petit = Il faut un disque de 58 Go au moins.
 # Refus. 120.
 refus-raid = Une grappe RAID est là. Défais-la d'abord dans le micrologiciel.
 
+# Refus. 120.
+refus-illisible = Une partition de ce disque ne se lit pas. ABIB n'y écrit rien.
+
 # Refus. 90.
 refus-a-cote = Il n'y a pas 40 Go libres d'un seul tenant.
 

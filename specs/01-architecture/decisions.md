@@ -790,3 +790,13 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Exception au sens 
 **Écarté.** Retirer `accesskit_unix` priverait une personne aveugle de tout le bureau (C8). Porter nous-mêmes le correctif sur la version 5 serait un fork (C5).
 
 **On change d'avis dès que** `accesskit_unix` accepte `zbus` 6.9.
+
+## ADR-075 : une installation se reprend sur une preuve écrite, jamais sur une ressemblance
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Complète l'ADR-064.
+
+**Constat.** L'ADR-064 reconnaît le coffre à sa place et à sa taille. Un coffre plus ancien peut avoir les mêmes (C1).
+
+**Choix.** Avant la première copie, l'installation donne au coffre une étiquette LUKS2 qui porte le `PARTUUID` de sa partition de démarrage. Sans cette étiquette, aucune reprise n'est proposée. Les critères de l'ADR-064 restent, en second avis. Un disque dont une partition ne dit pas où elle commence est refusé en entier.
+
+**Limite dite.** Coupée entre la création des partitions et cette étiquette, l'installation à côté ne se reprend plus seule. La personne supprime alors les partitions laissées. Durée de ce moment : non mesurée.
