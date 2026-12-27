@@ -596,6 +596,15 @@ mod essais {
         assert!(connu("LibreOffice_26.2.msi").is_none(), "LibreOffice n'est pas Microsoft Office");
     }
 
+    /// Un dossier choisi pour un programme ne s'ouvre jamais à un autre.
+    #[test]
+    fn un_dossier_choisi_trop_tard_ne_va_a_personne() {
+        let mut fenetre = Windows { ici: Some("autre-2".into()), ..Windows::default() };
+        fenetre.programmes = vec![programme(), Programme { id: "autre-2".into(), ..programme() }];
+        fenetre.recevoir(Reponse::Dossier("compta-1".into(), Some("/home/awa/Comptes".into())));
+        assert!(fenetre.programmes.iter().all(|p| p.dossier.is_none()));
+    }
+
     #[test]
     fn le_bac_ne_recoit_que_ce_qui_est_permis() {
         let mut p = programme();
