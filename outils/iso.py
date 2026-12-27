@@ -84,7 +84,7 @@ def construire(version, origine, copie, options=""):
     shutil.rmtree(ICI, ignore_errors=True)
     arbre = ICI / "arbre"
     (arbre / "LiveOS").mkdir(parents=True)
-    # Relu juste avant d'entrer dans la clé : ce qui est vérifié est ce qui s'installe (IMG-001).
+    # Les versions posées sont celles du verrou (IMG-001). Leur contenu, Flatpak l'a comparé à leur empreinte en les posant.
     verrou = applications_cle.lire(applications_cle.VERROU.read_text(encoding="utf-8"))
     if applications_cle.posees(applications_cle.DOSSIER) != verrou:
         raise Echec("applications de la clé absentes ou différentes du verrou : lancer outils/applications_cle.py telecharger")
@@ -102,6 +102,8 @@ def construire(version, origine, copie, options=""):
     lancer("podman", "rmi", cle)
     ranger(arbre, *copie)
     taille = json.loads(lire("podman", "image", "inspect", origine))[0]["Size"]
+    # L'écran compte ce qui s'écrit sur le disque : le système, puis les applications de la clé (C12).
+    taille += int(lire("du", "-s", "--block-size=1", str(applications_cle.DOSSIER)).split()[0])
     (arbre / "abib.octets").write_text(f"{taille}\n", encoding="utf-8")
     empreintes(arbre)
     iso = ICI / f"abib-{version}.iso"
