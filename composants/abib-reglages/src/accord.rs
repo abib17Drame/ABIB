@@ -140,7 +140,7 @@ fn entree(application: &str) -> Option<String> {
 
 /// Le nom que la personne connaît, dans sa langue.
 fn nom_affiche(texte: &str, francais: bool) -> Option<String> {
-    let principale = texte.split("\n[").next()?;
+    let principale = abib_machine::entree_principale(texte)?;
     let lire = |cle: &str| {
         let valeur = |l: &str| l.strip_prefix(cle)?.trim_start().strip_prefix('=').map(court);
         principale.lines().find_map(valeur).filter(|v| !v.is_empty())

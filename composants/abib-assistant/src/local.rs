@@ -21,7 +21,7 @@ fn lieu(chemin: &str) -> PathBuf {
 
 /// Le nom d'un fichier `.desktop`, dans la langue de la session.
 fn nom_montre(texte: &str, francais: bool) -> Option<String> {
-    let entete = texte.split("\n[").next()?;
+    let entete = abib_machine::entree_principale(texte)?;
     let lire =
         |cle: &str| entete.lines().find_map(|l| l.strip_prefix(cle)?.strip_prefix('=')).map(str::to_owned);
     francais.then(|| lire("Name[fr]")).flatten().or_else(|| lire("Name"))
@@ -37,7 +37,7 @@ fn lieux_des_applications() -> [PathBuf; 4] {
 }
 
 fn montree(texte: &str) -> bool {
-    let entete = texte.split("\n[").next().unwrap_or_default();
+    let entete = abib_machine::entree_principale(texte).unwrap_or_default();
     let vrai = |cle: &str| entete.lines().any(|l| l.replace(' ', "") == format!("{cle}=true"));
     entete.lines().any(|l| l.replace(' ', "") == "Type=Application") && !vrai("NoDisplay") && !vrai("Hidden")
 }
@@ -163,6 +163,8 @@ mod essais {
         let t = "[Desktop Entry]\nName=Files\nName[fr]=Fichiers\n[Desktop Action neuf]\nName=New\n";
         assert_eq!(nom_montre(t, true).as_deref(), Some("Fichiers"));
         assert_eq!(nom_montre(t, false).as_deref(), Some("Files"));
+        let precede = format!("\u{feff}# Fait par un outil\n\n{t}");
+        assert_eq!(nom_montre(&precede, true).as_deref(), Some("Fichiers"));
         assert_eq!(nom_montre("[Desktop Entry]\nType=Link\n[X]\nName=Y", false), None);
     }
 }

@@ -175,7 +175,8 @@ fn sans_articles(mut mots: &[Mot]) -> &[Mot] {
 
 /// Une heure du mur : « 18 h », « 18h30 », « 18:00 », « 6 pm », « midi ». Un nombre seul n'en est pas une.
 fn heure(texte: &str, mots: &[Mot]) -> Option<(NaiveTime, usize)> {
-    let minutes = |mot: &str| (mot.len() == 2).then(|| mot.parse::<u32>().ok()).flatten().filter(|m| *m < 60);
+    let entre = |mot: &str| mot.parse::<u32>().ok().filter(|m| mot.len() <= 2 && *m < 60);
+    let minutes = |mot: &str| entre(mot).filter(|_| mot.len() == 2);
     let premier = plat(mots, 0);
     match premier {
         "midi" | "noon" => return Some((NaiveTime::from_hms_opt(12, 0, 0)?, 1)),
@@ -192,7 +193,8 @@ fn heure(texte: &str, mots: &[Mot]) -> Option<(NaiveTime, usize)> {
         // « 18:00 » : les deux points se lisent dans la phrase écrite.
         let points = mots.first().zip(mots.get(1)).and_then(|(a, b)| texte.get(a.fin..b.debut)) == Some(":");
         match suivant {
-            "h" | "heure" | "heures" => match minutes(plat(mots, 2)) {
+            // « 18 h 5 » se dit et s'écrit. « 18:5 » est une faute de frappe.
+            "h" | "heure" | "heures" => match entre(plat(mots, 2)) {
                 Some(m) => (nombre, m, 3),
                 None => (nombre, 0, 2),
             },
@@ -307,8 +309,12 @@ fn duree(mots: &[Mot]) -> Option<(i64, usize)> {
             let u = unite(plat(mots, 1))?;
             let base = nombre(premier)?.checked_mul(u)?;
             let m = plat(mots, 2);
-            // « 2 h 30 » et « 2 heures 30 minutes ».
-            match (m.len() == 2 && u == 3600).then(|| m.parse::<i64>().ok()).flatten().filter(|m| *m < 60) {
+            // « 2 h 30 », « 2 h 5 » et « 2 heures 30 minutes ».
+            match ((1..=2).contains(&m.len()) && u == 3600)
+                .then(|| m.parse::<i64>().ok())
+                .flatten()
+                .filter(|m| *m < 60)
+            {
                 Some(m) => (base + m * 60, 3 + usize::from(unite(plat(mots, 3)) == Some(60))),
                 None => (base, 2),
             }

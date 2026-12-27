@@ -29,8 +29,21 @@ pub(crate) struct Recensement {
 fn programme(unite: &Path, presse: bool) -> Option<String> {
     let tous = std::fs::read_to_string(unite.join("cgroup.procs")).ok()?;
     // Le chemin du programme demanderait un privilège de plus que ceux de TEM-009. Son nom suffit.
-    let noms = tous.lines().filter_map(|n| std::fs::read_to_string(format!("/proc/{n}/comm")).ok());
-    choisir(&noms.map(|n| n.trim_end().to_owned()).collect::<Vec<_>>(), presse)
+    let noms = tous.lines().filter_map(|n| {
+        let court = std::fs::read_to_string(format!("/proc/{n}/comm")).ok()?;
+        let ordre = std::fs::read(format!("/proc/{n}/cmdline")).unwrap_or_default();
+        Some(entier(court.trim_end(), &ordre))
+    });
+    choisir(&noms.collect::<Vec<_>>(), presse)
+}
+
+/// Le noyau coupe un nom à quinze octets. L'ordre de lancement donne la suite, s'il commence bien pareil : un
+/// programme peut écrire ce qu'il veut dans l'un comme dans l'autre.
+fn entier(court: &str, ordre: &[u8]) -> String {
+    let premier = ordre.split(|o| *o == 0).next().unwrap_or_default();
+    let nom = premier.rsplit(|o| *o == b'/').next().and_then(|n| std::str::from_utf8(n).ok());
+    let suite = nom.filter(|n| court.len() == 15 && n.starts_with(court) && n.len() <= 64);
+    suite.filter(|n| !n.contains(char::is_control)).unwrap_or(court).to_owned()
 }
 
 fn choisir(noms: &[String], presse: bool) -> Option<String> {
@@ -163,6 +176,14 @@ mod essais {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn tem_003_un_nom_coupe_se_complete() {
+        assert_eq!(entier("transmission-gt", b"/usr/bin/transmission-gtk\0--x\0"), "transmission-gtk");
+        assert_eq!(entier("transmission-gt", b"/usr/bin/autre\0"), "transmission-gt");
+        assert_eq!(entier("curl", b"curl-menteur\0"), "curl", "un nom entier ne se remplace pas");
+        assert_eq!(entier("transmission-gt", b""), "transmission-gt");
+    }
 
     #[test]
     fn tem_006_ce_qui_n_a_pas_de_nom_reste_a_son_compte() {

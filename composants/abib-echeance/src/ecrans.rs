@@ -137,7 +137,18 @@ fn branches(racine: &Path) -> BTreeSet<String> {
         let lue: String = plaque.get(8..18).unwrap_or_default().iter().map(|o| format!("{o:02x}")).collect();
         Some(if lue.is_empty() { prise } else { lue })
     };
-    std::fs::read_dir(racine).into_iter().flatten().flatten().filter_map(|e| un(e.path())).collect()
+    let mut ici = BTreeSet::new();
+    for plaque in std::fs::read_dir(racine).into_iter().flatten().flatten().filter_map(|e| un(e.path())) {
+        // Deux écrans du même lot n'ont parfois pas de série : ils comptent quand même pour deux.
+        let mut nom = plaque.clone();
+        for n in 2_u32.. {
+            if ici.insert(nom) {
+                break;
+            }
+            nom = format!("{plaque}-{n}");
+        }
+    }
+    ici
 }
 
 /// Rend l'ensemble s'il faut poser la question.
@@ -202,6 +213,20 @@ mod essais {
         assert_eq!(nouveau(&deux, "").as_deref(), Some("aa bb"));
         assert_eq!(nouveau(&deux, "cc\naa bb\n"), None);
         assert_eq!(nouveau(&BTreeSet::from(["aa".to_owned()]), ""), None, "un seul écran");
+    }
+
+    #[test]
+    fn aff_003_deux_ecrans_jumeaux_sont_deux_ecrans() {
+        let ici = std::env::temp_dir().join(format!("abib-jumeaux-{}", std::process::id()));
+        for prise in ["card0-DP-1", "card0-DP-2"] {
+            std::fs::create_dir_all(ici.join(prise)).unwrap();
+            std::fs::write(ici.join(prise).join("status"), "connected\n").unwrap();
+            std::fs::write(ici.join(prise).join("edid"), [7; 128]).unwrap();
+        }
+        let vus = branches(&ici);
+        std::fs::remove_dir_all(&ici).unwrap();
+        assert_eq!(vus.len(), 2);
+        assert!(nouveau(&vus, "").is_some());
     }
 
     #[test]

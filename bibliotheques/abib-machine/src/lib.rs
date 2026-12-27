@@ -136,6 +136,13 @@ pub fn configuration() -> PathBuf {
     )
 }
 
+/// La partie principale d'un fichier `.desktop`, sans les actions qui la suivent. Un commentaire peut la précéder.
+pub fn entree_principale(texte: &str) -> Option<&str> {
+    let texte = texte.trim_start_matches('\u{feff}');
+    let debut = if texte.starts_with("[Desktop Entry]") { 0 } else { texte.find("\n[Desktop Entry]")? + 1 };
+    texte.get(debut..)?.split("\n[").next()
+}
+
 /// Le système tourne depuis la clé d'installation, pas depuis un disque.
 pub fn sur_la_cle() -> bool {
     std::path::Path::new("/run/initramfs/live").exists()
