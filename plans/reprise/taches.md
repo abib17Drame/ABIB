@@ -50,7 +50,7 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 - [x] **D1. La carte du clavier** (`Super+?`, `Super+,`). Lire l'agencement actif par xkbcommon, le dessiner, changer quand on tient `AltGr`, montrer comment faire `É Ç Œ « » €`. Raccourcis : `image/etapes/raccourcis.ron`.
 - [x] **D2.** `Super+Espace` affiche le nom de l'agencement. Le raccourci figure déjà dans la liste : vérifier ce qu'il fait.
 - [x] **D3.** L'écran de connexion nomme l'agencement employé (SAI-005). Limiter la phrase du disque aux signes saisissables au démarrage.
-- [ ] **D4.** Clavier à l'écran au toucher d'un champ, accents par appui long (SAI-008). Regarder d'abord ce que l'amont offre. Fait : le clavier de COSMIC au toucher (ADR-052). Reste : il n'offre aucun accent par appui long.
+- [ ] **D4.** Clavier à l'écran au toucher d'un champ, accents par appui long (SAI-008). Regarder d'abord ce que l'amont offre. Fait : le clavier de COSMIC au toucher (ADR-052). Reste : il n'offre aucun accent par appui long. Son code, relu le 27 décembre 2026, n'envoie que les touches de l'agencement actif, et n'a ni réglage ni greffon pour cela. Il faut le demander à COSMIC : voir « Attend une personne ».
 - [x] **D5.** Fcitx dans les Flatpak (SAI-007). Historique du presse-papiers, éteint d'origine (SAI-010).
 
 ## E. Captures (AUD-007 à AUD-010)
@@ -105,6 +105,8 @@ Conception décidée, rien n'est écrit. Spec : [assistant](../../specs/04-fonct
 
 ## Attend une personne
 
+- Les accents par appui long du clavier à l'écran (SAI-008, D4) : une demande à déposer chez COSMIC, au nom du projet. L'autre voie serait d'écrire notre propre clavier, que l'ADR-052 écarte.
+- La saisie en clair de la phrase du disque (CHI-006) : Plymouth ne sait pas la faire (ADR-065).
 - Une vraie carte graphique, un vrai ordinateur, des coupures de courant réelles (TST-006).
 - L'avis d'une personne aveugle ou malvoyante, d'une personne à l'aise en anglais.
 - Sept sons dessinés par un artiste. Relecture des listes de mots.
