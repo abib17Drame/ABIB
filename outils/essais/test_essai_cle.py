@@ -29,6 +29,18 @@ class EssaiCle(unittest.TestCase):
             'ACTION=="remove"', 'SUBSYSTEM!="block"', 'ENV{ID_FS_USAGE}!="filesystem"', 'ENV{ID_BUS}=="usb"'])
 
 
+class Collisions(unittest.TestCase):
+    def test_le_banc_et_la_cle_ne_s_ecrasent_pas(self):
+        """La clé se pose par-dessus le système du banc : un même chemin des deux côtés rend l'épreuve muette."""
+        racine = Path(__file__).parents[2]
+        vus = {}
+        for d in ("essais/machine/racine", "image/cle/racine", "image/racine"):
+            for f in (p for p in (racine / d).rglob("*") if p.is_file()):
+                chemin = f.relative_to(racine / d)
+                self.assertNotIn(chemin, vus, f"{d} et {vus.get(chemin)}")
+                vus[chemin] = d
+
+
 class PorteFermee(unittest.TestCase):
     """INS-007 : le bureau d'essai n'a ni droits d'administrateur, ni l'installation à portée."""
 
@@ -63,7 +75,7 @@ class PorteFermee(unittest.TestCase):
         masquees = " ".join(l for l in texte.splitlines() if " mask " in l)
         for unite in ("abib-applications-origine.service", "abib-entretien.timer", "abib-applications.timer", "abib-versions.timer"):
             self.assertIn(unite, masquees)
-        ferme = (CLE / "racine/usr/lib/systemd/system/abib-essai.service").read_text(encoding="utf-8")
+        ferme = (CLE / "racine/usr/lib/systemd/system/abib-ferme-installation.service").read_text(encoding="utf-8")
         for prise in (CLE / "racine/usr/lib/systemd/system").glob("abib-*.socket*"):
             self.assertIn(prise.name.removesuffix(".d"), ferme)
 
