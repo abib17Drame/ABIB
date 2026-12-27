@@ -42,6 +42,12 @@ en-plus-dit = Your current version keeps working until you accept.
 # Un accès sans phrase. 90.
 acces-technique = A technical access: { $nom }
 
+# La version est arrivée avant l'accord. 140.
+en-plus-coupe = This version is already installed. ABIB blocks this access until you accept.
+
+# Bouton. 40.
+accepter-acces = Accept this access
+
 # Bouton. 40.
 accepter = Accept and update
 

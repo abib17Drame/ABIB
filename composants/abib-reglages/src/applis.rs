@@ -258,7 +258,7 @@ impl Applis {
         }
         if let Some(a) = lue.filter(|a| !a.en_plus.is_empty()) {
             page.section(&dire("en-plus"));
-            page.note(&dire("en-plus-dit"));
+            page.note(&dire(if a.posee { "en-plus-coupe" } else { "en-plus-dit" }));
             for acces in &a.en_plus {
                 match flatpak::phrase(acces) {
                     Some((_, cle)) => page.texte(&phrase(cle, acces)),
@@ -266,7 +266,8 @@ impl Applis {
                     None => page.texte(&t.dire("acces-technique", &[("nom", acces.clone().into())])),
                 }
             }
-            page.boutons([(dire("accepter"), Bouton::Principal, Quoi::Accepter)]);
+            let mot = if a.posee { "accepter-acces" } else { "accepter" };
+            page.boutons([(dire(mot), Bouton::Principal, Quoi::Accepter)]);
         }
         if let Some((_, unites, memoire)) = ouverte {
             page.section(&dire("ouverte"));
