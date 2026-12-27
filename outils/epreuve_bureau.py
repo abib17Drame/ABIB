@@ -393,6 +393,10 @@ def solidite(m):
     seuil("ARC-S1 le programme ouvert reste", ouvert, ouvert != "" and m.executer("pgrep -u essai -x cosmic-term")[1] == ouvert)
     cause = m.executer("journalctl --no-pager -b USER_UNIT=abib-barre.service | grep -i 'kill' | tail -2")[1]
     seuil("ARC-S1 le journal dit la cause", cause, "KILL" in cause)
+    # Bloquée, elle existe encore : seul son silence la trahit (MAJ-014).
+    figee = m.executer("a=$(pgrep -x abib-barre); kill -STOP $a; for i in $(seq 70); do b=$(pgrep -x abib-barre); "
+                       "[ -n \"$b\" ] && [ \"$b\" != \"$a\" ] && break; sleep 1; done; echo $i; sleep 3", 100)[1]
+    seuil("Barre figée relancée, en secondes", figee, figee.strip().isdigit() and int(figee) < 60)
     m.executer(f"for i in 1 2 3; do pkill -KILL -x abib-barre; sleep 1.5; done; sleep 6; {unite} is-active abib-barre")
     vues = m.executer("ps -u essai -o comm= | grep -E 'cosmic-(panel|launcher|notif)' | sort -u")[1]
     seuil("SES-S1 les remplaçants", vues, all(n in vues for n in ("cosmic-panel", "cosmic-launcher", "cosmic-notific")))

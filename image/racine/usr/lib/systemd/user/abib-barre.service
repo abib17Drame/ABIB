@@ -17,6 +17,10 @@ ExecStart=/usr/libexec/abib-barre
 Environment=FONTCONFIG_FILE=/usr/share/abib/polices-barre.conf
 Slice=session.slice
 Restart=on-failure
+# La Barre donne un signe après chaque aller-retour avec l'écran. Bloquée, ou l'écran bloqué, elle repart (MAJ-014).
+WatchdogSec=45
+NotifyAccess=main
+WatchdogSignal=SIGKILL
 RestartSec=200ms
 OOMScoreAdjust=-500
 ManagedOOMPreference=avoid

@@ -20,6 +20,7 @@ mod fichiers;
 mod fin;
 mod menu;
 mod pages;
+mod pouls;
 mod prise;
 mod services;
 mod signal;

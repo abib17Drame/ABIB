@@ -81,6 +81,8 @@ pub enum Message {
     VoieSysteme(std::sync::mpsc::Sender<Ordre>),
     Fenetres(Vec<Fenetre>, Gestes),
     Seconde,
+    /// Le compositeur vient de répondre.
+    Pouls,
     Largeur(window::Id, f32),
     Acces(DuLecteur),
     AccesPret(mpsc::Sender<Message>),
@@ -522,6 +524,7 @@ impl Bureau {
                 let arret = self.suivre_l_arret(suite);
                 return Task::batch([self.accorder(), arret]);
             }
+            Message::Pouls => crate::pouls::vivre(),
             Message::Seconde => {
                 self.heure = heure();
                 self.etats = Etats::lire();
@@ -613,6 +616,15 @@ fn flux_heure() -> impl Stream<Item = Message> {
             std::thread::sleep(Duration::from_secs(u64::from(60 - seconde.min(59))));
             dire(&mut sortie, Message::Seconde);
         }
+    })
+}
+
+fn flux_pouls() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        crate::pouls::tenir(|| {
+            dire(&mut sortie, Message::Pouls);
+            true
+        });
     })
 }
 
@@ -766,7 +778,8 @@ impl cosmic::Application for Bureau {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
-        let change = !matches!(message, Message::Image(_) | Message::Survol(..) | Message::Seconde);
+        let change =
+            !matches!(message, Message::Image(_) | Message::Survol(..) | Message::Seconde | Message::Pouls);
         let suite = self.traiter(message);
         if change {
             self.dire_a_voix();
@@ -789,6 +802,7 @@ impl cosmic::Application for Bureau {
             Subscription::run(flux_clavier),
             Subscription::run(flux_fenetres),
             Subscription::run(flux_heure),
+            Subscription::run(flux_pouls),
             Subscription::run(flux_acces),
             Subscription::run(flux_systeme),
             Subscription::run(flux_services),
