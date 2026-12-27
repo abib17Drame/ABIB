@@ -319,6 +319,11 @@ impl Service {
             // Rendues seulement si le reste l'est : à moitié rendu, le même geste doit pouvoir finir.
             if issue.is_ok() {
                 cameras::rendre(&cameras);
+            } else {
+                // Le noyau a refusé après l'écriture : la liste reste, pour que le geste suivant les rende.
+                cameras.retain(|c| !etat.coupures.cameras.contains(c));
+                etat.a_garder |= !cameras.is_empty();
+                etat.coupures.cameras.append(&mut cameras);
             }
             let reste = couper && etat.debrancher();
             if etat.a_garder {
@@ -407,7 +412,7 @@ fn surveiller(
         // Le détail est déjà au journal.
         let _ = etat.admettre(neuves);
         if ids.iter().any(|id| *id != 0 && !etat.recensement.connus.contains_key(id)) {
-            let neuves = etat.recensement.reconnaitre_tout();
+            let neuves = etat.recensement.reconnaitre_tout(&ids);
             let _ = etat.admettre(neuves);
         }
         if etat.coupures.tout {

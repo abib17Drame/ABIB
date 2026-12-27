@@ -52,12 +52,13 @@ impl Recensement {
 
     /// Lit l'arbre des comptes. Rend les applications neuves.
     pub(crate) fn tout_lire(&mut self) -> Vec<(u64, Application)> {
-        self.suivre(self.racine.join("user.slice"), false)
+        self.suivre(self.racine.join("user.slice"), &[])
     }
 
-    /// Un paquet attend : tout se reconnaît, au besoin par son script.
-    pub(crate) fn reconnaitre_tout(&mut self) -> Vec<(u64, Application)> {
-        self.suivre(self.racine.join("user.slice"), true)
+    /// Un paquet de `presses` attend : celles-là se reconnaissent, au besoin par leur script. Une autre qui démarre
+    /// garde son temps : nommée trop tôt, elle porterait pour toujours le nom de son lanceur (TEM-003).
+    pub(crate) fn reconnaitre_tout(&mut self, presses: &[u64]) -> Vec<(u64, Application)> {
+        self.suivre(self.racine.join("user.slice"), presses)
     }
 
     /// À qui est cet envoi. Rien : personne ne le sait, et aucun compte ne doit le lire à la place d'un autre.
@@ -76,13 +77,13 @@ impl Recensement {
         self.connus.retain(|id, _| self.lieux.contains_key(id));
     }
 
-    fn suivre(&mut self, depart: PathBuf, presse: bool) -> Vec<(u64, Application)> {
+    fn suivre(&mut self, depart: PathBuf, presses: &[u64]) -> Vec<(u64, Application)> {
         let (mut attente, mut neuves) = (vec![depart], Vec::new());
         while let Some(dossier) = attente.pop() {
             let relatif =
                 dossier.strip_prefix(&self.racine).unwrap_or(&dossier).to_string_lossy().into_owned();
             if let Some((compte, application, unite)) = situer(&relatif) {
-                neuves.extend(self.reconnaitre(&dossier, compte, application, unite, presse));
+                neuves.extend(self.reconnaitre(&dossier, compte, application, unite, presses));
                 continue;
             }
             // La surveillance d'abord : une unité née entre les deux est vue deux fois, pas zéro.
@@ -101,7 +102,7 @@ impl Recensement {
         compte: u32,
         application: bool,
         unite: &str,
-        presse: bool,
+        presses: &[u64],
     ) -> Option<(u64, Application)> {
         let id = std::fs::metadata(dossier).ok()?.ino();
         if self.connus.contains_key(&id) {
@@ -115,7 +116,9 @@ impl Recensement {
             // Une unité vide n'a pas encore de programme : elle sera reconnue à son premier paquet.
             match abib_machine::application_de(unite) {
                 Some(cle) => Application::nommee(compte, cle),
-                None if unite.starts_with("run-") => Application::nommee(compte, programme(dossier, presse)?),
+                None if unite.starts_with("run-") => {
+                    Application::nommee(compte, programme(dossier, presses.contains(&id))?)
+                }
                 None => sans_nom,
             }
         } else {
@@ -148,13 +151,15 @@ impl Recensement {
         if perdu {
             return self.tout_lire();
         }
-        nes.into_iter().flat_map(|n| self.suivre(n, false)).collect()
+        nes.into_iter().flat_map(|n| self.suivre(n, &[])).collect()
     }
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "essai")]
 mod essais {
+    use std::process::Stdio;
+
     use std::fs;
 
     use super::*;
@@ -188,6 +193,30 @@ mod essais {
         assert_eq!(choisir(&noms(&["bash"]), true).as_deref(), Some("bash"));
         assert_eq!(choisir(&noms(&["sh", "curl"]), true).as_deref(), Some("curl"));
         assert_eq!(choisir(&[], true), None);
+    }
+
+    #[test]
+    fn tem_003_un_paquet_ne_nomme_que_celle_qui_l_envoie() {
+        let racine = std::env::temp_dir().join(format!("abib-presses-{}", std::process::id()));
+        let apps = racine.join("user.slice/user-1000.slice/user@1000.service/app.slice");
+        let mut lanceur = std::process::Command::new("/bin/sh")
+            .args(["-c", "read x; exit"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Deux unités encore à l'étape du lanceur. Une seule envoie.
+        for nom in ["run-1.scope", "run-2.scope"] {
+            fs::create_dir_all(apps.join(nom)).unwrap();
+            fs::write(apps.join(nom).join("cgroup.procs"), format!("{}\n", lanceur.id())).unwrap();
+        }
+        let mut r = Recensement::nouveau(racine.clone()).unwrap();
+        assert!(r.tout_lire().is_empty());
+        let presse = fs::metadata(apps.join("run-1.scope")).unwrap().ino();
+        let nommees = r.reconnaitre_tout(&[presse]);
+        lanceur.kill().unwrap();
+        lanceur.wait().unwrap();
+        fs::remove_dir_all(racine).unwrap();
+        assert_eq!(nommees.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [presse]);
     }
 
     #[test]
