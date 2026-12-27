@@ -23,7 +23,8 @@ btrfs /var/home --subvol --name=home LABEL=abib
 %post --nochroot --erroronfail
 set -eu
 cd /run/abib-installation
-for p in $(lsblk -lnpo NAME /dev/nvme0n1); do
+ici=$(findmnt -nvro SOURCE -T /mnt/sysimage)
+for p in $(lsblk -slnpo NAME "$ici"); do
   if cryptsetup isLuks "$p" && cryptsetup open --test-passphrase --key-file phrase "$p"; then
     cryptsetup luksAddKey --batch-mode --pbkdf argon2id --pbkdf-memory 524288 --key-file phrase "$p" cle
     exit 0

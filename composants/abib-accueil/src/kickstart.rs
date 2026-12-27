@@ -134,20 +134,22 @@ pub(crate) fn kickstart(choix: &Choix) -> Option<String> {
     let mut lignes = commun(&choix.langue, &choix.clavier);
     lignes.extend(place(choix)?);
     // La clé arrive par un fichier en mémoire, jamais par la ligne de commande : `ps` la montrerait.
-    lignes.push(format!(
+    // Le coffre sous le système posé, lui seul : celui d'un voisin peut s'ouvrir avec la même phrase (INS-009).
+    lignes.push(
         "%post --nochroot --erroronfail\n\
          set -eu\n\
          cd /run/abib-installation\n\
-         for p in $(lsblk -lnpo NAME /dev/{}); do\n\
+         ici=$(findmnt -nvro SOURCE -T /mnt/sysimage)\n\
+         for p in $(lsblk -slnpo NAME \"$ici\"); do\n\
          \x20 if cryptsetup isLuks \"$p\" && cryptsetup open --test-passphrase --key-file phrase \"$p\"; then\n\
          \x20   cryptsetup luksAddKey --batch-mode --pbkdf argon2id --pbkdf-memory 524288 --key-file phrase \"$p\" cle\n\
          \x20   exit 0\n\
          \x20 fi\n\
          done\n\
          exit 1\n\
-         %end",
-        choix.disque.noyau
-    ));
+         %end"
+        .into(),
+    );
     lignes.push(suite());
     // Le tout dernier ordre : avant lui, un disque coupé en route se dit inachevé (INS-006).
     lignes.push(

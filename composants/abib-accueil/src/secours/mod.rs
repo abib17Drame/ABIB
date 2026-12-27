@@ -141,9 +141,7 @@ impl Malade {
     /// Le dossier du système le plus récent, dans `ostree`.
     fn systeme(&self) -> Option<PathBuf> {
         let lieu = &self.racine.as_ref()?.0;
-        // Une réinstallation coupée a laissé l'ancien de côté : c'est lui qui a les comptes.
-        let [(ici, la), _] = PAIRES;
-        deploiement(&lieu.join(la)).or_else(|| deploiement(&lieu.join(ici)))
+        vrai_systeme(lieu)
     }
 
     fn parts(&self) -> Issue<Vec<Part>> {
@@ -502,10 +500,8 @@ impl Secours {
         let (boot, esp) = (m.boot()?, m.esp()?);
         let texte = kickstart::reinstaller(&m.volume.disque, &esp.noyau, &boot.noyau, langue, clavier)
             .ok_or("rate")?;
-        let ancien = m.systeme().ok_or("refus-abime")?;
-        let lire = |f: &str| read_to_string(ancien.join("etc").join(f)).unwrap_or_default();
+        m.systeme().ok_or("refus-abime")?;
         let comptes = m.comptes();
-        let anciens = [lire("passwd"), lire("shadow"), lire("group")];
         let mut dernier = Instant::now();
         let mut compter = |n: u64| {
             if dernier.elapsed() > Duration::from_millis(250) {
@@ -537,17 +533,23 @@ impl Secours {
         let bon = cle.or(bon).ok_or("rate-phrase")?;
         lancer(Command::new("/usr/sbin/cryptsetup"), &["open", "--key-file", "-", &partition, CLAIR], &bon)
             .map_err(|_| "rate-ecriture")?;
-        let issue = Self::remplacer(&texte, avant, &comptes, &anciens);
+        let issue = Self::remplacer(&texte, avant, &comptes);
         let _ = faire(Command::new("/usr/sbin/cryptsetup"), &["close", CLAIR]);
         issue
     }
 
-    fn remplacer(texte: &str, avant: garder::Preuve, comptes: &[String], anciens: &[String; 3]) -> Issue<()> {
+    fn remplacer(texte: &str, avant: garder::Preuve, comptes: &[String]) -> Issue<()> {
         let source = format!("/dev/mapper/{CLAIR}");
         let ouvrir = || {
             Montage::nouveau(&source, "systeme", "rw,nosuid,nodev,noexec,subvolid=5").ok_or("rate-ecriture")
         };
-        ecarter(&ouvrir()?.0, &jeter).map_err(ecriture)?;
+        let anciens = {
+            let m = ouvrir()?;
+            finir_la_pose(&m.0, comptes, &jeter).map_err(ecriture)?;
+            let anciens = identites(&vrai_systeme(&m.0).ok_or("refus-abime")?);
+            ecarter(&m.0, &jeter).map_err(ecriture)?;
+            anciens
+        };
         let pose = installation::poser_systeme(texte, None, &mut |cle, part| {
             #[allow(clippy::cast_possible_truncation, reason = "une barre d'avancement")]
             dire(&Reponse::Etape(cle.into(), part.map(|p| p as f32)));
@@ -558,6 +560,8 @@ impl Secours {
             let _ = revenir(&m.0, &jeter).map_err(ecriture);
             return Err("rate-reinstaller");
         }
+        // Dès ici, le neuf est le vrai : une coupure ne doit plus jamais faire revenir l'ancien.
+        demarrage::poser(&m.0.join(POSEE), b"").map_err(ecriture)?;
         dire(&Reponse::Etape("garder-apres".into(), None));
         let apres = garder::prouver(&m.0.join("home"), &mut |_| {}).map_err(|e| {
             journal(&format!("empreintes : {e}"));
@@ -568,7 +572,7 @@ impl Secours {
             return Err("rate-preuve");
         }
         let neuf = deploiement(&m.0.join("racine")).ok_or("rate-comptes")?;
-        remettre(&neuf, comptes, anciens).map_err(|e| {
+        remettre(&neuf, comptes, &anciens).map_err(|e| {
             journal(&format!("comptes : {e}"));
             "rate-comptes"
         })?;
@@ -578,6 +582,37 @@ impl Secours {
 
 /// Le système et ses données, et où les anciens attendent pendant une réinstallation.
 const PAIRES: [(&str, &str); 2] = [("racine", "racine-avant"), ("var", "var-avant")];
+
+/// Posé quand un système neuf est complet, retiré quand l'ancien est parti.
+const POSEE: &str = "abib-systeme-pose";
+
+/// Celui dont la personne se sert. Une pose coupée a laissé l'ancien de côté ; une pose finie l'a remplacé.
+fn vrai_systeme(lieu: &Path) -> Option<PathBuf> {
+    let [(ici, la), _] = PAIRES;
+    let (neuf, ancien) = (|| deploiement(&lieu.join(ici)), || deploiement(&lieu.join(la)));
+    if lieu.join(POSEE).exists() { neuf().or_else(ancien) } else { ancien().or_else(neuf) }
+}
+
+fn identites(systeme: &Path) -> [String; 3] {
+    ["passwd", "shadow", "group"].map(|f| read_to_string(systeme.join("etc").join(f)).unwrap_or_default())
+}
+
+/// Une réinstallation coupée après la pose : le neuf a pu servir depuis. Il reçoit les comptes qui lui manquent, et
+/// l'ancien part.
+fn finir_la_pose(lieu: &Path, comptes: &[String], jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
+    let marque = lieu.join(POSEE);
+    if !marque.exists() {
+        return Ok(());
+    }
+    let [(ici, la), _] = PAIRES;
+    if let Some(neuf) = deploiement(&lieu.join(ici)) {
+        if let Some(ancien) = deploiement(&lieu.join(la)) {
+            remettre(&neuf, comptes, &identites(&ancien))?;
+        }
+        return oublier(lieu, jeter);
+    }
+    std::fs::remove_file(marque)
+}
 
 fn ecriture(e: std::io::Error) -> &'static str {
     journal(&format!("sous-volumes : {e}"));
@@ -591,6 +626,11 @@ fn fini(ancien: &str) -> String {
 /// Met l'ancien système de côté. Un ancien déjà de côté vient d'une réinstallation coupée : il reste, et c'est le
 /// système à moitié posé qui part.
 fn ecarter(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
+    let [(_, racine), (_, var)] = PAIRES;
+    // `racine` part toujours la première et revient la dernière. `var` seul de côté reste d'un effacement coupé.
+    if !lieu.join(racine).is_dir() && lieu.join(var).is_dir() {
+        std::fs::rename(lieu.join(var), lieu.join(fini(var)))?;
+    }
     for (ici, la) in PAIRES {
         jeter(&lieu.join(fini(la)));
         if lieu.join(la).is_dir() {
@@ -603,7 +643,7 @@ fn ecarter(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
 }
 
 fn revenir(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
-    for (ici, la) in PAIRES {
+    for (ici, la) in PAIRES.into_iter().rev() {
         jeter(&lieu.join(ici));
         std::fs::rename(lieu.join(la), lieu.join(ici))?;
     }
@@ -612,13 +652,17 @@ fn revenir(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
 
 /// Tous changent de nom d'abord : coupé pendant l'effacement, l'ancien ne passe pas pour un système à reprendre.
 fn oublier(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
-    for (_, ancien) in PAIRES {
+    for (_, ancien) in PAIRES.into_iter().filter(|(_, a)| lieu.join(a).is_dir()) {
+        jeter(&lieu.join(fini(ancien)));
         std::fs::rename(lieu.join(ancien), lieu.join(fini(ancien)))?;
     }
     for (_, ancien) in PAIRES {
         jeter(&lieu.join(fini(ancien)));
     }
-    Ok(())
+    match std::fs::remove_file(lieu.join(POSEE)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 fn jeter(sous_volume: &Path) {
@@ -769,6 +813,55 @@ mod essais {
             (noms, lu("racine"), lu("home")),
             (vec!["home".into(), "racine".into(), "var".into()], "neuf".into(), "ancien".into())
         );
+        std::fs::remove_dir_all(&lieu).unwrap();
+    }
+
+    /// C1 : coupée après une pose réussie, la réinstallation ne fait plus jamais revenir le système d'avant.
+    #[test]
+    fn sec_s4_un_systeme_pose_puis_utilise_n_est_jamais_remplace_par_le_vieux() {
+        let lieu = std::env::temp_dir().join(format!("abib-pose-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lieu);
+        let jeter = |p: &Path| {
+            let _ = std::fs::remove_dir_all(p);
+        };
+        let poser = |nom: &str, comptes: &str| {
+            let etc = lieu.join(nom).join("ostree/deploy/default/deploy/a.0/etc");
+            std::fs::create_dir_all(&etc).unwrap();
+            for f in ["passwd", "shadow"] {
+                std::fs::write(etc.join(f), comptes).unwrap();
+            }
+            std::fs::write(etc.join("group"), "wheel:x:10:\n").unwrap();
+        };
+        let dossier = |nom: &str, quoi: &str| {
+            std::fs::create_dir_all(lieu.join(nom)).unwrap();
+            std::fs::write(lieu.join(nom).join("quoi"), quoi).unwrap();
+        };
+        let var = |nom: &str| read_to_string(lieu.join(nom).join("quoi")).unwrap_or_default();
+        let comptes = ["awa".to_owned(), "moussa".to_owned()];
+
+        // Coupée après la pose, avant l'effacement. La machine a servi, avec un compte neuf.
+        poser("racine-avant", "root:x:0:\nawa:x:1000:\n");
+        dossier("var-avant", "vieux");
+        poser("racine", "root:x:0:\nmoussa:x:1001:\n");
+        dossier("var", "actuel");
+        std::fs::write(lieu.join(POSEE), "").unwrap();
+        assert!(vrai_systeme(&lieu).unwrap().starts_with(lieu.join("racine")));
+        finir_la_pose(&lieu, &comptes, &jeter).unwrap();
+        let [passwd, ..] = identites(&vrai_systeme(&lieu).unwrap());
+        assert_eq!(passwd, "root:x:0:\nmoussa:x:1001:\nawa:x:1000:\n");
+        assert!(!lieu.join("racine-avant").exists() && !lieu.join("var-avant").exists());
+        assert!(!lieu.join(POSEE).exists() && var("var") == "actuel");
+
+        // Coupée entre les deux changements de nom de l'effacement, sans marque.
+        dossier("var-avant", "vieux");
+        ecarter(&lieu, &jeter).unwrap();
+        assert_eq!(var("var-avant"), "actuel");
+        // Anaconda échoue : le système d'avant est bien l'actuel. Le retour coupé au milieu se reprend aussi.
+        std::fs::rename(lieu.join("var-avant"), lieu.join("var")).unwrap();
+        ecarter(&lieu, &jeter).unwrap();
+        revenir(&lieu, &jeter).unwrap();
+        assert_eq!(var("var"), "actuel");
+        assert!(vrai_systeme(&lieu).unwrap().starts_with(lieu.join("racine")));
         std::fs::remove_dir_all(&lieu).unwrap();
     }
 
