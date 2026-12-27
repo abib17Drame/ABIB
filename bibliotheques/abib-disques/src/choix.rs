@@ -2,7 +2,7 @@
 //! Le choix de la personne, vérifié deux fois : à l'écran, puis par le programme qui écrit.
 use serde::{Deserialize, Serialize};
 
-use crate::{Contenu, Disque, PHRASE_MIN, PLACE_MIN, signe_perdu};
+use crate::{Contenu, DISQUE_MIN, Disque, PHRASE_MIN, signe_perdu};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Mode {
@@ -86,8 +86,10 @@ impl Disque {
         if self.contient(Contenu::Raid) {
             return Err(Refus::Raid);
         }
+        if self.taille < DISQUE_MIN {
+            return Err(Refus::Petit);
+        }
         match mode {
-            Mode::Entier if self.taille < PLACE_MIN => Err(Refus::Petit),
             Mode::ACote if !self.accueille_a_cote() => Err(Refus::PasACote),
             Mode::Reprise if self.reprise.is_none() => Err(Refus::PasACote),
             _ => Ok(()),
@@ -186,13 +188,15 @@ mod essais {
     }
 
     #[test]
-    fn le_support_et_les_petits_disques_sont_refuses() {
+    fn mat_001_le_support_et_les_petits_disques_sont_refuses() {
         let disques = exemple();
         assert_eq!(choix(&disques[2], Mode::Entier).verifier(&disques), Err(Refus::Support));
         assert_eq!(disques[1].convient(Mode::ACote), Err(Refus::PasACote));
         assert_eq!(disques[0].convient(Mode::Reprise), Err(Refus::PasACote), "rien à reprendre");
-        let petit = Disque { taille: PLACE_MIN - 1, ..disques[1].clone() };
-        assert_eq!(petit.convient(Mode::Entier), Err(Refus::Petit));
+        let petit = Disque { taille: DISQUE_MIN - 1, ..disques[1].clone() };
+        for mode in [Mode::Entier, Mode::ACote, Mode::Reprise] {
+            assert_eq!(petit.convient(mode), Err(Refus::Petit));
+        }
     }
 
     #[test]

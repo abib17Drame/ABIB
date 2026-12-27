@@ -247,7 +247,7 @@ refus-change = This disk has changed since the summary. Nothing was written. Cho
 refus-support = ABIB is running from this disk right now.
 
 # Refus. 90.
-refus-petit = At least 40 GB are needed.
+refus-petit = A disk of at least 58 GB is needed.
 
 # Refus. 120.
 refus-raid = A RAID array is there. Undo it in the firmware first.
@@ -326,3 +326,24 @@ reprendre-detail = In the { $libre } ABIB had taken. The other partitions do not
 
 # Résumé d'une reprise. $libre : une taille. 200.
 resume-reprendre = { $nom }, { $detail }. ABIB remakes its own partitions, { $libre }. The rest does not change.
+
+# Titre : la machine ne peut pas recevoir ABIB. 50.
+manques-titre = ABIB cannot be installed here
+
+# Manque : processeur trop ancien. 140.
+manque-processeur = The processor is too old. An Intel or AMD model from 2011 or later is needed.
+
+# Manque : démarrage ancien. 160.
+manque-uefi = The machine did not start in 64-bit UEFI mode. Look for UEFI in the firmware settings.
+
+# Manque : mémoire. 90.
+manque-memoire = At least 4 GB of memory is needed.
+
+# Sous les manques. 120.
+manques-note = Nothing was written. You can still try ABIB from the USB stick.
+
+# Sous un disque mécanique. 120.
+lent-disque = This disk looks mechanical. ABIB will work, but slower than intended.
+
+# Sous la liste, petit écran. 140.
+lent-ecran = This screen is smaller than 1366 × 768. Some windows will be cramped.

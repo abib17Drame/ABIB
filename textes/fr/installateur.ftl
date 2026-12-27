@@ -247,7 +247,7 @@ refus-change = Ce disque a changé depuis le résumé. Rien n'a été écrit. Ch
 refus-support = ABIB démarre depuis ce disque en ce moment.
 
 # Refus. 90.
-refus-petit = Il faut au moins 40 Go.
+refus-petit = Il faut un disque de 58 Go au moins.
 
 # Refus. 120.
 refus-raid = Une grappe RAID est là. Défais-la d'abord dans le micrologiciel.
@@ -326,3 +326,24 @@ reprendre-detail = Dans les { $libre } qu'ABIB avait pris. Les autres partitions
 
 # Résumé d'une reprise. $libre : une taille. 200.
 resume-reprendre = { $nom }, { $detail }. ABIB refait ses propres partitions, { $libre }. Le reste ne change pas.
+
+# Titre : la machine ne peut pas recevoir ABIB. 50.
+manques-titre = ABIB ne peut pas s'installer ici
+
+# Manque : processeur trop ancien. 140.
+manque-processeur = Le processeur est trop ancien. Il faut un modèle Intel ou AMD de 2011 ou plus récent.
+
+# Manque : démarrage ancien. 160.
+manque-uefi = La machine n'a pas démarré en mode UEFI 64 bits. Cherche UEFI dans les réglages du micrologiciel.
+
+# Manque : mémoire. 90.
+manque-memoire = Il faut au moins 4 Go de mémoire.
+
+# Sous les manques. 120.
+manques-note = Rien n'a été écrit. Tu peux encore essayer ABIB depuis la clé.
+
+# Sous un disque mécanique. 120.
+lent-disque = Ce disque semble mécanique. ABIB marchera, mais plus lentement que prévu.
+
+# Sous la liste, petit écran. 140.
+lent-ecran = Cet écran est plus petit que 1366 × 768. Certaines fenêtres seront à l'étroit.

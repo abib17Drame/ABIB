@@ -215,6 +215,7 @@ mod essais {
                 taille: 256_000_000_000,
                 externe: false,
                 support: false,
+                mecanique: false,
                 contenus: vec![Contenu::Windows],
                 occupe: 1,
                 libre: 60_000_000_000,

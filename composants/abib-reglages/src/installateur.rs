@@ -24,6 +24,8 @@ enum Etape {
     Langue,
     Clavier,
     Quoi,
+    /// Ce qui manque à la machine : rien ne s'installe (MAT-001).
+    Manques,
     Avant,
     Disque,
     /// Le disque choisi annonce sa panne.
@@ -108,6 +110,9 @@ pub(crate) struct Installateur {
     /// Ce que la personne dit avoir mis à l'abri (MIG-001).
     coches: [bool; AVANT.len()],
     lecteur: bool,
+    /// Lus une fois : une machine ne change pas en route.
+    manques: Vec<&'static str>,
+    petit_ecran: bool,
     mot: String,
     rate: bool,
 }
@@ -195,6 +200,8 @@ impl Installateur {
             avance: (String::new(), None),
             coches: [false; AVANT.len()],
             lecteur: false,
+            manques: Vec::new(),
+            petit_ecran: false,
             mot: String::new(),
             rate: false,
         }
@@ -305,7 +312,7 @@ impl Installateur {
         let a_cote = self.choisi.as_ref().is_some_and(a_le_choix);
         self.aller(match self.etape {
             Etape::Quoi => Etape::Clavier,
-            Etape::Avant => Etape::Quoi,
+            Etape::Avant | Etape::Manques => Etape::Quoi,
             Etape::Disque => Etape::Avant,
             Etape::Phrase if a_cote => Etape::Place,
             Etape::Mourant | Etape::Place | Etape::BitLocker | Etape::Phrase => Etape::Disque,
@@ -414,10 +421,15 @@ impl Installateur {
             let autres = [Mode::ACote, Mode::Reprise].iter().any(|m| disque.convient(*m).is_ok());
             if let (Err(refus), false) = (disque.convient(Mode::Entier), autres) {
                 page.eteindre(&self.t(refus.cle()));
+            } else if disque.mecanique {
+                page.note(&self.t("lent-disque"));
             }
         }
         if disques.iter().all(|d| d.externe) {
             page.note(&self.t("disque-aucun"));
+        }
+        if self.petit_ecran {
+            page.note(&self.t("lent-ecran"));
         }
     }
 
@@ -453,7 +465,11 @@ impl Fenetre for Installateur {
     const PLEINE: bool = true;
 
     fn ouvrir(dire: Dire<Message>) -> Self {
-        Self::sur(dire, SAIN, ABIME)
+        Self {
+            manques: abib_disques::machine::manques(),
+            petit_ecran: abib_disques::machine::petit_ecran(),
+            ..Self::sur(dire, SAIN, ABIME)
+        }
     }
 
     fn nom(&self) -> String {
@@ -465,7 +481,7 @@ impl Fenetre for Installateur {
             Etape::Langue | Etape::Copie => 0,
             Etape::Clavier => 1,
             Etape::Quoi | Etape::Fin => 2,
-            Etape::Avant => 7,
+            Etape::Avant | Etape::Manques => 7,
             Etape::Disque | Etape::Mourant | Etape::Place | Etape::BitLocker => 3,
             Etape::Phrase => 4,
             Etape::Cle | Etape::Retape => 5,
@@ -507,6 +523,14 @@ impl Fenetre for Installateur {
                 page.option(&self.t("installer"), &self.t("installer-detail"), false, Quoi::Installer);
                 page.option(&self.t("secours"), &self.t("secours-detail"), false, Quoi::Secours);
                 page.boutons([(self.t("retour"), Bouton::Lien, Quoi::Retour)]);
+            }
+            Etape::Manques => {
+                page.titre(&self.t("manques-titre"));
+                for cle in &self.manques {
+                    page.texte(&self.t(cle));
+                }
+                page.note(&self.t("manques-note"));
+                page.boutons([(self.t("retour"), Bouton::Principal, Quoi::Retour)]);
             }
             Etape::Avant => {
                 page.titre(&self.t("avant-titre"));
@@ -694,6 +718,10 @@ impl Installateur {
                 }
                 return self.refuser("rate");
             }
+            Quoi::Installer if !self.manques.is_empty() => {
+                let _ = self.aller(Etape::Manques);
+                return Suite::Tenir(Quoi::Retour);
+            }
             Quoi::Installer => {
                 let suite = self.aller(Etape::Avant);
                 return if suite == Suite::Rien { Suite::Tenir(Quoi::Coche(0)) } else { suite };
@@ -750,6 +778,7 @@ mod essais {
             taille: 256_000_000_000,
             externe: false,
             support: false,
+            mecanique: false,
             contenus: vec![Contenu::Windows],
             occupe: 190_000_000_000,
             libre: 60_000_000_000,
@@ -848,6 +877,30 @@ mod essais {
         let texte = dit(&i);
         assert!(texte.contains("Windows") && texte.contains("60") && !texte.contains("effacé"), "{texte}");
         assert_eq!(i.choisi.as_ref().map(|d| d.convient(Mode::Reprise)), Some(Ok(())));
+    }
+
+    #[test]
+    fn mat_001_une_machine_trop_faible_n_atteint_jamais_les_disques() {
+        let mut i = Installateur::neuf(Dire::nouvelle(|_| {}));
+        i.manques = vec!["manque-uefi", "manque-memoire"];
+        assert_eq!(i.toucher(Quoi::Installer), Suite::Tenir(Quoi::Retour));
+        let texte = dit(&i);
+        assert!(texte.contains("UEFI") && texte.contains("mémoire"), "chaque manque est nommé : {texte}");
+        let gestes: Vec<_> = lue(&i).pieces.into_iter().filter_map(|p| p.quoi).collect();
+        assert_eq!(gestes, [Quoi::Retour]);
+        i.toucher(Quoi::Retour);
+        assert_eq!(i.etape, Etape::Quoi, "essayer reste possible");
+    }
+
+    #[test]
+    fn mat_002_un_disque_mecanique_ou_un_petit_ecran_previennent_sans_arreter() {
+        let mut i = devant(vec![Disque { mecanique: true, ..interne() }]);
+        i.petit_ecran = true;
+        let texte = dit(&i);
+        assert!(texte.contains("mécanique") && texte.contains("1366"), "{texte}");
+        i.toucher(Quoi::Disque(0));
+        assert_eq!(i.etape, Etape::Place);
+        assert!(!dit(&devant(vec![interne()])).contains("mécanique"));
     }
 
     #[test]

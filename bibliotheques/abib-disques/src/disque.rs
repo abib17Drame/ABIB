@@ -2,7 +2,9 @@
 //! Les disques tels que `lsblk` les décrit, et ce qu'ils contiennent déjà.
 use serde::{Deserialize, Serialize};
 
-/// Sous 40 Go, l'installation est refusée.
+/// Un disque plus petit est refusé. Ceux vendus « 64 Go » passent (MAT-001).
+pub const DISQUE_MIN: u64 = 58_000_000_000;
+/// À côté d'un autre système, il faut au moins cette place libre.
 pub const PLACE_MIN: u64 = 40_000_000_000;
 /// `lsblk` compte les débuts en secteurs de 512 octets, quel que soit le disque.
 const SECTEUR: u64 = 512;
@@ -18,7 +20,7 @@ pub(crate) const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 
 /// Les colonnes à demander à `lsblk -J -b -o`.
 pub(crate) const COLONNES: &str =
-    "NAME,TYPE,SIZE,START,MODEL,SERIAL,TRAN,RM,RO,HOTPLUG,FSTYPE,LABEL,PARTTYPE,MOUNTPOINTS,PTTYPE";
+    "NAME,TYPE,SIZE,START,MODEL,SERIAL,TRAN,ROTA,RM,RO,HOTPLUG,FSTYPE,LABEL,PARTTYPE,MOUNTPOINTS,PTTYPE";
 
 #[derive(Deserialize)]
 pub(crate) struct Liste {
@@ -35,6 +37,8 @@ pub(crate) struct Brut {
     pub(crate) model: Option<String>,
     pub(crate) serial: Option<String>,
     pub(crate) tran: Option<String>,
+    #[serde(default)]
+    pub(crate) rota: bool,
     #[serde(default)]
     pub(crate) rm: bool,
     #[serde(default)]
@@ -76,6 +80,9 @@ pub struct Disque {
     pub externe: bool,
     /// ABIB démarre dessus en ce moment.
     pub support: bool,
+    /// Un disque qui tourne : ABIB y marche, sans ses budgets de rapidité (MAT-002).
+    #[serde(default)]
+    pub mecanique: bool,
     pub contenus: Vec<Contenu>,
     /// Place prise par des partitions.
     pub occupe: u64,
@@ -210,6 +217,7 @@ fn disque(brut: &Brut) -> Disque {
         taille: brut.size,
         externe: est_externe(brut),
         support: est_support(brut),
+        mecanique: brut.rota,
         contenus,
         occupe,
         libre,
@@ -286,7 +294,7 @@ pub(crate) mod essais {
             r#"{{"blockdevices":[
             {{"name":"sda","type":"disk","size":{cle},"start":null,"model":"Cruzer  Blade","serial":"42","tran":"usb","rm":true,"hotplug":true,"fstype":null,"mountpoints":[null],"pttype":"gpt",
               "children":[{{"name":"sda1","type":"part","size":{cle2},"start":2048,"fstype":"iso9660","mountpoints":["/run/initramfs/live"]}}]}},
-            {{"name":"sdb","type":"disk","size":{ext},"start":null,"model":"My Passport","serial":"7","tran":"usb","rm":false,"hotplug":true,"fstype":null,"mountpoints":[null],"pttype":"dos",
+            {{"name":"sdb","type":"disk","size":{ext},"start":null,"model":"My Passport","serial":"7","tran":"usb","rota":true,"rm":false,"hotplug":true,"fstype":null,"mountpoints":[null],"pttype":"dos",
               "children":[{{"name":"sdb1","type":"part","size":{ext2},"start":2048,"fstype":"ntfs","label":"Photos","mountpoints":[null]}}]}},
             {{"name":"zram0","type":"disk","size":100,"start":null,"mountpoints":["[SWAP]"]}},
             {{"name":"nvme0n1","type":"disk","size":{interne},"start":null,"model":"Samsung SSD 980 ","serial":"S1","tran":"nvme","rm":false,"hotplug":false,"fstype":null,"mountpoints":[null],"pttype":"gpt",
@@ -318,6 +326,7 @@ pub(crate) mod essais {
         );
         assert_eq!(disques[2].modele, "Cruzer Blade");
         assert_eq!(disques[1].contenus, [Contenu::Fichiers]);
+        assert!(disques[1].mecanique && !disques[0].mecanique);
     }
 
     #[test]

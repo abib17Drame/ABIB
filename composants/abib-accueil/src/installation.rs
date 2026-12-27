@@ -143,6 +143,8 @@ fn examiner() {
 
 /// Ce que le programme regarde lui-même avant d'écrire, sans croire l'écran.
 struct Constat<'a> {
+    /// Ce qui manque à la machine (MAT-001).
+    manques: &'a [&'static str],
     /// La marque de la clé relue.
     sain: &'a Path,
     presents: &'a dyn Fn() -> std::io::Result<Vec<Disque>>,
@@ -156,6 +158,10 @@ fn voisin(esp: &str) -> Option<bool> {
 }
 
 fn permettre(choix: &Choix, vu: &Constat<'_>) -> Result<(), &'static str> {
+    if let Some(premier) = vu.manques.first() {
+        journal(&format!("machine refusée : {:?}", vu.manques));
+        return Err(premier);
+    }
     if !vu.sain.exists() {
         return Err("refus-support-abime");
     }
@@ -195,6 +201,7 @@ pub(crate) fn repondre() {
         return examiner();
     }
     let vu = Constat {
+        manques: &abib_disques::machine::manques(),
         sain: Path::new(SUPPORT_SAIN),
         presents: &abib_disques::lire,
         mourant: &abib_disques::mourant,
@@ -232,6 +239,7 @@ mod essais {
     #[test]
     fn une_demande_illisible_n_ecrit_rien() {
         let vu = Constat {
+            manques: &[],
             sain: Path::new("/"),
             presents: &|| Ok(Vec::new()),
             mourant: &|_| false,
@@ -253,11 +261,18 @@ mod essais {
     fn ins_s6_une_cle_non_verifiee_n_ecrit_rien() {
         let c = choix();
         let presents = || Ok(vec![choix().disque]);
-        let sain =
-            Constat { sain: Path::new("/"), presents: &presents, mourant: &|_| false, voisin: &|_| None };
+        let sain = Constat {
+            manques: &[],
+            sain: Path::new("/"),
+            presents: &presents,
+            mourant: &|_| false,
+            voisin: &|_| None,
+        };
         assert_eq!(permettre(&c, &sain), Ok(()));
         let abime = Constat { sain: Path::new("/absent/marque"), ..sain };
         assert_eq!(permettre(&c, &abime), Err("refus-support-abime"));
+        let faible = Constat { manques: &["manque-memoire"], sain: Path::new("/"), ..abime };
+        assert_eq!(permettre(&c, &faible), Err("manque-memoire"), "MAT-001 : avant toute écriture");
     }
 
     #[test]
@@ -265,6 +280,7 @@ mod essais {
         let mut c = choix();
         let presents = || Ok(vec![choix().disque]);
         let vu = Constat {
+            manques: &[],
             sain: Path::new("/"),
             presents: &presents,
             mourant: &|n| n == "absent0",
@@ -286,7 +302,16 @@ mod essais {
         let disque = c.disque.clone();
         let presents = || Ok(vec![disque.clone()]);
         let avec = |voisin: &dyn Fn(&str) -> Option<bool>, c: &Choix| {
-            permettre(c, &Constat { sain: Path::new("/"), presents: &presents, mourant: &|_| false, voisin })
+            permettre(
+                c,
+                &Constat {
+                    manques: &[],
+                    sain: Path::new("/"),
+                    presents: &presents,
+                    mourant: &|_| false,
+                    voisin,
+                },
+            )
         };
         assert_eq!(avec(&|n| Some(n == "absent0p1"), &c), Err("refus-voisin"));
         assert_eq!(avec(&|_| Some(false), &c), Ok(()), "Windows ou Ubuntu : chacun son dossier");
