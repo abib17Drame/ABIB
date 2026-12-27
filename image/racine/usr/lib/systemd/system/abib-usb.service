@@ -17,6 +17,8 @@ PrivateDevices=yes
 IPAddressDeny=any
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
 CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_NET_ADMIN
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native
 
 [Install]

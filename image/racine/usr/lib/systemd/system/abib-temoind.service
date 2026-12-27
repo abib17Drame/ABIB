@@ -33,6 +33,8 @@ RestrictNamespaces=yes
 RestrictRealtime=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service bpf perf_event_open
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native
 MemoryMax=64M
 

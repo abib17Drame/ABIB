@@ -9,4 +9,6 @@ ExecStart=/usr/libexec/abib-reglages famille-avis
 MemoryHigh=60M
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native

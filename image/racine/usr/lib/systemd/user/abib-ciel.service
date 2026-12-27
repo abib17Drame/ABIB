@@ -10,4 +10,6 @@ Slice=background.slice
 MemoryHigh=20M
 NoNewPrivileges=yes
 LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native

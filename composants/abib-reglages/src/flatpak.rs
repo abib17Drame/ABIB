@@ -27,11 +27,14 @@ pub(crate) struct Application {
 }
 
 /// Du plus grave au moins grave. Le début de l'accès, puis la clé de sa phrase (ISO-002, ISO-010).
-const PHRASES: [(&str, &str); 21] = [
+const PHRASES: [(&str, &str); 23] = [
     ("talk=org.freedesktop.Flatpak", "acces-hors-bac"),
     ("sockets=session-bus", "acces-session"),
     ("sockets=system-bus", "acces-systeme"),
     ("filesystems=host", "acces-tout"),
+    // Tous les bus à la fois, l'interdit de sortir du bac compris.
+    ("talk=org.freedesktop.*", "acces-session"),
+    ("talk=org.freedesktop.systemd1", "acces-hors-bac"),
     ("filesystems=home", "acces-dossiers"),
     ("devices=all", "acces-appareils"),
     ("devices=input", "acces-manettes"),
@@ -50,23 +53,40 @@ const PHRASES: [(&str, &str); 21] = [
     ("sockets=cups", "acces-imprimantes"),
     ("sockets=ssh-auth", "acces-ssh"),
 ];
-/// Les cinq premiers : ils sautent aux yeux dans la fiche.
-const GRAVES: usize = 9;
+/// Les premiers : ils sautent aux yeux dans la fiche.
+const GRAVES: usize = 11;
+
+/// Ce que presque toute application demande, et qui ne lui montre rien d'autre qu'elle-même. Le reste se dit.
+const ANODINS: [&str; 10] = [
+    "shared=ipc",
+    "sockets=wayland",
+    "sockets=fallback-x11",
+    "devices=dri",
+    "talk=org.freedesktop.portal",
+    "talk=org.freedesktop.Notifications",
+    "talk=org.kde.StatusNotifierWatcher",
+    "talk=com.canonical.AppMenu.Registrar",
+    "talk=org.freedesktop.ScreenSaver",
+    "talk=org.a11y.Bus",
+];
 
 /// Le rang et la clé de la phrase. `None` : rien à dire à une personne (Wayland, carte graphique).
 pub(crate) fn phrase(acces: &str) -> Option<(usize, &'static str)> {
+    // Le même dossier sous un autre nom.
+    let nu = acces.strip_suffix(":ro").or_else(|| acces.strip_suffix(":rw")).unwrap_or(acces);
+    let partout = ["filesystems=~", "filesystems=/home", "filesystems=/var/home", "filesystems=/var"];
+    let acces = if partout.contains(&nu.trim_end_matches('/')) { "filesystems=home" } else { acces };
     let convient = |debut: &str| {
         acces.strip_prefix(debut).is_some_and(|r| r.is_empty() || r.starts_with([':', '/', '.']))
     };
     if let Some((rang, (_, cle))) = PHRASES.iter().enumerate().find(|(_, (d, _))| convient(d)) {
         return Some((rang, cle));
     }
-    // Un dossier que l'on ne connaît pas se dit quand même. Les dossiers techniques, non.
-    let dossier = acces.strip_prefix("filesystems=")?;
-    (!dossier.starts_with("xdg-run")
-        && !dossier.starts_with("xdg-config")
-        && !dossier.starts_with("xdg-data"))
-    .then_some((PHRASES.len(), "acces-autre-dossier"))
+    // Un accès que l'on ne connaît pas se dit quand même : « elle ne voit rien » serait faux (ISO-002, C12).
+    if acces.starts_with("filesystems=") {
+        return Some((PHRASES.len(), "acces-autre-dossier"));
+    }
+    (!ANODINS.iter().any(|d| convient(d))).then_some((PHRASES.len() + 1, "acces-technique"))
 }
 
 pub(crate) fn grave(acces: &str) -> bool {
@@ -526,7 +546,23 @@ mod essais {
     #[test]
     fn les_phrases_vont_du_plus_grave_au_moins_grave() {
         assert!(phrase("filesystems=host") < phrase("shared=network"));
-        assert!(phrase("sockets=wayland").is_none());
+        for rien in ["sockets=wayland", "devices=dri", "talk=org.freedesktop.portal.Desktop"] {
+            assert!(phrase(rien).is_none(), "{rien}");
+        }
+        // Un accès puissant et mal connu ne se tait jamais.
+        for (acces, cle) in [
+            ("filesystems=xdg-config", "acces-autre-dossier"),
+            ("filesystems=xdg-run/gnupg", "acces-autre-dossier"),
+            ("sockets=gpg-agent", "acces-technique"),
+            ("talk-systeme=org.freedesktop.login1", "acces-technique"),
+        ] {
+            assert_eq!(phrase(acces).map(|p| p.1), Some(cle), "{acces}");
+        }
+        assert!(
+            ["filesystems=/var/home", "talk=org.freedesktop.systemd1", "talk=org.freedesktop.*"]
+                .iter()
+                .all(|a| grave(a))
+        );
         assert_eq!(phrase("filesystems=xdg-download/x").map(|p| p.1), Some("acces-telechargements"));
         assert_eq!(phrase("filesystems=~/Jeux").map(|p| p.1), Some("acces-autre-dossier"));
         assert!(grave("sockets=pulseaudio") && !grave("shared=network"));

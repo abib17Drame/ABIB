@@ -666,3 +666,15 @@ Date : 27 décembre 2026. Statut : décidé par délégation.
 **Écarté.** Le module `script` dessine librement, mais il ne sait pas montrer l'agencement du clavier. CHI-005 l'exige.
 
 **Limites dites.** La ligne de systemd reste sous le champ, en anglais : elle distingue une phrase d'un code de puce, et elle ne se traduit pas. Plymouth 26.134 ne sait ni afficher la saisie en clair (CHI-006) ni changer d'agencement à cet écran (CHI-005). Ces deux points restent ouverts. Si le thème ne se charge pas, Plymouth revient à son écran de texte et le disque s'ouvre quand même. Non vérifié en machine virtuelle.
+
+## ADR-066 : le bac des services, et ceux qui n'y entrent pas
+
+Date : 27 décembre 2026. Statut : décidé par délégation.
+
+**Constat.** ISO-006 demande quatre bornes à chaque service. Aucun ne déclarait ses appels système, et rien ne le contrôlait.
+
+**Choix.** Un service du système tient les quatre : `NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp` et `SystemCallFilter=@system-service`. Un service de la session tient `NoNewPrivileges` et `SystemCallFilter`. Il n'a pas le droit d'écrire dans le système, avec ou sans `ProtectSystem`. Les deux autres bornes lui imposeraient un espace de noms à part, sans rien fermer de plus. Un appel refusé rend une erreur : le service ne meurt pas.
+
+**Exceptions.** `SANS_BAC`, dans `outils/regles.py`, les nomme avec leur raison. Quatre raisons reviennent : un programme de l'amont, une fenêtre, un programme qui en lance d'autres, un outil qui monte ou change de domaine SELinux. Un nouveau service tient le bac ou s'ajoute à cette liste.
+
+**Coût accepté.** La liste est longue, car beaucoup de services lancent des programmes. ISO-006 n'est donc tenue que pour les services qui travaillent seuls. On change d'avis pour chacun quand un essai montre qu'il tient avec sa liste d'appels.

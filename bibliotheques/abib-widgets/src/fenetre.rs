@@ -322,6 +322,11 @@ pub(crate) struct Vue<F: Fenetre> {
     lecteur: Option<accesskit_unix::Adapter>,
 }
 
+/// `depuis` : le temps écoulé depuis la première image. Avant elle, personne n'a rien pu lire.
+fn trop_tot(depuis: Option<Duration>) -> bool {
+    depuis.is_none_or(|d| d < CLIC_VOLE)
+}
+
 fn dans((x, y, l, h): Cadre, px: f64, py: f64) -> bool {
     px >= x && px < x + l && py >= y && py < y + h
 }
@@ -1094,7 +1099,7 @@ impl<F: Fenetre> Vue<F> {
 
     /// Un geste parti vers une autre fenêtre ne doit pas tomber sur cette question (ISO-008).
     fn trop_tot(&self) -> bool {
-        F::VOILE && self.vue_depuis.is_none_or(|t| t.elapsed() < CLIC_VOLE)
+        F::VOILE && trop_tot(self.vue_depuis.map(|t| t.elapsed()))
     }
 
     fn traiter(&mut self, message: Interne<F::Message>) -> Task<Interne<F::Message>> {
@@ -1389,4 +1394,60 @@ pub fn lancer<F: Fenetre>() -> cosmic::iced::Result {
         .no_main_window(F::VOILE)
         .transparent(true);
     cosmic::app::run::<Vue<F>>(reglages, ())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "essai")]
+mod essais {
+    use super::*;
+    use crate::page::Bouton;
+
+    /// Une question du portail : un seul bouton, qui accorde.
+    struct Question(usize);
+
+    impl Fenetre for Question {
+        type Quoi = ();
+        type Message = ();
+        const ID: &'static str = "sn.abib.Essai";
+        const PLEINE: bool = true;
+        const VOILE: bool = true;
+
+        fn ouvrir(_: Dire<()>) -> Self {
+            Self(0)
+        }
+        fn nom(&self) -> String {
+            "Question".into()
+        }
+        fn page(&self, page: &mut Page<()>) {
+            page.boutons([("Accorder".to_owned(), Bouton::Principal, ())]);
+        }
+        fn geste(&mut self, (): (), _: Geste) -> Suite<()> {
+            self.0 += 1;
+            Suite::Rien
+        }
+        fn recevoir(&mut self, (): ()) -> Suite<()> {
+            Suite::Rien
+        }
+    }
+
+    /// ISO-S4 : le second clic d'un double-clic tombe sur la question qui vient d'apparaître. Il ne compte pas.
+    #[test]
+    fn iso_s4_un_clic_vole_n_accorde_rien() {
+        let (mut vue, _) = Vue::<Question>::init(Core::default(), ());
+        let bouton = vue.pieces.iter().position(|p| p.quoi.is_some()).unwrap();
+        let noeud = (0..10_000)
+            .map(accesskit::NodeId)
+            .find(|n| acces::endroit(vue.pieces.len(), *n) == Some(Endroit::Piece(bouton)))
+            .unwrap();
+        let toucher = || Interne::Acces(DuLecteur::Toucher(noeud));
+        let _ = vue.update(toucher());
+        assert_eq!(vue.app.0, 0, "avant la première image, personne n'a rien lu");
+        let _ = vue.update(Interne::Image(Instant::now()));
+        let _ = vue.update(toucher());
+        let _ = vue.update(Interne::Touche(Key::Named(Named::Enter), None, Modifiers::empty()));
+        assert_eq!(vue.app.0, 0, "le clic volé et la touche volée se perdent");
+        vue.vue_depuis = Instant::now().checked_sub(CLIC_VOLE);
+        let _ = vue.update(toucher());
+        assert_eq!(vue.app.0, 1, "après une demi-seconde, le geste est voulu");
+    }
 }

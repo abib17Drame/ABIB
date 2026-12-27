@@ -8,4 +8,6 @@ ExecStart=/usr/libexec/abib-reglages garder-par-defaut
 Slice=background.slice
 MemoryMax=100M
 NoNewPrivileges=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native

@@ -10,4 +10,6 @@ Slice=session.slice
 MemoryMax=30M
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native

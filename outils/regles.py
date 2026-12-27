@@ -108,6 +108,39 @@ def script(chemin, texte):
         yield 51, "COD", "script de plus de 50 lignes : le réécrire en Python ou en Rust"
 
 
+# Les services qui ne tiennent pas le bac d'ISO-006, et pourquoi (ADR-066). Tout nouveau service le tient, ou s'explique ici.
+FENETRE = "montre une fenêtre : la carte graphique et ses pilotes demandent trop d'appels"
+AMONT = "programme de l'amont : à lui de dire ses appels"
+LANCE = "lance d'autres programmes, qui hériteraient du bac"
+SANS_BAC = {
+    "abib-accueil@": "useradd et restorecon changent de domaine SELinux, ce que NoNewPrivileges interdit",
+    "abib-majd": "bootc change de domaine SELinux et monte des disques",
+    "abib-entree-secours": "écrit dans /boot, remonté pour lui seul",
+    "abib-applications-origine": "Flatpak enferme ses propres outils avec bwrap, qui monte",
+    "abib-installation@": "partitionne et installe", "abib-support": "lit et marque la clé d'installation",
+    "abib-secours@": "monte, répare et réinstalle", "abib-secours-terminal": "un terminal de dernier recours",
+    "abib-assistant": "enferme le modèle avec bwrap, qui monte", "abib-portail": "tient un bac plus étroit, avec une fenêtre",
+    "abib-abimes": FENETRE, "abib-accord": FENETRE, "abib-ecran": FENETRE, "abib-famille-page": FENETRE,
+    "abib-cles": LANCE, "abib-corbeille": LANCE, "abib-materiel": LANCE, "abib-versions": LANCE, "abib-barre": LANCE,
+    "abib-applications": LANCE, "abib-miniatures": LANCE, "abib-miniatures@": LANCE, "abib-saisie": LANCE,
+    "abib-bouton": AMONT, "abib-clavier-ecran": AMONT, "abib-compositeur": AMONT, "abib-espaces": AMONT, "abib-fond": AMONT,
+    "abib-osd": AMONT, "abib-perte": AMONT, "abib-reglages-cosmic": AMONT, "abib-saisie-complexe": AMONT,
+    "abib-secours-avis": AMONT, "abib-secours-barre": AMONT, "abib-veille": AMONT, "abib-verrou": AMONT,
+}
+
+
+def bac(chemin, texte):
+    """ISO-006. Une session n'écrit déjà pas dans le système : là, seuls les appels et les droits se bornent (ADR-066)."""
+    if not chemin.name.startswith("abib-") or chemin.stem in SANS_BAC:
+        return
+    voulus = ["NoNewPrivileges=yes", "SystemCallFilter="]
+    if chemin.parent.name == "system":
+        voulus += ["ProtectSystem=strict", "PrivateTmp=yes"]
+    for voulu in voulus:
+        if not re.search(f"^{voulu}", texte, re.M):
+            yield 1, "ISO-006", f"{voulu} absent : l'ajouter, ou dire pourquoi dans SANS_BAC"
+
+
 def unite(chemin, texte):
     """SES-001 : mémoire bornée, durcissement et relance déclarés dans chaque unité à nous."""
     # Un nom de service pour D-Bus n'est pas une unité : il renvoie vers l'unité, qui porte les limites.
@@ -119,6 +152,7 @@ def unite(chemin, texte):
                          ("relance", r"^(Restart=|Type=oneshot)")):
         if not re.search(motif, texte, re.M):
             yield 1, "SES-001", f"{voulu} absent"
+    yield from bac(chemin, texte)
 
 
 PAR_SUFFIXE = {".service": unite, ".rs": rust, ".ftl": fluent, ".sh": script}

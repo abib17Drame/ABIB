@@ -255,6 +255,7 @@ impl Applis {
             for acces in &a.en_plus {
                 match flatpak::phrase(acces) {
                     Some((_, cle)) => page.texte(&phrase(cle, acces)),
+                    // Même un accès anodin se dit quand il est neuf.
                     None => page.texte(&t.dire("acces-technique", &[("nom", acces.clone().into())])),
                 }
             }
@@ -428,7 +429,7 @@ impl Applis {
 /// Lire n'est pas modifier : la phrase le dit.
 fn phrase(cle: &str, acces: &str) -> String {
     let seul = if acces.ends_with(":ro") { "oui" } else { "non" };
-    textes().dire(cle, &[("seul", seul.into())])
+    textes().dire(cle, &[("seul", seul.into()), ("nom", acces.to_owned().into())])
 }
 
 /// Du plus grave au moins grave. Une phrase vaut un interrupteur, même quand deux accès disent la même chose.
@@ -440,12 +441,18 @@ fn acces(page: &mut Page<Quoi>, a: &Application) {
         page.note(&dire("acces-aucun"));
     }
     for (_, cle, x) in &lignes {
+        if flatpak::option(x, false).is_none() {
+            // Flatpak ne sait pas le retirer d'ici : on le dit, sans interrupteur qui mentirait.
+            page.texte(&phrase(cle, x));
+            continue;
+        }
         let permis = !flatpak::retire(a, x);
         let mot = dire(if permis { "permis" } else { "refuse" });
         let mut ligne =
             Ligne::nouvelle(phrase(cle, x), Controle::Bascule(permis, mot), Quoi::Acces((*x).clone()));
         // Le dossier exact, quand la phrase ne le dit pas ; sinon ce que coûte le retrait d'un accès grave.
         if *cle == "acces-autre-dossier" {
+            // ISO-002 : une application qui voit ce dossier-là ne voit pas que ce qu'on lui donne.
             ligne.detail = x.trim_start_matches("filesystems=").to_owned();
         } else if x.as_str() == "sockets=pulseaudio" {
             ligne.detail = dire("acces-micro-dit");
