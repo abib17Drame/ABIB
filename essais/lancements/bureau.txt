@@ -18,3 +18,4 @@ bureau : la mesure des frappes ratées se lance vraiment, l'essai d'avant s'arr�
 bureau : pays, provenance, ports vus d'un voisin, Barre tuée puis remplacée, verrou tué
 bureau : verrou lancé par la session, perte de l'affichage dite avant la connexion, nom des avis libéré
 bureau : l'avis de secours part bien formé, Entrée suit le bouton principal d'un plein écran
+bureau : l'écran d'explication finit son compositeur, plus de fond gris

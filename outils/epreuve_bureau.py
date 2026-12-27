@@ -446,6 +446,7 @@ def perte(m):
     time.sleep(3)
     m.photo(ICI / "ecran-11-perte.png")
     seuil("SES-S2 de la panne à l'explication (ms)", duree, duree.isdigit() and int(duree) < 5000)
+    # Aucun autre geste : le compositeur doit finir de lui-même.
     m.touches("ret")
     m.executer("for i in $(seq 40); do pgrep -u cosmic-greeter -x cosmic-greeter && exit 0; sleep 0.5; done; exit 1")
     time.sleep(6)

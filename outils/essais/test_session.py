@@ -83,8 +83,10 @@ class Session(unittest.TestCase):
         self.assertIn("touch /run/abib-perte/%U", self.textes["abib-perte.service"])
         porte = (UNITES.parents[2] / "libexec/abib-porte").read_text()
         # La marque part avant l'écran, et l'écran avant la connexion.
-        ordre = [porte.index(m) for m in ("rm -f /run/abib-perte/*", "abib-reglages perte", "exec cosmic-greeter-start")]
+        ordre = [porte.index(m) for m in ("rm -f /run/abib-perte/*", "abib-montrer perte", "exec cosmic-greeter-start")]
         self.assertEqual(ordre, sorted(ordre))
+        # Un écran suivi d'un autre rend toujours la main : cosmic-comp seul pouvait rester sur un fond gris.
+        self.assertNotRegex(porte, r"(?m)^  systemd-cat .* cosmic-comp /usr/libexec/abib-reglages")
 
     def test_la_boucle_du_bureau_vide_se_voit(self):
         cible = self.textes["abib-session.target"]
