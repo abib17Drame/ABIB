@@ -23,7 +23,7 @@ use cosmic::{Application, Element, iced::clipboard};
 use crate::acces::{self, DuLecteur};
 use crate::decor::Decor;
 use crate::dessin::{charger_polices, mesurer};
-use crate::page::{BANDEAU, Cadre, Forme, MARGE, Page, Piece, RUBRIQUE, Rubrique, TETE};
+use crate::page::{BANDEAU, Bouton, Cadre, Forme, MARGE, Page, Piece, RUBRIQUE, Rubrique, TETE};
 use crate::peinture::{Mur, Peinture, Plan};
 
 /// La page montrée tient un secret, à masquer dès que l'écran est regardé.
@@ -713,6 +713,13 @@ impl<F: Fenetre> Vue<F> {
             .map(Endroit::Piece)
     }
 
+    /// En plein écran, Entrée suit le bouton principal tant que rien n'est tenu. Une question de confiance se vise :
+    /// une touche partie trop tôt n'accorde rien (ISO-009).
+    fn principal(&self) -> Option<usize> {
+        let plein = F::PLEINE && !F::VOILE;
+        self.pieces.iter().position(|p| plein && matches!(p.forme, Forme::Bouton(Bouton::Principal)))
+    }
+
     fn suivre(&mut self, suite: Suite<F::Quoi>) -> Task<Interne<F::Message>> {
         let ancre = self.tenue.as_ref().and_then(|q| self.piece_de(q));
         self.rafraichir();
@@ -984,6 +991,9 @@ impl<F: Fenetre> Vue<F> {
                     let suite = self.app.geste(quoi, Geste::Valider);
                     return self.suivre(suite);
                 }
+            }
+            Key::Named(Named::Enter) if tenue.is_none() => {
+                return self.principal().map_or_else(Task::none, |i| self.activer(i));
             }
             Key::Named(Named::Enter) | Key::Character(" ") if !champ => {
                 return tenue.map_or_else(Task::none, |i| self.activer(i));
@@ -1499,5 +1509,8 @@ mod essais {
         vue.vue_depuis = Instant::now().checked_sub(CLIC_VOLE);
         let _ = vue.update(toucher());
         assert_eq!(vue.app.0, 1, "après une demi-seconde, le geste est voulu");
+        vue.tenue = None;
+        let _ = vue.update(Interne::Touche(Key::Named(Named::Enter), None, Modifiers::empty()));
+        assert_eq!(vue.app.0, 1, "Entrée sans viser n'accorde rien");
     }
 }

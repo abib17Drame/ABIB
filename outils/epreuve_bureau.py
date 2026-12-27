@@ -447,11 +447,11 @@ def perte(m):
     m.photo(ICI / "ecran-11-perte.png")
     seuil("SES-S2 de la panne à l'explication (ms)", duree, duree.isdigit() and int(duree) < 5000)
     m.touches("ret")
-    code, reste = m.executer("for i in $(seq 40); do pgrep -f 'abib-reglages perte' > /dev/null || pgrep -x cosmic-greeter > /dev/null && exit 0; sleep 0.5; done; exit 1")
-    time.sleep(5)
+    m.executer("for i in $(seq 40); do pgrep -u cosmic-greeter -x cosmic-greeter && exit 0; sleep 0.5; done; exit 1")
+    time.sleep(6)
     m.photo(ICI / "ecran-11-connexion.png")
-    seuil("SES-S2 puis la connexion", m.executer("ls -A /run/abib-perte; pgrep -a cosmic-greeter | head -2; journalctl -b --no-pager | grep -E 'avc:.*denied' | tail -4")[1],
-          code == 0 and m.executer("pgrep -f 'abib-reglages perte'")[0] != 0)
+    code, vus = m.executer("ls -A /run/abib-perte; pgrep -u cosmic-greeter -x cosmic-greeter")
+    seuil("SES-S2 puis la connexion", vus, code == 0 and m.executer("pgrep -f 'abib-reglages perte'")[0] != 0)
 
 
 def main(version):
