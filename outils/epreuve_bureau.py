@@ -192,6 +192,18 @@ def seuil(nom, valeur, tenu):
 
 
 def ouvertures(m):
+    # Super lance un programme qui envoie l'ordre : ce que ce lancement coûte, hors de la Barre.
+    etape("lancer un ordre, 50 fois (ms)", m.executer(f"""{SESSION} python3 - <<'FIN'
+import subprocess, time
+durees = []
+for _ in range(50):
+    debut = time.perf_counter()
+    subprocess.run(["/usr/libexec/abib-barre", "etat"], check=True)
+    durees.append((time.perf_counter() - debut) * 1000)
+    time.sleep(0.05)
+durees.sort()
+print(f"médiane {durees[25]:.1f}, p95 {durees[47]:.1f}, max {durees[-1]:.1f}")
+FIN""", 60)[1])
     avant = len(journal(m))
     rates = []
     for i in range(OUVERTURES):
@@ -202,6 +214,10 @@ def ouvertures(m):
         mode, requete, _ = etat(m)
         if (mode, requete) != ("Recherche", "f"):
             rates.append((i, mode, requete))
+            charge = m.executer("cat /proc/pressure/cpu; ps -eo pcpu,comm --sort=-pcpu | head -6")[1]
+            time.sleep(0.5)
+            # Une lettre en retard finit par arriver. Une lettre perdue est partie à la fenêtre d'avant.
+            etape(f"ouverture {i} sans la frappe, une demi-seconde plus tard", f"{etat(m)}\n{journal(m)[-400:]}\n{charge}")
         if mode == "Recherche":
             m.touches("esc")
             time.sleep(0.15)
