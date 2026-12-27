@@ -87,16 +87,14 @@ class PorteFermee(unittest.TestCase):
 
 
 class BarreALEcran(unittest.TestCase):
-    def test_la_barre_se_reconnait_a_sa_bande(self):
+    def test_la_recherche_se_reconnait_a_sa_ligne(self):
         """L'ISO livrée n'a aucune commande : seul l'écran dit si le bureau s'est ouvert."""
         sys.path.insert(0, str(CLE.parents[1] / "outils"))
         import essai_cle
-        ciel, barre = b"\x40\x80\xc0", essai_cle.BARRE
-        ecran = lambda bas: ciel * (100 * 200) + bas * (100 * essai_cle.HAUTEUR)  # noqa: E731
-        self.assertTrue(essai_cle.barre_visible(100, 200 + essai_cle.HAUTEUR, ecran(barre)))
-        self.assertFalse(essai_cle.barre_visible(100, 200 + essai_cle.HAUTEUR, ecran(ciel)))
-        jetons = (CLE.parents[1] / "specs/03-design/jetons.md").read_text(encoding="utf-8")
-        self.assertIn(f"| `barre` | `#{barre.hex().upper()}` |", jetons)
+        ciel, ligne = b"\x40\x80\xc0" * (700 * 200), bytes((0xFF, 0xC8, 0)) * (700 * 60)
+        self.assertEqual(essai_cle.soufre(700, 200, ciel), 0)
+        self.assertGreater(essai_cle.soufre(700, 200, ciel[:700 * 140 * 3] + ligne), essai_cle.LIGNE)
+        self.assertEqual(essai_cle.soufre(700, 200, ligne + ciel[:700 * 140 * 3]), 0, "le haut de l'écran ne compte pas")
 
 
 if __name__ == "__main__":

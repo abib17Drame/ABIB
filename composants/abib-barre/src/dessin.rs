@@ -262,7 +262,7 @@ impl Peinture<'_> {
             ecrit(cadre, &nom, Point::new(82.0, y), Style::Texte, pale(o));
         }
         let y = champ + 36.0;
-        let croix = Rectangle::new(Point::new(l - 40.0, y - 10.0), Size::new(20.0, 20.0));
+        let croix = Rectangle::new(Point::new(l - 37.0, y - 7.0), Size::new(14.0, 14.0));
         if self.barre.survol == Some(Zone::Fermer) {
             cadre.fill(&Path::circle(croix.center(), 18.0), teinte(p.barre_texte, 0.1 * opacite));
         }

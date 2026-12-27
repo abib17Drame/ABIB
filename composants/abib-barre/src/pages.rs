@@ -535,7 +535,10 @@ impl Peinture<'_> {
                         let fond = teinte(p.barre_texte, 0.1 * opacite);
                         cadre.fill(&Path::circle(Point::new(cx, cy), ou.width / 2.0), fond);
                     }
-                    let dedans = Rectangle::new(Point::new(cx - 10.0, cy - 10.0), Size::new(20.0, 20.0));
+                    let dedans = Rectangle::new(
+                        Point::new(cx - crate::volets::CROIX, cy - crate::volets::CROIX),
+                        Size::new(2.0 * crate::volets::CROIX, 2.0 * crate::volets::CROIX),
+                    );
                     poser(cadre, dessin(zone, true), dedans, blanc);
                 }
                 _ => {}

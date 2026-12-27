@@ -17,8 +17,8 @@ from machine import Echec, Machine, exiger_jetable
 from registre import lancer
 
 SYSTEMD = f"{SESSION} systemctl --user"
-# La Barre remplit un bord entier de l'écran. Couleur du jeton `barre`.
-BARRE, HAUTEUR = bytes.fromhex("0D1B24"), 40
+# La moitié de la ligne choisie de la Recherche : 620 sur 60 points.
+LIGNE = 18000
 
 
 def choisir_l_essai(m):
@@ -92,15 +92,10 @@ def lire_ppm(chemin):
     return largeur, hauteur, points
 
 
-def barre_visible(largeur, hauteur, points):
-    """Un bord porte-t-il la Barre ? Ses signes en cachent une partie : la moitié des points suffit."""
-    ligne = largeur * 3
-    for debut in (0, hauteur - HAUTEUR):
-        bord = points[debut * ligne:(debut + HAUTEUR) * ligne]
-        pris = sum(bord[i:i + 3] == BARRE for i in range(0, len(bord), 3))
-        if pris * 2 > largeur * HAUTEUR:
-            return True
-    return False
+def soufre(largeur, hauteur, points):
+    """Les points soufre de la moitié basse : dans la Recherche, la ligne choisie en est pleine."""
+    bas = points[largeur * (hauteur // 2) * 3:]
+    return sum(r > 230 and 180 < v < 215 and b < 40 for r, v, b in zip(bas[::3], bas[1::3], bas[2::3]))
 
 
 def essayer_livree(m, attente):
@@ -111,17 +106,18 @@ def essayer_livree(m, attente):
         m.photo(ICI / f"ecran-l-{nom}.png")
         touches(m, *noms)
         time.sleep(3)
-    vue = ICI / "ecran-livree.ppm"
-    debut = time.monotonic()
-    while time.monotonic() - debut < 40:
+    vue, vus = ICI / "ecran-livree.ppm", []
+    time.sleep(30)
+    # Super ouvre la Recherche : elle n'apparaît que si la vraie Barre tourne, et l'installateur n'y répond pas.
+    for nom in ("essai", "recherche"):
+        m.photo(ICI / f"ecran-l-{nom}.png")
         m.qmp("screendump", filename=str(vue.resolve()), format="ppm")
-        if barre_visible(*lire_ppm(vue)):
-            m.photo(ICI / "ecran-l-essai.png")
-            etape("ISO à télécharger : la Barre, en secondes", round(time.monotonic() - debut))
-            return
-        time.sleep(2)
-    m.photo(ICI / "ecran-l-essai.png")
-    raise Echec("l'ISO à télécharger n'ouvre pas son bureau d'essai")
+        vus.append(soufre(*lire_ppm(vue)))
+        if nom == "essai":
+            touches(m, "meta_l")
+    etape("ISO à télécharger : points soufre avant et après Super", vus)
+    if vus[1] < vus[0] + LIGNE:
+        raise Echec("l'ISO à télécharger n'ouvre pas son bureau d'essai")
 
 
 def machine(iso, disque):

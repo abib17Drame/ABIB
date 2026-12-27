@@ -175,6 +175,9 @@ impl Bureau {
     }
 }
 
+/// La moitié du dessin de la croix.
+pub const CROIX: f32 = 7.0;
+
 /// Ce que porte un élément : son dessin, puis ses mots.
 pub fn nom(zone: Zone) -> &'static str {
     let t = &*TEXTES;
@@ -297,9 +300,11 @@ impl Peinture<'_> {
                         &Path::circle(Point::new(x + l / 2.0, y + h / 2.0), l / 2.0),
                         teinte(p.barre_texte, 0.08 * opacite),
                     );
+                    // La croix est pleine et droite : à la taille des autres signes, elle pèserait plus qu'eux.
+                    let moitie = if zone == Zone::Fermer { CROIX } else { 10.0 };
                     let ou = Rectangle::new(
-                        Point::new(x + l / 2.0 - 10.0, y + h / 2.0 - 10.0),
-                        Size::new(20.0, 20.0),
+                        Point::new(x + l / 2.0 - moitie, y + h / 2.0 - moitie),
+                        Size::new(2.0 * moitie, 2.0 * moitie),
                     );
                     poser(cadre, dessin(zone, true), ou, blanc);
                 }
@@ -325,7 +330,7 @@ impl Peinture<'_> {
                 centre(
                     cadre,
                     TEXTES.enregistre,
-                    Point::new(px(large) / 2.0, px(haut) - 20.0),
+                    Point::new(px(large) / 2.0, px(haut) - 28.0),
                     Style::Note,
                     discret,
                 );

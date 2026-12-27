@@ -169,7 +169,7 @@ impl Tiroir {
                     tout.push((Zone::Fin(fin), (MARGE + petit(i) * (114.0 + ECART), MARGE, 114.0, 104.0)));
                 }
                 let droite = self.taille(mode).0 - MARGE;
-                tout.push((Zone::Fermer, (droite - CROIX, 122.0, CROIX, CROIX)));
+                tout.push((Zone::Fermer, (droite - CROIX, 126.0, CROIX, CROIX)));
             }
             Mode::Menu => {
                 for i in 0..self.menu.len() {
@@ -190,7 +190,7 @@ impl Tiroir {
 
     pub fn taille(&self, mode: Mode) -> (f64, f64) {
         match mode {
-            Mode::Arret => (2.0 * MARGE + 4.0 * 114.0 + 3.0 * ECART, 160.0),
+            Mode::Arret => (2.0 * MARGE + 4.0 * 114.0 + 3.0 * ECART, 172.0),
             Mode::Tiroir => self.feuille.taille(),
             Mode::Menu => (LARGEUR_MENU, MARGE + LIGNE_MENU * petit(self.menu.len() + 1) + 8.0),
             Mode::Agenda => (2.0 * MARGE + 7.0 * JOUR, TETE + f64::from(SEMAINES + 1) * JOUR + MARGE),
