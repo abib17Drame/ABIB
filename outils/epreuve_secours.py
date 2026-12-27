@@ -93,11 +93,14 @@ def allumer(m, phrase=None, menu=False):
     m.demarrer()
     if menu:
         # Le menu reste deux secondes. La touche S choisit le Secours.
-        for _ in range(60):
+        for _ in range(30):
             m.touches("s")
             time.sleep(0.4)
     if phrase:
-        time.sleep(15 if menu else 35)
+        time.sleep(23 if menu else 35)
+        # Des « s » tapés pour le menu ont pu finir dans le champ de la phrase.
+        for _ in range(35 if menu else 0):
+            m.touches("backspace")
         m.photo(ICI / f"ecran-phrase-{'menu' if menu else 'normal'}.png")
         m.taper(phrase)
         m.touches("ret")
@@ -107,7 +110,7 @@ def allumer(m, phrase=None, menu=False):
 def peupler(m):
     """Deux comptes et leurs fichiers, avec un droit et un attribut à retrouver, puis une coupure en pleine écriture."""
     m.executer(r"""set -e
-for i in $(seq 60); do systemctl is-active -q abib-entree-secours && break; sleep 2; done
+for i in $(seq 60); do grep -q abib-secours /boot/grub2/custom.cfg && break; sleep 2; done
 useradd -m -G wheel -c Awa awa; useradd -m -c Moussa moussa
 echo awa:motdepasse | chpasswd
 for c in awa moussa; do install -d -o $c -g $c /var/home/$c/Documents; done
@@ -116,7 +119,7 @@ for i in $(seq 400); do head -c $((i * 37)) /dev/urandom > "note $i.txt"; done
 ln "note 1.txt" lien-dur; ln -s "note 2.txt" lien; setfacl -m u:moussa:r "note 3.txt"
 chown -Rh awa:awa .; echo secret > /var/home/moussa/Documents/a-moi; chown moussa:moussa /var/home/moussa/Documents/a-moi
 sync""", 200)
-    etape("menu", m.executer("systemctl is-active abib-entree-secours; cat /boot/grub2/custom.cfg; ls -l /sysroot/ostree/abib-secours")[1])
+    etape("menu", m.executer("cat /boot/grub2/custom.cfg; ls -l /sysroot/ostree/abib-secours")[1])
     m.executer("systemd-run --quiet bash -c 'while :; do head -c 9000 /dev/urandom > /var/home/awa/brouillon; sync /var/home/awa/brouillon; done'")
     time.sleep(3)
 

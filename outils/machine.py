@@ -62,6 +62,12 @@ class Machine:
             "-chardev", f"socket,id=c,path={self.dossier / 'commande'},server=on,wait=off",
             "-device", "virtserialport,chardev=c,name=abib.essai",
             "-serial", f"file:{self.dossier / 'console.txt'}", "-qmp", f"unix:{self.dossier / 'qmp'},server=on,wait=off", *cle])
+        # QEMU crée ses prises après son départ : une touche envoyée avant n'a nulle part où aller.
+        for _ in range(100):
+            if (self.dossier / "qmp").exists():
+                return
+            time.sleep(0.1)
+        raise Echec("QEMU n'a pas ouvert sa prise de commande")
 
     def executer(self, script, delai=120):
         """Rend (code, sortie). Lève Echec si la machine ne répond pas à temps."""
