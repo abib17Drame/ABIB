@@ -656,7 +656,16 @@ impl Fenetre for Installateur {
     fn recevoir(&mut self, message: Message) -> Suite<Quoi> {
         match message {
             Message::Disques(disques) => self.disques = Some(disques),
-            Message::Examens(examens) => self.examens = examens,
+            Message::Examens(examens) => {
+                self.examens = examens;
+                // La santé arrive après la liste : un disque déjà choisi se revoit, sauf si la personne a insisté.
+                let mourant = self.choisi.as_ref().and_then(|d| self.examen(d)).is_some_and(|e| e.mourant);
+                let avant_l_ecriture = !matches!(self.etape, Etape::Copie | Etape::Fin | Etape::Mourant);
+                if mourant && avant_l_ecriture && !self.malgre_panne {
+                    let _ = self.aller(Etape::Mourant);
+                    return Suite::Tenir(Quoi::Retour);
+                }
+            }
             // Une installation déjà lancée vérifie elle-même la marque : on ne lui coupe pas la parole.
             Message::SupportAbime if self.etape == Etape::Copie => {}
             Message::SupportAbime => {
@@ -785,6 +794,7 @@ mod essais {
             esp: Some("nvme0n1p1".into()),
             gpt: true,
             reprise: None,
+            illisible: false,
         }
     }
 
@@ -820,6 +830,29 @@ mod essais {
         // Sans le nom, l'ordre d'écrire ne part pas.
         i.toucher(Quoi::Ecrire);
         assert!(i.rate && i.etape == Etape::Resume);
+    }
+
+    /// La liste vient tout de suite, la santé plus tard : choisir vite ne cache pas la panne annoncée.
+    #[test]
+    fn une_panne_apprise_apres_le_choix_se_dit_quand_meme() {
+        let examens = |mourant| -> Message {
+            let json = format!(r#"{{"examens":[{{"noyau":"nvme0n1","mourant":{mourant},"creux":0}}]}}"#);
+            serde_json::from_str(&json).unwrap()
+        };
+        let mut i = devant(vec![interne()]);
+        i.toucher(Quoi::Disque(0));
+        i.toucher(Quoi::Mode(Mode::Entier));
+        let avant = i.etape;
+        assert_eq!(i.recevoir(examens(false)), Suite::Rien);
+        assert_eq!(i.etape, avant);
+        assert_eq!(i.recevoir(examens(true)), Suite::Tenir(Quoi::Retour));
+        assert_eq!(i.etape, Etape::Mourant);
+        // La personne a lu et insiste : on ne le lui redit pas.
+        i.toucher(Quoi::Insister);
+        let suite = i.etape;
+        assert_ne!(suite, Etape::Mourant);
+        i.recevoir(examens(true));
+        assert_eq!(i.etape, suite);
     }
 
     #[test]
