@@ -53,6 +53,7 @@ mod miniatures;
 mod numeriser;
 mod ouvrier;
 mod ouvrir;
+mod pays;
 mod reglages;
 mod reprise;
 mod retour;
@@ -135,6 +136,10 @@ fn main() -> abib_widgets::Resultat {
         }
         Some("poser") => {
             accueil::poser();
+            Ok(())
+        }
+        Some("pays") => {
+            pays::preparer();
             Ok(())
         }
         _ => abib_widgets::lancer::<reglages::Reglages>(),

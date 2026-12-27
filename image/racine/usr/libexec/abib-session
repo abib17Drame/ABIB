@@ -15,6 +15,10 @@ fi
 # La langue choisie dans les Réglages. Une valeur inconnue du système casserait toutes les applications.
 langue="$(head -c 32 "${XDG_CONFIG_HOME:-$HOME/.config}/abib/langue" 2> /dev/null)"
 case "$langue" in fr_FR.UTF-8 | en_US.UTF-8) export LANG="$langue" LANGUAGE="${langue%%_*}" ;; esac
+# Le pays choisi : dates, papier, mesures, monnaie. Quatre noms permis, rien d'autre (LNG-003).
+while IFS='=' read -r nom valeur; do
+  case "$nom" in LC_TIME | LC_PAPER | LC_MEASUREMENT | LC_MONETARY) export "$nom=$valeur" ;; esac
+done < <(/usr/libexec/abib-reglages pays)
 # Nos associations de fichiers, derrière les choix de la personne et devant l'ordre alphabétique (APP-005).
 export XDG_DATA_DIRS="$HOME/.local/state/abib/partage:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland,x11 QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=cosmic _JAVA_AWT_WM_NONREPARENTING=1
@@ -24,7 +28,7 @@ if [ -d "$XDG_RUNTIME_DIR/keyring" ]; then
   gnome-keyring-daemon --start --components=pkcs11,secrets,ssh > /dev/null 2>&1
 fi
 systemctl --user reset-failed
-systemctl --user import-environment PATH LANG LANGUAGE XDG_SESSION_ID XDG_SEAT XDG_VTNR XDG_DATA_DIRS XDG_CONFIG_DIRS \
+systemctl --user import-environment PATH LANG LANGUAGE LC_TIME LC_PAPER LC_MEASUREMENT LC_MONETARY XDG_SESSION_ID XDG_SEAT XDG_VTNR XDG_DATA_DIRS XDG_CONFIG_DIRS \
   XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE DCONF_PROFILE MOZ_ENABLE_WAYLAND GDK_BACKEND QT_QPA_PLATFORM \
   QT_QPA_PLATFORMTHEME _JAVA_AWT_WM_NONREPARENTING XCURSOR_THEME XCURSOR_SIZE 2> /dev/null
 dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_TYPE

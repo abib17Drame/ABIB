@@ -146,6 +146,11 @@ fn creer(demande: &Demande) -> Issue<String> {
             journal(&format!("{etape} : {e}"));
         }
     }
+    if !demande.fuseau.is_empty()
+        && let Err(e) = lancer(Command::new("/usr/bin/timedatectl"), &["set-timezone", &demande.fuseau], "")
+    {
+        journal(&format!("fuseau : {e}"));
+    }
     // Tout sur le disque, puis la marque part : à partir d'ici le compte existe en entier.
     lancer(Command::new("/usr/bin/sync"), &[], "").map_err(rate("sync"))?;
     effacer_marque(EN_COURS).map_err(rate("marque"))?;

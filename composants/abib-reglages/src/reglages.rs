@@ -194,7 +194,9 @@ pub(crate) fn cle_valeur(d: &Definition, valeur: &str) -> String {
         "clavier-second" => "clavier",
         id => id,
     };
-    format!("v-{prefixe}-{}", valeur.split('.').next().unwrap_or(valeur)).to_lowercase().replace('_', "-")
+    format!("v-{prefixe}-{}", valeur.split('.').next().unwrap_or(valeur))
+        .to_lowercase()
+        .replace(['_', '/'], "-")
 }
 
 pub(crate) fn apparence(valeurs: &BTreeMap<&'static str, Valeur>) -> Apparence {
@@ -218,6 +220,10 @@ impl Reglages {
             Genre::Bascule => t.dire(if valeur == "true" { "oui" } else { "non" }, &[]),
             Genre::Curseur => t.dire("pour-cent", &[("n", valeur.parse::<u32>().unwrap_or(0).into())]),
             Genre::Choix(valeurs) if valeurs.contains(&valeur) => t.dire(&cle_valeur(d, valeur), &[]),
+            // « America/Port-au-Prince » : la ville suffit.
+            Genre::Choix(_) if d.id == "fuseau" => {
+                valeur.rsplit('/').next().unwrap_or(valeur).replace('_', " ")
+            }
             Genre::Choix(_) => valeur.to_uppercase(),
             Genre::Materiel => {
                 if let Some(a) = Affichage::depuis(valeur) {

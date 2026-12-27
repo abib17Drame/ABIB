@@ -750,3 +750,17 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Précise ISO-003 e
 **Oubliée.** Linux ne dit pas quel accès sert, ni quand. ABIB retient donc le dernier jour où chaque application a été ouverte : une marque vide par application, sur la machine, sans heure ni durée. Après 90 jours, la fiche propose de couper ses accès. Rien ne se coupe seul.
 
 **Écarté.** Surveiller chaque fichier ouvert : ce serait un journal de la vie de la personne, pour un gain faible.
+
+## ADR-072 : le pays et le fuseau se choisissent à part
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Précise LNG-003 et LNG-004.
+
+**Deux réglages.** « Pays » règle dates, papier, mesures et monnaie des applications. « Fuseau horaire » règle l'heure de la machine. Aucun ne touche à la langue ni au clavier. L'accueil propose le Sénégal, et la personne le change sur le même écran que le clavier. Il pose alors aussi le fuseau du pays.
+
+**Le franc CFA.** glibc n'a aucun format français du Sénégal. En fabriquer un casserait les applications Flatpak : elles ne le trouveraient pas dans leur bac et perdraient leur traduction entière. Les programmes ordinaires ne reçoivent donc aucun symbole de monnaie. LibreOffice connaît `fr-SN` : ABIB l'inscrit dans son profil, et n'y revient plus si la personne choisit autre chose.
+
+**L'anglais.** Hors des États-Unis et du Canada, les dates anglaises suivent l'usage britannique : lundi en tête, 24 heures.
+
+**La Barre.** Elle garde lundi et 24 heures partout. Une option de plus ne vaut pas son entretien aujourd'hui.
+
+**Sans mot de passe.** Un compte qui administre change le fuseau directement. Un compte d'enfant, non : ses horaires en dépendent.

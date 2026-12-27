@@ -9,6 +9,9 @@ pub(crate) struct Demande {
     pub(crate) passe: String,
     pub(crate) langue: String,
     pub(crate) clavier: String,
+    /// Vide : la machine garde l'heure qu'elle a.
+    #[serde(default)]
+    pub(crate) fuseau: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +20,7 @@ pub(crate) enum Refus {
     Passe,
     Langue,
     Clavier,
+    Fuseau,
     DejaFait,
 }
 
@@ -26,7 +30,7 @@ impl Refus {
         match self {
             Self::Nom => "rate-nom",
             Self::Passe => "rate-passe",
-            Self::Langue | Self::Clavier => "rate",
+            Self::Langue | Self::Clavier | Self::Fuseau => "rate",
             Self::DejaFait => "rate-deja",
         }
     }
@@ -45,6 +49,10 @@ impl Demande {
         let sur = |t: &str| t.len() <= 16 && t.bytes().all(|b| b.is_ascii_lowercase());
         if disposition.is_empty() || !sur(disposition) || !sur(variante) {
             return Err(Refus::Clavier);
+        }
+        let sur = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'/' | b'_' | b'-');
+        if self.fuseau.len() > 40 || self.fuseau.starts_with('-') || !self.fuseau.bytes().all(sur) {
+            return Err(Refus::Fuseau);
         }
         Ok(())
     }
@@ -139,7 +147,7 @@ mod essais {
 
     fn demande(nom: &str, passe: &str, langue: &str, clavier: &str) -> Demande {
         let [nom, passe, langue, clavier] = [nom, passe, langue, clavier].map(str::to_owned);
-        Demande { nom, passe, langue, clavier }
+        Demande { nom, passe, langue, clavier, fuseau: "Africa/Dakar".into() }
     }
 
     #[test]

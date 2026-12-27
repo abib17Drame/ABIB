@@ -49,9 +49,9 @@ pub struct Textes {
 impl Textes {
     /// `fr` et `en` : le contenu des deux fichiers.
     pub fn nouveau(langue: Langue, fr: &str, en: &str) -> Self {
-        let (code, texte) = match langue {
-            Langue::Francais => ("fr", fr),
-            Langue::Anglais => ("en", en),
+        let (code, texte, autre) = match langue {
+            Langue::Francais => ("fr", fr, en),
+            Langue::Anglais => ("en", en, fr),
         };
         let langues: Vec<LanguageIdentifier> = code.parse().into_iter().collect();
         let mut paquet = FluentBundle::new_concurrent(langues);
@@ -61,12 +61,15 @@ impl Textes {
             Langue::Francais => |v, _| milliers(v, '\u{202f}'),
             Langue::Anglais => |v, _| milliers(v, ','),
         }));
-        let lu = FluentResource::try_new(texte.to_owned()).unwrap_or_else(|(partiel, _)| partiel);
-        let _ = paquet.add_resource(lu);
+        let lire =
+            |texte: &str| FluentResource::try_new(texte.to_owned()).unwrap_or_else(|(partiel, _)| partiel);
+        // L'autre langue dessous : une phrase oubliée s'affiche quand même en toutes lettres (LNG-006).
+        paquet.add_resource_overriding(lire(autre));
+        paquet.add_resource_overriding(lire(texte));
         Self { paquet, langue }
     }
 
-    /// Une clé absente rend la clé : l'écran reste utilisable et le manque se voit.
+    /// Une clé absente des deux langues rend la clé : l'écran reste utilisable et le manque se voit.
     pub fn dire(&self, cle: &str, valeurs: &[(&str, FluentValue<'_>)]) -> String {
         let Some(modele) = self.paquet.get_message(cle).and_then(|m| m.value()) else {
             return cle.to_owned();
@@ -183,6 +186,13 @@ mod essais {
             fr,
             "n = { $n ->\n    [one] one paragraph\n   *[other] { $n } paragraphs\n}\n",
         )
+    }
+
+    #[test]
+    fn lng_006_une_phrase_absente_se_lit_dans_l_autre_langue() {
+        let t = Textes::nouveau(Langue::Francais, "a = oui", "a = yes\nb = only here");
+        assert_eq!((t.dire("a", &[]), t.dire("b", &[])), ("oui".to_owned(), "only here".to_owned()));
+        assert_eq!(t.dire("c", &[]), "c");
     }
 
     #[test]

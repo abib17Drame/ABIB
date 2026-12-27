@@ -628,7 +628,7 @@ ecran-ouvrir = Disposer les écrans
 son-absent = Aucune sortie de son trouvée. Branche un casque pour essayer.
 
 # Sous les réglages de langue. 70.
-langue-dit = La langue change à la prochaine ouverture de session.
+langue-dit = La langue et le pays changent à la prochaine ouverture de session.
 
 # Titre de section. 30.
 avis-applications = Par application
@@ -911,3 +911,144 @@ epingle-oui = gardée
 
 # État du réglage. 20.
 epingle-non = non
+
+# Nom d'un réglage. 40.
+r-pays = Pays
+
+# Mots de recherche, jamais montrés.
+m-pays = dates papier monnaie région format
+
+# Nom d'un réglage. 40.
+r-fuseau = Fuseau horaire
+
+# Mots de recherche, jamais montrés.
+m-fuseau = heure horloge voyage ville
+
+# Valeur de Pays. 24.
+v-pays-sn = Sénégal
+
+# Valeur de Pays. 24.
+v-pays-ci = Côte d'Ivoire
+
+# Valeur de Pays. 24.
+v-pays-ml = Mali
+
+# Valeur de Pays. 24.
+v-pays-bf = Burkina Faso
+
+# Valeur de Pays. 24.
+v-pays-bj = Bénin
+
+# Valeur de Pays. 24.
+v-pays-tg = Togo
+
+# Valeur de Pays. 24.
+v-pays-ne = Niger
+
+# Valeur de Pays. 24.
+v-pays-fr = France
+
+# Valeur de Pays. 24.
+v-pays-be = Belgique
+
+# Valeur de Pays. 24.
+v-pays-lu = Luxembourg
+
+# Valeur de Pays. 24.
+v-pays-ch = Suisse
+
+# Valeur de Pays. 24.
+v-pays-ca = Canada
+
+# Valeur de Pays. 24.
+v-pays-gb = Royaume-Uni
+
+# Valeur de Pays. 24.
+v-pays-us = États-Unis
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-dakar = Dakar
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-abidjan = Abidjan
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-bamako = Bamako
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-ouagadougou = Ouagadougou
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-lome = Lomé
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-casablanca = Casablanca
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-algiers = Alger
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-tunis = Tunis
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-niamey = Niamey
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-porto-novo = Porto-Novo
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-lagos = Lagos
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-douala = Douala
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-kinshasa = Kinshasa
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-cairo = Le Caire
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-nairobi = Nairobi
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-london = Londres
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-paris = Paris
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-brussels = Bruxelles
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-luxembourg = Luxembourg
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-zurich = Zurich
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-asia-dubai = Dubaï
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-indian-reunion = La Réunion
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-martinique = Martinique
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-toronto = Toronto
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-new-york = New York
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-chicago = Chicago
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-denver = Denver
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-los-angeles = Los Angeles
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-etc-utc = Temps universel

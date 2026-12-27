@@ -182,3 +182,48 @@ clavier-ca = Canadian French
 
 # Sous le choix d'un réseau. 120.
 reseau-applications = The browser and office apps arrive with internet.
+
+# Nom du choix du pays, qui règle dates, papier, monnaie et heure. 30.
+pays = Country
+
+# Pays. 30.
+pays-sn = Senegal
+
+# Pays. 30.
+pays-ci = Côte d'Ivoire
+
+# Pays. 30.
+pays-ml = Mali
+
+# Pays. 30.
+pays-bf = Burkina Faso
+
+# Pays. 30.
+pays-bj = Benin
+
+# Pays. 30.
+pays-tg = Togo
+
+# Pays. 30.
+pays-ne = Niger
+
+# Pays. 30.
+pays-fr = France
+
+# Pays. 30.
+pays-be = Belgium
+
+# Pays. 30.
+pays-lu = Luxembourg
+
+# Pays. 30.
+pays-ch = Switzerland
+
+# Pays. 30.
+pays-ca = Canada
+
+# Pays. 30.
+pays-gb = United Kingdom
+
+# Pays. 30.
+pays-us = United States

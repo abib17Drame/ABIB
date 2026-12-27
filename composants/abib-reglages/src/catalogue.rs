@@ -71,6 +71,8 @@ enum Source {
     /// Une durée de `cosmic-idle`, en minutes. 0 : jamais.
     Duree(&'static str),
     Affichage,
+    /// L'heure de toute la machine.
+    Fuseau,
 }
 
 /// Un réglage. Son nom à l'écran et ses mots de recherche sont dans les textes, sous `r-id` et `m-id`.
@@ -90,6 +92,38 @@ const CLAVIER: &str = "cosmic/com.system76.CosmicComp/v1/xkb_config";
 const CLAVIER_ORIGINE: &str = "(rules: \"\", model: \"\", layout: \"fr\", variant: \"oss\", options: None, repeat_delay: 600, repeat_rate: 25)";
 const PAVE: &str = "cosmic/com.system76.CosmicComp/v1/input_touchpad";
 const PAVE_ORIGINE: &str = "(state: Enabled, click_method: Some(Clickfinger), disable_while_typing: Some(true), scroll_config: Some((method: None, natural_scroll: Some(true), scroll_button: None, scroll_factor: None)), tap_config: Some((enabled: true, button_map: Some(LeftRightMiddle), drag: true, drag_lock: false)))";
+/// Un autre fuseau, posé ailleurs, se lit et se garde.
+pub(crate) const FUSEAUX: &[&str] = &[
+    "Africa/Dakar",
+    "Africa/Abidjan",
+    "Africa/Bamako",
+    "Africa/Ouagadougou",
+    "Africa/Lome",
+    "Africa/Casablanca",
+    "Africa/Algiers",
+    "Africa/Tunis",
+    "Africa/Niamey",
+    "Africa/Porto-Novo",
+    "Africa/Lagos",
+    "Africa/Douala",
+    "Africa/Kinshasa",
+    "Africa/Cairo",
+    "Africa/Nairobi",
+    "Europe/London",
+    "Europe/Paris",
+    "Europe/Brussels",
+    "Europe/Luxembourg",
+    "Europe/Zurich",
+    "Asia/Dubai",
+    "Indian/Reunion",
+    "America/Martinique",
+    "America/Toronto",
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Los_Angeles",
+    "Etc/UTC",
+];
 const ATTENTES: Genre = Genre::Choix(&["5", "10", "15", "30", "60", "0"]);
 
 const fn reglage(
@@ -136,6 +170,14 @@ pub(crate) const CATALOGUE: &[Definition] = &[
         "fr_FR.UTF-8",
         Source::Fichier("abib/langue"),
     ),
+    reglage(
+        "pays",
+        Rubrique::Clavier,
+        Genre::Choix(&["sn", "ci", "ml", "bf", "bj", "tg", "ne", "fr", "be", "lu", "ch", "ca", "gb", "us"]),
+        "sn",
+        Source::Fichier("abib/pays"),
+    ),
+    reglage("fuseau", Rubrique::Clavier, Genre::Choix(FUSEAUX), "", Source::Fuseau),
     reglage(
         "repetition",
         Rubrique::Clavier,
@@ -365,6 +407,8 @@ impl Definition {
                 }
             },
             Source::Affichage => return crate::ecran::lire().map(|brute| Valeur { brute, abimee: false }),
+            // Un fuseau hors de notre liste reste vrai.
+            Source::Fuseau => return Some(Valeur { brute: crate::machine::fuseau(), abimee: false }),
         };
         if self.permise(&lue) {
             return Some(Valeur { brute: lue, abimee: false });
@@ -407,6 +451,7 @@ impl Definition {
                 garder(&format!("cosmic/com.system76.CosmicIdle/v1/{nom}"), &texte)
             }
             Source::Affichage => crate::ecran::ecrire(valeur),
+            Source::Fuseau => crate::machine::poser_fuseau(valeur),
         }
     }
 
