@@ -703,7 +703,26 @@ pub(crate) fn pages() -> impl Iterator<Item = &'static str> {
 }
 
 /// Perdre un de ces mots dit le contraire.
-const NEGATIONS: [&str; 8] = ["ne", "n", "pas", "jamais", "sans", "not", "never", "don"];
+const NEGATIONS: [&str; 16] = [
+    "ne", "n", "pas", "jamais", "sans", "aucun", "aucune", "sauf", "not", "never", "don", "dont", "cannot",
+    "without", "except", "unless",
+];
+
+/// La phrase nie quelque chose, et cette demande agit : « Ne coupe pas Firefox » ne le coupe jamais. On ne sait pas
+/// ce qui est nié, alors on ne sait pas (ASS-007). « Ne me dérange pas » est la seule négation qui demande un réglage.
+pub(crate) fn contredit(phrase: &str, demande: &Demande) -> bool {
+    let agit = match demande {
+        Demande::Regler { cle, valeur, .. } if cle == Reglage::Silence.nom() && valeur == "true" => {
+            !decouper(phrase).iter().any(|m| m.plat.starts_with("derang") || m.plat == "disturb")
+        }
+        Demande::Regler { .. }
+        | Demande::Couper { .. }
+        | Demande::Ouvrir { .. }
+        | Demande::Restaurer { .. } => true,
+        Demande::Chercher { .. } | Demande::Diagnostiquer { .. } | Demande::Rappeler { .. } => false,
+    };
+    agit && decouper(phrase).iter().any(|m| NEGATIONS.contains(&m.plat.as_str()))
+}
 
 /// `texte` ne dit que des mots et des signes de `phrase`, en dit au moins un, et garde ses négations (ASS-003).
 pub(crate) fn contient(phrase: &str, texte: &str) -> bool {

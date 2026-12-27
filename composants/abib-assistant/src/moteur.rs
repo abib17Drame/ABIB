@@ -10,7 +10,7 @@ use abib_machine::{REGLAGES, Reglage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::demande::{Contexte, Demande, contient, pages, valide};
+use crate::demande::{Contexte, Demande, contient, contredit, pages, valide};
 use crate::domaine::meminfo;
 
 const MOTEUR: &str = "/usr/libexec/abib-moteur";
@@ -283,7 +283,7 @@ fn relire(sortie: &str, phrase: &str, contexte: &Contexte<'_>) -> Option<Demande
         }
         _ => true,
     };
-    (siens && valide(&demande, contexte)).then_some(demande)
+    (siens && !contredit(phrase, &demande) && valide(&demande, contexte)).then_some(demande)
 }
 
 #[cfg(test)]
@@ -319,6 +319,28 @@ mod essais {
         assert!(lire(&rappel("appeler Awa"), phrase).is_some());
         assert_eq!(lire(&rappel("appelle ce numéro"), phrase), None, "des mots que personne n'a dits");
         assert_eq!(lire(&rappel("..."), phrase), None, "aucun mot");
+    }
+
+    /// Un modèle oublie volontiers le « ne » : la demande contraire ne passe jamais.
+    #[test]
+    fn ass_007_une_phrase_niee_ne_fait_rien() {
+        let lire = |s: &str, p: &str| avec(|c| relire(s, p, c));
+        let couper = r#"{"couper":{"application":"org.mozilla.firefox","fin":null}}"#;
+        let ouvrir = r#"{"ouvrir":{"quoi":"org.mozilla.firefox"}}"#;
+        for phrase in [
+            "surtout, ne coupe pas Firefox",
+            "don't block Firefox",
+            "tout sauf firefox",
+            "laisse, coupe jamais firefox",
+        ] {
+            assert_eq!(lire(couper, phrase), None, "{phrase}");
+            assert_eq!(lire(ouvrir, phrase), None, "{phrase}");
+        }
+        let silence = r#"{"regler":{"cle":"silence","valeur":"true","fin":null}}"#;
+        assert!(lire(silence, "que personne ne me dérange").is_some());
+        assert_eq!(lire(silence, "ne coupe pas les avis"), None);
+        let nuit = |v: &str| format!(r#"{{"regler":{{"cle":"nuit","valeur":"{v}","fin":null}}}}"#);
+        assert_eq!(lire(&nuit("true"), "je ne veux pas du mode sombre"), None);
     }
 
     /// Le schéma et le type ne doivent pas diverger : chaque forme annoncée se relit, et aucune ne manque.
