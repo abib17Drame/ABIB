@@ -49,11 +49,8 @@ impl Etats {
         let dossiers = |nom: &str| {
             read_dir(racine.join(nom)).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>()
         };
-        let batterie = dossiers("power_supply").into_iter().find_map(|d| {
-            (mot(&d.join("type"))? == "Battery" && mot(&d.join("scope")).is_none_or(|s| s == "System")).then(
-                || Some((mot(&d.join("capacity"))?.parse().ok()?, mot(&d.join("status"))? == "Charging")),
-            )?
-        });
+        let vues = abib_machine::courant::batteries_dans(&racine.join("power_supply"));
+        let batterie = vues.part.map(|part| (part, vues.en_charge));
         let actives: Vec<_> = dossiers("net")
             .into_iter()
             .filter(|d| d.join("device").exists() && mot(&d.join("operstate")).as_deref() == Some("up"))

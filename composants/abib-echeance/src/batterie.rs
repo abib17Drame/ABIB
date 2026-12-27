@@ -120,8 +120,18 @@ fn revenu(delai: Duration, secteur: impl Fn() -> bool, dormir: impl Fn(Duration)
 pub(crate) fn garder(bus: &zbus::Connection) {
     let (mut garde, mut avis) = (Garde::default(), 0);
     let t = textes();
-    // Une machine de bureau n'a rien à surveiller.
-    while let Some(part) = abib_machine::batterie() {
+    let mut vue = false;
+    loop {
+        let ici = abib_machine::batteries();
+        // Une machine de bureau n'a rien à surveiller. Une batterie déjà vue peut se taire un moment, puis revenir.
+        if ici.nombre == 0 && !vue {
+            return;
+        }
+        vue = true;
+        let Some(part) = ici.part else {
+            std::thread::sleep(garde.attente());
+            continue;
+        };
         let secteur = abib_machine::secteur();
         if !secteur {
             remettre_la_limite();

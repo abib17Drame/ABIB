@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Les réglages de la session, lus et changés par les outils du système. Aucun privilège (ARC-006).
+pub mod courant;
 pub mod vues;
+
+pub use courant::{batterie, batteries, secteur};
 
 use std::fs::{File, create_dir_all, read_dir, read_to_string, rename};
 use std::io::Write;
@@ -195,32 +198,6 @@ fn sorties(texte: &str) -> Vec<String> {
         .filter_map(|l| l.trim_start_matches(|c: char| !c.is_ascii_digit()).split_once('.'))
         .filter_map(|(n, _)| n.parse::<u32>().ok().map(|n| n.to_string()))
         .collect()
-}
-
-/// Une source de courant alimente la machine. Vrai aussi quand aucune ne se déclare : un ordinateur de bureau.
-pub fn secteur() -> bool {
-    let Ok(alimentations) = read_dir("/sys/class/power_supply") else { return true };
-    let sources = alimentations.flatten().map(|d| d.path()).filter(|d| {
-        let genre = read_to_string(d.join("type")).unwrap_or_default();
-        let portee = read_to_string(d.join("scope")).unwrap_or_default();
-        ["Mains", "USB", "Wireless"].contains(&genre.trim()) && portee.trim() != "Device"
-    });
-    let etats: Vec<bool> =
-        sources.map(|d| read_to_string(d.join("online")).is_ok_and(|o| o.trim() != "0")).collect();
-    etats.is_empty() || etats.contains(&true)
-}
-
-/// Charge de la batterie, en pour cent. `None` sur une machine de bureau.
-pub fn batterie() -> Option<u8> {
-    let alimentations = read_dir("/sys/class/power_supply").ok()?;
-    let lue = |d: PathBuf| {
-        let genre = read_to_string(d.join("type")).ok()?;
-        let portee = read_to_string(d.join("scope")).unwrap_or_default();
-        // Une souris sans fil a aussi sa batterie.
-        (genre.trim() == "Battery" && portee.trim() != "Device").then_some(())?;
-        read_to_string(d.join("capacity")).ok()?.trim().parse().ok()
-    };
-    alimentations.flatten().find_map(|d| lue(d.path()))
 }
 
 /// Chaque sortie de son : son identifiant stable, puis son nom d'usage.
