@@ -112,8 +112,10 @@ def script(chemin, texte):
 FENETRE = "montre une fenêtre : la carte graphique et ses pilotes demandent trop d'appels"
 AMONT = "programme de l'amont : à lui de dire ses appels"
 LANCE = "lance d'autres programmes, qui hériteraient du bac"
+COMPTES = "écrit dans /etc, et restorecon change de domaine SELinux, ce que NoNewPrivileges interdit"
 SANS_BAC = {
     "abib-accueil@": "useradd et restorecon changent de domaine SELinux, ce que NoNewPrivileges interdit",
+    "abib-identites-appliquer": COMPTES, "abib-identites-noter": COMPTES,
     "abib-majd": "bootc change de domaine SELinux et monte des disques",
     "abib-entree-secours": "écrit dans /boot, remonté pour lui seul",
     "abib-applications-origine": "Flatpak enferme ses propres outils avec bwrap, qui monte",
@@ -166,6 +168,9 @@ def controler(chemin, texte):
         yield 1, "LIC-001", "identifiant SPDX absent des trois premières lignes"
     if chemin.stem.lower() in NOMS_VAGUES:
         yield 1, "COD", f"nom vague : {chemin.name}"
+    if chemin.parts[0] == "essais" and "racine" in chemin.parts:
+        for trouve in re.finditer(r"\b[A-Z]{3}-\d{3}\b", texte):
+            yield texte.count("\n", 0, trouve.start()) + 1, "COD", f"{trouve.group()} tenue par une couche d'essai : sa place est dans image/"
     if chemin.suffix == ".py":
         # Une épreuve qui ne tourne que chez GitHub ne doit pas y découvrir une faute de frappe.
         try:

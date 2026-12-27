@@ -24,6 +24,9 @@ disable cups.service
 enable abib-majd.service
 enable abib-temoind.service
 enable abib-usb.service
+# STO-009 : un retour de version ne ramène pas d'anciens comptes.
+enable abib-identites-appliquer.service
+enable abib-identites-noter.path
 enable abib-entretien.timer
 enable abib-famille.path
 enable abib-accueil.socket

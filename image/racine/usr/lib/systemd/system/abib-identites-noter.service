@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
 Description=Note un changement de comptes
+# Le Secours du menu n'écrit rien (SEC-001).
+ConditionKernelCommandLine=!abib.secours
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/abib-identites noter
+MemoryHigh=64M
+SystemCallArchitectures=native
+IPAddressDeny=any

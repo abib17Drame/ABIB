@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
 Description=Guette les changements de comptes
+# Le Secours du menu n'écrit rien (SEC-001).
+ConditionKernelCommandLine=!abib.secours
 [Path]
 PathChanged=/etc/passwd
 PathChanged=/etc/shadow

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "essais/machine/racine/usr/libexec/abib-identites"
+SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "image/racine/usr/libexec/abib-identites"
 FICHIERS = ("passwd", "shadow", "group", "gshadow", "subuid", "subgid")
 
 
@@ -60,6 +60,26 @@ class Identites(unittest.TestCase):
         (self.faux / "cp").unlink()
         self.assertEqual(self.lancer("noter"), 0)
         self.assertEqual(self.comptes(), {f"{f} sans\n" for f in FICHIERS})
+
+    def test_un_numero_illisible_ne_touche_a_rien(self):
+        courant = self.racine / "var/lib/abib/identites/courant"
+        numero = courant / "numero"
+        for casser in (lambda: numero.write_text("abîmé\n"), lambda: numero.unlink(), lambda: numero.mkdir()):
+            self.revenir()
+            casser()
+            for ordre in ("appliquer", "noter"):
+                self.assertNotEqual(self.lancer(ordre), 0)
+            self.assertEqual({(courant / f).read_text() for f in FICHIERS}, {f"{f} sans\n" for f in FICHIERS})
+
+    def test_un_numero_deja_pris_ne_s_ecrase_pas(self):
+        reste = self.racine / "var/lib/abib/identites/3"
+        reste.mkdir()
+        (reste / "passwd").write_text("à garder\n")
+        (self.etc / "group").write_text("group changé\n")
+        self.commande("find", "exit 0")
+        self.assertEqual(self.lancer("noter"), 0)
+        self.assertEqual((reste / "passwd").read_text(), "à garder\n")
+        self.assertEqual((reste.parent / "courant/group").read_text(), "group changé\n")
 
 
 if __name__ == "__main__":

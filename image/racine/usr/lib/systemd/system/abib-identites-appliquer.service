@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
 Description=Reprend les comptes de l'état le plus récent
+# Le Secours du menu n'écrit rien (SEC-001).
+ConditionKernelCommandLine=!abib.secours
 DefaultDependencies=no
 RequiresMountsFor=/etc /var/lib/abib
 After=systemd-remount-fs.service
@@ -10,6 +12,9 @@ Before=shutdown.target systemd-tmpfiles-setup.service sysinit.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/libexec/abib-identites appliquer
+MemoryHigh=64M
+SystemCallArchitectures=native
+IPAddressDeny=any
 # Un compte changé juste avant l'arrêt est noté aussi.
 ExecStop=/usr/libexec/abib-identites noter
 [Install]
