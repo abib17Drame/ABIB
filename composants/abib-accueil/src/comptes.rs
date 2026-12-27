@@ -77,17 +77,7 @@ pub(crate) fn partition() -> Issue<Option<String>> {
 }
 
 fn dans_l_arbre(source: &str, arbre: &str) -> Issue<Option<String>> {
-    let lignes: Vec<Vec<&str>> = arbre.lines().map(|l| l.split(' ').collect()).collect();
-    let champ = |l: &[&str], n: usize, voulu: &str| l.get(n).is_some_and(|v| *v == voulu);
-    if !lignes.iter().any(|l| champ(l, 0, source)) {
-        return Err("rate");
-    }
-    let chiffree = lignes.iter().find(|l| champ(l, 2, "crypto_LUKS")).and_then(|l| l.first());
-    match chiffree {
-        // Un volume déchiffré est ouvert, mais rien ne dit d'où il vient.
-        None if lignes.iter().any(|l| champ(l, 1, "crypt")) => Err("rate"),
-        lue => Ok(lue.map(|p| (*p).to_owned())),
-    }
+    abib_disques::partition_chiffree(source, arbre).map_err(|_| "rate")
 }
 
 pub(crate) fn entete(partition: &str) -> Issue<Value> {

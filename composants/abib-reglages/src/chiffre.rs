@@ -31,7 +31,8 @@ pub(crate) enum Quoi {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Etat {
-    chiffre: bool,
+    /// `None` : on ne sait pas, et on le dit.
+    chiffre: Option<bool>,
     /// La machine a une puce TPM 2.0.
     puce: bool,
     reliee: bool,
@@ -72,12 +73,52 @@ fn dire(cle: &str) -> String {
     textes().dire(cle, &[])
 }
 
+fn sortie(commande: &mut Command) -> Option<String> {
+    let issue = commande.output().ok().filter(|s| s.status.success())?;
+    String::from_utf8(issue.stdout).ok()
+}
+
+/// Le volume qui porte ce dossier est-il chiffré ? Les autres disques de la machine n'en disent rien.
+fn dossier_chiffre(dossier: &str) -> Option<bool> {
+    let mots = ["-n", "-o", "SOURCE", "--nofsroot", "--target", dossier];
+    let source = sortie(Command::new("/usr/bin/findmnt").args(mots))?;
+    let source = source.trim();
+    let mots = ["--inverse", "--noheadings", "--raw", "--output", "PATH,TYPE,FSTYPE", source];
+    let arbre = sortie(Command::new("/usr/bin/lsblk").args(mots))?;
+    abib_disques::partition_chiffree(source, &arbre).ok().map(|p| p.is_some())
+}
+
+/// Chiffré : le système et les documents, tous les deux. Un seul en clair suffit à le démentir.
+fn tout_chiffre(lus: [Option<bool>; 2]) -> Option<bool> {
+    match lus {
+        [Some(true), Some(true)] => Some(true),
+        [Some(false), _] | [_, Some(false)] => Some(false),
+        _ => None,
+    }
+}
+
+pub(crate) fn disque_chiffre() -> Option<bool> {
+    tout_chiffre(["/sysroot", "/var/home"].map(dossier_chiffre))
+}
+
 fn relever() -> Reponse {
-    let arbre = Command::new("/usr/bin/lsblk").args(["--noheadings", "--raw", "--output", "FSTYPE"]).output();
-    let chiffre = arbre.is_ok_and(|s| String::from_utf8_lossy(&s.stdout).lines().any(|l| l == "crypto_LUKS"));
+    let chiffre = disque_chiffre();
     let version = std::fs::read_to_string("/sys/class/tpm/tpm0/tpm_version_major").unwrap_or_default();
     let reliee = Path::new("/var/lib/abib/puce").exists();
     Reponse::Lu(Etat { chiffre, puce: version.trim() == "2", reliee })
+}
+
+/// Ce qui a été fait, si cela répond bien à ce qui était demandé. Une réponse à côté n'annonce rien.
+fn fait(demande: &Value, lu: &Value) -> Option<String> {
+    let fait = lu.get("fait")?.as_str()?;
+    let attendus: &[&str] = match demande.get("acte")?.as_str()? {
+        "changer" => &["changee", "ajoutee"],
+        "relier" => &["reliee"],
+        "delier" => &["deliee"],
+        "effacer" => &["efface"],
+        _ => &[],
+    };
+    attendus.contains(&fait).then(|| fait.to_owned())
 }
 
 impl Chiffre {
@@ -108,8 +149,10 @@ impl Chiffre {
     pub(crate) fn liste(&self, page: &mut Page<Quoi>) {
         page.section(&dire("titre"));
         self.mot(page);
-        if !self.etat.chiffre {
-            return page.note(&dire("en-clair"));
+        match self.etat.chiffre {
+            Some(true) => {}
+            Some(false) => return page.note(&dire("en-clair")),
+            None => return page.note(&dire("chiffre-inconnu")),
         }
         page.note(&dire(if self.etat.reliee { "reliee-dit" } else { "chiffre-dit" }));
         let mut gestes = vec![(dire("changer"), Bouton::Simple, Quoi::Changer)];
@@ -189,10 +232,10 @@ impl Chiffre {
         self.attend = true;
         let voix = voix.clone();
         std::thread::spawn(move || {
-            let fait = |v: Value| {
-                Reponse::Fait(v.get("fait").and_then(Value::as_str).unwrap_or_default().to_owned())
-            };
-            let reponse = administrer("chiffrement", &demande).map_or_else(Reponse::Rate, fait);
+            let issue = administrer("chiffrement", &demande);
+            let reponse = issue.map_or_else(Reponse::Rate, |lu| {
+                fait(&demande, &lu).map_or_else(|| Reponse::Rate("rate".into()), Reponse::Fait)
+            });
             voix.dire(Message::Chiffre(reponse));
             voix.dire(Message::Chiffre(relever()));
         });
@@ -338,6 +381,22 @@ mod essais {
         page.phrase = "une phrase".into();
         assert_eq!(page.toucher(Quoi::Valider, &voix), Suite::Tenir(Quoi::Retour));
         assert_eq!(page.vue, Vue::Certain);
+    }
+
+    /// Une clé chiffrée branchée ne rend pas chiffré un système en clair.
+    #[test]
+    fn un_disque_voisin_ne_compte_pas() {
+        assert_eq!(
+            abib_disques::partition_chiffree("/dev/sda3", "/dev/sda3 part btrfs\n/dev/sda disk "),
+            Ok(None)
+        );
+        assert_eq!(tout_chiffre([Some(true), Some(true)]), Some(true));
+        assert_eq!(tout_chiffre([Some(true), Some(false)]), Some(false));
+        assert_eq!(tout_chiffre([None, Some(true)]), None, "ne pas savoir n'est pas « chiffré »");
+        let relier = json!({ "acte": "relier" });
+        assert_eq!(fait(&relier, &json!({ "fait": "reliee" })), Some("reliee".into()));
+        assert_eq!(fait(&relier, &json!({ "fait": "deliee" })), None);
+        assert_eq!(fait(&relier, &json!({})), None);
     }
 
     #[test]

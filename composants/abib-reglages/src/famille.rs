@@ -218,6 +218,8 @@ impl Famille {
         let voix = voix.clone();
         std::thread::spawn(move || {
             let issue = administrer("famille", &demande);
+            let issue =
+                issue.and_then(|v| v.get("fait").filter(|f| **f == true).map(drop).ok_or("rate".into()));
             voix.dire(Message::Famille(relever()));
             voix.dire(Message::Famille(issue.map_or_else(Reponse::Rate, |_| Reponse::Fait(fait))));
         });

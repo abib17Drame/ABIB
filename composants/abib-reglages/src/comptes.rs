@@ -117,8 +117,7 @@ fn relever() -> Reponse {
     let moi = lire(Command::new("/usr/bin/id"), &["-u"]).trim().parse().unwrap_or(0);
     let gens = lire(Command::new("/usr/bin/getent"), &["passwd"]);
     let wheel = lire(Command::new("/usr/bin/getent"), &["group", "wheel"]);
-    let chiffre = lire(Command::new("/usr/bin/lsblk"), &["--noheadings", "--raw", "--output", "FSTYPE"]);
-    Reponse::Lus(personnes(&gens, &wheel, moi), chiffre.lines().any(|l| l == "crypto_LUKS"))
+    Reponse::Lus(personnes(&gens, &wheel, moi), crate::chiffre::disque_chiffre() == Some(true))
 }
 
 /// Une demande au programme d'administration. polkit demande un administrateur avant qu'il démarre.
@@ -135,13 +134,19 @@ pub(crate) fn administrer(mode: &str, demande: &Value) -> Result<Value, String> 
         let _ = writeln!(tuyau, "{demande}");
     }
     let issue = enfant.wait_with_output().map_err(rate)?;
-    if [Some(126), Some(127)].contains(&issue.status.code()) {
+    juger(issue.status.code(), &issue.stdout)
+}
+
+/// Réussi : le programme a fini sans erreur, et sa réponse se lit. Le reste est un échec.
+fn juger(code: Option<i32>, sortie: &[u8]) -> Result<Value, String> {
+    if [Some(126), Some(127)].contains(&code) {
         return Err("refuse".to_owned());
     }
-    let lu: Value = serde_json::from_slice(&issue.stdout).map_err(|_| "rate".to_owned())?;
-    match lu.get("erreur").and_then(Value::as_str) {
-        Some(cle) => Err(cle.to_owned()),
-        None => Ok(lu),
+    let lu: Value = serde_json::from_slice(sortie).map_err(|_| "rate".to_owned())?;
+    match lu.get("erreur") {
+        Some(cle) => Err(cle.as_str().unwrap_or("rate").to_owned()),
+        None if code == Some(0) && lu.is_object() => Ok(lu),
+        None => Err("rate".to_owned()),
     }
 }
 
@@ -266,14 +271,15 @@ impl Comptes {
         self.fin(page, (mot, Bouton::Irreversible, Quoi::Supprimer), "supprimer-attente");
     }
 
-    fn demander(&mut self, voix: &Dire<Message>, demande: Value, lire: fn(&Value) -> Reponse) {
+    fn demander(&mut self, voix: &Dire<Message>, demande: Value, lire: fn(&Value) -> Option<Reponse>) {
         if self.attend {
             return;
         }
         self.attend = true;
         let voix = voix.clone();
         std::thread::spawn(move || {
-            let reponse = administrer("comptes", &demande).map_or_else(Reponse::Rate, |v| lire(&v));
+            let reponse = administrer("comptes", &demande).and_then(|v| lire(&v).ok_or("rate".into()));
+            let reponse = reponse.unwrap_or_else(Reponse::Rate);
             voix.dire(Message::Comptes(reponse));
             voix.dire(Message::Comptes(relever()));
         });
@@ -301,7 +307,7 @@ impl Comptes {
                 if let Some(p) = self.vise() {
                     let demande = json!({ "acte": "peser", "compte": p.compte });
                     self.demander(voix, demande, |v| {
-                        Reponse::Pese(v.get("octets").and_then(Value::as_u64).unwrap_or(0))
+                        v.get("octets").and_then(Value::as_u64).map(Reponse::Pese)
                     });
                 }
                 return Suite::Tenir(Quoi::Retour);
@@ -344,7 +350,8 @@ impl Comptes {
                     "acte": "creer", "nom": self.nom, "passe": self.passe, "phrase": phrase, "neuve": neuve,
                 });
                 self.demander(voix, demande, |v| {
-                    Reponse::Cree(v.get("compte").and_then(Value::as_str).unwrap_or_default().to_owned())
+                    let compte = v.get("compte").and_then(Value::as_str).filter(|c| !c.is_empty())?;
+                    Some(Reponse::Cree(compte.to_owned()))
                 });
             }
             Quoi::Garder => self.effacer = false,
@@ -352,9 +359,13 @@ impl Comptes {
             Quoi::Supprimer => {
                 if let Some(p) = self.vise() {
                     let demande = json!({ "acte": "supprimer", "compte": p.compte, "garder": !self.effacer });
-                    self.demander(voix, demande, |v| {
-                        Reponse::Parti(v.get("archive").and_then(Value::as_str).map(str::to_owned))
-                    });
+                    // L'archive demandée a un nom. Sans lui, on n'annonce pas qu'elle existe.
+                    let lire: fn(&Value) -> Option<Reponse> = if self.effacer {
+                        |v| v.get("archive")?.is_null().then_some(Reponse::Parti(None))
+                    } else {
+                        |v| Some(Reponse::Parti(Some(v.get("archive")?.as_str()?.to_owned())))
+                    };
+                    self.demander(voix, demande, lire);
                 }
             }
             Quoi::Retour => {
@@ -409,6 +420,17 @@ impl Comptes {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn une_reponse_a_moitie_n_est_pas_une_reussite() {
+        assert_eq!(juger(Some(0), br#"{"compte":"awa"}"#), Ok(json!({ "compte": "awa" })));
+        assert_eq!(juger(Some(1), b"{}"), Err("rate".into()));
+        assert_eq!(juger(None, br#"{"compte":"awa"}"#), Err("rate".into()), "tué");
+        assert_eq!(juger(Some(0), b"[]"), Err("rate".into()));
+        assert_eq!(juger(Some(0), br#"{"erreur":3}"#), Err("rate".into()));
+        assert_eq!(juger(Some(1), br#"{"erreur":"rate-nom"}"#), Err("rate-nom".into()));
+        assert_eq!(juger(Some(126), b""), Err("refuse".into()));
+    }
 
     #[test]
     fn la_liste_nomme_les_personnes_et_pas_les_services() {

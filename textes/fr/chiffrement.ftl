@@ -3,6 +3,9 @@
 # Titre d'une partie. 40.
 titre = Chiffrement du disque
 
+# État. Rien ne permet de le dire. 120.
+chiffre-inconnu = On ne sait pas si ce disque est chiffré. Rien ne se change d'ici.
+
 # État. 120.
 en-clair = Ce disque n'est pas chiffré. Qui le démonte peut tout lire.
 

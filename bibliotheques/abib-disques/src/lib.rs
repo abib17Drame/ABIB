@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Ce que l'installateur et le Secours savent des disques. Cette bibliothèque lit et décide, elle n'écrit rien.
+mod dessous;
+pub use dessous::{Illisible, partition_chiffree};
 mod choix;
 mod disque;
 mod examen;
