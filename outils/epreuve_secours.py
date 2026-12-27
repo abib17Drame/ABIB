@@ -123,7 +123,7 @@ for i in $(seq 400); do head -c $((i * 37)) /dev/urandom > "note $i.txt"; done
 ln "note 1.txt" lien-dur; ln -s "note 2.txt" lien; setfacl -m u:moussa:r "note 3.txt"
 chown -Rh awa:awa .; echo secret > /var/home/moussa/Documents/a-moi; chown moussa:moussa /var/home/moussa/Documents/a-moi
 sync""", 200)
-    etape("menu", m.executer("cat /boot/grub2/custom.cfg; ls -l /sysroot/ostree/abib-secours")[1])
+    etape("menu", m.executer("cat /boot/grub2/custom.cfg; ls -l /sysroot/ostree/abib-secours*")[1])
     m.executer("systemd-run --quiet bash -c 'while :; do head -c 9000 /dev/urandom > /var/home/awa/brouillon; sync /var/home/awa/brouillon; done'")
     time.sleep(3)
 
