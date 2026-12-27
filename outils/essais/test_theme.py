@@ -49,6 +49,17 @@ class Theme(unittest.TestCase):
                 if nom != "background" and not (mode == "Dark" and couleur == theme.JETONS["Dark"]["fond"]):
                     self.assertGreaterEqual(theme.contraste(couleur, fond), theme.CONTRASTE, f"{mode} {nom} {couleur}")
 
+    def test_deux_fichiers_lies_ne_se_traduisent_qu_une_fois(self):
+        """La construction lie les fichiers identiques : écrire dans l'un changerait l'autre avant son tour."""
+        with tempfile.TemporaryDirectory() as d:
+            for mode in ("Light", "Dark"):
+                dossier = Path(d) / f"com.system76.CosmicTheme.{mode}/v2"
+                dossier.mkdir(parents=True)
+                (dossier / "background").write_text(FOND if mode == "Dark" else '"#FFFFFFFF"', encoding="utf-8")
+                (dossier / "secondary").hardlink_to(dossier / "background")
+            theme.ecrire(Path(d))
+            self.assertEqual((dossier / "secondary").read_text(encoding="utf-8"), theme.traduire(FOND, "secondary", "Dark"))
+
     def test_une_forme_inconnue_arrete_la_construction(self):
         with tempfile.TemporaryDirectory() as d:
             for mode in ("Light", "Dark"):

@@ -129,10 +129,13 @@ def ecrire(cosmic):
             texte = traduire(fichier.read_text(encoding="utf-8"), fichier.name, mode)
             if not fichier.name.startswith(ETATS) and (rates := illisibles(texte, fichier.name)):
                 raise SystemExit(f"thème {mode}, {fichier.name} : {rates}")
+            # Deux fichiers identiques peuvent être liés : écrit sur place, le second serait traduit deux fois.
+            fichier.unlink()
             fichier.write_text(texte, encoding="utf-8")
         coins = ", ".join(f"{n}: ({', '.join([f'{float(r)}'] * 4)})" for n, r in {"radius_0": 0, **COINS}.items())
         for nom, valeur in {"corner_radii": f"({coins})", "icon_theme": '"ABIB"', "font": POLICE.format("Noto Sans"),
                             "mono_font": POLICE.format("Noto Sans Mono"), "name": f'"ABIB {mode}"'}.items():
+            (dossier / nom).unlink(missing_ok=True)
             (dossier / nom).write_text(valeur, encoding="utf-8")
     term = cosmic / "com.system76.CosmicTerm/v1"
     term.mkdir(parents=True, exist_ok=True)
