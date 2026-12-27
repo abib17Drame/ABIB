@@ -18,6 +18,7 @@ pub(super) struct Copie<'a> {
     liste: File,
     pub(super) bilan: Bilan,
     suivi: &'a mut dyn FnMut(u64, u64) -> bool,
+    mesurer: fn(&File) -> std::io::Result<u64>,
 }
 
 /// Ce qui arrête tout : plus de place, ou la personne est partie.
@@ -60,7 +61,13 @@ impl<'a> Copie<'a> {
     ) -> std::io::Result<Self> {
         let liste =
             OpenOptions::new().create_new(true).append(true).open(arrivee.join("Fichiers illisibles.txt"))?;
-        Ok(Self { arrivee, liste, bilan: Bilan::default(), suivi })
+        Ok(Self {
+            arrivee,
+            liste,
+            bilan: Bilan::default(),
+            suivi,
+            mesurer: |f| f.metadata().map(|m| m.len()),
+        })
     }
 
     fn noter(&mut self, chemin: &Path, raison: &str) {
@@ -86,7 +93,14 @@ impl<'a> Copie<'a> {
                 return Ok(());
             }
         };
-        let taille = entree.metadata().map_or(0, |m| m.len());
+        // Sans sa taille, un document passerait pour un fichier vide, et serait compté comme sauvé.
+        let taille = match (self.mesurer)(&entree) {
+            Ok(taille) => taille,
+            Err(e) => {
+                self.perdu(nom, &e.kind().to_string());
+                return Ok(());
+            }
+        };
         let mut sortie = match OpenOptions::new().write(true).create_new(true).open(cible) {
             Ok(f) => f,
             Err(e) if plein(&e) => return Err(Arret::Plein),
@@ -259,6 +273,21 @@ mod essais {
         copie.fichier(&source.join("parti"), Path::new("awa/parti"), &cle.join("parti")).unwrap();
         assert_eq!((copie.bilan.fichiers, copie.bilan.illisibles), (0, 1));
         assert!(fs::read_to_string(cle.join("Fichiers illisibles.txt")).unwrap().contains("awa/parti"));
+        fs::remove_dir_all(lieu).unwrap();
+    }
+
+    #[test]
+    fn sec_002_un_document_sans_mesure_n_est_pas_un_fichier_vide() {
+        let lieu = lieu("mesure");
+        let these = lieu.join("source/awa/these.odt");
+        fs::write(&these, "deux ans de travail").unwrap();
+        let cle = lieu.join("cle");
+        let mut suivi = |_, _| true;
+        let mut copie = Copie::nouvelle(&cle, &mut suivi).unwrap();
+        copie.mesurer = |_| Err(std::io::Error::from_raw_os_error(5));
+        copie.fichier(&these, Path::new("awa/these.odt"), &cle.join("these.odt")).unwrap();
+        assert_eq!((copie.bilan.fichiers, copie.bilan.illisibles), (0, 1));
+        assert!(!cle.join("these.odt").exists());
         fs::remove_dir_all(lieu).unwrap();
     }
 

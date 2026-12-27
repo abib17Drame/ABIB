@@ -272,6 +272,20 @@ impl Malade {
     }
 }
 
+/// Ce que `btrfs restore` a le droit de sortir. Aucun compte : ils ne se lisent plus, et l'écran a prévenu que tout vient.
+fn fouille(comptes: &[String]) -> Issue<String> {
+    let simple = |c: &String| {
+        !c.is_empty() && c.chars().all(|l| l.is_ascii_alphanumeric() || matches!(l, '-' | '_' | '.'))
+    };
+    if comptes.is_empty() {
+        return Ok("^/(|home(|/.*))$".into());
+    }
+    if !comptes.iter().all(simple) {
+        return Err("rate");
+    }
+    Ok(format!("^/(|home(|/({})(|/.*)))$", comptes.join("|").replace('.', "[.]")))
+}
+
 fn deploiement(racine: &Path) -> Option<PathBuf> {
     let dossiers = read_dir(racine.join("ostree/deploy/default/deploy")).ok()?.flatten();
     dossiers
@@ -429,15 +443,16 @@ impl Secours {
         Ok(constats)
     }
 
-    fn sortie(vers: &str) -> Issue<(Ecriture, Montage, String)> {
+    fn sortie(vers: &str, malade: &str) -> Issue<(Ecriture, Montage, String)> {
         let sortie = regarder()
             .ok()
-            .and_then(|v| v.sorties.into_iter().find(|s| s.noyau == vers))
+            .and_then(|v| v.sorties_hors(malade).into_iter().find(|s| s.id == vers).cloned())
             .ok_or("rate-sortie")?;
         let chemin = dev(&sortie.noyau).ok_or("rate")?;
         let parent = faire(Command::new("/usr/bin/lsblk"), &["-ndo", "PKNAME", &chemin]).unwrap_or_default();
         let parent = parent.trim();
-        let noyaux = if parent.is_empty() { vec![vers] } else { vec![parent, vers] };
+        let ici = sortie.noyau.as_str();
+        let noyaux = if parent.is_empty() { vec![ici] } else { vec![parent, ici] };
         let ecriture = Ecriture::ouvrir(&noyaux)?;
         let montage = Montage::nouveau(&chemin, "sortie", "rw,nosuid,nodev,noexec").ok_or("rate-sortie")?;
         let date = faire(Command::new("/usr/bin/date"), &["+%Y-%m-%d %Hh%M"]).unwrap_or_default();
@@ -447,7 +462,10 @@ impl Secours {
     fn copier(&self, comptes: &[String], vers: &str) -> Issue<Reponse> {
         let m = self.malade()?;
         let presents = m.comptes();
-        let (_ecriture, montage, date) = Self::sortie(vers)?;
+        if comptes.is_empty() && !presents.is_empty() {
+            return Err("copier-personne");
+        }
+        let (_ecriture, montage, date) = Self::sortie(vers, &m.volume.disque)?;
         let nom = format!("ABIB, documents du {date}");
         let arrivee = montage.0.join(&nom);
         DirBuilder::new().create(&arrivee).map_err(|e| {
@@ -479,7 +497,7 @@ impl Secours {
         } else {
             copie.bilan.etendue_inconnue = true;
             drop(copie);
-            return Self::fouiller(m, &arrivee, nom);
+            return Self::fouiller(m, comptes, &arrivee, nom);
         }
         let mut bilan = copie.bilan;
         if bilan.illisibles == 0 && bilan.incomplets == 0 {
@@ -490,10 +508,10 @@ impl Secours {
     }
 
     /// L'arborescence ne se monte plus : `btrfs restore` suit les restes d'arbre et sort ce qu'il retrouve.
-    fn fouiller(m: &Malade, arrivee: &Path, nom: String) -> Issue<Reponse> {
+    fn fouiller(m: &Malade, comptes: &[String], arrivee: &Path, nom: String) -> Issue<Reponse> {
         dire(&Reponse::Etape("copie-fouille".into(), None));
         let (source, vers) = (format!("/dev/mapper/{}", m.clair), arrivee.to_str().ok_or("rate")?);
-        let arguments = ["restore", "--ignore-errors", "--path-regex", "^/(|home(|/.*))$", &source, vers];
+        let arguments = ["restore", "--ignore-errors", "--path-regex", &fouille(comptes)?, &source, vers];
         let _ = faire(Command::new("/usr/sbin/btrfs"), &arguments);
         let mut bilan =
             abib_disques::secours::Bilan { dossier: nom, etendue_inconnue: true, ..Default::default() };
@@ -567,7 +585,7 @@ impl Secours {
 
     fn rapport(&self, vers: &str, constats: &[Constat]) -> Issue<()> {
         let m = self.malade()?;
-        let (_ecriture, montage, date) = Self::sortie(vers)?;
+        let (_ecriture, montage, date) = Self::sortie(vers, &m.volume.disque)?;
         // Ni nom, ni compte, ni numéro de série, ni chemin de fichier (SEC-007).
         let boot = m.lire_boot().map(|b| demarrage::versions(&b.0)).unwrap_or_default();
         let versions: Vec<String> = boot.iter().map(|e| demarrage::numero(&e.titre)).collect();
@@ -1072,6 +1090,14 @@ pub(crate) fn repondre() {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn sec_002_la_fouille_ne_sort_que_les_comptes_choisis() {
+        let deux = fouille(&["awa".into(), "jean.p".into()]).unwrap();
+        assert_eq!(deux, "^/(|home(|/(awa|jean[.]p)(|/.*)))$");
+        assert_eq!(fouille(&[]).unwrap(), "^/(|home(|/.*))$");
+        assert_eq!(fouille(&["a|b".into()]), Err("rate"));
+    }
 
     #[test]
     fn la_cible_se_demonte_du_dernier_montage_au_premier() {

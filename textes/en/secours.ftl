@@ -48,6 +48,9 @@ copier-oui = Copy the documents
 # Titre d'une liste. 30.
 copier-qui = Documents of
 
+# Les noms des comptes sont perdus : la copie prend tout. 180.
+copier-tous = The accounts can no longer be read. Everything found will be copied, for every person on this computer.
+
 # Aucun compte coché. 60.
 copier-personne = Choose at least one account.
 

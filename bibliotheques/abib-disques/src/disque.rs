@@ -22,7 +22,7 @@ pub const INACHEVE: &str = "abib-inacheve";
 pub(crate) const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 
 /// Les colonnes à demander à `lsblk -J -b -o`.
-pub(crate) const COLONNES: &str = "NAME,TYPE,SIZE,START,MODEL,SERIAL,TRAN,ROTA,RM,RO,HOTPLUG,FSTYPE,LABEL,PARTTYPE,MOUNTPOINTS,PTTYPE,PARTUUID";
+pub(crate) const COLONNES: &str = "NAME,TYPE,SIZE,START,MODEL,SERIAL,TRAN,ROTA,RM,RO,HOTPLUG,FSTYPE,LABEL,PARTTYPE,MOUNTPOINTS,PTTYPE,PARTUUID,UUID";
 
 #[derive(Deserialize)]
 pub(crate) struct Liste {
@@ -54,6 +54,7 @@ pub(crate) struct Brut {
     pub(crate) mountpoints: Vec<Option<String>>,
     pub(crate) pttype: Option<String>,
     pub(crate) partuuid: Option<String>,
+    pub(crate) uuid: Option<String>,
     #[serde(default)]
     pub(crate) children: Vec<Self>,
 }

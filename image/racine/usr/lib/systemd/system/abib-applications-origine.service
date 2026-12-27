@@ -11,6 +11,8 @@ Type=exec
 ExecStart=/usr/libexec/abib-applications-origine
 Restart=on-failure
 RestartSec=5min
+# La première session s'ouvre pendant ce travail : il ne prend que le processeur que personne ne veut (BUR-009).
+CPUWeight=idle
 Nice=10
 IOSchedulingClass=idle
 MemoryHigh=600M

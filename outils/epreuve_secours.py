@@ -269,7 +269,7 @@ def main():
         m.cle, m.usb = cle, usb
         allumer(m)
         vue = dire(m, "Regarder")[0]["Vue"]
-        volume, vers = vue["volumes"][0]["noyau"], vue["sorties"][0]["noyau"]
+        volume, vers = vue["volumes"][0]["noyau"], vue["sorties"][0]["id"]
         ouvrir = {"Ouvrir": {"volume": volume, "secret": phrase}}
         faux = dire(m, {"Ouvrir": {"volume": volume, "secret": "pas la bonne phrase"}}, "Verifier", "Reparer",
                     {"Effacer": {"secret": "x", "recopie": "x"}})

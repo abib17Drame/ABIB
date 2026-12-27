@@ -48,6 +48,9 @@ copier-oui = Copier les documents
 # Titre d'une liste. 30.
 copier-qui = Les documents de
 
+# Les noms des comptes sont perdus : la copie prend tout. 180.
+copier-tous = Les comptes ne se lisent plus. Tout ce qui se retrouve sera copié, pour toutes les personnes de cet ordinateur.
+
 # Aucun compte coché. 60.
 copier-personne = Choisis au moins un compte.
 
