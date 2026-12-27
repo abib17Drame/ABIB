@@ -22,3 +22,4 @@
 24 : le Secours refuse à côté d'un Fedora, et note sa partition avant de la refaire
 25 : la réinstallation à côté d'un voisin est coupée en route, puis recommencée
 26 : même essai, la partition se retrouve aussi après une coupure à la toute fin
+27 : même essai, avec les corrections de la relecture du Secours
