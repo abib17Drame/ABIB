@@ -193,7 +193,7 @@ def seuil(nom, valeur, tenu):
 
 def ouvertures(m):
     # Super lance un programme qui envoie l'ordre : ce que ce lancement coûte, hors de la Barre.
-    etape("lancer un ordre, 50 fois (ms)", m.executer(f"""{SESSION} python3 - <<'FIN'
+    etape("lancer un ordre, 50 fois (ms)", m.executer(SESSION + """ python3 - <<'FIN'
 import subprocess, time
 durees = []
 for _ in range(50):
