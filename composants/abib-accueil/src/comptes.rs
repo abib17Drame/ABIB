@@ -423,6 +423,9 @@ fn supprimer(compte: &str, garder: bool, demandeur: u32) -> Issue<Value> {
     // La phrase d'abord : si elle ne part pas, rien d'autre ne part.
     retirer_les_phrases(partition.as_deref().unwrap_or_default(), &places)?;
     faire(Command::new("/usr/sbin/userdel"), &["--remove", "--", compte]).map_err(|_| "rate-userdel")?;
+    if let Err(e) = crate::famille::oublier(compte) {
+        journal(&format!("règles de l'enfant : {e}"));
+    }
     let archive = archive.map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned());
     Ok(json!({ "archive": archive }))
 }

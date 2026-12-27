@@ -107,6 +107,7 @@ fn suites(fiche: &[u8]) -> Option<(Vec<(u64, u64)>, u64)> {
 
 /// Les octets libres. `None` : ce n'est pas du NTFS, ou il est trop abîmé pour en parler.
 pub(crate) fn libre(source: &mut (impl Read + Seek)) -> Option<u64> {
+    let entier = source.seek(SeekFrom::End(0)).ok()?;
     let mut lire = |place: u64, taille: usize| {
         let mut octets = vec![0; taille];
         source.seek(SeekFrom::Start(place)).ok()?;
@@ -114,6 +115,10 @@ pub(crate) fn libre(source: &mut (impl Read + Seek)) -> Option<u64> {
         Some(octets)
     };
     let v = volume(&lire(0, PAS)?)?;
+    // Un volume plus grand que sa partition ment : sa carte se lirait pendant des heures.
+    if v.grappes.checked_mul(v.grappe)? > entier {
+        return None;
+    }
     let place = v.table.checked_mul(v.grappe)?.checked_add(CARTE * u64::try_from(v.fiche).ok()?)?;
     let mut fiche = lire(place, v.fiche)?;
     reparer(&mut fiche)?;
@@ -205,6 +210,7 @@ pub(crate) mod essais {
         assert_eq!(abimer(3, b"MSDOS5.0"), None);
         assert_eq!(abimer(f + 510, &[1, 1]), None, "fiche déchirée");
         assert_eq!(abimer(0x28, &u64::MAX.to_le_bytes()), None, "carte trop courte");
+        assert_eq!(abimer(0x28, &(1100_u64 * 8).to_le_bytes()), None, "plus grand que sa partition");
         assert_eq!(abimer(0x30, &u64::MAX.to_le_bytes()), None);
         assert_eq!(abimer(f + 0x3c, &0_u32.to_le_bytes()), None, "attribut sans fin");
         assert_eq!(libre(&mut Cursor::new(vec![0; 100])), None);

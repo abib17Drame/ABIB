@@ -163,8 +163,13 @@ pub(crate) fn numero_libre(nom: &str, dossiers: &[(String, u32)]) -> u32 {
     let ici = dossiers.iter().find(|(n, uid)| n == nom && personne(*uid));
     ici.map_or_else(
         || {
-            let pris = dossiers.iter().map(|(_, uid)| *uid).filter(|n| personne(*n)).max();
-            pris.map_or(1000, |n| n.saturating_add(1))
+            let pris: Vec<u32> = dossiers.iter().map(|(_, uid)| *uid).filter(|n| personne(*n)).collect();
+            let suivant = pris.iter().max().map_or(1000, |n| n.saturating_add(1));
+            // Le dernier numéro est pris : le premier trou, plutôt qu'un numéro réservé au système.
+            if personne(suivant) {
+                return suivant;
+            }
+            (1000..60_000).find(|n| !pris.contains(n)).unwrap_or(suivant)
         },
         |(_, uid)| *uid,
     )
@@ -242,5 +247,7 @@ mod essais {
         assert_eq!(numero_libre("awa", &dossiers), 1000);
         assert_eq!(numero_libre("fatou", &dossiers), 1002);
         assert_eq!(numero_libre("fatou", &[]), 1000);
+        let bout = [("awa".to_owned(), 1000), ("vieux".to_owned(), 59_999)];
+        assert_eq!(numero_libre("fatou", &bout), 1001, "jamais un numéro réservé au système");
     }
 }
