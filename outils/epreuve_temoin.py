@@ -81,6 +81,12 @@ class Banc:
         self.temoin.send_signal(signal.SIGKILL)
         self.temoin.wait()
 
+    def tout_couper(self, oui):
+        self.tuer()
+        garde = self.lieu / "etat/coupures.json"
+        garde.write_text(json.dumps({**json.loads(garde.read_text()), "tout": oui}))
+        self.demarrer()
+
     def appeler(self, methode, *a):
         return subprocess.run(["busctl", f"--address={self.adresse}", "--json=short", "call", "sn.abib.Temoin1", "/sn/abib/Temoin1",
                                "sn.abib.Temoin1", methode, *map(str, a)], capture_output=True, text=True)
@@ -164,13 +170,14 @@ def scenarios(b):
     autre = b.envoyer("app-org.exemple.Autre@1.service", 1_000)
     seuil("une autre application passe", autre.wait(3), autre.returncode == 0)
 
-    b.appeler("ToutCouper", "b", "true")
+    # Le bus de l'épreuve n'a pas de polkit : l'état s'écrit comme le service l'aurait gardé. Le geste se voit dans « bureau ».
+    b.tout_couper(True)
     bloquee = b.envoyer("app-org.exemple.Autre@2.service", 1_000)
     avant = emis()
     time.sleep(1)
     seuil("TEM-S5 : octets sortis, tout coupé", emis() - avant, emis() == avant and bloquee.poll() is None)
     bloquee.kill()
-    b.appeler("ToutCouper", "b", "false")
+    b.tout_couper(False)
     debut = time.monotonic()
     rendue = b.envoyer("app-org.exemple.Autre@3.service", 1_000)
     code = rendue.wait(3)

@@ -78,6 +78,11 @@ def accueil(m):
     if code:
         raise Echec(f"l'accueil ne s'ouvre pas : {sortie}")
     attendre_image(m, ICI / "ecran-0-accueil.png")
+    # ACC-S3 : une coupure pendant la création laisse sa marque et un compte à moitié fait. L'accueil revient quand même.
+    code, sortie = m.executer("printf coupe > /var/lib/abib/accueil-en-cours && sync && useradd --create-home coupe && systemctl restart cosmic-greeter; "
+                              "sleep 3; for i in $(seq 60); do pgrep -f 'abib-reglages accueil' > /dev/null && exit 0; sleep 1; done; exit 1", 90)
+    seuil("ACC-S3 : l'accueil reprend après une coupure", sortie or "ouvert", code == 0)
+    attendre_image(m, ICI / "ecran-0-accueil.png")
     m.touches("tab")
     m.touches("ret")
     time.sleep(3)
@@ -103,6 +108,8 @@ def accueil(m):
     if code:
         m.photo(ICI / "ecran-0-rate.png")
         raise Echec(f"l'accueil ne crée pas le compte : {sortie}")
+    seuil("ACC-S3 : aucun compte incomplet ne reste", *(lambda r: (r[1] or "aucun", r[0] == 0))(
+        m.executer("! getent passwd coupe && [ ! -e /var/home/coupe ]")))
     etape("compte de l'accueil", m.executer("id essai; stat -c '%a %U %C' /var/home/essai; cat /etc/locale.conf /etc/vconsole.conf")[1])
     return debut
 
