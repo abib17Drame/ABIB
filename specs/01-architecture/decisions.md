@@ -810,3 +810,13 @@ Date : 27 décembre 2026. Statut : décidé par délégation.
 **Choix.** L'ancien système part quand ces trois points sont vrais : le neuf est posé, les documents sont prouvés identiques, les comptes sont relus sur place. `/boot` est copiée dans le coffre avant d'être refaite. Si la pose échoue, elle est refaite avec son ancien `UUID` et son contenu, puis vérifiée. L'écran distingue « l'ancien système est revenu » de « il peut ne plus démarrer ».
 
 **Limite dite.** Une coupure de courant pendant la pose laisse l'ancien système de côté. La machine ne démarre alors qu'avec la clé, et la réinstallation se relance. Un `/boot` déjà abîmé avant de commencer n'est pas copié. Sans la place pour la copie, la réinstallation refuse avant toute écriture.
+
+## ADR-077 : le système pose le dossier du Fil, pas le compte
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Remplace le dossier commun collant de l'ADR-021.
+
+**Constat.** Dans un dossier ouvert à tous, un compte peut prendre le nom d'un autre avant lui. Le Fil de cet autre refuse alors de s'ouvrir, pour toujours.
+
+**Choix.** `/var/lib/abib/fil` n'est plus inscriptible que par le système. Avant chaque session, `abib-dossier-fil` crée le dossier du compte, sans suivre de lien et sans changer le propriétaire d'un dossier déjà à quelqu'un.
+
+**Limite dite.** Une place prise avant cette version le reste. Un administrateur doit l'ôter.

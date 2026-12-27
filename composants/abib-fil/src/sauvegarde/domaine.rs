@@ -166,13 +166,18 @@ impl Destination {
         maintenant - self.allegee >= MOIS
     }
 
+    /// Une sauvegarde abîmée garde toutes ses versions : l'ancienne est peut-être la seule bonne (SAU-S2, C1).
+    pub(crate) fn allegeable(&self) -> bool {
+        self.abimes.is_empty()
+    }
+
     /// La vérification complète se propose, elle ne se lance pas seule : elle relit tout (SAU-004).
     pub(crate) fn verification_proposee(&self, maintenant: i64) -> bool {
         self.terminee > 0 && maintenant - self.complete.max(self.ajoutee) >= MOIS
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Registre {
     schema: u32,
     #[serde(default)]
@@ -260,6 +265,12 @@ pub(crate) fn se_touchent(a: &str, b: &str) -> bool {
     Path::new(a).starts_with(b) || Path::new(b).starts_with(a)
 }
 
+/// Ce chemin est-il dans ce que la table exclut ? Un `*` y vaut un nom.
+pub(crate) fn exclu(modele: &str, chemin: &str) -> bool {
+    let mut noms = chemin.split('/');
+    modele.split('/').all(|m| noms.next().is_some_and(|n| m == "*" || m == n))
+}
+
 /// Un motif restic qui désigne ce chemin et lui seul.
 pub(crate) fn motif(relatif: &str) -> String {
     let mut motif = String::from("/");
@@ -328,10 +339,18 @@ pub(crate) fn traduire(texte: &str, code: i32) -> &'static str {
     }
 }
 
+/// Le fichier dont parle une plainte de restic. `Some(None)` : une erreur, mais sans dire où.
+pub(crate) fn illisible(ligne: &str) -> Option<Option<String>> {
+    let v: serde_json::Value = serde_json::from_str(ligne).ok()?;
+    let nom = v.get("item").and_then(|i| i.as_str()).filter(|n| !n.is_empty());
+    let erreur = v.get("message_type").and_then(|m| m.as_str()) == Some("error");
+    (erreur || nom.is_some()).then(|| nom.map(str::to_owned))
+}
+
 /// Les fichiers que restic n'a pas pu lire. Tous, sans borne : ce qui manque ici, « Remplacer » l'écraserait (SAU-008).
+#[cfg(test)]
 pub(crate) fn illisibles(erreurs: &str) -> Vec<String> {
-    let lignes = erreurs.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
-    lignes.filter_map(|v| Some(v.get("item")?.as_str()?.to_owned())).collect()
+    erreurs.lines().filter_map(illisible).flatten().collect()
 }
 
 /// Ce que restic déclare abîmé ou absent : « pack <empreinte> … [blob <empreinte>: … ».
@@ -489,6 +508,25 @@ mod essais {
         d.echouer(6 * JOUR, ABIMEE);
         d.reussir(7 * JOUR, Vec::new());
         assert_eq!(d.cause, ABIMEE);
+    }
+
+    #[test]
+    fn sau_s2_une_sauvegarde_abimee_garde_ses_versions() {
+        let mut d = une();
+        assert!(d.allegeable());
+        d.relue(JOUR, vec!["Documents/a".into()]);
+        d.reussir(2 * JOUR, Vec::new());
+        assert!(!d.allegeable(), "un échantillon réussi ne répare rien");
+        d.relue(3 * JOUR, Vec::new());
+        assert!(d.allegeable());
+    }
+
+    #[test]
+    fn sau_008_un_chemin_exclu_se_reconnait() {
+        assert!(exclu(".local/share/containers", ".local/share/containers/storage/a"));
+        assert!(exclu(".var/app/*/cache", ".var/app/org.x/cache/a"));
+        assert!(!exclu(".var/app/*/cache", ".var/app/org.x/data") && !exclu(".cache", ".cachette"));
+        assert!(!exclu(".local/share/containers", ".local/share"));
     }
 
     #[test]

@@ -60,11 +60,24 @@ struct Etat {
 
 impl Etat {
     /// Écrit avant la copie : après une coupure de courant, on sait qu'elle a été interrompue.
-    fn marquer(&mut self, id: &str) {
-        if let Some(d) = self.registre.trouver(id) {
-            d.inachevee = true;
+    fn marquer(&mut self, id: &str) -> Bilan {
+        self.changer(lieux::garder, |r| r.trouver(id).into_iter().for_each(|d| d.inachevee = true))
+    }
+
+    /// Un changement n'existe qu'une fois écrit. Sinon, rien n'a changé, et la personne le sait (C12).
+    fn changer(
+        &mut self,
+        ecrire: impl Fn(&Registre) -> std::io::Result<()>,
+        geste: impl FnOnce(&mut Registre),
+    ) -> Bilan {
+        let mut neuf = self.registre.clone();
+        geste(&mut neuf);
+        if let Err(e) = ecrire(&neuf) {
+            journal(&format!("registre des sauvegardes non écrit : {e}"));
+            return Err("erreur-sauvegarde-place-locale");
         }
-        garder(&self.registre);
+        self.registre = neuf;
+        Ok(())
     }
 }
 
@@ -77,12 +90,6 @@ fn prendre(partage: &Partage) -> MutexGuard<'_, Etat> {
 #[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
 pub(crate) fn journal(texte: &str) {
     eprintln!("{texte}");
-}
-
-fn garder(registre: &Registre) {
-    if let Err(e) = lieux::garder(registre) {
-        journal(&format!("registre des sauvegardes non écrit : {e}"));
-    }
 }
 
 fn maintenant() -> i64 {
@@ -174,14 +181,13 @@ impl Service {
     /// La personne retape la clé depuis son papier. Aucune sauvegarde ne part avant (SAU-003).
     fn confirmer_cle(&self, id: &str, cle: &str) -> Result<(), Erreur> {
         let mut etat = prendre(&self.0);
-        let d = etat.registre.trouver(id).ok_or_else(|| Erreur::DestinationInconnue(id.into()))?;
+        etat.registre.trouver(id).ok_or_else(|| Erreur::DestinationInconnue(id.into()))?;
         let gardee = std::fs::read_to_string(lieux::cle(id)).map_err(|_| refus("erreur-sauvegarde-cle"))?;
         if domaine::ranger_cle(cle) != gardee.trim_end() {
             return Err(Erreur::CleDifferente("erreur-sauvegarde-cle".into()));
         }
-        d.confirmee = true;
-        garder(&etat.registre);
-        Ok(())
+        let confirmer = |r: &mut Registre| r.trouver(id).into_iter().for_each(|d| d.confirmee = true);
+        etat.changer(lieux::garder, confirmer).map_err(refus)
     }
 
     /// Oublie la destination ici. Les sauvegardes déjà faites restent où elles sont.
@@ -191,8 +197,8 @@ impl Service {
             return Err(Erreur::DejaEnCours(id.into()));
         }
         etat.registre.trouver(id).ok_or_else(|| Erreur::DestinationInconnue(id.into()))?;
-        etat.registre.destinations.retain(|d| d.id != id);
-        garder(&etat.registre);
+        // Les clés partent après : un registre qui la connaît encore en aurait besoin.
+        etat.changer(lieux::garder, |r| r.destinations.retain(|d| d.id != id)).map_err(refus)?;
         for fichier in [lieux::cle(id), lieux::acces(id)] {
             let _ = std::fs::remove_file(fichier);
         }
@@ -210,10 +216,9 @@ impl Service {
             let abimes = travail::verifier(suivi, d)?;
             let mut etat = prendre(&suivi.partage);
             let sain = abimes.is_empty();
-            if let Some(d) = etat.registre.trouver(&d.id) {
-                d.relue(maintenant(), abimes);
-            }
-            garder(&etat.registre);
+            etat.changer(lieux::garder, |r| {
+                r.trouver(&d.id).into_iter().for_each(|d| d.relue(maintenant(), abimes.clone()));
+            })?;
             if sain { Ok(()) } else { Err("erreur-sauvegarde-abimee") }
         })
     }
@@ -301,7 +306,7 @@ impl Service {
         };
         if facon == Facon::Remplacer {
             // Dit tout de suite, avant d'attendre une copie entière.
-            travail::epargner(&chemins, &[]).map_err(refus)?;
+            travail::epargner(&chemins, &lieux::laisses(), &[]).map_err(refus)?;
         }
         let version = version.to_owned();
         let travail =
@@ -411,8 +416,8 @@ impl Service {
         }
         let mut etat = prendre(&self.0);
         // Une clé que l'on vient de taper est déjà prouvée.
-        etat.registre.destinations.push(Destination { confirmee: !neuf, ..d });
-        garder(&etat.registre);
+        etat.changer(lieux::garder, |r| r.destinations.push(Destination { confirmee: !neuf, ..d }))
+            .map_err(rendre)?;
         Ok(id)
     }
 }
@@ -494,12 +499,8 @@ fn lancer(
     std::thread::spawn(move || {
         let suivi = Suivi { partage: Arc::clone(&partage), dire: Arc::new(dire) };
         let bilan = travail(&suivi, &d);
-        {
-            let mut etat = prendre(&partage);
-            etat.operation = None;
-            if let (Err(cause), Some(d)) = (bilan, etat.registre.trouver(&d.id))
-                && cause != "annulee"
-            {
+        let noter = |d: &mut Destination| match bilan {
+            Err(cause) if cause != "annulee" => {
                 if copie || cause == domaine::ABIMEE {
                     d.echouer(maintenant(), cause);
                 } else if d.cause.is_empty() {
@@ -507,7 +508,16 @@ fn lancer(
                     cause.clone_into(&mut d.cause);
                 }
             }
-            garder(&etat.registre);
+            _ => {}
+        };
+        {
+            let mut etat = prendre(&partage);
+            etat.operation = None;
+            let ecrit = etat.changer(lieux::garder, |r| r.trouver(&d.id).into_iter().for_each(noter));
+            if ecrit.is_err() {
+                // Le disque d'ici est plein : l'échec se montre au moins jusqu'au prochain démarrage.
+                etat.registre.trouver(&d.id).into_iter().for_each(noter);
+            }
         }
         if bilan == Err("erreur-sauvegarde-abimee") {
             avis(&bus, "sauvegarde-avis-abimee", &d.nom, 2);
@@ -527,21 +537,23 @@ fn lancer(
 
 fn lancer_sauvegarde(partage: &Partage, bus: &zbus::Connection, id: &str) -> Result<u32, Erreur> {
     lancer(partage, bus, id, true, |suivi, d| {
-        let (illisibles, version) = travail::sauvegarder(suivi, d, "abib")?;
+        let copie = travail::sauvegarder(suivi, d, "abib")?;
         let noter = |geste: &dyn Fn(&mut Destination)| {
-            let mut etat = prendre(&suivi.partage);
-            etat.registre.trouver(&d.id).into_iter().for_each(geste);
-            garder(&etat.registre);
+            prendre(&suivi.partage).changer(lieux::garder, |r| r.trouver(&d.id).into_iter().for_each(geste))
         };
-        noter(&|d| d.reussir(maintenant(), illisibles.clone()));
+        // Une liste qui a un trou le dit : « . », comme pour un dommage sans nom.
+        let illisibles = copie.illisibles.unwrap_or_else(|| vec![".".into()]);
+        noter(&|d| d.reussir(maintenant(), illisibles.clone()))?;
         // Terminée, mais pas encore relue : les deux dates restent distinctes (SAU-005).
-        if travail::relire(suivi, d, &version)? > 0 {
-            noter(&|d| d.echantillon = maintenant());
+        travail::relire(suivi, d, &copie.version)?;
+        noter(&|d| d.echantillon = maintenant())?;
+        if !prendre(&suivi.partage).registre.trouver(&d.id).is_some_and(|d| d.allegeable()) {
+            return Ok(());
         }
         let place = d.a_alleger(maintenant());
         travail::alleger(suivi, d, place)?;
         if place {
-            noter(&|d| d.allegee = maintenant());
+            noter(&|d| d.allegee = maintenant())?;
         }
         Ok(())
     })
@@ -588,7 +600,7 @@ fn regarder(partage: &Partage, bus: &zbus::Connection) {
     let mut a_dire = Vec::new();
     {
         let mut etat = prendre(partage);
-        let registre = &mut etat.registre;
+        let mut registre = etat.registre.clone();
         for (uuid, nom, _) in &presents {
             // Une seule fois par disque, et seulement à qui n'a encore aucune sauvegarde (SAU-001).
             if registre.destinations.is_empty() && !registre.disques_vus.contains(uuid) {
@@ -604,8 +616,9 @@ fn regarder(partage: &Partage, bus: &zbus::Connection) {
             registre.rappel_verification = heure;
             a_dire.push(("sauvegarde-avis-verifier", String::new()));
         }
-        if !a_dire.is_empty() {
-            garder(registre);
+        if !a_dire.is_empty() && etat.changer(lieux::garder, |r| r.clone_from(&registre)).is_err() {
+            // Pas écrit : retenu jusqu'à la fin de la session, pour ne pas redire l'avis toutes les dix minutes.
+            etat.registre = registre.clone();
         }
         dus.extend(registre.destinations.iter().filter(|d| d.due(heure)).cloned());
     }
@@ -643,5 +656,22 @@ pub(crate) fn servir() -> Result<(), Box<dyn std::error::Error>> {
         rustix::event::poll(&mut attente, Some(&delai))?;
         // Le montage est annoncé avant que son lien /dev/disk/by-uuid ne soit posé.
         std::thread::sleep(Duration::from_secs(2));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "essai")]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn sau_003_un_changement_non_ecrit_n_est_pas_annonce() {
+        let mut etat = Etat::default();
+        let ajouter = |r: &mut Registre| r.disques_vus.push("U".into());
+        let plein = |_: &Registre| Err(std::io::ErrorKind::StorageFull.into());
+        assert_eq!(etat.changer(plein, ajouter), Err("erreur-sauvegarde-place-locale"));
+        assert!(etat.registre.disques_vus.is_empty());
+        etat.changer(|_| Ok(()), ajouter).unwrap();
+        assert_eq!(etat.registre.disques_vus, ["U"]);
     }
 }

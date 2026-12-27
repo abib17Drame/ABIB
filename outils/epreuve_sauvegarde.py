@@ -9,6 +9,7 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -138,20 +139,50 @@ def cle_et_retour(a, disque, neuve):
         seuil("SAU-008 : l'état remplacé est gardé", "", (Path(dossier) / chemin).read_text() == "travail neuf")
     finally:
         b.arreter()
-    return ident, cle
+    return ident, cle, avant
 
 
-def sans_abib(disque, cle, lieu):
+def commandes_de_la_feuille(texte):
+    """Les trois commandes imprimées, découpées sans interpréteur. Une de moins, et la feuille ne sauve plus personne."""
+    lues = [shlex.split(c)[1:] for c in re.findall(r"^restic -r.*$", texte.split("\n---\n")[0], re.M)]
+    voulues = ["snapshots", "restore", "check"]
+    if [next((m for m in c if m in voulues), None) for c in lues] != voulues:
+        raise SystemExit(f"la feuille n'a pas ses trois commandes : {lues}")
+    return lues
+
+
+def restic(arguments, cle, dans, lieu):
+    return subprocess.run(["/usr/bin/restic", *arguments], cwd=dans, capture_output=True, text=True,
+                          env={"PATH": "/usr/bin", "HOME": str(lieu), "RESTIC_PASSWORD": cle})
+
+
+def sans_abib(disque, cle, lieu, attendu):
     """SAU-002 : la procédure imprimée, suivie à la lettre avec l'outil d'origine."""
-    texte = (disque / "Sauvegarde ABIB/LISEZ-MOI.txt").read_text()
-    commandes = re.findall(r"^restic -r.*$", texte, re.M)[:3]
+    dossier = disque / "Sauvegarde ABIB"
     sortie = lieu / "sans-abib"
-    for i, c in enumerate(commandes):
-        c = c.replace("Documents-retrouves", str(sortie)).removeprefix("restic ")
-        r = subprocess.run(f"/usr/bin/restic {c}", shell=True, cwd=disque / "Sauvegarde ABIB", capture_output=True, text=True,
-                           env={"PATH": "/usr/bin", "HOME": str(lieu), "RESTIC_PASSWORD": cle})
-        seuil(f"SAU-002 : commande {i + 1} de la feuille", c.split('"')[-1].strip().replace(str(lieu), "…"), r.returncode == 0)
-    return sortie
+    for i, c in enumerate(commandes_de_la_feuille((dossier / "LISEZ-MOI.txt").read_text())):
+        r = restic([m.replace("Documents-retrouves", str(sortie)) for m in c], cle, dossier, lieu)
+        seuil(f"SAU-002 : commande {i + 1} de la feuille", r.stderr[-200:], r.returncode == 0)
+    rendus = empreintes(sortie / "Documents") if sortie.exists() else {}
+    seuil("SAU-002 : chaque document rendu est le bon", len(rendus), rendus == attendu)
+
+
+def exclus_epargnes(a, ident, cle, disque, lieu):
+    """SAU-008 : une vieille version a ce que la copie d'avant laisse. « Remplacer » n'y touche pas."""
+    conteneur = a.maison / ".local/share/containers/travail"
+    conteneur.parent.mkdir(parents=True)
+    conteneur.write_text("vieux")
+    r = restic(["-r", str(disque / "Sauvegarde ABIB/depot"), "backup", "--host", "abib", "."], cle, a.maison, lieu)
+    conteneur.write_text("travail d'aujourd'hui")
+    version = a.lire("Versions", "s", ident)[0][0][0]
+    a.lire("Restaurer", "ssass", ident, version, "0", "remplacer")
+    cause = a.attendre()["cause"]
+    seuil("SAU-008 : tout remplacer laisse ce qui n'est pas copié", cause, r.returncode == 0 and not cause and conteneur.read_text() == "travail d'aujourd'hui")
+    a.lire("Restaurer", "ssass", ident, version, "1", ".local/share", "remplacer")
+    cause = a.attendre()["cause"]
+    seuil("SAU-008 : le choisir est refusé", cause, cause == "erreur-sauvegarde-ecraserait" and conteneur.read_text() == "travail d'aujourd'hui")
+    a.lire("Sauvegarder", "s", ident)
+    a.attendre()
 
 
 def remplir(fichier, graine):
@@ -279,8 +310,12 @@ def main():
             bus.append((r, r.stdout.readline().strip()))
         a = Machine(lieu / "awa", bus[0][1])
         try:
-            ident, cle = cle_et_retour(a, disque, (lieu / "neuve", bus[1][1]))
-            sans_abib(disque, cle, lieu)
+            ident, cle, avant = cle_et_retour(a, disque, (lieu / "neuve", bus[1][1]))
+            # L'autre machine a sauvegardé son propre état en dernier : la feuille demande la dernière version.
+            a.lire("Sauvegarder", "s", ident)
+            a.attendre()
+            sans_abib(disque, cle, lieu, avant)
+            exclus_epargnes(a, ident, cle, disque, lieu)
             interruption(a, ident, disque)
             machine_allumee(a, ident)
             disque_menteur(a, ident, disque)

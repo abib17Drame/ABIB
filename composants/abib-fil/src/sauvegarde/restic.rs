@@ -2,12 +2,13 @@
 //! Parler à restic, sans interpréteur de commandes ni secret sur la ligne de commande (COD-005).
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read};
+use std::mem::take;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
-use super::domaine::traduire;
+use super::domaine::{illisible, traduire};
 
 const GARDEES: [&str; 5] = ["HOME", "XDG_RUNTIME_DIR", "HTTPS_PROXY", "NO_PROXY", "LANG"];
 
@@ -25,6 +26,8 @@ pub(crate) struct Depot {
 pub(crate) struct Issue {
     pub(crate) code: i32,
     pub(crate) erreurs: String,
+    /// Tous les fichiers que restic n'a pas pu lire. `None` : la liste n'est pas sûre d'être entière (SAU-008).
+    pub(crate) illisibles: Option<Vec<String>>,
     pub(crate) resume: Value,
 }
 
@@ -32,6 +35,36 @@ impl Issue {
     pub(crate) fn cause(&self) -> &'static str {
         traduire(&self.erreurs, self.code)
     }
+}
+
+/// Lit tout ce dont restic se plaint. Le texte gardé est borné : un dépôt très abîmé se plaint une fois par fichier. La
+/// liste des fichiers, elle, est entière, ou absente.
+fn ecouter(plainte: impl Read) -> (String, Option<Vec<String>>) {
+    const GARDE: usize = 4_000_000;
+    let (mut texte, mut noms, mut entiere) = (String::new(), Vec::new(), true);
+    let (mut lecteur, mut ligne) = (BufReader::new(plainte), Vec::new());
+    loop {
+        match lecteur.read_until(b'\n', &mut ligne) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => {
+                entiere = false;
+                break;
+            }
+        }
+        let octets = take(&mut ligne);
+        let dite = String::from_utf8_lossy(&octets);
+        match illisible(&dite) {
+            // Un nom que le texte ne sait pas écrire ne désigne plus le fichier.
+            Some(Some(nom)) if !nom.contains(char::REPLACEMENT_CHARACTER) => noms.push(nom),
+            Some(_) => entiere = false,
+            None => {}
+        }
+        if texte.len() + dite.len() <= GARDE {
+            texte.push_str(&dite);
+        }
+    }
+    (texte, entiere.then_some(noms))
 }
 
 impl Depot {
@@ -69,12 +102,7 @@ impl Depot {
             self.commande(arguments, dans).spawn().map_err(|_| "erreur-sauvegarde-outil-absent")?;
         partir(enfant.id());
         let plainte = enfant.stderr.take();
-        let plaintes = std::thread::spawn(move || {
-            let mut texte = String::new();
-            // Bornée : un dépôt très abîmé se plaint une fois par fichier.
-            let _ = plainte.map(|p| p.take(4_000_000).read_to_string(&mut texte));
-            texte
-        });
+        let plaintes = std::thread::spawn(move || plainte.map(ecouter));
         let mut issue = Issue::default();
         for ligne in
             enfant.stdout.take().into_iter().flat_map(|s| BufReader::new(s).lines()).map_while(Result::ok)
@@ -87,7 +115,7 @@ impl Depot {
             }
         }
         let fin = enfant.wait().map_err(|_| "erreur-sauvegarde-inconnue")?;
-        issue.erreurs = plaintes.join().unwrap_or_default();
+        (issue.erreurs, issue.illisibles) = plaintes.join().ok().flatten().unwrap_or_default();
         issue.code = fin.code().unwrap_or(-1);
         Ok(issue)
     }
@@ -101,5 +129,28 @@ impl Depot {
             return Err(issue.cause());
         }
         Ok(if issue.resume.is_null() { dernier } else { issue.resume })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "essai")]
+mod essais {
+    use super::ecouter;
+
+    #[test]
+    fn sau_008_la_derniere_plainte_compte_autant_que_la_premiere() {
+        let bruit = "un disque fatigué\n".repeat(300_000);
+        let dit = format!(
+            "{bruit}{{\"message_type\":\"error\",\"error\":{{}},\"item\":\"/home/awa/these.odt\"}}\n"
+        );
+        let (texte, noms) = ecouter(dit.as_bytes());
+        assert!(texte.len() <= 4_000_000);
+        assert_eq!(noms.unwrap(), ["/home/awa/these.odt"]);
+        // Une erreur sans fichier, ou un nom perdu : la liste n'est pas sûre.
+        for dit in
+            [r#"{"message_type":"error","error":{}}"#, r#"{"message_type":"error","item":"/a/\ufffd"}"#]
+        {
+            assert_eq!(ecouter(dit.as_bytes()).1, None, "{dit}");
+        }
     }
 }

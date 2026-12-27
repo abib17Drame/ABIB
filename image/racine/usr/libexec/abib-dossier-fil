@@ -1,0 +1,9 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Le dossier du Fil d'un compte, posé par le système avant sa session : aucun autre compte ne peut prendre sa place
+# (ADR-077, FIL-005). mkdir et chown -h ne suivent jamais un lien, et ce qui est déjà à quelqu'un ne change pas de main.
+set -euo pipefail
+[[ "$1" =~ ^[0-9]+$ ]]
+dossier="/var/lib/abib/fil/$1"
+mkdir -m 0700 "$dossier" 2>/dev/null || true
+chown -h --from=0 "$1" "$dossier"

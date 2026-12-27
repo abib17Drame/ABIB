@@ -106,13 +106,18 @@ pub(crate) fn mesurer(points: &[PathBuf]) -> io::Result<HashMap<PathBuf, Etendue
     Ok(lues)
 }
 
-/// Les documents d'aujourd'hui. Un fichier effacé ou renommé pendant la mesure n'arrête rien.
+/// Les documents d'aujourd'hui. Un fichier effacé ou renommé pendant la mesure n'arrête rien. Un document encore là et
+/// non mesuré, si : ses blocs passeraient pour ceux du Fil, et l'histoire partirait pour rien.
 pub(crate) fn vivants(documents: &[PathBuf]) -> io::Result<Vec<Etendue>> {
-    let mut lues = Vec::new();
-    for lot in documents.chunks(500) {
-        lues.extend(demander(lot)?.into_values());
+    completer(documents, documents.chunks(500).map(demander).collect::<io::Result<_>>()?)
+}
+
+fn completer(documents: &[PathBuf], lots: Vec<HashMap<PathBuf, Etendue>>) -> io::Result<Vec<Etendue>> {
+    let lues: HashMap<PathBuf, Etendue> = lots.into_iter().flatten().collect();
+    if documents.iter().any(|d| !lues.contains_key(d) && d.symlink_metadata().is_ok_and(|m| m.is_file())) {
+        return Err(io::Error::other("filefrag n'a pas lu tous les documents"));
     }
-    Ok(lues)
+    Ok(lues.into_values().collect())
 }
 
 /// Où sont les blocs des points et des documents, à un instant.
@@ -126,11 +131,16 @@ pub(crate) fn relever(points: &[PathBuf], documents: &[PathBuf]) -> io::Result<M
     Ok(Mesure { points: mesurer(points)?, documents: vivants(documents)? })
 }
 
+/// Octets que ces étendues prennent en plus des documents.
+pub(crate) fn cumul<'a>(points: impl Iterator<Item = &'a Etendue>, vivants: &[Etendue]) -> u64 {
+    let mut occupe = Occupe::autour(vivants);
+    points.for_each(|e| occupe.ajouter(e));
+    occupe.octets
+}
+
 /// Octets que ces points prennent en plus des documents.
 pub(crate) fn total(points: &[PathBuf], documents: &[PathBuf]) -> io::Result<u64> {
-    let mut occupe = Occupe::autour(&vivants(documents)?);
-    mesurer(points)?.values().for_each(|e| occupe.ajouter(e));
-    Ok(occupe.octets)
+    Ok(cumul(mesurer(points)?.values(), &vivants(documents)?))
 }
 
 /// Les points à rendre pour tenir sous `plafond`. `ordre` : le premier à partir en tête. Les `proteges` restent, et

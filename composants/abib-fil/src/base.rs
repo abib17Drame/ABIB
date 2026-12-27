@@ -88,17 +88,48 @@ impl Base {
         Ok(())
     }
 
-    /// Un fichier renommé garde son histoire. Celle du fichier remplacé reste à l'ancien nom de ce dernier.
-    pub(crate) fn renommer(&self, avant: &Path, apres: &Path) -> Result<()> {
-        if self.connu(apres)?.is_none() {
-            self.0.execute(
-                "UPDATE fichiers SET chemin = ?2 WHERE chemin = ?1",
-                [octets(avant), octets(apres)],
-            )?;
-        } else if self.prive(avant)? {
-            // Le nom d'arrivée a déjà son histoire. Le fichier qui le prend maintenant est privé.
-            self.interdire(apres)?;
+    /// Un fichier renommé garde son histoire. Celle du fichier remplacé reste au même nom : les deux s'y suivent.
+    pub(crate) fn renommer(&mut self, avant: &Path, apres: &Path) -> Result<()> {
+        let Some(ancien) = self.connu(avant)? else { return Ok(()) };
+        let Some(la) = self.connu(apres)? else {
+            self.0
+                .execute("UPDATE fichiers SET chemin = ?2 WHERE id = ?1", params![ancien, octets(apres)])?;
+            return Ok(());
+        };
+        if self.prive(avant)? {
+            // Le fichier qui prend ce nom maintenant est privé.
+            return self.interdire(apres);
         }
+        if la != ancien && !self.prive(apres)? {
+            let lot = self.0.transaction()?;
+            lot.execute("UPDATE points SET fichier = ?2 WHERE fichier = ?1", [ancien, la])?;
+            lot.execute("DELETE FROM fichiers WHERE id = ?1", [ancien])?;
+            lot.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Un nom sans état ni marque ne sert plus à rien : il ne reste pas non plus dans le journal de SQLite (FIL-006).
+    pub(crate) fn nettoyer(&self) -> Result<()> {
+        self.0
+            .execute("DELETE FROM fichiers WHERE prive = 0 AND id NOT IN (SELECT fichier FROM points)", [])?;
+        self.vider_le_journal()
+    }
+
+    fn vider_le_journal(&self) -> Result<()> {
+        self.0.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+    }
+
+    /// Toutes les notes dont la clé commence ainsi.
+    pub(crate) fn notes(&self, debut: &str) -> Result<Vec<(String, String)>> {
+        self.0
+            .prepare("SELECT cle, valeur FROM vie WHERE substr(cle, 1, length(?1)) = ?1")?
+            .query_map([debut], |l| Ok((l.get(0)?, l.get(1)?)))?
+            .collect()
+    }
+
+    pub(crate) fn effacer_note(&self, cle: &str) -> Result<()> {
+        self.0.execute("DELETE FROM vie WHERE cle = ?1", [cle])?;
         Ok(())
     }
 
@@ -179,6 +210,7 @@ impl Base {
             lot.execute("DELETE FROM fichiers WHERE id = ?1", [fichier])?;
         }
         lot.commit()?;
+        self.vider_le_journal()?;
         Ok(ids)
     }
 

@@ -14,6 +14,11 @@ use rustix::io::Errno;
 
 use crate::domaine::ignore;
 
+const VUS: WatchFlags = WatchFlags::CLOSE_WRITE
+    .union(WatchFlags::MOVED_TO)
+    .union(WatchFlags::MOVED_FROM)
+    .union(WatchFlags::CREATE);
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Nouvelle {
     Ecrit(PathBuf),
@@ -48,12 +53,7 @@ impl Guet {
         let (mut attente, mut fichiers) = (vec![racine.to_owned()], Vec::new());
         while let Some(dossier) = attente.pop() {
             // La surveillance d'abord, la lecture ensuite : un fichier créé entre les deux est vu deux fois, pas zéro.
-            let drapeaux = WatchFlags::CLOSE_WRITE
-                | WatchFlags::MOVED_TO
-                | WatchFlags::MOVED_FROM
-                | WatchFlags::CREATE
-                | WatchFlags::ONLYDIR
-                | WatchFlags::DONT_FOLLOW;
+            let drapeaux = VUS | WatchFlags::ONLYDIR | WatchFlags::DONT_FOLLOW;
             match inotify::add_watch(&self.fd, &dossier, drapeaux) {
                 Ok(n) => drop(self.dossiers.insert(n, dossier.clone())),
                 // Effacé entre-temps, ou un lien.
@@ -74,6 +74,35 @@ impl Guet {
             }
         }
         fichiers
+    }
+
+    /// Les dossiers suivis que le guet n'a pas, ou plus. Rend les fichiers qui s'y trouvent.
+    pub(crate) fn reprendre(&mut self, racines: &[PathBuf]) -> Vec<PathBuf> {
+        let meme = |n: i32, c: &Path| self.dossiers.get(&n).is_some_and(|d| d == c);
+        let sans_suivi: Vec<&PathBuf> = racines
+            .iter()
+            .filter(|r| {
+                let drapeaux = WatchFlags::ONLYDIR | WatchFlags::DONT_FOLLOW | VUS;
+                // Le noyau rend le même numéro au même dossier : un autre numéro, c'est un autre dossier.
+                inotify::add_watch(&self.fd, r.as_path(), drapeaux).is_ok_and(|n| !meme(n, r))
+            })
+            .collect();
+        let mut fichiers = Vec::new();
+        for racine in sans_suivi {
+            self.quitter(racine);
+            fichiers.extend(self.suivre(racine));
+        }
+        fichiers
+    }
+
+    /// Un dossier parti hors de ce que l'on suit : plus rien de ce qu'il contient ne nous regarde.
+    fn quitter(&mut self, dossier: &Path) {
+        let partis: Vec<i32> =
+            self.dossiers.iter().filter(|(_, d)| d.starts_with(dossier)).map(|(n, _)| *n).collect();
+        for n in partis {
+            self.dossiers.remove(&n);
+            let _ = inotify::remove_watch(&self.fd, n);
+        }
     }
 
     /// Y a-t-il du nouveau avant la fin du délai ?
@@ -141,6 +170,9 @@ impl Guet {
                 }
             }
         }
+        for parti in anciens.into_values() {
+            self.quitter(&parti);
+        }
         for dossier in dossiers {
             nouvelles.extend(self.suivre(&dossier).into_iter().map(Nouvelle::Ecrit));
         }
@@ -182,6 +214,25 @@ mod essais {
         assert!(vues.contains(&Nouvelle::DossierRenomme(racine.join("b"), racine.join("c"))), "{vues:?}");
         assert!(vues.contains(&Nouvelle::Ecrit(racine.join("c/tôt"))));
         assert!(!guet.sourd);
+        fs::remove_dir_all(racine).unwrap();
+    }
+
+    #[test]
+    fn fil_007_un_dossier_ne_plus_tard_se_suit_sans_redemarrer() {
+        let racine = std::env::temp_dir().join(format!("abib-guet-tard-{}", std::process::id()));
+        fs::create_dir_all(&racine).unwrap();
+        let suivis = [racine.join("Documents")];
+        let mut guet = Guet::nouveau().unwrap();
+        assert!(guet.suivre(&suivis[0]).is_empty());
+        fs::create_dir(&suivis[0]).unwrap();
+        fs::write(suivis[0].join("a"), "a").unwrap();
+        assert_eq!(guet.reprendre(&suivis), [suivis[0].join("a")]);
+        assert!(guet.reprendre(&suivis).is_empty(), "déjà suivi");
+        // Parti ailleurs, puis refait : c'est le nouveau que l'on suit.
+        fs::rename(&suivis[0], racine.join("vieux")).unwrap();
+        fs::create_dir(&suivis[0]).unwrap();
+        fs::write(suivis[0].join("b"), "b").unwrap();
+        assert_eq!(guet.reprendre(&suivis), [suivis[0].join("b")]);
         fs::remove_dir_all(racine).unwrap();
     }
 }

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use super::domaine::{Destination, EXCLUS, Genre, Montage, Registre, amovible, est_machine, montages};
+use super::domaine::{Destination, EXCLUS, Genre, Montage, Registre, amovible, est_machine, exclu, montages};
 use super::restic::Depot;
 
 /// Le dossier posé sur un disque ou un partage : le dépôt, et comment le relire sans nous.
@@ -14,12 +14,18 @@ fn variable(nom: &str, repli: &str) -> PathBuf {
     std::env::var_os(nom).map_or_else(|| maison().join(repli), PathBuf::from)
 }
 
+/// Le vrai chemin : restic nomme les fichiers ainsi, même quand `/home` est un lien.
 pub(crate) fn maison() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+    let maison = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    maison.canonicalize().unwrap_or(maison)
 }
 
 pub(crate) fn etat() -> PathBuf {
     variable("XDG_STATE_HOME", ".local/state").join("abib/sauvegarde")
+}
+
+fn cache() -> PathBuf {
+    variable("XDG_CACHE_HOME", ".cache").join("abib/restic")
 }
 
 fn registre() -> PathBuf {
@@ -57,7 +63,11 @@ pub(crate) fn ouvrir() -> std::io::Result<(Registre, bool)> {
 
 pub(crate) fn garder(valeur: &Registre) -> std::io::Result<()> {
     abib_etat::garder(&registre(), valeur)?;
-    abib_etat::garder(&copie_du_registre(), valeur)
+    // Le registre est écrit : sa copie en retard se refera, et ne fait pas échouer ce qui est fait.
+    if let Err(e) = abib_etat::garder(&copie_du_registre(), valeur) {
+        super::journal(&format!("copie du registre des sauvegardes non écrite : {e}"));
+    }
+    Ok(())
 }
 
 pub(crate) fn cle(id: &str) -> PathBuf {
@@ -117,8 +127,7 @@ pub(crate) fn depot(d: &Destination) -> Option<Depot> {
         _ => dossier(d)?.join("depot").to_string_lossy().into_owned(),
     };
     let acces: HashMap<String, String> = abib_etat::lire(&acces(&d.id)).ok().flatten().unwrap_or_default();
-    let cache = variable("XDG_CACHE_HOME", ".cache").join("abib/restic");
-    Some(Depot { lieu, cle: cle(&d.id), acces: acces.into_iter().collect(), cache })
+    Some(Depot { lieu, cle: cle(&d.id), acces: acces.into_iter().collect(), cache: cache() })
 }
 
 /// Un fichier tenu ouvert : `flock` et verrous d'octets donnent son numéro, quel que soit le compte de la machine virtuelle.
@@ -168,10 +177,29 @@ fn machines(maison: &Path) -> Vec<String> {
     allumees
 }
 
+/// Ce dossier vu depuis le dossier personnel, liens résolus. `None` : il n'y est pas.
+fn sous(maison: &Path, dossier: &Path) -> Option<String> {
+    let reel = dossier.canonicalize().unwrap_or_else(|_| dossier.to_path_buf());
+    let relatif = reel.strip_prefix(maison).ok()?.to_string_lossy().into_owned();
+    (!relatif.is_empty()).then_some(relatif)
+}
+
+/// Tout ce qui ne part pas vers cette destination : la table, et son propre dépôt s'il est ici.
+pub(crate) fn laisses_vers(d: &Destination) -> Vec<(String, String)> {
+    let depot = dossier(d).and_then(|p| sous(&maison(), &p)).map(|c| ("autre-disque".to_owned(), c));
+    laisses().into_iter().chain(depot).collect()
+}
+
 /// Raison et chemin sous le dossier personnel de tout ce qui ne part pas (SAU-007).
 pub(crate) fn laisses() -> Vec<(String, String)> {
     let maison = maison();
     let mut laisses: Vec<(String, String)> = EXCLUS.iter().map(|(r, c)| ((*r).into(), (*c).into())).collect();
+    // Les clés suivent `XDG_STATE_HOME` : leur vrai dossier compte, pas celui de la table (SAU-007).
+    laisses.extend([etat(), cache()].iter().zip(["cle", "caches"]).filter_map(|(d, raison)| {
+        sous(&maison, d)
+            .map(|c| (raison.to_owned(), c))
+            .filter(|(_, c)| !EXCLUS.iter().any(|(_, e)| exclu(e, c)))
+    }));
     laisses.extend(machines(&maison).into_iter().map(|c| ("machine-allumee".into(), c)));
     // Un partage ou un disque monté dans le dossier personnel n'est pas à cette machine.
     let montes = montes();
