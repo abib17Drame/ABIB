@@ -195,7 +195,7 @@ fn effacer(partition: &str, phrase: &str) -> Issue<Value> {
 
 fn agir(ligne: &str) -> Issue<Value> {
     std::env::var("PKEXEC_UID").map_err(|_| "rate")?;
-    let partition = partition().ok_or("rate-sans-chiffre")?;
+    let partition = partition()?.ok_or("rate-sans-chiffre")?;
     let _verrou = seul()?;
     // Une demande illisible n'est pas répétée au journal : elle porte un secret.
     match serde_json::from_str::<Demande>(ligne).map_err(|_| "rate")? {

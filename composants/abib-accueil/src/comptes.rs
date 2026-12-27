@@ -5,7 +5,7 @@
 //! une réponse sur la sortie, puis fin. Aucun service ne reste ouvert.
 use std::fs::{DirBuilder, File, OpenOptions, read_to_string, remove_dir_all};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -66,13 +66,28 @@ fn connus() -> Issue<Vec<(String, u32)>> {
     read_to_string(PASSWD).map(|t| comptes(&t)).map_err(rate("comptes"))
 }
 
-/// La partition chiffrée sous le système. `None` : le disque n'est pas chiffré.
-pub(crate) fn partition() -> Option<String> {
-    let source = faire(Command::new("/usr/bin/findmnt"), &["-no", "SOURCE", "/sysroot"]).ok()?;
-    let source = source.trim().split('[').next()?.to_owned();
-    let mots = ["--inverse", "--noheadings", "--raw", "--output", "PATH,FSTYPE", &source];
-    let arbre = faire(Command::new("/usr/bin/lsblk"), &mots).ok()?;
-    arbre.lines().find_map(|l| l.strip_suffix(" crypto_LUKS")).map(str::to_owned)
+/// La partition chiffrée sous le système. `None` : le disque n'est pas chiffré. Ne pas savoir est une erreur, sinon un
+/// compte partirait en laissant sa phrase ouvrir le disque (CPT-S6).
+pub(crate) fn partition() -> Issue<Option<String>> {
+    let source =
+        faire(Command::new("/usr/bin/findmnt"), &["-no", "SOURCE", "/sysroot"]).map_err(|_| "rate")?;
+    let source = source.trim().split('[').next().filter(|s| !s.is_empty()).ok_or("rate")?.to_owned();
+    let mots = ["--inverse", "--noheadings", "--raw", "--output", "PATH,TYPE,FSTYPE", &source];
+    dans_l_arbre(&source, &faire(Command::new("/usr/bin/lsblk"), &mots).map_err(|_| "rate")?)
+}
+
+fn dans_l_arbre(source: &str, arbre: &str) -> Issue<Option<String>> {
+    let lignes: Vec<Vec<&str>> = arbre.lines().map(|l| l.split(' ').collect()).collect();
+    let champ = |l: &[&str], n: usize, voulu: &str| l.get(n).is_some_and(|v| *v == voulu);
+    if !lignes.iter().any(|l| champ(l, 0, source)) {
+        return Err("rate");
+    }
+    let chiffree = lignes.iter().find(|l| champ(l, 2, "crypto_LUKS")).and_then(|l| l.first());
+    match chiffree {
+        // Un volume déchiffré est ouvert, mais rien ne dit d'où il vient.
+        None if lignes.iter().any(|l| champ(l, 1, "crypt")) => Err("rate"),
+        lue => Ok(lue.map(|p| (*p).to_owned())),
+    }
 }
 
 pub(crate) fn entete(partition: &str) -> Issue<Value> {
@@ -270,16 +285,18 @@ fn donner_une_phrase(partition: &str, compte: &str, phrase: &str, neuve: &str) -
 fn creer(nom: &str, passe: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     qui(nom, passe).map_err(Refus::cle)?;
     // Une création coupée a pu laisser sa phrase : elle part avec le compte inachevé.
-    if let (Ok(inacheve), Some(p)) = (std::fs::read_to_string(EN_COURS), crate::comptes::partition()) {
-        retirer_les_phrases(&p, &places_de(&entete(&p)?, domaine::inacheve(&inacheve).nom)?)?;
+    let partition = partition()?;
+    if let (Ok(inacheve), Some(p)) = (std::fs::read_to_string(EN_COURS), &partition) {
+        let p = p.as_str();
+        retirer_les_phrases(p, &places_de(&entete(p)?, domaine::inacheve(&inacheve).nom)?)?;
     }
     defaire(EN_COURS)?;
-    if let Some(p) = crate::comptes::partition()
-        && let Err(cle) = retirer_les_absents(&p, &connus()?)
+    if let Some(p) = &partition
+        && let Err(cle) = retirer_les_absents(p, &connus()?)
     {
         journal(&format!("phrases des comptes absents : {cle}"));
     }
-    let partition = if neuve.is_empty() { None } else { Some(partition().ok_or("rate-sans-chiffre")?) };
+    let partition = if neuve.is_empty() { None } else { Some(partition.ok_or("rate-sans-chiffre")?) };
     if let Some(p) = &partition {
         if neuve.chars().count() < 12 || neuve == phrase {
             return Err("rate-phrase-neuve");
@@ -303,6 +320,8 @@ fn creer(nom: &str, passe: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     Ok(json!({ "compte": compte }))
 }
 
+const ATELIER: &str = "/var/home/.abib-archive";
+
 fn dossier(compte: &str) -> PathBuf {
     Path::new("/var/home").join(compte)
 }
@@ -321,23 +340,57 @@ fn archiver(compte: &str, demandeur: &str) -> Issue<PathBuf> {
     let chez = dossier(demandeur);
     let suite = (2..100).map(|n| format!("{base} ({n}).tar.gz"));
     let noms = std::iter::once(format!("{base}.tar.gz")).chain(suite).map(|n| chez.join(n));
-    let libre = noms.into_iter().find(|p| p.symlink_metadata().is_err()).ok_or("rate-archive")?;
     let place = rustix::fs::statvfs(&chez).map_err(rate("place"))?;
     // Au pire, rien ne se compresse. Un gigaoctet reste toujours au système.
     if place.f_bavail.saturating_mul(place.f_frsize) < peser(compte)?.saturating_add(1 << 30) {
         return Err("rate-place");
     }
-    let neuf = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&libre);
+    let atelier = Atelier::ouvrir(Path::new(ATELIER))?;
+    let neuve = atelier.0.join("archive");
+    let neuf = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&neuve);
     let sortie = neuf.map_err(rate("archive"))?;
-    let faite = remplir(compte, &sortie).and_then(|()| relire(compte, &libre)).and_then(|()| {
-        let a_qui = [&*format!("--reference={}", chez.display()), "--", &*libre.to_string_lossy()];
-        faire(Command::new("/usr/bin/chown"), &a_qui).map(drop).map_err(|_| "rate-archive")
-    });
-    if let Err(cle) = faite {
-        let _ = std::fs::remove_file(&libre);
-        return Err(cle);
+    remplir(compte, &sortie).and_then(|()| relire(compte, &neuve))?;
+    donner(&sortie, &neuve, &chez, noms)
+}
+
+/// Un dossier que l'administrateur seul ouvre, sur le même volume que les dossiers personnels. L'archive s'y fabrique et
+/// s'y relit : chez la personne, un programme à elle pourrait changer le fichier entre deux gestes.
+struct Atelier(PathBuf);
+
+impl Atelier {
+    fn ouvrir(ici: &Path) -> Issue<Self> {
+        // Une suppression coupée l'a laissé plein. Le verrou dit que personne d'autre n'y travaille.
+        match std::fs::remove_dir_all(ici) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(rate("atelier")(e)),
+            _ => {}
+        }
+        std::fs::DirBuilder::new().mode(0o700).create(ici).map_err(rate("atelier"))?;
+        Ok(Self(ici.to_owned()))
     }
-    Ok(libre)
+}
+
+impl Drop for Atelier {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Le propriétaire change sur le fichier ouvert, jamais sur un nom. Il arrive entier, sans rien remplacer.
+fn donner(sortie: &File, neuve: &Path, chez: &Path, noms: impl Iterator<Item = PathBuf>) -> Issue<PathBuf> {
+    let a_qui = std::fs::symlink_metadata(chez).map_err(rate("dossier"))?;
+    if !a_qui.is_dir() {
+        return Err("rate-archive");
+    }
+    std::os::unix::fs::fchown(sortie, Some(a_qui.uid()), Some(a_qui.gid())).map_err(rate("archive"))?;
+    for nom in noms {
+        let (ici, sans_ecraser) = (rustix::fs::CWD, rustix::fs::RenameFlags::NOREPLACE);
+        match rustix::fs::renameat_with(ici, neuve, ici, &nom, sans_ecraser) {
+            Ok(()) => return Ok(nom),
+            Err(rustix::io::Errno::EXIST) => {}
+            Err(e) => return Err(rate("archive")(e)),
+        }
+    }
+    Err("rate-archive")
 }
 
 fn tar(mots: &[&str], sortie: Stdio) -> Issue<()> {
@@ -374,7 +427,7 @@ fn supprimer(compte: &str, garder: bool, demandeur: u32) -> Issue<Value> {
     if faire(Command::new("/usr/bin/pgrep"), &["--uid", &numero.to_string()]).is_ok() {
         return Err("compte-ouvert");
     }
-    let partition = partition();
+    let partition = partition()?;
     let places = partition.as_deref().map_or(Ok(Vec::new()), |p| places_de(&entete(p)?, compte))?;
     let archive = garder.then(|| archiver(compte, &moi)).transpose()?;
     // La phrase d'abord : si elle ne part pas, rien d'autre ne part.
@@ -422,6 +475,37 @@ mod essais {
                 "1": { "type": JETON, "keyslots": ["2"], "compte": "moussa" },
             },
         })
+    }
+
+    #[test]
+    fn cpt_s6_ne_pas_savoir_n_est_pas_un_disque_en_clair() {
+        let arbre = "/dev/mapper/luks-1 crypt btrfs\n/dev/vda3 part crypto_LUKS\n/dev/vda disk \n";
+        assert_eq!(dans_l_arbre("/dev/mapper/luks-1", arbre), Ok(Some("/dev/vda3".into())));
+        assert_eq!(dans_l_arbre("/dev/vda3", "/dev/vda3 part btrfs\n/dev/vda disk \n"), Ok(None));
+        for muet in ["", "/dev/vda disk \n", "/dev/mapper/luks-1 crypt btrfs\n/dev/vda3 part \n"] {
+            assert_eq!(dans_l_arbre("/dev/mapper/luks-1", muet), Err("rate"), "{muet}");
+        }
+    }
+
+    /// Un lien posé à la place de l'archive ne donne pas le fichier qu'il vise.
+    #[test]
+    fn cpt_s5_l_archive_n_emporte_jamais_le_fichier_d_un_autre() {
+        let ici = std::env::temp_dir().join(format!("abib-atelier-{}", std::process::id()));
+        let chez = ici.join("awa");
+        std::fs::create_dir_all(&chez).unwrap();
+        std::fs::write(ici.join("temoin"), "secret").unwrap();
+        std::os::unix::fs::symlink(ici.join("temoin"), chez.join("a.tar.gz")).unwrap();
+        let atelier = Atelier::ouvrir(&ici.join("atelier")).unwrap();
+        let mode = std::fs::metadata(&atelier.0).unwrap().mode() & 0o777;
+        assert_eq!(mode, 0o700, "personne d'autre n'y entre");
+        let neuve = atelier.0.join("archive");
+        let sortie = File::create(&neuve).unwrap();
+        let noms = ["a.tar.gz", "a (2).tar.gz"].map(|n| chez.join(n));
+        assert_eq!(donner(&sortie, &neuve, &chez, noms.into_iter()), Ok(chez.join("a (2).tar.gz")));
+        assert_eq!(std::fs::read_to_string(ici.join("temoin")).unwrap(), "secret");
+        drop(atelier);
+        assert!(!ici.join("atelier").exists());
+        std::fs::remove_dir_all(ici).unwrap();
     }
 
     #[test]
