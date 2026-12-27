@@ -209,7 +209,7 @@ fn copier(
 ) -> Result<Bilan, Refus> {
     let ou = &attente.destination;
     for dossier in &examen.dossiers {
-        std::fs::create_dir_all(ou.join(dossier)).map_err(Refus::Ecriture)?;
+        surs::creer(ou, dossier)?;
     }
     let renommes = examen.dossiers_renommes.clone();
     let mut bilan = Bilan { deja: examen.deja, renommes, ..Bilan::default() };

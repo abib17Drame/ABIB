@@ -68,6 +68,7 @@ version = "0.0.0"
 name = "abib-migration"
 version = "0.0.0"
 dependencies = [
+ "abib-etat",
  "rustix 1.1.7",
  "zbus 6.9.0",
 ]
