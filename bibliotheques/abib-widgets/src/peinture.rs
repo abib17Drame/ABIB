@@ -429,7 +429,7 @@ impl<F: Fenetre> Peinture<'_, F> {
         ombre(c, teinte(p.ombre, 0.16 * opaque), Rectangle { x, y, width: l, height: h }, 18.0, 7.0, 16);
         c.fill(&arrondi(x, y, l, h, 18.0), teinte(p.champ, opaque));
         let bord = if self.0.apparence.contraste == Contraste::Eleve { 1.0 } else { 0.12 };
-        let filet = Stroke::default().with_width(1.0).with_color(teinte(p.encre, bord * opaque));
+        let filet = Stroke::default().with_width(self.trait_fin()).with_color(teinte(p.encre, bord * opaque));
         c.stroke(&arrondi(x + 0.5, y + 0.5, l - 1.0, h - 1.0, 18.0), filet);
         let pas = px(RANG_MENU);
         let mut haut = y + 6.0 - px(menu.defil);
@@ -474,6 +474,11 @@ impl<F: Fenetre> Peinture<'_, F> {
         c.fill(&forme, teinte(p.encre, 0.28));
     }
 
+    /// JET-005 : en contraste élevé, un filet a deux pixels.
+    fn trait_fin(&self) -> f32 {
+        if self.0.apparence.contraste == Contraste::Eleve { 2.0 } else { 1.0 }
+    }
+
     fn echelle(&self) -> f32 {
         f32::from(self.0.apparence.echelle) / 100.0
     }
@@ -495,7 +500,7 @@ impl<F: Fenetre> Peinture<'_, F> {
         }
         if !F::PLEINE {
             let bord = if vue.apparence.contraste == Contraste::Eleve { 1.0 } else { 0.14 };
-            let filet = Stroke::default().with_width(1.0).with_color(teinte(p.encre, bord));
+            let filet = Stroke::default().with_width(self.trait_fin()).with_color(teinte(p.encre, bord));
             c.stroke(&arrondi(0.5, 0.5, taille.width - 1.0, taille.height - 1.0, rayon), filet);
         }
     }
@@ -536,7 +541,9 @@ impl<F: Fenetre> Peinture<'_, F> {
         ombre(c, teinte(p.ombre, 0.26), Rectangle { x, y, width: l, height: h }, 26.0, 18.0, 40);
         c.fill(&arrondi(x, y, l, h, 26.0), teinte(p.plan, 1.0));
         // Une question de confiance porte le soufre d'ABIB tout autour.
-        let (large, filet) = if F::VOILE { (3.0, teinte(p.ici, 1.0)) } else { (1.0, teinte(p.encre, 0.12)) };
+        let bord = if self.0.apparence.contraste == Contraste::Eleve { 1.0 } else { 0.12 };
+        let (large, filet) =
+            if F::VOILE { (3.0, teinte(p.ici, 1.0)) } else { (self.trait_fin(), teinte(p.encre, bord)) };
         let trait_ = Stroke::default().with_width(large).with_color(filet);
         c.stroke(&arrondi(x + large / 2.0, y + large / 2.0, l - large, h - large, 26.0), trait_);
     }

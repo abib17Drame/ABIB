@@ -375,6 +375,15 @@ impl<Q> Page<Q> {
         if let Some(piece) = self.pieces.iter_mut().rev().find(|p| p.quoi.is_some()) {
             piece.eteint = Some(raison.to_owned());
         }
+        self.dire_pourquoi(raison);
+    }
+
+    /// CMO-002 : la raison se lit aussi à l'écran, sous la pièce éteinte, une seule fois.
+    fn dire_pourquoi(&mut self, raison: &str) {
+        let deja = |p: &Piece<Q>| p.quoi.is_none() && p.nom == raison;
+        if !self.pieces.iter().any(deja) {
+            self.note(raison);
+        }
     }
 
     /// Éteint une pièce précise, avec la raison.
@@ -385,6 +394,7 @@ impl<Q> Page<Q> {
         if let Some(piece) = self.pieces.iter_mut().find(|p| p.quoi.as_ref() == Some(quoi)) {
             piece.eteint = Some(raison.to_owned());
         }
+        self.dire_pourquoi(raison);
     }
 
     /// `nom` dit au lecteur d'écran ce que le carré contient.

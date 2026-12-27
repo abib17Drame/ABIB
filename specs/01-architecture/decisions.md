@@ -678,3 +678,15 @@ Date : 27 décembre 2026. Statut : décidé par délégation.
 **Exceptions.** `SANS_BAC`, dans `outils/regles.py`, les nomme avec leur raison. Quatre raisons reviennent : un programme de l'amont, une fenêtre, un programme qui en lance d'autres, un outil qui monte ou change de domaine SELinux. Un nouveau service tient le bac ou s'ajoute à cette liste.
 
 **Coût accepté.** La liste est longue, car beaucoup de services lancent des programmes. ISO-006 n'est donc tenue que pour les services qui travaillent seuls. On change d'avis pour chacun quand un essai montre qu'il tient avec sa liste d'appels.
+
+## ADR-067 : la Barre grandit avec le texte, et une question attend un silence
+
+Date : 27 décembre 2026. Statut : décidé par délégation.
+
+**Constat.** La relecture du design a trouvé deux écarts. La Barre ignorait la taille du texte et le contraste élevé. La question d'un portail prenait le clavier au milieu d'une phrase (INT-006).
+
+**La Barre.** Elle grandit tout entière, comme les fenêtres : aucun texte ne se coupe. Sa hauteur ouverte tient toujours dans l'écran. À 200 %, elle s'arrête donc à 167 % sur un écran de 768 lignes. En contraste élevé elle est unie, bordée de 2 px, et son texte pâle monte à 85 %. Les couleurs de l'ADR-044 ne changent pas.
+
+**La question.** Elle s'affiche tout de suite, et répond à la souris. Elle prend le clavier après 1,2 s sans aucun geste, dites par le protocole `ext-idle-notify` du compositeur. ISO-008 repart alors de zéro : la première demi-seconde ne compte pas. Sans ce protocole, elle attend le même temps, puis prend le clavier : elle doit rester accessible sans souris (C8).
+
+**Coût accepté.** Une personne qui tape sans arrêt voit la question sans pouvoir y répondre au clavier. Le silence n'a pas été vu sous `cosmic-comp` : la ligne est dans `a-prouver.md`.

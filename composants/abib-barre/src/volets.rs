@@ -11,7 +11,7 @@ use crate::barre::{Barre, Comprise, Mode, Zone};
 use crate::clavier::Frappe;
 pub use abib_widgets::dessin::{centre, tenir};
 
-use crate::dessin::{Peinture, arrondi, ecrit, fondre, mesurer, px, teinte};
+use crate::dessin::{DISCRET, Peinture, arrondi, ecrit, fondre, mesurer, px, teinte};
 use crate::feuille::{Demande, Onglet};
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
 use crate::textes::TEXTES;
@@ -135,6 +135,7 @@ impl Bureau {
         let recule = tout.len().saturating_sub(1);
         match (frappe, zone) {
             (Frappe::Echap, _) if self.barre.mode == Mode::Arret => self.barre.aller(Mode::Reglages),
+            (Frappe::Echap, _) if self.barre.mode == Mode::Menu => self.barre.quitter_le_menu(),
             (Frappe::Echap, _) => self.barre.refermer(),
             (Frappe::Gauche | Frappe::Droite, Some(Zone::Curseur(quoi))) => {
                 let valeur = self.barre.tiroir.valeur(quoi).unwrap_or(0);
@@ -172,6 +173,7 @@ pub fn nom(zone: Zone) -> &'static str {
         Zone::Arret | Zone::Fin(Fin::Eteindre) => t.eteindre,
         Zone::Mois(sens) if sens < 0 => t.mois_avant,
         Zone::Mois(_) => t.mois_apres,
+        Zone::FermerAnnonce => t.fermer,
         _ => "",
     }
 }
@@ -298,7 +300,7 @@ impl Peinture<'_> {
                 }
             }
         }
-        let discret = teinte(p.barre_texte, 0.65 * opacite);
+        let discret = teinte(p.barre_texte, self.barre.pale(DISCRET) * opacite);
         match mode {
             Mode::Reglages => {
                 let texte = self.energie_en_mots();
@@ -378,7 +380,7 @@ impl Peinture<'_> {
             etat,
             Point::new(x + 15.0, y + 73.0),
             Style::Note,
-            cosmic::iced::Color { a: encre.a * 0.75, ..encre },
+            cosmic::iced::Color { a: encre.a * self.barre.pale(0.75), ..encre },
         );
     }
 
@@ -400,7 +402,13 @@ impl Peinture<'_> {
         let (cote, haut) = (px(*cote), px(*haut));
         for (i, lettre) in (0_i16..).zip(TEXTES.jours) {
             let milieu = Point::new(px(MARGE) + (f32::from(i) + 0.5) * cote, haut - cote / 2.0);
-            centre(cadre, lettre, milieu, Style::Note, teinte(p.barre_texte, 0.65 * opacite));
+            centre(
+                cadre,
+                lettre,
+                milieu,
+                Style::Note,
+                teinte(p.barre_texte, self.barre.pale(DISCRET) * opacite),
+            );
         }
         for (jour, (x, y, l, h)) in &jours {
             let (x, y, l, h) = (px(*x), px(*y), px(*l), px(*h));

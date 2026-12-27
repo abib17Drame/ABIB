@@ -74,11 +74,8 @@ impl Bureau {
             ));
             menu.push((Geste::Reglages, t.reglages.to_owned()));
         }
-        self.barre.tiroir.menu = menu;
-        self.barre.tiroir.menu_nom =
-            application.map_or_else(|| t.barre.to_owned(), |a| self.barre.applications[a].nom.clone());
-        self.barre.mode = Mode::Applications;
-        self.barre.aller(Mode::Menu);
+        let nom = application.map_or_else(|| t.barre.to_owned(), |a| self.barre.applications[a].nom.clone());
+        self.barre.ouvrir_le_menu(menu, nom);
         self.accorder()
     }
 

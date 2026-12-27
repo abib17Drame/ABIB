@@ -21,7 +21,6 @@ use zbus::Connection;
 use zbus::{ObjectPath, OwnedVariant, Variant};
 
 use crate::affichage::{Bureau, Message};
-use crate::barre::Mode;
 use crate::feuille::Annonce;
 use crate::menu::Geste;
 use crate::services::textes;
@@ -402,6 +401,9 @@ impl Bureau {
         if !matches!(evenement, OutputEvent::Removed) {
             self.prise.ecrans.push(sortie);
             self.prise.ecrans.sort_by(|a, b| a.nom.cmp(&b.nom));
+            // Le plus bas : la Barre agrandie doit y tenir aussi.
+            let bas = self.prise.ecrans.iter().map(|e| e.taille.1).fold(f64::INFINITY, f64::min);
+            self.barre.mesurer_hauteur(bas);
         }
     }
 
@@ -450,10 +452,8 @@ impl Bureau {
             ));
         }
         menu.push((Geste::Filmer(!film), t.dire(if film { "prise-photo" } else { "prise-filmer" }, &[])));
-        self.barre.tiroir.menu = menu;
-        self.barre.tiroir.menu_nom = t.dire(if film { "prise-titre-film" } else { "prise-titre" }, &[]);
-        self.barre.mode = Mode::Applications;
-        self.barre.aller(Mode::Menu);
+        let nom = t.dire(if film { "prise-titre-film" } else { "prise-titre" }, &[]);
+        self.barre.ouvrir_le_menu(menu, nom);
         // `Impr` puis Entrée : tout l'écran.
         self.barre.tiroir.vise = Some(0);
         self.accorder()

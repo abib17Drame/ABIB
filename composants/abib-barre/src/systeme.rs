@@ -274,6 +274,14 @@ impl Systeme {
         }
     }
 
+    /// La taille du texte, 1 pour 100 %, et le contraste : les mêmes fichiers que les fenêtres.
+    pub fn apparence() -> (f64, abib_jetons::Contraste) {
+        use abib_jetons::Contraste;
+        let taille = preference("abib/taille-du-texte").and_then(|t| t.trim().parse::<f64>().ok());
+        let eleve = vrai("abib/contraste-eleve");
+        (taille.unwrap_or(100.0) / 100.0, if eleve { Contraste::Eleve } else { Contraste::Normal })
+    }
+
     /// Le thème choisi, sans interroger la machine.
     pub fn nuit() -> bool {
         vrai(NUIT)

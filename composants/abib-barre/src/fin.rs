@@ -233,14 +233,12 @@ impl Bureau {
         lignes.extend([Ligne::Force, Ligne::Rester]);
         let vise = (self.barre.mode == Mode::Menu).then(|| self.barre.tiroir.vise.unwrap_or(0));
         let vise = self.arret.afficher(vise, lignes, Instant::now());
-        self.barre.tiroir.menu_nom = if restantes.is_empty() {
+        let nom = if restantes.is_empty() {
             t.dire("fin-inconnues", &[])
         } else {
             t.dire("fin-bloque", &[("nom", premiere.into())])
         };
-        self.barre.tiroir.menu = menu;
-        self.barre.mode = Mode::Applications;
-        self.barre.aller(Mode::Menu);
+        self.barre.ouvrir_le_menu(menu, nom);
         self.barre.tiroir.vise = Some(vise);
         self.accorder()
     }

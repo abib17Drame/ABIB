@@ -8,8 +8,10 @@ pub mod fenetre;
 pub mod page;
 mod peinture;
 pub mod rendu;
+mod silence;
 
 pub use cosmic::iced::Result as Resultat;
+pub use fenetre::sans_accents;
 pub use fenetre::{Apparence, Dire, Fenetre, Geste, Suite, lancer};
 pub use page::{Controle, Ligne, Page, Points, Rubrique};
 

@@ -26,6 +26,9 @@ const LISTE: NodeId = NodeId(5);
 const ANNONCE: NodeId = NodeId(6);
 const SUITE: NodeId = NodeId(7);
 const ETAT: NodeId = NodeId(8);
+const FERMER: NodeId = NodeId(9);
+/// Film, micro, caméra, envois, échéances : ce que la Barre montre à gauche du réseau.
+const MARQUES: u64 = 500;
 /// Sous les places : un volet a une dizaine d'éléments.
 const VOLET: u64 = 100;
 const PLACES: u64 = 1_000;
@@ -86,6 +89,22 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
             if barre.reste > 0 {
                 enfants.push(SUITE);
                 noeuds.push((SUITE, bouton(&dire("voix-suite", &[("n", barre.reste.into())]))));
+            }
+            for (i, (mot, ..)) in barre.marques().iter().enumerate() {
+                enfants.push(numero(MARQUES, i));
+                noeuds.push((numero(MARQUES, i), bouton(mot)));
+            }
+            if let Some(a) = &barre.annonce {
+                let nom = barre.applications.iter().find(|p| p.id.eq_ignore_ascii_case(&a.application));
+                let auteur = nom.map_or(a.application.as_str(), |p| &p.nom);
+                let dit = [auteur, &a.titre, &a.corps].into_iter().filter(|m| !m.is_empty());
+                let mut noeud = bouton(&dit.collect::<Vec<_>>().join(". "));
+                noeud.set_role(Role::Status);
+                noeud.set_live(if a.importante { Live::Assertive } else { Live::Polite });
+                enfants.push(ANNONCE);
+                noeuds.push((ANNONCE, noeud));
+                enfants.push(FERMER);
+                noeuds.push((FERMER, bouton(volets::nom(Zone::FermerAnnonce))));
             }
             let mut noeud = bouton(etat);
             noeud.set_description(TEXTES.rapides);
@@ -214,6 +233,18 @@ pub fn zone(barre: &Barre, cible: NodeId) -> Option<Zone> {
     if cible == ETAT {
         return Some(Zone::Etats);
     }
+    if barre.mode == Mode::Applications && barre.annonce.is_some() {
+        if cible == ANNONCE {
+            return Some(Zone::Annonce);
+        }
+        if cible == FERMER {
+            return Some(Zone::FermerAnnonce);
+        }
+    }
+    let marques = barre.marques();
+    if let Some((_, (_, zone, _))) = marques.iter().enumerate().find(|(i, _)| numero(MARQUES, *i) == cible) {
+        return Some(*zone);
+    }
     let volet = barre.tiroir.disposition(barre.mode);
     if let Some(i) = (0..volet.len()).find(|i| numero(VOLET, *i) == cible) {
         return Some(volet[i].0);
@@ -285,6 +316,29 @@ mod essais {
             trouver(&a, a.focus);
             b.basculer();
         }
+    }
+
+    /// A11-002 : une fin demandée, un film en cours et la croix qui annule existent pour qui n'y voit pas.
+    #[test]
+    fn a11_002_une_annonce_et_une_marque_se_lisent() {
+        let mut b = barre();
+        b.film = true;
+        b.annoncer(Some(crate::feuille::Annonce {
+            id: 1,
+            application: String::new(),
+            titre: "La machine attend".into(),
+            corps: "La croix annule.".into(),
+            importante: true,
+        }));
+        let a = arbre(&b, "14:02", false);
+        let dite = trouver(&a, ANNONCE);
+        assert_eq!(dite.label(), Some("La machine attend. La croix annule."));
+        assert_eq!(dite.live(), Some(Live::Assertive));
+        assert!(trouver(&a, FERMER).label().is_some_and(|l| !l.is_empty()));
+        assert_eq!(zone(&b, FERMER), Some(Zone::FermerAnnonce));
+        assert_eq!(zone(&b, numero(MARQUES, 0)), Some(Zone::Film));
+        b.annoncer(None);
+        assert_eq!(zone(&b, FERMER), None);
     }
 
     #[test]

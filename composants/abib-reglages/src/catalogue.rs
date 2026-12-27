@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Tous les réglages, chacun à un seul endroit (REG-001). Sans affichage.
+use std::io::Write;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+
 use abib_machine::{Reglage, configuration, poser, preference};
 
 use crate::ron;
@@ -377,9 +381,14 @@ impl Definition {
         }
         let garder = |chemin: &str, texte: &str| poser(chemin, texte).map_err(|e| e.to_string());
         match self.source {
-            Source::Machine(r) => r.ecrire(valeur),
+            Source::Machine(r) => {
+                let issue = r.ecrire(valeur);
+                self.prevenir_la_barre();
+                issue
+            }
             Source::Fichier(chemin) => {
                 garder(chemin, valeur)?;
+                self.prevenir_la_barre();
                 if self.id == "lecteur" { crate::machine::lecteur_d_ecran(valeur == "true") } else { Ok(()) }
             }
             Source::Champ(chemin, champ, modele) => {
@@ -398,6 +407,16 @@ impl Definition {
                 garder(&format!("cosmic/com.system76.CosmicIdle/v1/{nom}"), &texte)
             }
             Source::Affichage => crate::ecran::ecrire(valeur),
+        }
+    }
+
+    /// Elle porte le même texte et le même contraste que les fenêtres (A11-004, A11-005). Absente, elle les lira au départ.
+    fn prevenir_la_barre(&self) {
+        if ["texte", "contraste", "calme"].contains(&self.id)
+            && let Some(dossier) = std::env::var_os("XDG_RUNTIME_DIR")
+        {
+            let _ = UnixStream::connect(PathBuf::from(dossier).join("abib-barre.sock"))
+                .and_then(|mut prise| prise.write_all(b"apparence\n"));
         }
     }
 
@@ -422,7 +441,9 @@ impl Definition {
             Source::Duree(nom) => configuration().join("cosmic/com.system76.CosmicIdle/v1").join(nom),
             _ => return self.ecrire(self.origine),
         };
-        match std::fs::remove_file(chemin) {
+        let issue = std::fs::remove_file(chemin);
+        self.prevenir_la_barre();
+        match issue {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ if self.id == "lecteur" => crate::machine::lecteur_d_ecran(false),
             _ => Ok(()),

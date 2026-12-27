@@ -10,7 +10,7 @@ use cosmic::iced::{Color, Point, Rectangle, Size, Vector};
 use crate::affichage::{Bureau, Message};
 use crate::barre::{Mode, Zone, plier};
 use crate::clavier::Frappe;
-use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
+use crate::dessin::{DISCRET, Peinture, arrondi, ecrit, mesurer, px, teinte};
 use crate::feuille::{Demande, Feuille, Onglet, RANGEE, Rangee, TOUCHE};
 use crate::menu::Geste;
 use crate::services::{Recu, textes};
@@ -133,6 +133,7 @@ impl Bureau {
                 Task::none()
             }
             "capture" => self.capturer(),
+            "apparence" => self.apparaitre(),
             // La batterie est vide : « Échéances » prévient, la Barre ferme les fenêtres.
             "batterie-vide" => self.finir(Fin::Eteindre, true),
             // Le secteur est revenu à temps.
@@ -385,12 +386,10 @@ impl Bureau {
                 format!(", {}", t.dire(if self.barre.tiroir.allumee(b) { "non" } else { "oui" }, &[]))
             }
         };
-        self.barre.tiroir.menu_nom = format!("{nom}{suite}");
-        self.barre.tiroir.menu =
+        let menu =
             MOMENTS.iter().enumerate().map(|(i, (cle, _))| (Geste::Moment(i), t.dire(cle, &[]))).collect();
         self.moment = Some(quoi);
-        self.barre.mode = Mode::Applications;
-        self.barre.aller(Mode::Menu);
+        self.barre.ouvrir_le_menu(menu, format!("{nom}{suite}"));
         self.accorder()
     }
 
@@ -434,7 +433,8 @@ impl Peinture<'_> {
         let (large, haut) = f.taille();
         let monte = if self.barre.en_haut { 0.0 } else { dans.height - px(haut) };
         cadre.translate(Vector::new((dans.width - px(large)) / 2.0, monte));
-        let (blanc, discret) = (teinte(p.barre_texte, opacite), teinte(p.barre_texte, 0.65 * opacite));
+        let (blanc, discret) =
+            (teinte(p.barre_texte, opacite), teinte(p.barre_texte, self.barre.pale(DISCRET) * opacite));
         ecrit(
             cadre,
             &tenir(&f.titre, 420.0, Style::TexteFort),
@@ -510,7 +510,13 @@ impl Peinture<'_> {
         }
         let droite = tenir(&r.droite, 200.0, Style::Note);
         let bord = ou.x + ou.width - 16.0 - px(mesurer(&droite, Style::Note));
-        ecrit(cadre, &droite, Point::new(bord, y), Style::Note, teinte(encre, 0.75 * opacite));
+        ecrit(
+            cadre,
+            &droite,
+            Point::new(bord, y),
+            Style::Note,
+            teinte(encre, self.barre.pale(0.75) * opacite),
+        );
         let gauche = tenir(self.application(&r.gauche), 150.0, Style::TexteFort);
         ecrit(
             cadre,
@@ -570,7 +576,13 @@ impl Peinture<'_> {
         let y = if a.corps.is_empty() { 40.0 } else { 27.0 };
         ecrit(cadre, &tenir(&titre, large, Style::TexteFort), Point::new(24.0, y), Style::TexteFort, blanc);
         let corps = tenir(&a.corps, large, Style::Note);
-        ecrit(cadre, &corps, Point::new(24.0, 51.0), Style::Note, teinte(p.barre_texte, 0.75 * vue));
+        ecrit(
+            cadre,
+            &corps,
+            Point::new(24.0, 51.0),
+            Style::Note,
+            teinte(p.barre_texte, self.barre.pale(0.75) * vue),
+        );
         let croix = Rectangle::new(Point::new(l - 44.0, 28.0), Size::new(20.0, 20.0));
         poser(cadre, dessin(Zone::FermerAnnonce, true), croix, blanc);
     }

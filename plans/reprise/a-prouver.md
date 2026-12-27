@@ -154,5 +154,10 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Éteindre avec un document ouvert (SES-007) | La fenêtre est nommée, un dialogue qui s'ouvre ne déplace pas le choix, la Barre relancée ne croit pas l'écran vide | `fin.rs`, vraie session |
 | Écran de la phrase du disque | Le thème ABIB, le nom du clavier, le verrou des majuscules, puis le retour au texte si le thème est abîmé | Photo de l'essai d'installation |
 | Saisie en clair au démarrage (CHI-006) | Plymouth ne sait pas la faire : à demander à l'amont, ou au fondateur de revoir l'exigence | Amont de Plymouth |
+| Barre en grand texte et contraste élevé (A11-004, A11-005) | Changer les deux dans les Réglages : la Barre suit aussitôt, les fenêtres maximisées lui laissent sa place. Vu dans l'atelier seulement | `barre.rs`, `catalogue.rs` |
+| Annonces de la Barre au lecteur d'écran (A11-002) | Orca lit un avis, un film en cours et la croix quand une autre fenêtre a le clavier | `acces.rs` |
+| Question du portail pendant une frappe (INT-S3) | Aucune lettre perdue, puis `Tab` et `Entrée` répondent après un silence | `silence.rs` |
+| Réinstallation coupée après la pose (SEC-S4, C1) | Couper pendant « garder-apres », démarrer, recommencer : les comptes et le système actuel restent | `secours/mod.rs` |
+| Installation à côté d'un Linux chiffré avec la même phrase (INS-009) | L'en-tête du voisin ne change pas | `kickstart.rs` |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

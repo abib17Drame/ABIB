@@ -14,7 +14,7 @@ use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedOutput, SctkLayerSurfaceSettings,
 };
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
-    Anchor, KeyboardInteractivity, Layer, get_layer_surface,
+    Anchor, KeyboardInteractivity, Layer, get_layer_surface, set_keyboard_interactivity,
 };
 use cosmic::iced::widget::canvas::{Cache, Canvas};
 use cosmic::iced::{Color, Event, Length, Limits, Size, Subscription, event, window};
@@ -199,6 +199,8 @@ pub enum Interne<M> {
     /// L'écran commence ou finit d'être filmé.
     Regard,
     Acces(DuLecteur),
+    /// La personne ne tape plus : une question de confiance peut prendre le clavier (INT-006).
+    Silence,
 }
 
 pub(crate) struct Menu<Q> {
@@ -217,10 +219,26 @@ pub(crate) struct Menu<Q> {
     pub rubriques: bool,
 }
 
+/// Minuscules sans accents : « Économie » se trouve avec « economie » (LNG-007).
+#[must_use]
+pub fn sans_accents(texte: &str) -> String {
+    let pli = |c: char| match c {
+        'à' | 'â' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'î' | 'ï' => 'i',
+        'ô' | 'ö' => 'o',
+        'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        '’' => '\'',
+        c => c,
+    };
+    texte.to_lowercase().chars().map(pli).collect()
+}
+
 impl<Q> Menu<Q> {
     pub(crate) fn gardees(&self) -> Vec<usize> {
-        let cherche = self.filtre.to_lowercase();
-        let garde = |i: &usize| self.options.get(*i).is_some_and(|o| o.to_lowercase().contains(&cherche));
+        let cherche = sans_accents(&self.filtre);
+        let garde = |i: &usize| self.options.get(*i).is_some_and(|o| sans_accents(o).contains(&cherche));
         (0..self.options.len()).filter(garde).collect()
     }
 }
@@ -1114,6 +1132,13 @@ impl<F: Fenetre> Vue<F> {
                 let suite = self.app.recevoir(message);
                 return self.suivre(suite);
             }
+            Interne::Silence => {
+                // Le clavier arrive à l'instant : une touche déjà partie ne répond à rien (ISO-008).
+                self.vue_depuis = Some(Instant::now());
+                if let Some(id) = self.core.main_window_id() {
+                    return set_keyboard_interactivity(id, KeyboardInteractivity::Exclusive);
+                }
+            }
             Interne::Image(t) => {
                 self.vue_depuis.get_or_insert_with(Instant::now);
                 self.avancer(t);
@@ -1283,6 +1308,11 @@ impl<F: Fenetre> Application for Vue<F> {
         };
         if F::VOILE {
             vue.core.set_main_window_id(Some(window::Id::unique()));
+            let voie = vue.voie.clone();
+            std::thread::spawn(move || {
+                crate::silence::attendre();
+                let _ = voie.unbounded_send(Interne::Silence);
+            });
         }
         vue.apparence = vue.app.apparence();
         vue.decor = Decor::pose(vue.lieu, vue.apparence.ambiance);
@@ -1369,7 +1399,8 @@ fn poser_devant<M: Send + 'static>(id: window::Id) -> Task<M> {
     get_layer_surface(SctkLayerSurfaceSettings {
         id,
         layer: Layer::Overlay,
-        keyboard_interactivity: KeyboardInteractivity::Exclusive,
+        // Montrée tout de suite, au clavier seulement après un silence : une phrase en cours ne perd rien (INT-S3).
+        keyboard_interactivity: KeyboardInteractivity::None,
         anchor: Anchor::all(),
         output: IcedOutput::Active,
         namespace: "abib-accord".into(),
@@ -1428,6 +1459,25 @@ mod essais {
         fn recevoir(&mut self, (): ()) -> Suite<()> {
             Suite::Rien
         }
+    }
+
+    #[test]
+    fn lng_007_un_menu_se_filtre_sans_accent() {
+        let menu = |filtre: &str| Menu {
+            quoi: (),
+            options: ["Économie", "Équilibre", "Français"].map(String::from).to_vec(),
+            ici: None,
+            choix: 0,
+            filtre: filtre.to_owned(),
+            cadre: (0.0, 0.0, 0.0, 0.0),
+            ouverture: Mobile::pose(0.0, Ressort::Vif),
+            defil: 0.0,
+            soufre: Coulee::pose(0.0, 0.0),
+            rubriques: false,
+        };
+        assert_eq!(menu("economie").gardees(), [0]);
+        assert_eq!(menu("FRANCAIS").gardees(), [2]);
+        assert_eq!(menu("é").gardees(), [0, 1]);
     }
 
     /// ISO-S4 : le second clic d'un double-clic tombe sur la question qui vient d'apparaître. Il ne compte pas.

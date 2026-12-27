@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use abib_jetons::MARGE_BARRE;
+use abib_mouvement::Mouvements;
 use cosmic::Element;
 use cosmic::app::{Core, Settings, Task};
 use cosmic::cctk::sctk::reexports::calloop::channel::{Sender, channel};
@@ -15,7 +16,8 @@ use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedOutput, SctkLayerSurfaceSettings,
 };
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
-    Anchor, KeyboardInteractivity, Layer, get_layer_surface, set_anchor, set_input_zone,
+    Anchor, KeyboardInteractivity, Layer, get_layer_surface, set_anchor, set_exclusive_zone, set_input_zone,
+    set_size,
 };
 use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
@@ -50,6 +52,13 @@ const COTE: &str = "abib/barre-cote";
 
 fn ancre(en_haut: bool) -> Anchor {
     Anchor::LEFT | Anchor::RIGHT | if en_haut { Anchor::TOP } else { Anchor::BOTTOM }
+}
+
+/// La hauteur de la surface, et celle que les fenêtres laissent à la Barre.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "quelques centaines de pixels")]
+fn tailles(echelle: f64) -> (u32, i32) {
+    let reservee = 64.0 + f64::from(MARGE_BARRE) + 8.0;
+    ((f64::from(HAUTEUR_SURFACE) * echelle).round() as u32, (reservee * echelle).round() as i32)
 }
 
 const PERTE_QUI_DURE: Duration = Duration::from_millis(120);
@@ -225,6 +234,20 @@ impl Bureau {
         set_anchor(self.id, ancre(self.barre.en_haut))
     }
 
+    /// La surface suit la taille du texte (A11-005).
+    fn dimensionner(&self) -> Task<Message> {
+        let (haut, reservee) = tailles(self.barre.echelle());
+        Task::batch([set_size(self.id, None, Some(haut)), set_exclusive_zone(self.id, reservee)])
+    }
+
+    /// Les Réglages ont changé le texte, le contraste ou les mouvements.
+    pub fn apparaitre(&mut self) -> Task<Message> {
+        let (taille, contraste) = Systeme::apparence();
+        self.barre.apparaitre(taille, contraste);
+        self.barre.mouvements = if Systeme::calme() { Mouvements::Reduits } else { Mouvements::Vivants };
+        Task::batch([self.dimensionner(), self.accorder()])
+    }
+
     pub fn reveiller(&mut self) {
         self.avant.get_or_insert_with(Instant::now);
     }
@@ -236,7 +259,8 @@ impl Bureau {
         }
         let (x, y, l, h) = self.barre.sensible();
         #[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran")]
-        let zone = Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 };
+        let zone = Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 }
+            * self.barre.echelle() as f32;
         let ouverte = self.barre.mode != Mode::Applications || self.zone_ouverte();
         // Seulement au changement : rendre deux fois lâcherait un clavier que le fil vient de prendre.
         if std::mem::replace(&mut self.ouverte, ouverte) != ouverte
@@ -312,7 +336,10 @@ impl Bureau {
                 self.reveiller();
                 return self.chercher_la_barre(false);
             }
-            Message::Ecran(evenement, ecran) => self.suivre_les_ecrans(evenement, ecran),
+            Message::Ecran(evenement, ecran) => {
+                self.suivre_les_ecrans(evenement, ecran);
+                return Task::batch([self.dimensionner(), self.accorder()]);
+            }
             Message::Zone(geste) => return self.regler_la_zone(Err(geste)),
             Message::Prise(issue) => return self.dire_la_prise(issue),
             Message::Clavier(Nouvelle::Frappe(frappe)) if self.zone_ouverte() => {
@@ -498,10 +525,10 @@ impl Bureau {
             }
             // Le compositeur répète la taille à chaque réglage de la surface : y répondre ferait une boucle.
             Message::Largeur(id, _) if id != self.id => {}
-            Message::Largeur(_, largeur) if (f64::from(largeur) - self.barre.ecran).abs() < 0.5 => {}
+            Message::Largeur(_, largeur) if !self.barre.autre_largeur(largeur.into()) => {}
             Message::Largeur(_, largeur) => {
                 self.barre.mesurer_ecran(largeur.into());
-                return self.accorder();
+                return Task::batch([self.dimensionner(), self.accorder()]);
             }
             Message::AccesPret(mut sortie) => {
                 self.lecteur = Some(acces::brancher(move |demande| {
@@ -678,8 +705,11 @@ impl cosmic::Application for Bureau {
         barre.web = web;
         barre.nuit(Systeme::nuit(), true);
         if Systeme::calme() {
-            barre.mouvements = abib_mouvement::Mouvements::Reduits;
+            barre.mouvements = Mouvements::Reduits;
         }
+        let (taille, contraste) = Systeme::apparence();
+        barre.apparaitre(taille, contraste);
+        let (haut, reservee) = tailles(barre.echelle());
         let bureau = Self {
             core,
             id,
@@ -719,13 +749,8 @@ impl cosmic::Application for Bureau {
             anchor: ancre(en_haut),
             output: IcedOutput::Active,
             namespace: "abib-barre".into(),
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "constantes positives"
-            )]
-            size: Some((None, Some(HAUTEUR_SURFACE as u32))),
-            exclusive_zone: 64 + i32::from(MARGE_BARRE) + 8,
+            size: Some((None, Some(haut))),
+            exclusive_zone: reservee,
             size_limits: Limits::NONE,
             ..Default::default()
         });

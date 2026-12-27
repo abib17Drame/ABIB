@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use abib_jetons::{Ambiance, Contraste};
 use abib_mouvement::Mouvements;
 use abib_widgets::page::Bouton;
-use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite};
+use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite, sans_accents};
 
 use crate::aide::{self, Aide};
 use crate::applis::{self, Applis};
@@ -185,20 +185,6 @@ fn relier<D: Send + 'static>(voie: &Sender<Ordre>, en: fn(D) -> Ordre) -> Sender
     let voie = voie.clone();
     std::thread::spawn(move || demandes.iter().all(|d| voie.send(en(d)).is_ok()));
     vers
-}
-
-fn sans_accents(texte: &str) -> String {
-    let pli = |c: char| match c {
-        'à' | 'â' | 'ä' => 'a',
-        'é' | 'è' | 'ê' | 'ë' => 'e',
-        'î' | 'ï' => 'i',
-        'ô' | 'ö' => 'o',
-        'ù' | 'û' | 'ü' => 'u',
-        'ç' => 'c',
-        '’' => '\'',
-        c => c,
-    };
-    texte.to_lowercase().chars().map(pli).collect()
 }
 
 pub(crate) fn cle_valeur(d: &Definition, valeur: &str) -> String {

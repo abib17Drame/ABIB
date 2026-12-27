@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
-use abib_jetons::{Palette, Rayon, Style};
+use abib_jetons::{Contraste, Palette, Rayon, Style};
 use cosmic::iced::advanced::svg;
 use cosmic::iced::core::image;
 use cosmic::iced::widget::canvas::gradient::Linear;
@@ -44,6 +44,9 @@ pub fn largeur_nom(nom: &str) -> f64 {
     mesurer(nom, Style::Barre).min(220.0)
 }
 
+/// L'opacité des textes secondaires. `les_textes_pales_restent_lisibles` la mesure (JET-003, A11-004).
+pub const DISCRET: f32 = 0.65;
+
 pub struct Peinture<'a> {
     pub barre: &'a Barre,
     pub icones: &'a [Option<Icone>],
@@ -73,6 +76,23 @@ fn cran(cadre: &mut Frame, x: f32, y: f32, p: &Palette, opacite: f32) {
 }
 
 impl Peinture<'_> {
+    fn echelle(&self) -> f32 {
+        px(self.barre.echelle())
+    }
+
+    /// Une couche rognée. Elle se compte, comme tout le reste, à la taille d'origine du texte.
+    fn cadre(&self, rendu: &cosmic::Renderer, ou: Rectangle) -> Frame {
+        let mut cadre = Frame::with_bounds(rendu, ou * self.echelle());
+        cadre.scale(self.echelle());
+        cadre
+    }
+
+    fn sous(&self, bords: Rectangle, curseur: mouse::Cursor) -> Option<Zone> {
+        let e = self.barre.echelle();
+        let p = curseur.position_in(bords)?;
+        self.barre.zone(f64::from(p.x) / e, f64::from(p.y) / e)
+    }
+
     fn icone(
         &self,
         cadre: &mut Frame,
@@ -162,7 +182,7 @@ impl Peinture<'_> {
                     Size::new(px(large) - 60.0, 64.0),
                 );
                 let sous = couvert((debut, fin), x, large);
-                let mut c = Frame::with_bounds(rendu, place_nom);
+                let mut c = self.cadre(rendu, place_nom);
                 ecrit(
                     &mut c,
                     nom,
@@ -237,14 +257,14 @@ impl Peinture<'_> {
             }
             let nature = tenir(&self.barre.nature(ligne.quoi), 260.0, Style::Note);
             let droite = l - 28.0 - px(mesurer(&nature, Style::Note));
-            ecrit(cadre, &nature, Point::new(droite, y), Style::Note, pale(0.7 * o));
+            ecrit(cadre, &nature, Point::new(droite, y), Style::Note, pale(self.barre.pale(0.7) * o));
             let nom = tenir(&self.barre.nom(ligne.quoi), f64::from(droite) - 98.0, Style::Texte);
             ecrit(cadre, &nom, Point::new(82.0, y), Style::Texte, pale(o));
         }
         let y = champ + 36.0;
         let trait_ = canvas::Stroke::default()
             .with_width(3.0)
-            .with_color(teinte(p.barre_texte, 0.65 * opacite))
+            .with_color(teinte(p.barre_texte, DISCRET * opacite))
             .with_line_cap(canvas::LineCap::Round);
         cadre.stroke(&Path::circle(Point::new(37.0, y - 2.0), 8.0), trait_);
         cadre.stroke(&Path::line(Point::new(43.5, y + 4.5), Point::new(49.0, y + 10.0)), trait_);
@@ -255,11 +275,17 @@ impl Peinture<'_> {
             montre,
             Point::new(if vide { 74.0 } else { 68.0 }, y),
             Style::Titre,
-            teinte(p.barre_texte, opacite * if vide { 0.45 } else { 1.0 }),
+            teinte(p.barre_texte, opacite * if vide { self.barre.pale(DISCRET) } else { 1.0 }),
         );
         if let Some(rien) = self.barre.rien() {
             let gauche = l - 28.0 - px(mesurer(&rien, Style::Note));
-            ecrit(cadre, &rien, Point::new(gauche, y), Style::Note, teinte(p.barre_texte, 0.65 * opacite));
+            ecrit(
+                cadre,
+                &rien,
+                Point::new(gauche, y),
+                Style::Note,
+                teinte(p.barre_texte, self.barre.pale(DISCRET) * opacite),
+            );
         }
         let fin = if vide { 0.0 } else { px(mesurer(&self.barre.requete, Style::Titre)) };
         cadre.fill(&arrondi(67.0 + fin, y - 16.0, 3.0, 32.0, 1.5), teinte(p.barre_texte, opacite));
@@ -276,9 +302,11 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         bords: Rectangle,
         curseur: mouse::Cursor,
     ) -> Option<Action<Message>> {
-        let zone = curseur.position_in(bords).and_then(|p| self.barre.zone(p.x.into(), p.y.into()));
+        let zone = self.sous(bords, curseur);
         // Un curseur tenu continue hors de la Barre : la position compte même sans zone.
-        let x = curseur.position().map_or(0.0, |p| f64::from(p.x - bords.x) - self.barre.cadre().0);
+        let x = curseur
+            .position()
+            .map_or(0.0, |p| f64::from(p.x - bords.x) / self.barre.echelle() - self.barre.cadre().0);
         let message = match evenement {
             Event::Mouse(mouse::Event::CursorMoved { .. }) => Message::Survol(zone, x),
             Event::Mouse(mouse::Event::CursorLeft) => Message::Sortie,
@@ -304,6 +332,7 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
     ) -> Vec<Geometry> {
         let p = &self.barre.palette();
         let mut cadre = Frame::new(rendu, bords.size());
+        cadre.scale(self.echelle());
         if self.barre.cachee {
             return Vec::new();
         }
@@ -331,11 +360,12 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
             cadre.fill(&anneau, fond);
         }
         let laque = Linear::new(Point::new(0.0, y), Point::new(0.0, y + h))
-            .add_stop(0.0, teinte(p.barre_forme, 1.0))
+            .add_stop(0.0, teinte(self.barre.haut_de_laque(p), 1.0))
             .add_stop(1.0, teinte(p.barre, 1.0));
         cadre.fill(&arrondi(x, y, l, h, rayon), canvas::Fill::from(laque));
-        let reflet = canvas::Stroke::default().with_width(1.0).with_color(teinte(p.barre_texte, 0.1));
-        cadre.stroke(&arrondi(x + 0.5, y + 0.5, l - 1.0, h - 1.0, rayon), reflet);
+        let (large, part) = if self.barre.contraste == Contraste::Eleve { (2.0, 1.0) } else { (1.0, 0.1) };
+        let reflet = canvas::Stroke::default().with_width(large).with_color(teinte(p.barre_texte, part));
+        cadre.stroke(&arrondi(x + large / 2.0, y + large / 2.0, l - large, h - large, rayon), reflet);
         // Dans la marge, sous rien d'écrit : chez l'Invité, tout est provisoire (CPT-006).
         if *INVITE {
             let marge = Rectangle::new(Point::new(x + 6.0, y + 4.0), Size::new(8.0, h - 8.0));
@@ -348,14 +378,14 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         let coupe = Rectangle::new(Point::new(x, y), Size::new(l, h));
         let origine = Vector::new(x, y);
         if volet < 0.6 {
-            let mut c = Frame::with_bounds(rendu, coupe);
+            let mut c = self.cadre(rendu, coupe);
             c.translate(origine);
             let noms = self.applications(&mut c, rendu, coupe, p, 1.0 - volet / 0.6);
             couches.push(c.into_geometry());
             couches.extend(noms);
         }
         for (mode, vue) in Mode::VOLETS.into_iter().zip(vues).filter(|(_, vue)| *vue > 0.4) {
-            let mut c = Frame::with_bounds(rendu, coupe);
+            let mut c = self.cadre(rendu, coupe);
             c.translate(origine + Vector::new(0.0, (1.0 - vue) * 14.0));
             let opacite = (vue - 0.4) / 0.6;
             if mode == Mode::Recherche {
@@ -371,7 +401,7 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
     }
 
     fn mouse_interaction(&self, (): &(), bords: Rectangle, curseur: mouse::Cursor) -> mouse::Interaction {
-        match curseur.position_in(bords).and_then(|p| self.barre.zone(p.x.into(), p.y.into())) {
+        match self.sous(bords, curseur) {
             Some(Zone::Champ) if self.barre.mode == Mode::Recherche => mouse::Interaction::Text,
             _ => mouse::Interaction::default(),
         }

@@ -2,8 +2,9 @@
 //! L'état de la Barre, sans affichage ni système : ce fichier se teste seul.
 use std::time::Duration;
 
-use abib_jetons::{MARGE_BARRE, Ressort};
+use abib_jetons::{Contraste, MARGE_BARRE, Ressort};
 use abib_mouvement::{Coulee, Mobile, Mouvements, cascade};
+pub use abib_widgets::sans_accents as plier;
 
 use crate::feuille::{Annonce, Onglet, Signes};
 use crate::fichiers::Index;
@@ -14,6 +15,7 @@ use crate::trouve::{self, Trouve};
 
 /// Avant que le compositeur ait dit la largeur de l'écran.
 pub const LARGEUR_PREVUE: f64 = 1366.0;
+const HAUTEUR_PREVUE: f64 = 768.0;
 pub const HAUTEUR_SURFACE: f32 = 460.0;
 pub const TUILE: f64 = 40.0;
 pub const LIGNE: f64 = 60.0;
@@ -144,28 +146,19 @@ pub struct Barre {
     pub soufre: Coulee,
     pub soufre_lignes: Coulee,
     pub mouvements: Mouvements,
+    /// La largeur de l'écran, comptée à la taille d'origine du texte.
     pub ecran: f64,
+    /// Largeur et hauteur de l'écran, en vrais pixels.
+    surface: (f64, f64),
+    /// La taille du texte voulue, 1 pour 100 %.
+    pub voulue: f64,
+    pub contraste: Contraste,
+    /// D'où vient le menu ouvert, et ce qui y était tenu : `Échap` y retourne (INT-004).
+    avant_menu: (Mode, Option<usize>),
     /// Nombre d'applications qui ne tiennent pas.
     pub reste: usize,
     /// Largeur du nom de l'application active, mesurée par l'affichage.
     pub largeur_nom: fn(&str) -> f64,
-}
-
-/// Minuscules sans accents : « Mémoire » se trouve avec « memoire » (LNG-007).
-pub fn plier(texte: &str) -> String {
-    texte
-        .to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'à' | 'â' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'î' | 'ï' => 'i',
-            'ô' | 'ö' => 'o',
-            'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            c => c,
-        })
-        .collect()
 }
 
 impl Place {
@@ -231,6 +224,10 @@ impl Barre {
             soufre_lignes: Coulee::pose(0.0, LIGNE),
             mouvements: Mouvements::Vivants,
             ecran: LARGEUR_PREVUE,
+            surface: (LARGEUR_PREVUE, HAUTEUR_PREVUE),
+            voulue: 1.0,
+            contraste: Contraste::Normal,
+            avant_menu: (Mode::Applications, None),
             reste: 0,
             largeur_nom,
         };
@@ -307,8 +304,38 @@ impl Barre {
     }
 
     pub fn mesurer_ecran(&mut self, largeur: f64) {
-        self.ecran = largeur.max(320.0);
+        self.surface.0 = largeur;
+        self.ecran = (largeur / self.echelle()).max(320.0);
         self.viser();
+    }
+
+    /// Vrai si l'écran a une autre largeur que celle déjà connue.
+    pub fn autre_largeur(&self, largeur: f64) -> bool {
+        (largeur - self.surface.0).abs() >= 0.5
+    }
+
+    pub fn mesurer_hauteur(&mut self, hauteur: f64) {
+        self.surface.1 = hauteur;
+        self.mesurer_ecran(self.surface.0);
+    }
+
+    /// Tout grandit avec le texte (A11-005), tant que le plus grand volet tient dans l'écran.
+    pub fn echelle(&self) -> f64 {
+        let large = self.surface.0 / (LARGEUR_RECHERCHE + 2.0 * f64::from(MARGE_BARRE));
+        let haut = self.surface.1 / f64::from(HAUTEUR_SURFACE);
+        self.voulue.min(large).min(haut).max(self.voulue.min(1.0))
+    }
+
+    /// Le texte et le contraste choisis dans les Réglages.
+    pub fn apparaitre(&mut self, voulue: f64, contraste: Contraste) {
+        self.voulue = voulue.clamp(0.9, 2.0);
+        self.contraste = contraste;
+        self.mesurer_ecran(self.surface.0);
+    }
+
+    /// L'opacité d'un texte secondaire. En contraste élevé, il reste à 7 au moins (JET-005).
+    pub fn pale(&self, part: f32) -> f32 {
+        if self.contraste == Contraste::Eleve { part.max(0.85) } else { part }
     }
 
     fn viser(&mut self) {
@@ -389,12 +416,33 @@ impl Barre {
         self.viser();
     }
 
+    /// Un menu, posé sur ce qui est ouvert.
+    pub fn ouvrir_le_menu(&mut self, menu: Vec<(crate::menu::Geste, String)>, nom: String) {
+        if self.mode != Mode::Menu {
+            self.avant_menu = (self.mode, self.tiroir.vise);
+        }
+        (self.tiroir.menu, self.tiroir.menu_nom) = (menu, nom);
+        self.mode = Mode::Applications;
+        self.aller(Mode::Menu);
+    }
+
+    /// `Échap` ferme un niveau à la fois : la phrase tapée ou le réglage tenu sont encore là (INT-004).
+    pub fn quitter_le_menu(&mut self) {
+        (self.mode, self.tiroir.vise) = std::mem::replace(&mut self.avant_menu, (Mode::Applications, None));
+        self.viser();
+    }
+
     /// Tout clair ou tout sombre, en fondu avec l'interrupteur « Nuit » (ADR-044).
     pub fn palette(&self) -> abib_jetons::Palette {
-        use abib_jetons::{Ambiance, Contraste, palette};
+        use abib_jetons::{Ambiance, palette};
         let part = crate::dessin::px(self.tiroir.allumees[Bascule::Nuit as usize].valeur() / 100.0);
-        let jour = palette(Ambiance::Jour, Contraste::Normal);
-        jour.vers(palette(Ambiance::Nuit, Contraste::Normal), part)
+        let jour = palette(Ambiance::Jour, self.contraste);
+        jour.vers(palette(Ambiance::Nuit, self.contraste), part)
+    }
+
+    /// Le haut du dégradé. En contraste élevé, la Barre est unie : tout son texte y reste à 7 (JET-005).
+    pub fn haut_de_laque(&self, p: &abib_jetons::Palette) -> abib_jetons::Couleur {
+        if self.contraste == Contraste::Eleve { p.barre } else { p.barre_forme }
     }
 
     /// Le thème a changé ailleurs. `d_un_coup` : à l'ouverture, sans éclair de l'autre thème.
@@ -758,6 +806,65 @@ impl Barre {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// A11-005 : à 200 %, la Barre grandit avec le texte, et son plus grand volet reste dans l'écran.
+    #[test]
+    fn a11_005_la_barre_suit_la_taille_du_texte() {
+        let mut b = barre();
+        for (large, haut) in [(1280.0, 720.0), (1366.0, 768.0), (3840.0, 2160.0)] {
+            b.mesurer_ecran(large);
+            b.mesurer_hauteur(haut);
+            for voulue in [0.9, 1.0, 1.5, 2.0] {
+                b.apparaitre(voulue, Contraste::Normal);
+                let e = b.echelle();
+                assert!(
+                    e <= voulue && f64::from(HAUTEUR_SURFACE) * e <= haut + 0.5,
+                    "{large} {voulue} : {e}"
+                );
+                b.aller(Mode::Recherche);
+                let (x, _, l, _) = b.cadre_vise();
+                assert!(x >= 0.0 && (x + l) * e <= large + 0.5, "{large} {voulue} : {x} {l}");
+                b.refermer();
+            }
+            assert!(b.echelle() >= if large > 3000.0 { 2.0 } else { 1.5 });
+        }
+    }
+
+    /// JET-005 et A11-004 : les textes pâles de la Barre, sur ses deux couleurs, le jour et la nuit.
+    #[test]
+    fn les_textes_pales_restent_lisibles() {
+        let mut b = barre();
+        for (contraste, seuil) in [(Contraste::Normal, 4.5), (Contraste::Eleve, 7.0)] {
+            b.apparaitre(1.0, contraste);
+            for nuit in [false, true] {
+                b.nuit(nuit, true);
+                let p = b.palette();
+                for fond in [p.barre, b.haut_de_laque(&p)] {
+                    let vu = fond.vers(p.barre_texte, b.pale(crate::dessin::DISCRET)).contraste(fond);
+                    assert!(vu >= seuil, "{contraste:?} nuit {nuit} : {vu}");
+                    assert!(p.barre_sort.contraste(fond) >= seuil, "{contraste:?} nuit {nuit} : envoi");
+                }
+            }
+        }
+    }
+
+    /// INT-S2 : `Échap` ferme le menu, et la phrase tapée est encore là.
+    #[test]
+    fn int_s2_echap_ferme_un_niveau_a_la_fois() {
+        let mut b = barre();
+        b.basculer();
+        b.taper("term");
+        b.ouvrir_le_menu(vec![(crate::menu::Geste::Cote, "Ouvrir".into())], "Terminal".into());
+        // Un menu refait sur place ne perd pas d'où il vient.
+        b.ouvrir_le_menu(vec![(crate::menu::Geste::Cote, "Ouvrir".into())], "Terminal".into());
+        b.quitter_le_menu();
+        assert!(b.mode == Mode::Recherche && b.requete == "term" && !b.lignes.is_empty());
+        b.aller(Mode::Reglages);
+        b.tiroir.vise = Some(2);
+        b.ouvrir_le_menu(vec![(crate::menu::Geste::Cote, "Une heure".into())], "Wi-Fi".into());
+        b.quitter_le_menu();
+        assert!(b.mode == Mode::Reglages && b.tiroir.vise == Some(2));
+    }
 
     fn barre() -> Barre {
         let app = |id: &str, nom: &str, cherche: &str| Application {

@@ -36,7 +36,8 @@ impl Couleur {
 
     /// Cette couleur à `part` du chemin vers `autre`. Les deux viennent de la table.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "entre deux octets")]
-    fn vers(self, autre: Self, part: f32) -> Self {
+    #[must_use]
+    pub fn vers(self, autre: Self, part: f32) -> Self {
         let part = part.clamp(0.0, 1.0);
         let m = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * part).round() as u8;
         Self { r: m(self.r, autre.r), v: m(self.v, autre.v), b: m(self.b, autre.b) }

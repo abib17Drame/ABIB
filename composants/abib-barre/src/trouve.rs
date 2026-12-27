@@ -138,7 +138,7 @@ pub const PAGES: &[(&[&str], &str, &str)] = &[
     (
         &["comptes"],
         "page-preter",
-        "preter l'ordinateur la machine session invite a quelqu'un ami lend guest borrow someone",
+        "preter l'ordinateur la machine session invite a quelqu'un ami lend my computer guest borrow someone",
     ),
     (
         &["stockage"],
