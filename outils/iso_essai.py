@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 
+import essai_cle
 import registre
 from image import RACINE
 from iso import construire
@@ -48,7 +49,15 @@ def main(version):
     lancer("podman", "build", "-q", "--network=none", "--build-arg", f"ORIGINE=localhost/abib:{version}", "-t", NOM,
            "-f", RACINE / "essais/epreuves/telecharger/Containerfile", RACINE)
     exiger_propre(NOM)
-    construire(version, NOM, registre.pour_la_cle(NOM))
+    iso = construire(version, NOM, registre.pour_la_cle(NOM))
+    # Celle que la personne télécharge s'essaie elle-même : son bureau doit s'ouvrir (INS-007).
+    mesures = json.loads((essai_cle.ICI / "mesures.json").read_text(encoding="utf-8"))
+    essai_cle.MESURES.update(mesures)
+    m = essai_cle.machine(iso, essai_cle.ICI / "essai.raw")
+    try:
+        essai_cle.essayer_livree(m, mesures["installateur, en secondes"] * 1.3 + 20)
+    finally:
+        m.couper()
 
 
 if __name__ == "__main__":

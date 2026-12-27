@@ -183,6 +183,36 @@ def premier_demarrage(m, phrase):
         raise Echec("l'accueil ne s'ouvre pas après l'installation")
 
 
+def premiere_session(m, nom="lea"):
+    """L'accueil crée le compte d'une personne, et son bureau s'ouvre. Jamais « essai » : un reste du banc s'y cacherait."""
+    session = (f"runuser -u {nom} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {nom}) "
+               f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u {nom})/bus systemctl --user")
+    touches(m, "tab", "ret")
+    touches(m, "ret")
+    m.taper(nom)
+    m.touches("ret")
+    m.taper("soleil")
+    touches(m, "ret")
+    # Le réseau, puis la fin.
+    touches(m, "ret")
+    touches(m, "ret")
+    code, _ = m.executer(f"for i in $(seq 120); do [ \"$({session} is-active abib-barre 2> /dev/null)\" = active ] && exit 0; sleep 1; done; exit 1", 150)
+    time.sleep(8)
+    m.photo(ICI / "ecran-9-bureau.png")
+    dit = m.executer(f"id {nom}; {session} is-active abib-compositeur abib-barre abib-avis abib-secours-barre; {session} --failed --no-legend --plain; getenforce")[1]
+    etape("le bureau d'une personne", dit)
+    if code or dit.split("\n")[1:] != ["active", "active", "active", "inactive", "Enforcing"]:
+        raise Echec("SES-001 : le bureau d'un compte neuf ne s'ouvre pas entier\n" + m.executer(
+            "journalctl -b --no-pager -p warning | tail -60; journalctl -b --no-pager -t abib-accueil | tail -20")[1])
+    m.touches("meta_l", "l")
+    time.sleep(4)
+    m.photo(ICI / "ecran-9-verrou.png")
+    if m.executer(f"ls /run/user/$(id -u {nom})/cosmic-greeter-*.lock")[0]:
+        raise Echec("CPT-003 : Super+L ne verrouille pas")
+    # Le Secours part de ce disque : il le retrouve sans compte, comme avant.
+    m.executer(f"loginctl terminate-user {nom}; sleep 3; userdel -r {nom}; sync")
+
+
 def main(version):
     exiger_jetable()
     ICI.mkdir(parents=True, exist_ok=True)
@@ -199,6 +229,7 @@ def main(version):
         phrase, _ = installer(m)
         m.couper()
         premier_demarrage(m, phrase)
+        premiere_session(m)
         m.executer("sync")
     finally:
         m.couper()

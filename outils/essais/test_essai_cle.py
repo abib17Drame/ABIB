@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """INS-S5 : pendant un essai depuis la clé, aucun disque interne ne s'ouvre en écriture."""
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -83,6 +84,19 @@ class PorteFermee(unittest.TestCase):
         ferme = (CLE / "racine/usr/lib/systemd/system/abib-ferme-installation.service").read_text(encoding="utf-8")
         for prise in (CLE / "racine/usr/lib/systemd/system").glob("abib-*.socket*"):
             self.assertIn(prise.name.removesuffix(".d"), ferme)
+
+
+class BarreALEcran(unittest.TestCase):
+    def test_la_barre_se_reconnait_a_sa_bande(self):
+        """L'ISO livrée n'a aucune commande : seul l'écran dit si le bureau s'est ouvert."""
+        sys.path.insert(0, str(CLE.parents[1] / "outils"))
+        import essai_cle
+        ciel, barre = b"\x40\x80\xc0", essai_cle.BARRE
+        ecran = lambda bas: ciel * (100 * 200) + bas * (100 * essai_cle.HAUTEUR)  # noqa: E731
+        self.assertTrue(essai_cle.barre_visible(100, 200 + essai_cle.HAUTEUR, ecran(barre)))
+        self.assertFalse(essai_cle.barre_visible(100, 200 + essai_cle.HAUTEUR, ecran(ciel)))
+        jetons = (CLE.parents[1] / "specs/03-design/jetons.md").read_text(encoding="utf-8")
+        self.assertIn(f"| `barre` | `#{barre.hex().upper()}` |", jetons)
 
 
 if __name__ == "__main__":

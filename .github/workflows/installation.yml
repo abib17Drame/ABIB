@@ -49,6 +49,9 @@ jobs:
           python3 outils/composants.py
       - run: sudo python3 outils/image.py construire "$VERSION"
       - run: sudo python3 outils/epreuve_installation.py "$VERSION"
+      # Comme une personne : les touches, et le bureau à l'écran. D'abord avec un bureau qui refuse de s'ouvrir.
+      - run: sudo python3 outils/essai_cle.py "sortie/iso/abib-$VERSION.iso"
+        if: ${{ !cancelled() }}
       # Une machine installée suffit au Secours, même si la suite de l'installation a échoué.
       - run: sudo test -s sortie/installation/phrase && sudo python3 outils/epreuve_secours.py
         if: ${{ !cancelled() }}
