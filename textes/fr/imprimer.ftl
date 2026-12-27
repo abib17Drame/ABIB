@@ -113,3 +113,12 @@ illisible = ABIB ne sait pas montrer ce document. Il lit les PDF, PNG et JPEG.
 
 # Ce qu'on fait. 140.
 illisible-faire = Ouvre-le dans son application, puis enregistre-le en PDF. Un mot de passe empêche aussi l'aperçu.
+
+# Le bouton attend un choix. 80.
+a-choisir = Choisis d'abord l'imprimante
+
+# L'imprimante n'est plus la même qu'à son choix. 140.
+changee = Cette imprimante n'est plus la même. Rien n'est parti. Choisis-la de nouveau si c'est bien elle.
+
+# Aucune place pour préparer le document. 120.
+copie-ratee = Le document n'a pas pu être préparé. Il manque sans doute de la place sur le disque.

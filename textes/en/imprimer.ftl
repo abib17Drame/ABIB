@@ -113,3 +113,12 @@ illisible = ABIB cannot show this document. It reads PDF, PNG and JPEG.
 
 # Ce qu'on fait. 140.
 illisible-faire = Open it in its application, then save it as PDF. A password also prevents the preview.
+
+# The button waits for a choice. 80.
+a-choisir = Choose the printer first
+
+# The printer is no longer the one chosen. 140.
+changee = This printer is no longer the same one. Nothing was sent. Choose it again if it is the right one.
+
+# No space to prepare the document. 120.
+copie-ratee = The document could not be prepared. The disk is probably short on space.
