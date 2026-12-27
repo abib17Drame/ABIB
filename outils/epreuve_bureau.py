@@ -412,24 +412,31 @@ def solidite(m):
 
 
 def verrou(m):
-    """CPT-S2 : le programme du verrou est tué. Rien du bureau ne se montre, et le verrou revient."""
-    m.photo(ICI / "ecran-10-bureau.png")
-    m.executer("loginctl lock-session $(loginctl list-sessions --no-legend | awk '$3==\"essai\"{print $1; exit}')")
+    """CPT-S2 : Super+L verrouille. Le programme du verrou est tué : rien du bureau ne se montre, et il revient."""
+    def vue(nom):
+        m.photo(ICI / f"ecran-10-{nom}.png")
+        return (ICI / f"ecran-10-{nom}.png").read_bytes()
+    marque = "ls /run/user/$(id -u essai)/cosmic-greeter-*.lock"
+    bureau = vue("bureau")
+    m.touches("meta_l", "l")
     time.sleep(4)
-    m.photo(ICI / "ecran-10-verrou.png")
-    unite = "abib-verrou.service"
-    tue = m.executer(f"p=$({SESSION} systemctl --user show -P MainPID {unite}); kill -KILL $p && echo $p")[1]
+    seuil("CPT-003 l'ordre de verrouiller est suivi", m.executer(marque)[1], m.executer(marque)[0] == 0 and vue("verrou") != bureau)
+    tue = m.executer("p=$(pgrep -u essai -x cosmic-greeter); kill -KILL $p && echo $p")[1]
     time.sleep(0.4)
-    m.photo(ICI / "ecran-10-tue.png")
-    time.sleep(5)
-    m.photo(ICI / "ecran-10-revenu.png")
-    neuf = m.executer(f"{SESSION} systemctl --user show -P MainPID {unite}")[1]
-    seuil("CPT-S2 le verrou revient", f"{tue} puis {neuf}", neuf not in ("", "0", tue))
+    seuil("CPT-S2 sans son programme, l'écran reste fermé", "photo", vue("tue") != bureau)
+    time.sleep(6)
+    neuf = m.executer("pgrep -u essai -x cosmic-greeter")[1]
+    seuil("CPT-S2 le verrou revient", f"{tue} puis {neuf}", neuf not in ("", tue) and vue("revenu") != bureau)
     # Verrouillé, le compositeur garde le clavier : la Barre ne s'ouvre pas.
     m.touches("meta_l")
     time.sleep(1)
     mode = etat(m)[0]
     seuil("CPT-S2 le bureau reste fermé", mode, mode == "Applications")
+    m.taper("soleil")
+    m.touches("ret")
+    time.sleep(6)
+    vue("ouvert")
+    seuil("le mot de passe rouvre", m.executer(marque)[1], m.executer(marque)[0] != 0)
 
 
 def perte(m):

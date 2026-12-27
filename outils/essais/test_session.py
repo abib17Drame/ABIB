@@ -70,6 +70,14 @@ class Session(unittest.TestCase):
         # Sans cet ordre, systemd arrêterait l'un et lancerait l'autre en même temps.
         self.assertIn("abib-avis.service", lire_mot(self.textes["abib-secours-avis.service"], "After"))
 
+    def test_cpt_003_le_verrou_vit_dans_la_session(self):
+        # Lancé par une unité, il écouterait la session du gestionnaire systemd et ne se fermerait jamais (ADR-073).
+        self.assertFalse([n for n, texte in self.textes.items() if "ExecStart=/usr/bin/cosmic-greeter" in texte])
+        libexec = UNITES.parents[2] / "libexec"
+        self.assertIn("/usr/libexec/abib-verrou &", (libexec / "abib-session").read_text().splitlines())
+        # Sans « exec » : le parent de cosmic-greeter reste ce script.
+        self.assertRegex((libexec / "abib-verrou").read_text(), r"(?m)^  systemd-cat -t abib-verrou /usr/bin/cosmic-greeter$")
+
     def test_ses_s2_une_perte_se_dit_avant_la_connexion(self):
         self.assertIn("abib-perte.service", lire_mot(self.textes["abib-compositeur.service"], "OnFailure"))
         self.assertIn("touch /run/abib-perte/%U", self.textes["abib-perte.service"])

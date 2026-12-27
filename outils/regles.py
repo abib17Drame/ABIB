@@ -125,7 +125,7 @@ SANS_BAC = {
     "abib-applications": LANCE, "abib-miniatures": LANCE, "abib-miniatures@": LANCE, "abib-saisie": LANCE,
     "abib-bouton": AMONT, "abib-clavier-ecran": AMONT, "abib-compositeur": AMONT, "abib-espaces": AMONT, "abib-fond": AMONT,
     "abib-osd": AMONT, "abib-perte": AMONT, "abib-reglages-cosmic": AMONT, "abib-saisie-complexe": AMONT,
-    "abib-secours-avis": AMONT, "abib-secours-barre": AMONT, "abib-secours-recherche": AMONT, "abib-veille": AMONT, "abib-verrou": AMONT,
+    "abib-secours-avis": AMONT, "abib-secours-barre": AMONT, "abib-secours-recherche": AMONT, "abib-veille": AMONT,
 }
 
 

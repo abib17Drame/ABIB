@@ -32,7 +32,7 @@ systemctl --user import-environment PATH LANG LANGUAGE LC_TIME LC_PAPER LC_MEASU
   XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE DCONF_PROFILE MOZ_ENABLE_WAYLAND GDK_BACKEND QT_QPA_PLATFORM \
   QT_QPA_PLATFORMTHEME _JAVA_AWT_WM_NONREPARENTING XCURSOR_THEME XCURSOR_SIZE 2> /dev/null
 dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
-
+/usr/libexec/abib-verrou &
 # Un composant masqué laisse sa place à celui de COSMIC dès l'ouverture (ARC-005). La Barre masquée emporte les avis.
 relais="$XDG_RUNTIME_DIR/systemd/user/abib-session.target.wants"
 rm -f "$relais"/abib-secours-*

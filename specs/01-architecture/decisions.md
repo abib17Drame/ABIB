@@ -766,3 +766,13 @@ Date : 27 décembre 2026. Statut : décidé par délégation. Précise LNG-003 e
 **La Barre.** Elle garde lundi et 24 heures partout. Une option de plus ne vaut pas son entretien aujourd'hui.
 
 **Sans mot de passe.** Un compte qui administre change le fuseau directement. Un compte d'enfant, non : ses horaires en dépendent.
+
+## ADR-073 : l'écran de verrouillage est lancé par la session, pas par systemd
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Sert CPT-003 et CPT-004.
+
+**Constat.** `cosmic-greeter` demande à logind la session de son parent. Lancé par une unité, son parent est le gestionnaire systemd de la personne, qui a sa propre session, sans écran. L'ordre de verrouiller n'arrivait donc jamais. L'épreuve du bureau l'a montré : `loginctl lock-session` laissait le bureau ouvert.
+
+**Choix.** `abib-session` lance `abib-verrou`, qui tient `cosmic-greeter` et le relance s'il tombe. Le compositeur garde l'écran fermé entre-temps.
+
+**Limite dite.** Ce programme n'a plus de plafond de mémoire à lui. L'Invité ne se verrouille pas : il n'a pas de mot de passe pour revenir.
