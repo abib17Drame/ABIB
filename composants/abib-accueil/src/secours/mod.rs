@@ -464,8 +464,11 @@ impl Secours {
         faire(Command::new("/usr/sbin/cryptsetup"), &["erase", "--batch-mode", &partition])
             .and_then(|_| faire(Command::new("/usr/sbin/wipefs"), &["--all", &partition]))
             .and_then(|_| faire(Command::new("/usr/bin/sync"), &[]))
-            .map(drop)
-            .map_err(|_| "rate-ecriture")
+            .map_err(|_| "rate-ecriture")?;
+        // `lsblk` lit le carnet d'udev. Sans attendre, l'écran montrerait encore le disque effacé.
+        let relire = ["trigger", "--settle", "--action=change", &partition];
+        let _ = faire(Command::new("/usr/bin/udevadm"), &relire);
+        Ok(())
     }
 
     fn rapport(&self, vers: &str, constats: &[Constat]) -> Issue<()> {

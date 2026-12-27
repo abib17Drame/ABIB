@@ -214,6 +214,7 @@ def main():
         allumer(m)
         nom = vue["volumes"][0]["nom"]
         vu = dire(m, ouvrir, {"Effacer": {"secret": phrase, "recopie": "autre"}}, {"Effacer": {"secret": phrase, "recopie": nom}}, "Regarder")
+        etape("après l'effacement", m.executer("lsblk -o NAME,FSTYPE,LABEL,RO; wipefs /dev/vda3; journalctl -b --no-pager -o cat -u 'abib-secours@*' | tail -8")[1])
         exiger("effacer demande le nom, puis efface", vu[1] == {"Erreur": "refus-recopie"} and vu[2] == "Fait"
                and vu[3]["Vue"]["volumes"] == [], vu)
         ecouter(m)
