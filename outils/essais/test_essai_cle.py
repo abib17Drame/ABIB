@@ -106,6 +106,17 @@ class BarreALEcran(unittest.TestCase):
         fond = gris * (1366 * 768 // 2) + (gris * 800 + jaune * 200 + gris * 366) * 384
         self.assertEqual(essai_cle.soufre(1366, 768, fond), 0)
 
+    def test_qemu_remplit_chaque_rangee_jusqu_a_quatre_octets(self):
+        """Vu dans l'épreuve 52152324215 : sur 1366 points, deux octets de plus par rangée décalaient deux couleurs sur trois."""
+        import essai_cle
+        with tempfile.TemporaryDirectory() as lieu:
+            vue = Path(lieu, "vue.ppm")
+            vue.write_bytes(b"P6\n1366 4\n255\n" + (bytes((0xFF, 0xC8, 0)) * 1366 + b"\0\0") * 4)
+            # Sans assertEqual : montrer la différence de 16 000 octets prendrait une minute.
+            self.assertTrue(essai_cle.lire_ppm(vue) == (1366, 4, bytes((0xFF, 0xC8, 0)) * 1366 * 4))
+            vue.write_bytes(b"P6\n4 2\n255\n" + b"abc" * 8)
+            self.assertEqual(essai_cle.lire_ppm(vue)[2], b"abc" * 8)
+
     def test_un_ecran_vide_n_est_pas_un_bureau(self):
         """Le compositeur peint ce gris avant que la Barre et le fond arrivent : une personne n'y voit rien (SES-003)."""
         import essai_cle

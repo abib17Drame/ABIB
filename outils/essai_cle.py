@@ -87,11 +87,14 @@ def essayer(m):
 
 
 def lire_ppm(chemin):
-    """Largeur, hauteur, octets : le format le plus simple de QEMU, trois octets par point."""
+    """Largeur, hauteur, octets : le format le plus simple de QEMU, trois octets par point.
+
+    QEMU remplit chaque rangée jusqu'à un multiple de quatre octets, contre la définition du format : on les retire."""
     octets = chemin.read_bytes()
     _, taille, _, points = octets.split(b"\n", 3)
     largeur, hauteur = map(int, taille.split())
-    return largeur, hauteur, points
+    pas = len(points) // hauteur
+    return largeur, hauteur, b"".join(points[y * pas:y * pas + largeur * 3] for y in range(hauteur))
 
 
 def soufre(largeur, hauteur, points):
