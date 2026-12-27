@@ -187,7 +187,8 @@ const PROPRIETES: &str = "org.freedesktop.DBus.Properties";
 pub(crate) fn aviser(titre: &str, texte: &str) -> Issue<()> {
     let services = Services::ouvrir();
     let options: HashMap<&str, Variant<'_>> = HashMap::new();
-    let actions: [&str; 0] = [];
+    // Une liste, pas un tableau : « [&str; 0] » part comme un octet, et l'avis est refusé.
+    let actions: Vec<&str> = Vec::new();
     let icone = "io.github.abib17drame.Abib.Reglages";
     let corps = ("ABIB", 0_u32, icone, titre, texte, actions, options, -1_i32);
     let adresse =

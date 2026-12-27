@@ -290,6 +290,12 @@ class Essais(unittest.TestCase):
         for mot in envoyes:
             self.assertIn(f'"{mot}"', permis)
 
+    def test_ctr_002_aucun_tableau_ne_part_sur_le_bus(self):
+        """« [&str; 0] » s'écrit comme un octet : le service des avis refusait alors tous ceux des Réglages."""
+        fautifs = [str(f) for d in ("composants", "bibliotheques") for f in (RACINE / d).glob("*/src/**/*.rs")
+                   if re.search(r": \[[^\]\n]+; 0\] =", f.read_text(encoding="utf-8"))]
+        self.assertEqual(fautifs, [])
+
 
 if __name__ == "__main__":
     unittest.main()
