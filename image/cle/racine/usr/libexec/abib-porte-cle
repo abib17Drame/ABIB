@@ -1,8 +1,8 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # L'installateur d'abord. Fermé par « Essayer ABIB », il laisse la place au bureau, sans rien écrire sur les disques.
-marque="$XDG_RUNTIME_DIR/abib-secours"
-rm -f "$marque"
+marque="$XDG_RUNTIME_DIR/abib-secours" essai="$XDG_RUNTIME_DIR/abib-essai"
+rm -f "$marque" "$essai"
 # Un essai a eu lieu : l'installation reste fermée jusqu'au redémarrage, et l'installateur ne servirait à rien.
 if [ ! -e /run/abib-essai-ferme ]; then
   while systemd-cat -t abib-installateur cosmic-comp /usr/libexec/abib-reglages installer; [ -e "$marque" ]; do
@@ -10,6 +10,8 @@ if [ ! -e /run/abib-essai-ferme ]; then
     rm -f "$marque"
     LANG="$langue" systemd-cat -t abib-secours cosmic-comp /usr/libexec/abib-reglages secours
   done
+  # Tombé en panne, l'installateur n'a rien demandé : il revient, et le bureau ne s'ouvre pas à sa place.
+  [ -e "$essai" ] || { echo "l'installateur s'est fermé sans réponse" >&2; exit 1; }
   touch /run/abib-essai/demande
   for _ in {1..100}; do [ -e /run/abib-essai-ferme ] && break; sleep 0.1; done
   # Rien ne s'ouvre tant que ce qui efface un disque répond encore. L'installateur revient.

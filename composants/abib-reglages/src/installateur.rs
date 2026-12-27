@@ -718,12 +718,11 @@ impl Installateur {
                 let oui = self.lecteur;
                 std::thread::spawn(move || machine::lecteur_d_ecran(oui));
             }
-            // La session d'essai s'ouvre quand l'installateur se ferme.
-            Quoi::Essayer => return Suite::Fermer,
-            // L'ouvreur de la clé lit cette marque et montre le Secours à notre place.
-            Quoi::Secours => {
+            // L'ouvreur de la clé lit cette marque : le bureau d'essai, ou le Secours. Sans marque, c'est une panne.
+            Quoi::Essayer | Quoi::Secours => {
+                let nom = if quoi == Quoi::Secours { "abib-secours" } else { "abib-essai" };
                 let marque = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
-                if marque.is_some_and(|m| std::fs::write(m.join("abib-secours"), self.langue).is_ok()) {
+                if marque.is_some_and(|m| std::fs::write(m.join(nom), self.langue).is_ok()) {
                     return Suite::Fermer;
                 }
                 return self.refuser("rate");
