@@ -560,3 +560,36 @@ impl Accueil {
         Suite::Rien
     }
 }
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn ins_s1_la_page_du_reseau_dit_ce_qui_attend_internet() {
+        for langue in ["fr_FR.UTF-8", "en_US.UTF-8"] {
+            let accueil = Accueil {
+                dire: Dire::nouvelle(|_| {}),
+                t: textes(langue),
+                gardes: Gardes { etape: Etape::Reseau, ..Gardes::default() },
+                passe: String::new(),
+                essai: String::new(),
+                reseaux: Vec::new(),
+                choisi: None,
+                cle: String::new(),
+                attente: Attente::Rien,
+                lecteur: false,
+                apres_nom: None,
+                mot: String::new(),
+                rate: false,
+            };
+            let mut page = Page::nouvelle(700.0, |t, _| t.chars().count() as f64 * 8.0);
+            accueil.page(&mut page);
+            // La phrase entière, pas sa clé : elle s'écrit sur plusieurs lignes, mais se lit d'un trait.
+            let dit: Vec<_> = page.pieces.iter().map(|p| p.nom.clone()).collect();
+            let voulu = accueil.t("reseau-applications");
+            assert!(dit.contains(&voulu), "{dit:?}");
+            assert!(!voulu.contains("reseau-applications"));
+        }
+    }
+}
