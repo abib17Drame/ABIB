@@ -654,3 +654,15 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 **Choix.** L'installateur reconnaît ses deux partitions et ne refait qu'elles. Il exige ceci : `/boot` porte le nom d'un ABIB inachevé et sa taille exacte. Le coffre le suit sans espace. C'est la seule grande partition chiffrée ou non formatée du disque. Il ne reste nulle part la place d'un ABIB.
 
 **Limite dite.** Au moindre doute, la reprise n'est pas proposée. C'est le cas à côté d'un autre système chiffré. La personne supprime alors elle-même les partitions laissées, ou choisit le disque entier en recopiant son nom.
+
+## ADR-065 : l'écran de la phrase du disque a l'allure d'ABIB
+
+Date : 27 décembre 2026. Statut : décidé par délégation.
+
+**Constat.** L'essai d'installation n° 13 montre un écran noir, une phrase en anglais et l'identifiant du disque. C'est le premier écran que la personne voit chaque jour.
+
+**Choix.** Un thème Plymouth pour le module `two-step`, déjà dans l'image : aucun paquet de plus. Le titre est dans les deux langues, car la langue de la personne est encore derrière le chiffrement (C7). `outils/demarrage.js` dessine tout, avec les couleurs de `jetons.md` et les textes de `demarrage.ftl`. L'écran est sombre dans les deux ambiances, comme l'écran verrouillé.
+
+**Écarté.** Le module `script` dessine librement, mais il ne sait pas montrer l'agencement du clavier. CHI-005 l'exige.
+
+**Limites dites.** La ligne de systemd reste sous le champ, en anglais : elle distingue une phrase d'un code de puce, et elle ne se traduit pas. Plymouth 26.134 ne sait ni afficher la saisie en clair (CHI-006) ni changer d'agencement à cet écran (CHI-005). Ces deux points restent ouverts. Si le thème ne se charge pas, Plymouth revient à son écran de texte et le disque s'ouvre quand même. Non vérifié en machine virtuelle.

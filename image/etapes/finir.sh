@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Dernière étape de l'image : services, initramfs, inventaire, nettoyage.
+# Dernière étape de l'image : services, inventaire, nettoyage. L'initramfs vient de demarrage.sh.
 set -euo pipefail
 
 systemctl set-default graphical.target
@@ -23,10 +23,6 @@ chmod 0600 /usr/lib/NetworkManager/system-connections/*.nmconnection
 
 # La souris d'ABIB pour les applications GTK (ADR-045).
 glib-compile-schemas /usr/share/glib-2.0/schemas
-
-# IMG-009 : tous les claviers dans l'initramfs, qui est générique.
-noyau=$(ls /usr/lib/modules)
-DRACUT_NO_XATTR=1 dracut --force --no-hostonly --reproducible --kver "$noyau" "/usr/lib/modules/$noyau/initramfs.img"
 
 # IMG-004 : inventaire SPDX, trié pour être comparable d'une version à l'autre.
 mkdir -p /usr/share/abib
