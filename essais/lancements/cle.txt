@@ -2,3 +2,4 @@
 1 : l'écran gris vu dans l'épreuve 52129798183
 2 : les rangées de l'image lues sans décalage, puis une minute sans toucher à rien
 3 : une minute sans toucher à rien, avant la première touche
+4 : l'avancement compte les applications, les décodeurs gardent la version
