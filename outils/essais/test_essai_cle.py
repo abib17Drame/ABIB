@@ -77,6 +77,15 @@ class PorteFermee(unittest.TestCase):
     def test_un_essai_tombe_ne_se_dit_pas_jamais_ouvert(self):
         self.assertEqual(self.porte(ferme=False, bureau=1, ouvert=81234567), (0, ["installateur", "bureau", "tombe", "sortie"]))
 
+    def test_l_essai_arrete_la_relecture_de_la_cle(self):
+        """Elle ne sert qu'à installer, ce que l'essai ferme. Elle lirait 6 Go sur la clé d'où le bureau s'ouvre (INS-007)."""
+        service = (CLE / "racine/usr/lib/systemd/system/abib-ferme-installation.service").read_text(encoding="utf-8")
+        ordres = [l for l in service.splitlines() if l.startswith("ExecStart=")]
+        rang = {mot: next((i for i, l in enumerate(ordres) if mot in l), None) for mot in ("stop abib-installation.socket", "abib-support.service", "touch")}
+        self.assertIsNotNone(rang["abib-support.service"])
+        self.assertLessEqual(rang["stop abib-installation.socket"], rang["abib-support.service"], "ce qui efface un disque se ferme d'abord")
+        self.assertLess(rang["abib-support.service"], rang["touch"], "avant que le bureau parte")
+
     def test_ni_administrateur_ni_travail_de_fond(self):
         texte = (CLE / "Containerfile").read_text(encoding="utf-8")
         compte = next(l for l in texte.splitlines() if "useradd" in l)

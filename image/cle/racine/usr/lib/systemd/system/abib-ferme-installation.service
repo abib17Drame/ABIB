@@ -9,6 +9,8 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/systemctl stop abib-installation.socket abib-secours.socket
 ExecStart=/usr/bin/rm -f /run/abib-installation.sock /run/abib-secours.sock
+# La relecture de la clé ne sert qu'à installer. Le bureau s'ouvre depuis cette même clé : il la veut pour lui seul.
+ExecStart=/usr/bin/systemctl stop --no-block abib-support.service
 ExecStart=/usr/bin/touch /run/abib-essai-ferme
 MemoryHigh=50M
 NoNewPrivileges=yes
