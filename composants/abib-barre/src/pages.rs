@@ -135,6 +135,8 @@ impl Bureau {
             "capture" => self.capturer(),
             // La batterie est vide : « Échéances » prévient, la Barre ferme les fenêtres.
             "batterie-vide" => self.finir(Fin::Eteindre, true),
+            // Le secteur est revenu à temps.
+            "batterie-revenue" => self.renoncer(),
             "couper-tout" => {
                 self.demander(Demande::ToutCouper);
                 Task::none()

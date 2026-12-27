@@ -617,6 +617,9 @@ fin-attente-urgente = La batterie est vide : extinction dans 10 secondes au plu
 # Titre du menu. $nom : une application ou une fenêtre. 34.
 fin-bloque = Encore ouverte : { $nom }
 
+# Titre du menu quand la liste des fenêtres manque. 40.
+fin-inconnues = Fenêtres ouvertes : inconnues
+
 # Menu. $nom : une application ou une fenêtre. 34.
 fin-montrer = Montrer { $nom }
 

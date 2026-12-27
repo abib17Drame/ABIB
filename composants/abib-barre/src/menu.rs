@@ -85,6 +85,9 @@ impl Bureau {
     pub fn choisir_menu(&mut self, rang: usize) -> Task<Message> {
         let Some((geste, _)) = self.barre.tiroir.menu.get(rang).cloned() else { return Task::none() };
         if let (Geste::FinirQuandMeme, Some(quoi)) = (geste, self.arret.quoi()) {
+            if self.arret.trop_tot(std::time::Instant::now()) {
+                return Task::none();
+            }
             self.arret.abandonner();
             return self.suivre_l_arret(Suite::Finir(quoi));
         }

@@ -166,10 +166,12 @@ pub fn suivre(mut dire: impl FnMut(Vec<Fenetre>, Gestes)) -> Result<(), Box<dyn 
         gestion: ToplevelManagerState::try_new(&registre, &poignee),
         infos,
         registre,
-        change: false,
+        // Même vide, la première liste se dit : « aucune fenêtre » n'est pas « je ne sais pas ».
+        change: true,
     };
+    file.roundtrip(&mut etat)?;
+    file.roundtrip(&mut etat)?;
     loop {
-        file.blocking_dispatch(&mut etat)?;
         if std::mem::take(&mut etat.change) {
             let gestes = Gestes {
                 connexion: connexion.clone(),
@@ -178,5 +180,6 @@ pub fn suivre(mut dire: impl FnMut(Vec<Fenetre>, Gestes)) -> Result<(), Box<dyn 
             };
             dire(etat.liste(), gestes);
         }
+        file.blocking_dispatch(&mut etat)?;
     }
 }

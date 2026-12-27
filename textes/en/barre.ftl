@@ -617,6 +617,9 @@ fin-attente-urgente = The battery is empty: shutting down within 10 seconds.
 # Titre du menu. $nom : une application ou une fenêtre. 34.
 fin-bloque = Still open: { $nom }
 
+# Titre du menu quand la liste des fenêtres manque. 40.
+fin-inconnues = Open windows: unknown
+
 # Menu. $nom : une application ou une fenêtre. 34.
 fin-montrer = Show { $nom }
 

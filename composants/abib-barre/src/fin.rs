@@ -3,7 +3,7 @@
 //!
 //! Chaque fenêtre est priée de se fermer. Dès qu'il n'en reste aucune, la machine finit. Au bout de 10 s, la Barre
 //! nomme celle qui bloque et laisse le choix. Une demande abandonnée est oubliée : elle n'éteint jamais plus tard.
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cosmic::app::Task;
 
@@ -18,6 +18,8 @@ use crate::systeme::{Fin, Ordre};
 pub const LAISSEES: Duration = Duration::from_secs(10);
 /// Fenêtres nommées au plus : le menu doit tenir sur l'écran.
 const NOMMEES: usize = 4;
+/// Une ligne vient de bouger sous le doigt : ce qui ne se rattrape pas attend que la personne ait relu.
+const RELIRE: Duration = Duration::from_millis(700);
 /// Le numéro de notre propre annonce. Les avis comptent depuis un et n'arrivent jamais là.
 pub const ANNONCE: u32 = u32::MAX;
 
@@ -37,6 +39,20 @@ pub enum Suite {
     Demander,
 }
 
+/// Une ligne du menu, par ce qu'elle désigne. Son rang change dès qu'une fenêtre s'ouvre ou se ferme.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Ligne {
+    Fenetre(String),
+    Force,
+    Rester,
+}
+
+/// Où poser le choix : sur la même chose qu'avant, sinon sur la première ligne sans perte.
+fn replacer(vise: Option<&Ligne>, lignes: &[Ligne]) -> usize {
+    let meme = vise.and_then(|v| lignes.iter().position(|l| l == v));
+    meme.or_else(|| lignes.iter().position(|l| *l != Ligne::Force)).unwrap_or(0)
+}
+
 /// Une demande de fin, ou aucune. Sans affichage : ce type se teste seul.
 #[derive(Debug, Default)]
 pub struct Arret {
@@ -45,13 +61,32 @@ pub struct Arret {
     urgent: bool,
     /// Compte les demandes : le délai d'une ancienne ne touche pas la suivante.
     rang: u32,
+    /// Le menu tel qu'il est affiché, et quand il a bougé pour la dernière fois.
+    lignes: Vec<Ligne>,
+    bouge: Option<Instant>,
 }
 
 impl Arret {
+    /// Le menu vient de changer. Rend la ligne à viser.
+    fn afficher(&mut self, vise: Option<usize>, lignes: Vec<Ligne>, maintenant: Instant) -> usize {
+        let place = replacer(vise.and_then(|i| self.lignes.get(i)), &lignes);
+        if vise.is_some() && lignes != self.lignes {
+            self.bouge = Some(maintenant);
+        }
+        self.lignes = lignes;
+        place
+    }
+
+    /// Un appui parti avant que la ligne n'arrive sous le doigt ne compte pas.
+    pub fn trop_tot(&self, maintenant: Instant) -> bool {
+        self.bouge.is_some_and(|b| maintenant.saturating_duration_since(b) < RELIRE)
+    }
+
     pub fn commencer(&mut self, quoi: Fin, urgent: bool) -> u32 {
         self.rang = self.rang.wrapping_add(1);
         self.demande = Some((quoi, Etape::Attente));
         self.urgent = urgent;
+        self.bouge = None;
         self.rang
     }
 
@@ -106,7 +141,9 @@ impl Bureau {
     /// Tout arrêt demandé dans la session passe par ici.
     pub fn finir(&mut self, quoi: Fin, urgent: bool) -> Task<Message> {
         self.barre.refermer();
-        if matches!(quoi, Fin::Veille | Fin::Verrou) || self.fenetres.is_empty() {
+        // Sans la liste du compositeur, « aucune fenêtre » n'est pas su.
+        let connue = self.gestes.is_some();
+        if matches!(quoi, Fin::Veille | Fin::Verrou) || (connue && self.fenetres.is_empty()) {
             self.arret.abandonner();
             self.commander(Ordre::Finir(quoi));
             return self.accorder();
@@ -115,6 +152,10 @@ impl Bureau {
             self.fenetres.iter().for_each(|f| gestes.fermer(f));
         }
         let rang = self.arret.commencer(quoi, urgent);
+        if !connue && !urgent {
+            let suite = self.arret.presser();
+            return self.suivre_l_arret(suite);
+        }
         let t = textes();
         let forme = self.annoncer(Annonce {
             id: ANNONCE,
@@ -186,13 +227,21 @@ impl Bureau {
             .collect();
         menu.push((Geste::FinirQuandMeme, t.dire(&format!("fin-force-{}", suffixe(quoi)), &[])));
         menu.push((Geste::Rester, t.dire(&format!("fin-reste-{}", suffixe(quoi)), &[])));
-        let vise = self.barre.tiroir.vise.filter(|_| self.barre.mode == Mode::Menu);
-        self.barre.tiroir.menu_nom = t.dire("fin-bloque", &[("nom", premiere.into())]);
+        let mut lignes: Vec<_> = (restantes.iter().take(NOMMEES))
+            .filter_map(|i| self.fenetres.get(*i).map(|f| Ligne::Fenetre(f.identifiant.clone())))
+            .collect();
+        lignes.extend([Ligne::Force, Ligne::Rester]);
+        let vise = (self.barre.mode == Mode::Menu).then(|| self.barre.tiroir.vise.unwrap_or(0));
+        let vise = self.arret.afficher(vise, lignes, Instant::now());
+        self.barre.tiroir.menu_nom = if restantes.is_empty() {
+            t.dire("fin-inconnues", &[])
+        } else {
+            t.dire("fin-bloque", &[("nom", premiere.into())])
+        };
         self.barre.tiroir.menu = menu;
         self.barre.mode = Mode::Applications;
         self.barre.aller(Mode::Menu);
-        // Le premier choix est le plus sûr : revoir la fenêtre. Une liste relue garde la place de la personne.
-        self.barre.tiroir.vise = Some(vise.unwrap_or(0).min(self.barre.tiroir.menu.len().saturating_sub(1)));
+        self.barre.tiroir.vise = Some(vise);
         self.accorder()
     }
 }
@@ -233,6 +282,28 @@ mod essais {
         assert_eq!(a.delai(seconde), Suite::Demander);
         a.abandonner();
         assert_eq!(a.restent(0), Suite::Rien);
+    }
+
+    #[test]
+    fn le_menu_qui_bouge_ne_glisse_jamais_vers_eteindre() {
+        let f = |n: &str| Ligne::Fenetre(n.into());
+        let (t0, mut a) = (Instant::now(), Arret::default());
+        a.commencer(Fin::Eteindre, false);
+        assert_eq!(a.afficher(None, vec![f("writer"), f("gimp"), Ligne::Force, Ligne::Rester], t0), 0);
+        assert!(!a.trop_tot(t0), "un menu neuf se lit avant de se toucher");
+        // Gimp est visé, Writer se ferme : Gimp reste visé.
+        assert_eq!(a.afficher(Some(1), vec![f("gimp"), Ligne::Force, Ligne::Rester], t0), 0);
+        assert!(a.trop_tot(t0) && !a.trop_tot(t0 + RELIRE));
+        // « Ne pas éteindre » est visé, un dialogue s'ouvre.
+        let suite = vec![f("dialogue"), f("gimp"), Ligne::Force, Ligne::Rester];
+        assert_eq!(a.afficher(Some(2), suite.clone(), t0), 3);
+        // La même liste relue ne retarde pas la personne.
+        let plus_tard = t0 + RELIRE;
+        a.afficher(Some(3), suite, plus_tard);
+        assert!(!a.trop_tot(plus_tard));
+        // La fenêtre visée a disparu : la première ligne sans perte.
+        assert_eq!(a.afficher(Some(0), vec![f("gimp"), Ligne::Force, Ligne::Rester], t0), 0);
+        assert_eq!(a.afficher(Some(0), vec![Ligne::Force, Ligne::Rester], t0), 1);
     }
 
     #[test]

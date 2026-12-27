@@ -65,6 +65,8 @@ pub enum Message {
     Index(std::sync::Arc<std::sync::Mutex<Index>>),
     VoieIndex(std::sync::mpsc::Sender<()>),
     Clavier(Nouvelle),
+    /// Le compositeur ne donne plus la liste des fenêtres.
+    SansFenetres,
     Voie(Sender<Commande>),
     Systeme(Systeme),
     VoieSysteme(std::sync::mpsc::Sender<Ordre>),
@@ -456,6 +458,11 @@ impl Bureau {
                 let zone = self.quitter_la_zone();
                 return Task::batch([self.accorder(), zone]);
             }
+            // La dernière liste ne vaut plus rien : une fin demandée le dira (SES-007).
+            Message::SansFenetres => {
+                self.fenetres.clear();
+                self.gestes = None;
+            }
             Message::Fenetres(fenetres, gestes) => {
                 let mut compte: HashMap<usize, usize> = HashMap::new();
                 for i in fenetres.iter().filter_map(|f| self.trouver(&f.application)) {
@@ -558,6 +565,7 @@ fn flux_fenetres() -> impl Stream<Item = Message> {
     depuis_un_fil(|mut sortie| {
         if let Err(erreur) = suivre(|liste, gestes| dire(&mut sortie, Message::Fenetres(liste, gestes))) {
             eprintln!("fenêtres : {erreur}");
+            dire(&mut sortie, Message::SansFenetres);
         }
     })
 }
