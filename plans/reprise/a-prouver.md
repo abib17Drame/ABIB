@@ -159,5 +159,6 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Question du portail pendant une frappe (INT-S3) | Aucune lettre perdue, puis `Tab` et `Entrée` répondent après un silence | `silence.rs` |
 | Réinstallation coupée après la pose (SEC-S4, C1) | Couper pendant « garder-apres », démarrer, recommencer : les comptes et le système actuel restent | `secours/mod.rs` |
 | Installation à côté d'un Linux chiffré avec la même phrase (INS-009) | L'en-tête du voisin ne change pas | `kickstart.rs` |
+| Lettre tapée juste après Super (REC-001) | Essai 52049624189 : 2 lettres absentes sur 200, 120 ms après l'appui. Cause non prouvée. Essai 52055907633 : 0 sur 200, et lancer l'ordre y prend parfois 33 ms. À mesurer sur la machine de référence. L'épreuve dit maintenant où part une lettre manquante | `clavier.rs`, `epreuve_bureau.py` |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.
