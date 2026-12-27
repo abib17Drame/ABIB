@@ -243,6 +243,9 @@ copie-perdus = Unreadable or incomplete: { $n }
 # Sous le titre. 120.
 copie-liste = The full list is next to the documents, in “Fichiers illisibles.txt”.
 
+# Pendant : la clé d'installation se relit en entier avant toute écriture. 60.
+support = Reading the key back, a few minutes…
+
 # Pendant. 60.
 garder-avant = Fingerprint of every personal file…
 
@@ -314,6 +317,9 @@ rate-micrologiciel = The files are back, but the firmware refuses the entry. Cho
 
 # Refus. 90.
 refus-recopie = That is not this disk's name.
+
+# Refus : la clé d'installation ne se relit pas. 100.
+refus-support = This key is damaged: nothing was touched. Make it again, then start over.
 
 # Refus. 100.
 refus-cle = Start from the installation key: it carries the new system.

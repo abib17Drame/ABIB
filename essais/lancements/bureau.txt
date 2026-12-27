@@ -12,3 +12,4 @@ bureau : captures, saisie, historique des copies et mémoire de la Barre avec se
 bureau : captures au clavier mesurées, sans l'avis et à la zone exacte
 bureau : sans vraie puce graphique, la Barre peint au processeur, mémoire mesurée de nouveau
 bureau : services bornés dans leurs appels, tout couper, et une coupure pendant l'accueil
+bureau : la Barre suit la taille du texte et le contraste, les questions attendent un silence

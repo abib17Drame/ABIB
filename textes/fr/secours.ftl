@@ -243,6 +243,9 @@ copie-perdus = Illisibles ou incomplets : { $n }
 # Sous le titre. 120.
 copie-liste = La liste entière est à côté des documents, dans « Fichiers illisibles.txt ».
 
+# Pendant : la clé d'installation se relit en entier avant toute écriture. 60.
+support = Relecture de la clé, quelques minutes…
+
 # Pendant. 60.
 garder-avant = Empreinte de chaque fichier personnel…
 
@@ -314,6 +317,9 @@ rate-micrologiciel = Les fichiers sont remis, mais le micrologiciel refuse l'ent
 
 # Refus. 90.
 refus-recopie = Ce n'est pas le nom de ce disque.
+
+# Refus : la clé d'installation ne se relit pas. 100.
+refus-support = Cette clé est abîmée : rien n'a été touché. Refais-la, puis recommence.
 
 # Refus. 100.
 refus-cle = Démarre sur la clé d'installation : elle porte le système neuf.

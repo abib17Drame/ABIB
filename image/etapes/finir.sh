@@ -14,6 +14,10 @@ ln -s /dev/null /usr/lib/systemd/system/boot.automount
 # MAJ-003 : greenboot compte à partir du premier échec, 2 donne donc trois démarrages. Et une machine sans réseau est saine (C2).
 sed -i 's/^GREENBOOT_MAX_BOOT_ATTEMPTS=.*/GREENBOOT_MAX_BOOT_ATTEMPTS=2/; s/^DISABLED_HEALTHCHECKS=.*/DISABLED_HEALTHCHECKS=("01_repository_dns_check.sh" "01_update_platforms_check.sh")/' /etc/greenboot/greenboot.conf
 grep -cE '^(GREENBOOT_MAX_BOOT_ATTEMPTS=2|DISABLED_HEALTHCHECKS=\("01.*)$' /etc/greenboot/greenboot.conf | grep -qx 2
+# SEC-S1 : sans version à l'essai, le menu n'écrit plus rien. GRUB ne lit « boot_success » que si un compte est en cours.
+menu=/usr/lib/bootupd/grub2-static/configs.d/08_greenboot.cfg
+sed -i 's/^save_env boot_success$/if [ -n "${boot_counter}" ]; then save_env boot_success; fi/' "$menu"
+grep -qxF 'if [ -n "${boot_counter}" ]; then save_env boot_success; fi' "$menu"
 
 # RES-009 : rien n'entre par défaut. NetworkManager refuse un profil que tout le monde peut lire.
 sed -i 's/^DefaultZone=.*/DefaultZone=abib/' /etc/firewalld/firewalld.conf

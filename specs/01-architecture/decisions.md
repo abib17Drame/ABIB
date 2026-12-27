@@ -690,3 +690,15 @@ Date : 27 décembre 2026. Statut : décidé par délégation.
 **La question.** Elle s'affiche tout de suite, et répond à la souris. Elle prend le clavier après 1,2 s sans aucun geste, dites par le protocole `ext-idle-notify` du compositeur. ISO-008 repart alors de zéro : la première demi-seconde ne compte pas. Sans ce protocole, elle attend le même temps, puis prend le clavier : elle doit rester accessible sans souris (C8).
 
 **Coût accepté.** Une personne qui tape sans arrêt voit la question sans pouvoir y répondre au clavier. Le silence n'a pas été vu sous `cosmic-comp` : la ligne est dans `a-prouver.md`.
+
+## ADR-068 : ouvrir le Secours n'écrit rien, même au menu
+
+Date : 27 décembre 2026. Statut : décidé par délégation. Complète l'ADR-030, qui demandait de changer d'avis si l'épreuve montrait un octet écrit.
+
+**Constat.** L'épreuve en a montré un. Le noyau n'écrivait rien, mais le menu de démarrage notait « démarrage pas encore réussi » à chaque passage, avant même le choix du Secours. Cette note vient de `greenboot`.
+
+**Choix.** Le menu ne l'écrit plus que si un compte d'essais est en cours, juste après une mise à jour qui échoue. C'est le seul cas où GRUB la relit : le retour automatique (MAJ-003) ne change pas. Chaque démarrage normal écrit aussi une fois de moins.
+
+**Limite dite.** Pendant ce compte d'essais, passer au menu écrit encore une ligne dans `grubenv`, sur la partition de démarrage. Les documents n'y sont pas.
+
+**Réinstaller.** La clé se relit en entier avant toute écriture (INS-008), ce qui dure quelques minutes. Le Secours attend cette relecture au lieu de refuser. Il distingue « pas de clé » et « clé abîmée ».

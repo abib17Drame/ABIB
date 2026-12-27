@@ -3,3 +3,4 @@
 2 : captures, saisie, impression, miniatures, versions signées et polices d'Office
 image : l'épreuve se lance de nouveau, lettres d'ailleurs et mises à jour relues
 image : le thème de la phrase du disque dans l'initramfs, et les services hors de la tranche des applications
+image : le menu n'écrit « boot_success » que pendant un compte d'essais, le retour automatique doit tenir

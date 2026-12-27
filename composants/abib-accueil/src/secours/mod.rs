@@ -25,7 +25,13 @@ use crate::{installation, journal, kickstart};
 const LIEU: &str = "/run/abib-secours";
 const CLAIR: &str = "abib-secours";
 /// Présent sur la clé d'installation, une fois son empreinte vérifiée.
+/// Les marques d'`abib-support`, une fois la clé relue en entier.
 const SUPPORT_SAIN: &str = "/run/abib-support-sain";
+const SUPPORT_ABIME: &str = "/run/abib-support-abime";
+/// Sur la clé, et nulle part ailleurs.
+const SUPPORT: &str = "/run/initramfs/live/abib.sha256";
+/// La relecture d'`abib-support.service` a la même limite.
+const RELECTURE: Duration = Duration::from_secs(20 * 60);
 
 type Issue<T> = Result<T, &'static str>;
 
@@ -238,7 +244,7 @@ impl Secours {
             journal(&format!("lsblk : {e}"));
             "rate"
         })?;
-        vue.cle = Path::new(SUPPORT_SAIN).exists();
+        vue.cle = Path::new(SUPPORT).exists() && !Path::new(SUPPORT_ABIME).exists();
         // Avant même d'ouvrir : à partir d'ici, rien ne peut écrire sur ces disques (SEC-009).
         for v in &vue.volumes {
             for n in [&v.disque, &v.noyau] {
@@ -487,7 +493,7 @@ impl Secours {
 
     /// Un système neuf autour des mêmes documents. Les anciens sous-volumes partent en dernier.
     fn reinstaller(&mut self, secret: &str, langue: &str, clavier: &str) -> Issue<()> {
-        if !Path::new(SUPPORT_SAIN).exists() {
+        if !Path::new(SUPPORT).exists() {
             return Err("refus-cle");
         }
         let m = self.malade()?;
@@ -497,6 +503,8 @@ impl Secours {
         if m.abime {
             return Err("refus-abime");
         }
+        dire(&Reponse::Etape("support".into(), None));
+        attendre_support(Path::new(SUPPORT_SAIN), Path::new(SUPPORT_ABIME), RELECTURE)?;
         let (boot, esp) = (m.boot()?, m.esp()?);
         let texte = kickstart::reinstaller(&m.volume.disque, &esp.noyau, &boot.noyau, langue, clavier)
             .ok_or("rate")?;
@@ -578,6 +586,18 @@ impl Secours {
         })?;
         oublier(&m.0, &jeter).map_err(ecriture)
     }
+}
+
+/// La clé se relit en entier avant toute écriture (INS-008). Cela prend quelques minutes après le démarrage.
+fn attendre_support(sain: &Path, abime: &Path, limite: Duration) -> Issue<()> {
+    let debut = Instant::now();
+    while !sain.exists() {
+        if abime.exists() || debut.elapsed() >= limite {
+            return Err("refus-support");
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    Ok(())
 }
 
 /// Le système et ses données, et où les anciens attendent pendant une réinstallation.
@@ -862,6 +882,25 @@ mod essais {
         revenir(&lieu, &jeter).unwrap();
         assert_eq!(var("var"), "actuel");
         assert!(vrai_systeme(&lieu).unwrap().starts_with(lieu.join("racine")));
+        std::fs::remove_dir_all(&lieu).unwrap();
+    }
+
+    #[test]
+    fn sec_004_la_reinstallation_attend_la_relecture_de_la_cle() {
+        let lieu = std::env::temp_dir().join(format!("abib-support-{}", std::process::id()));
+        std::fs::create_dir_all(&lieu).unwrap();
+        let (sain, abime) = (lieu.join("sain"), lieu.join("abime"));
+        assert_eq!(attendre_support(&sain, &abime, Duration::ZERO), Err("refus-support"));
+        let marque = sain.clone();
+        let relecture = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            std::fs::write(marque, "").unwrap();
+        });
+        assert_eq!(attendre_support(&sain, &abime, RELECTURE), Ok(()));
+        relecture.join().unwrap();
+        std::fs::remove_file(&sain).unwrap();
+        std::fs::write(&abime, "").unwrap();
+        assert_eq!(attendre_support(&sain, &abime, RELECTURE), Err("refus-support"));
         std::fs::remove_dir_all(&lieu).unwrap();
     }
 
