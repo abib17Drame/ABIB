@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Le Tiroir parle aux services d'ABIB. Rien ne s'affiche avant leur réponse (MOU-007).
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use abib_textes::Textes;
@@ -9,10 +10,12 @@ use cosmic::iced::futures::StreamExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use zbus::{Connection, MatchRule, MessageStream};
 
-use crate::copies::Copies;
+use crate::captures::Vues;
+use crate::copies::{self, Copies};
 use crate::expliquer::{self, Idee};
 use crate::feuille::{Acte, Annonce, Demande, Feuille, Onglet, Rangee, Signes};
 use crate::fichiers::dossier_court;
+use crate::garde::Garde;
 
 abib_textes::textes!("barre");
 
@@ -25,6 +28,10 @@ pub enum Recu {
     Annonce(Annonce),
     Explication(Idee),
     Signes(Signes),
+    /// Les mots de ce qui capte, si l'écran part ailleurs, et si l'on n'en sait rien.
+    Captures(Vec<String>, bool, bool),
+    /// La session se verrouille : plus aucune copie à l'écran.
+    Purge,
     /// La phrase, puis la proposition : numéro, effet, ce que cela change.
     Comprise(String, Option<(u32, String, String)>),
     /// Une proposition acceptée ouvre quelque chose : genre et cible.
@@ -38,8 +45,8 @@ struct Services {
     ouverte: Option<Demande>,
     signes: Signes,
     temoin_vu: bool,
-    copies: Copies,
-    voie_copies: tokio::sync::mpsc::UnboundedSender<String>,
+    garde: Rc<Garde>,
+    voie_copies: tokio::sync::mpsc::UnboundedSender<copies::Vue>,
 }
 
 type Issue<T> = Result<T, zbus::Error>;
@@ -215,7 +222,11 @@ impl Services {
             ..Feuille::default()
         };
         // Sans image qui part, une session ouverte n'est encore qu'une question posée à la personne.
-        if self.signes.ecran_partage {
+        if self.garde.vues.borrow().inconnues {
+            feuille.sous = t.dire("capture-inconnue-dit", &[]);
+        }
+        let ecran = self.garde.vues.borrow().ecran;
+        if ecran {
             for (session, application) in crate::prise::partages(&self.session).await {
                 feuille.rangees.push(Rangee {
                     gauche: application,
@@ -306,7 +317,8 @@ impl Services {
 
     fn liste_des_copies(&self) -> Feuille {
         let t = textes();
-        let rangees = self.copies.lignes().map(|(numero, texte)| Rangee {
+        let copies = self.garde.copies.borrow();
+        let rangees = copies.lignes().map(|(numero, texte)| Rangee {
             milieu: texte,
             actes: vec![
                 Acte::nouveau(t.dire("copies-reprendre", &[]), Demande::Reprendre(numero)),
@@ -423,19 +435,25 @@ impl Services {
             Demande::Couper(cle, duree) => self.temoin("Couper", &(cle, duree)).await,
             Demande::Rendre(cle) => self.temoin("Retablir", &cle).await,
             Demande::Reprendre(numero) => {
-                let issue = self.copies.reprendre(numero);
-                return Some(t.dire(if issue.is_ok() { "copies-reprise" } else { "copies-ratee" }, &[]));
+                let texte = self.garde.copies.borrow().texte(numero);
+                let prise = match texte {
+                    Some(texte) => tokio::task::spawn_blocking(move || copies::reprendre(&texte)).await,
+                    None => Ok(Err(std::io::Error::other("copie oubliée"))),
+                };
+                return Some(
+                    t.dire(if matches!(prise, Ok(Ok(()))) { "copies-reprise" } else { "copies-ratee" }, &[]),
+                );
             }
             Demande::OublierCopie(numero) => {
-                self.copies.oublier(numero);
+                self.garde.copies.borrow_mut().oublier(numero);
                 return None;
             }
             Demande::OublierCopies => {
-                self.copies.vider();
+                self.garde.copies.borrow_mut().vider();
                 return Some(t.dire("copies-oubliees", &[]));
             }
             Demande::RelireCopies => {
-                self.copies.suivre_le_reglage(&self.voie_copies);
+                self.garde.copies.borrow_mut().suivre_le_reglage(&self.voie_copies);
                 return None;
             }
             Demande::FinirPartage(session) => {
@@ -481,7 +499,8 @@ impl Services {
             }
             restes.push(t.dire("capture-camera", &[]));
         }
-        if !crate::systeme::couper_micro(!coupe) {
+        let micro = tokio::task::spawn_blocking(move || crate::systeme::couper_micro(!coupe)).await;
+        if !micro.unwrap_or(false) {
             restes.push(t.dire("capture-micro", &[]));
         }
         let entier = restes.is_empty();
@@ -698,8 +717,8 @@ async fn verrou(
 
 /// Tient jusqu'à la fin de la Barre. `captures` : ce que PipeWire dit du micro, de la caméra et de l'écran.
 pub async fn servir(
-    mut demandes: UnboundedReceiver<Demande>,
-    mut captures: UnboundedReceiver<(Vec<&'static str>, bool)>,
+    demandes: UnboundedReceiver<Demande>,
+    captures: UnboundedReceiver<Vues>,
     dire: impl Fn(Recu),
 ) -> Issue<()> {
     let session = zbus::connection::Builder::session()
@@ -711,135 +730,139 @@ pub async fn servir(
         .build()
         .await
         .ok();
-    let mut signaux = ecouter(&session).await?;
-    let mut signaux_systeme = match &systeme {
+    let signaux = ecouter(&session).await?;
+    let signaux_systeme = match &systeme {
         Some(bus) => ecouter(bus).await.ok(),
         None => None,
     };
-    let mut verrous = match &systeme {
+    let verrous = match &systeme {
         Some(bus) => verrou(bus).await.ok(),
         None => None,
     };
-    let (voie_copies, mut copiees) = tokio::sync::mpsc::unbounded_channel();
-    let mut s = Services {
+    let (voie_copies, copiees) = tokio::sync::mpsc::unbounded_channel();
+    let garde = Rc::new(Garde::default());
+    let s = Services {
         session,
         systeme,
         ouverte: None,
         signes: Signes::default(),
         temoin_vu: false,
-        copies: Copies::default(),
-        voie_copies,
+        garde: Rc::clone(&garde),
+        voie_copies: voie_copies.clone(),
     };
-    // Sans prévenir du verrouillage, l'historique resterait lisible derrière lui : il ne s'allume pas.
-    s.copies.permettre(verrous.is_some());
-    s.copies.suivre_le_reglage(&s.voie_copies);
-    s.compter().await;
-    dire(Recu::Signes(s.signes.clone()));
-    // Le Témoin prévient quand il change. Ce battement-ci ne sert qu'à voir qu'il est mort (TEM-S4).
-    let mut battement = tokio::time::interval(Duration::from_secs(5));
-    // Une demande arrivée pendant qu'on en sautait une autre.
-    let mut suivante = None;
-    loop {
-        let systeme_dit = async {
-            match &mut signaux_systeme {
-                Some(flux) => flux.next().await,
-                None => std::future::pending().await,
-            }
-        };
-        let verrouille = async {
-            match &mut verrous {
-                Some(flux) => flux.next().await,
-                None => std::future::pending().await,
-            }
-        };
-        tokio::select! {
-            demande = async { match suivante.take() { Some(d) => Some(d), None => demandes.recv().await } } => {
-                let Some(mut demande) = demande else { return Ok(()) };
-                // Une lettre de plus, et la phrase d'avant ne vaut plus la peine d'être comprise.
-                while matches!(demande, Demande::Comprendre(_)) {
-                    match demandes.try_recv() {
-                        Ok(neuve @ Demande::Comprendre(_)) => demande = neuve,
-                        Ok(autre) => { suivante = Some(autre); break }
-                        Err(_) => break,
+    // Les deux boucles partagent un fil : pendant que l'une attend un service, l'autre protège.
+    tokio::select! {
+        issue = s.repondre(demandes, signaux, signaux_systeme, &dire) => issue,
+        () = garde.tenir(verrous, captures, (voie_copies, copiees), &dire) => Ok(()),
+    }
+}
+
+impl Services {
+    async fn repondre(
+        mut self,
+        mut demandes: UnboundedReceiver<Demande>,
+        mut signaux: MessageStream,
+        mut signaux_systeme: Option<MessageStream>,
+        dire: &impl Fn(Recu),
+    ) -> Issue<()> {
+        let s = &mut self;
+        let garde = Rc::clone(&s.garde);
+        s.compter().await;
+        dire(Recu::Signes(s.signes.clone()));
+        // Le Témoin prévient quand il change. Ce battement-ci ne sert qu'à voir qu'il est mort (TEM-S4).
+        let mut battement = tokio::time::interval(Duration::from_secs(5));
+        // Une demande arrivée pendant qu'on en sautait une autre.
+        let mut suivante = None;
+        loop {
+            let systeme_dit = async {
+                match &mut signaux_systeme {
+                    Some(flux) => flux.next().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                demande = async { match suivante.take() { Some(d) => Some(d), None => demandes.recv().await } } => {
+                    let Some(mut demande) = demande else { return Ok(()) };
+                    // Une lettre de plus, et la phrase d'avant ne vaut plus la peine d'être comprise.
+                    while matches!(demande, Demande::Comprendre(_)) {
+                        match demandes.try_recv() {
+                            Ok(neuve @ Demande::Comprendre(_)) => demande = neuve,
+                            Ok(autre) => { suivante = Some(autre); break }
+                            Err(_) => break,
+                        }
+                    }
+                    match demande {
+                        Demande::Apercu(point) => {
+                            if let Some(texte) = s.apercu(&point).await {
+                                dire(Recu::Apercu(point, texte));
+                            }
+                            continue;
+                        }
+                        Demande::Comprendre(texte) => {
+                            dire(s.comprendre(texte).await);
+                            continue;
+                        }
+                        Demande::Faire(numero) => {
+                            let recu = s.faire(numero).await;
+                            s.compter().await;
+                            dire(Recu::Signes(s.signes.clone()));
+                            dire(recu);
+                            continue;
+                        }
+                        Demande::Fermer => { s.ouverte = None; continue; }
+                        Demande::Montrer(Onglet::Copies) => {
+                            garde.demander();
+                            s.ouverte = Some(demande);
+                        }
+                        Demande::Montrer(_) | Demande::MontrerFil(_) | Demande::AvantOubli(_) => s.ouverte = Some(demande),
+                        autre => {
+                            if let Demande::OublierFichier(document, _) = &autre {
+                                s.ouverte = Some(Demande::MontrerFil(Some(document.clone())));
+                            }
+                            let phrase = s.agir(autre).await;
+                            s.compter().await;
+                            dire(Recu::Signes(s.signes.clone()));
+                            if let Some(phrase) = phrase {
+                                dire(Recu::Phrase(phrase));
+                            }
+                        }
                     }
                 }
-                match demande {
-                    Demande::Apercu(point) => {
-                        if let Some(texte) = s.apercu(&point).await {
-                            dire(Recu::Apercu(point, texte));
-                        }
-                        continue;
+                Some(signal) = signaux.next() => {
+                    let Ok(signal) = signal else { continue };
+                    let nom = signal.header().member().map(|m| m.as_str().to_owned()).unwrap_or_default();
+                    if nom == "Arrive"
+                        && let Ok((id, true, _)) = signal.body().deserialize::<(u32, bool, bool)>()
+                        && let Some(annonce) = s.annonce(id).await
+                    {
+                        dire(Recu::Annonce(annonce));
                     }
-                    Demande::Comprendre(texte) => {
-                        dire(s.comprendre(texte).await);
-                        continue;
+                    if nom == "PointAjoute" && expliquer::attend(Idee::Fil) && s.un_etat_passe().await {
+                        dire(Recu::Explication(Idee::Fil));
                     }
-                    Demande::Faire(numero) => {
-                        let recu = s.faire(numero).await;
+                    if nom != "PointAjoute" {
                         s.compter().await;
                         dire(Recu::Signes(s.signes.clone()));
-                        dire(recu);
-                        continue;
-                    }
-                    Demande::Fermer => { s.ouverte = None; continue; }
-                    Demande::Montrer(_) | Demande::MontrerFil(_) | Demande::AvantOubli(_) => s.ouverte = Some(demande),
-                    autre => {
-                        if let Demande::OublierFichier(document, _) = &autre {
-                            s.ouverte = Some(Demande::MontrerFil(Some(document.clone())));
-                        }
-                        let phrase = s.agir(autre).await;
-                        s.compter().await;
-                        dire(Recu::Signes(s.signes.clone()));
-                        if let Some(phrase) = phrase {
-                            dire(Recu::Phrase(phrase));
-                        }
                     }
                 }
-            }
-            Some(signal) = signaux.next() => {
-                let Ok(signal) = signal else { continue };
-                let nom = signal.header().member().map(|m| m.as_str().to_owned()).unwrap_or_default();
-                if nom == "Arrive"
-                    && let Ok((id, true, _)) = signal.body().deserialize::<(u32, bool, bool)>()
-                    && let Some(annonce) = s.annonce(id).await
-                {
-                    dire(Recu::Annonce(annonce));
+                () = garde.change.notified() => {
+                    if !matches!(s.ouverte, Some(Demande::Montrer(Onglet::Copies | Onglet::Sort))) { continue; }
                 }
-                if nom == "PointAjoute" && expliquer::attend(Idee::Fil) && s.un_etat_passe().await {
-                    dire(Recu::Explication(Idee::Fil));
-                }
-                if nom != "PointAjoute" {
-                    s.compter().await;
+                Some(_) = systeme_dit => {
+                    s.mesurer().await;
                     dire(Recu::Signes(s.signes.clone()));
+                    if !matches!(s.ouverte, Some(Demande::Montrer(Onglet::Sort))) { continue; }
+                }
+                _ = battement.tick(), if s.temoin_vu => {
+                    let avant = s.signes.clone();
+                    s.mesurer().await;
+                    if avant != s.signes { dire(Recu::Signes(s.signes.clone())); }
+                    continue;
                 }
             }
-            Some(_) = verrouille => s.copies.vider(),
-            Some(texte) = copiees.recv() => {
-                s.copies.recevoir(&texte);
-                if !matches!(s.ouverte, Some(Demande::Montrer(Onglet::Copies))) { continue; }
+            if let Some(feuille) = s.feuille().await {
+                dire(Recu::Feuille(feuille));
             }
-            Some(_) = systeme_dit => {
-                s.mesurer().await;
-                dire(Recu::Signes(s.signes.clone()));
-                if !matches!(s.ouverte, Some(Demande::Montrer(Onglet::Sort))) { continue; }
-            }
-            Some((cles, ecran)) = captures.recv() => {
-                s.signes.captures = cles.into_iter().map(|c| textes().dire(c, &[])).collect();
-                s.signes.ecran_partage = ecran;
-                dire(Recu::Signes(s.signes.clone()));
-                if !matches!(s.ouverte, Some(Demande::Montrer(Onglet::Sort))) { continue; }
-            }
-            _ = battement.tick(), if s.temoin_vu || s.copies.guette() => {
-                if s.copies.guette() { s.copies.suivre_le_reglage(&s.voie_copies); }
-                if !s.temoin_vu { continue; }
-                let avant = s.signes.clone();
-                s.mesurer().await;
-                if avant != s.signes { dire(Recu::Signes(s.signes.clone())); }
-                continue;
-            }
-        }
-        if let Some(feuille) = s.feuille().await {
-            dire(Recu::Feuille(feuille));
         }
     }
 }

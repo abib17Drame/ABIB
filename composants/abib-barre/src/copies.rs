@@ -3,8 +3,11 @@
 //!
 //! En mémoire seulement : rien ne touche le disque, et le verrouillage l'efface.
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, Stdio};
+use std::io::Write;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::thread::JoinHandle;
 
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -12,21 +15,31 @@ use crate::systeme::{Outil, preference};
 
 const REGLAGE: &str = "abib/historique-presse-papiers";
 const GARDEES: usize = 20;
-/// Lancé à chaque copie. Ce qu'un gestionnaire de mots de passe marque n'est même pas lu, ni ce dont on ignore le genre.
-/// Une copie par ligne : les retours deviennent des tabulations verticales. Au-delà de 64 Kio, c'est coupé.
-const LIRE: &str = r#"case "${CLIPBOARD_STATE:-data}" in data) ;; *) exit 0 ;; esac
-types="$(/usr/bin/wl-paste --list-types)" && [ -n "$types" ] || exit 0
-if printf '%s' "$types" | grep -qiE 'passwordManagerHint|x-secret|concealed'; then exit 0; fi
-head -c 65536 | tr '\n\000' '\013 '; echo"#;
+
+/// Une copie, et le tour de guet qui l'a vue. Un verrouillage change de tour : ce qui attendait dans la file est périmé.
+pub type Vue = (u64, String);
+
+/// Ce que le guet, dans son fil, sait de nous. Zéro : ne lis rien.
+type Tour = Arc<AtomicU64>;
 
 #[derive(Default)]
 pub struct Copies {
     /// La plus récente d'abord. Le numéro ne ressert jamais.
     liste: VecDeque<(u32, String)>,
     prochain: u32,
-    guet: Option<Child>,
+    guet: Option<Guet>,
+    /// Le tour en cours, et le dernier donné.
+    tour: Tour,
+    dernier: u64,
     /// Le verrouillage nous prévient.
     permises: bool,
+    /// La session est verrouillée : ni lecture, ni mémoire.
+    fermees: bool,
+}
+
+struct Guet {
+    fil: JoinHandle<()>,
+    reste: Arc<AtomicBool>,
 }
 
 impl Copies {
@@ -43,25 +56,63 @@ impl Copies {
     }
 
     /// Suit le réglage. Éteint, l'historique s'efface aussi.
-    pub fn suivre_le_reglage(&mut self, dire: &UnboundedSender<String>) {
-        if self.permises && Self::active() {
-            // Le guet tombé se relance.
-            if self.guet.as_mut().is_some_and(|g| !matches!(g.try_wait(), Ok(None))) {
-                self.arreter();
-            }
-            if self.guet.is_none() {
-                self.guet = guetter(dire.clone()).inspect_err(|e| eprintln!("copies : {e}")).ok();
-            }
-        } else {
+    pub fn suivre_le_reglage(&mut self, dire: &UnboundedSender<Vue>) {
+        self.accorder(Self::active(), |tour, reste| guetter(dire.clone(), tour, reste));
+    }
+
+    fn accorder(&mut self, voulues: bool, lancer: impl FnOnce(Tour, Arc<AtomicBool>) -> JoinHandle<()>) {
+        if !self.permises || !voulues {
             self.arreter();
             self.vider();
+            return;
+        }
+        // Le guet tombé se relance.
+        if self.guet.as_ref().is_some_and(|g| g.fil.is_finished()) {
+            self.arreter();
+        }
+        if self.guet.is_none() {
+            let reste = Arc::new(AtomicBool::new(true));
+            self.guet = Some(Guet { fil: lancer(Arc::clone(&self.tour), Arc::clone(&reste)), reste });
+        }
+        self.tourner();
+    }
+
+    /// Ouvre un tour s'il n'y en a pas, et s'il le faut.
+    fn tourner(&mut self) {
+        if !self.fermees && self.guet.is_some() && self.tour.load(Ordering::Acquire) == 0 {
+            self.dernier = self.dernier.saturating_add(1);
+            self.tour.store(self.dernier, Ordering::Release);
         }
     }
 
+    /// Son fil dort dans le bureau : il s'en va au prochain bruit, sans rien lire.
     fn arreter(&mut self) {
-        if let Some(mut guet) = self.guet.take() {
-            let _ = guet.kill();
-            let _ = guet.wait();
+        self.tour.store(0, Ordering::Release);
+        if let Some(guet) = self.guet.take() {
+            guet.reste.store(false, Ordering::Release);
+        }
+    }
+
+    /// La session se verrouille : tout s'oublie, et rien n'entre avant `rouvrir`, pas même une copie déjà en route.
+    pub fn fermer(&mut self) {
+        self.fermees = true;
+        self.tour.store(0, Ordering::Release);
+        self.vider();
+    }
+
+    pub fn rouvrir(&mut self) {
+        self.fermees = false;
+        self.tourner();
+    }
+
+    pub fn fermees(&self) -> bool {
+        self.fermees
+    }
+
+    /// Une copie de ce tour-ci. Les autres sont périmées.
+    pub fn arriver(&mut self, (tour, texte): &Vue) {
+        if *tour != 0 && *tour == self.tour.load(Ordering::Acquire) {
+            self.recevoir(texte);
         }
     }
 
@@ -90,20 +141,20 @@ impl Copies {
         self.liste.iter().map(|(n, t)| (*n, t.split_whitespace().collect::<Vec<_>>().join(" ")))
     }
 
-    /// Remet une copie dans le presse-papiers.
-    pub fn reprendre(&self, numero: u32) -> std::io::Result<()> {
-        let Some((_, texte)) = self.liste.iter().find(|(n, _)| *n == numero) else {
-            return Err(std::io::Error::other("copie oubliée"));
-        };
-        let mut commande = Outil::WlCopy.commande();
-        let mut enfant =
-            commande.args(["--type", "text/plain;charset=utf-8"]).stdin(Stdio::piped()).spawn()?;
-        if let Some(mut entree) = enfant.stdin.take() {
-            entree.write_all(texte.as_bytes())?;
-        }
-        // Il rend la main dès qu'il tient le presse-papiers, et reste derrière.
-        enfant.wait().map(drop)
+    pub fn texte(&self, numero: u32) -> Option<String> {
+        self.liste.iter().find(|(n, _)| *n == numero).map(|(_, t)| t.clone())
     }
+}
+
+/// Remet une copie dans le presse-papiers. Bloque le temps que `wl-copy` la tienne.
+pub fn reprendre(texte: &str) -> std::io::Result<()> {
+    let mut commande = Outil::WlCopy.commande();
+    let mut enfant = commande.args(["--type", "text/plain;charset=utf-8"]).stdin(Stdio::piped()).spawn()?;
+    if let Some(mut entree) = enfant.stdin.take() {
+        entree.write_all(texte.as_bytes())?;
+    }
+    // Il rend la main dès qu'il tient le presse-papiers, et reste derrière.
+    enfant.wait().map(drop)
 }
 
 impl Drop for Copies {
@@ -112,19 +163,23 @@ impl Drop for Copies {
     }
 }
 
-fn guetter(dire: UnboundedSender<String>) -> std::io::Result<Child> {
-    let mut commande = Outil::WlPaste.commande();
-    commande.args(["--type", "text", "--watch", "/usr/bin/sh", "-c", LIRE]);
-    let mut enfant = commande.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-    let sortie = enfant.stdout.take();
+fn guetter(dire: UnboundedSender<Vue>, tour: Tour, reste: Arc<AtomicBool>) -> JoinHandle<()> {
     std::thread::spawn(move || {
-        for ligne in sortie.into_iter().flat_map(|s| BufReader::new(s).split(b'\n')).map_while(Result::ok) {
-            if dire.send(String::from_utf8_lossy(&ligne).into_owned()).is_err() {
-                return;
+        let ici = Arc::clone(&reste);
+        // Le tour se lit avant la copie : verrouillée pendant la lecture, elle arrive périmée.
+        let mut quand = 0;
+        let recevoir = move |copie: Option<String>| match copie {
+            None => {
+                quand = tour.load(Ordering::Acquire);
+                quand != 0
             }
+            Some(texte) => dire.send((quand, texte)).is_ok(),
+        };
+        if let Err(erreur) = crate::presse::guetter(recevoir, || reste.load(Ordering::Acquire)) {
+            eprintln!("copies : {erreur}");
         }
-    });
-    Ok(enfant)
+        ici.store(false, Ordering::Release);
+    })
 }
 
 #[cfg(test)]
@@ -134,7 +189,7 @@ mod essais {
     #[test]
     fn sai_s4_vingt_copies_sans_doublon_et_rien_apres_le_verrou() {
         let mut c = Copies::default();
-        c.guet = Some(std::process::Command::new("true").spawn().unwrap());
+        c.guet = Some(Guet { fil: std::thread::spawn(|| ()), reste: Arc::default() });
         for i in 0..30 {
             c.recevoir(&format!("copie {i}"));
         }
@@ -148,30 +203,28 @@ mod essais {
         assert_eq!(c.lignes().count(), 0);
     }
 
-    /// Le vrai tri, avec un faux `wl-paste` qui annonce ces genres et rend ce code.
-    fn trier(cas: &str, etat: &str, genres: &str, code: u8) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let faux = std::env::temp_dir().join(format!("abib-copies-{cas}-{}", std::process::id()));
-        std::fs::write(&faux, format!("#!/bin/sh\nprintf '{genres}'\nexit {code}\n")).unwrap();
-        std::fs::set_permissions(&faux, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let tri = LIRE.replace("/usr/bin/wl-paste", &faux.to_string_lossy());
-        assert_ne!(tri, LIRE);
-        let mut sh = std::process::Command::new("sh");
-        sh.args(["-c", &tri]).env("CLIPBOARD_STATE", etat).stdin(Stdio::piped()).stdout(Stdio::piped());
-        let mut enfant = sh.spawn().unwrap();
-        // Une copie écartée ferme sa porte sans lire.
-        let _ = enfant.stdin.take().unwrap().write_all(b"s3cret");
-        let sortie = enfant.wait_with_output().unwrap().stdout;
-        std::fs::remove_file(faux).unwrap();
-        String::from_utf8(sortie).unwrap()
-    }
-
     #[test]
-    fn sai_s4_un_mot_de_passe_copie_n_entre_pas() {
-        assert_eq!(trier("clair", "data", "text/plain\\n", 0), "s3cret\n");
-        assert_eq!(trier("kde", "data", "text/plain\\nx-kde-passwordManagerHint\\n", 0), "");
-        assert_eq!(trier("sensible", "sensitive", "text/plain\\n", 0), "");
-        assert_eq!(trier("panne", "data", "", 1), "", "dans le doute, rien");
+    fn sai_010_rien_n_entre_pendant_le_verrou() {
+        let mut c = Copies::default();
+        c.permettre(true);
+        c.accorder(true, |_, _| std::thread::spawn(std::thread::park));
+        let vue = |c: &Copies, t: &str| (c.tour.load(Ordering::Acquire), t.to_owned());
+        c.arriver(&vue(&c, "avant"));
+        assert_eq!(c.lignes().count(), 1);
+        // Vue avant le verrou, livrée après : elle est périmée, même une fois la session rouverte.
+        let en_route = vue(&c, "secret");
+        c.fermer();
+        c.arriver(&en_route);
+        c.arriver(&vue(&c, "derrière le verrou"));
+        c.accorder(true, |_, _| unreachable!("le guet tient toujours"));
+        assert_eq!((c.lignes().count(), c.tour.load(Ordering::Acquire)), (0, 0));
+        c.rouvrir();
+        c.arriver(&en_route);
+        assert_eq!(c.lignes().count(), 0);
+        c.arriver(&vue(&c, "après"));
+        assert_eq!(c.lignes().count(), 1);
+        c.accorder(false, |_, _| unreachable!("éteint"));
+        assert!(!c.guette() && c.lignes().count() == 0);
     }
 
     #[test]

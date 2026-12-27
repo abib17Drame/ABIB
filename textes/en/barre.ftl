@@ -228,6 +228,12 @@ capture-micro = Microphone
 # Dans la Barre pendant une capture. 12.
 capture-camera = Camera
 
+# Dans la Barre quand le guet des captures est tombé. 12.
+capture-inconnue = Captures?
+
+# Sous le titre de « Ce qui sort », quand le guet des captures est tombé. 90.
+capture-inconnue-dit = The capture watch has stopped. To be safe, notices stay hidden.
+
 # Dans la Barre pendant une capture. 12.
 capture-ecran = Screen
 

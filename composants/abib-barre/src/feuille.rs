@@ -302,6 +302,15 @@ pub struct Signes {
     pub captures: Vec<String>,
     /// L'écran part ailleurs : aucun avis ne se montre (AVI-005).
     pub ecran_partage: bool,
+    /// Le guet des captures est tombé : dans le doute, l'écran est regardé.
+    pub captures_inconnues: bool,
+}
+
+impl Signes {
+    /// Quelqu'un voit peut-être cet écran.
+    pub fn regarde(&self) -> bool {
+        self.ecran_partage || self.captures_inconnues
+    }
 }
 
 #[cfg(test)]

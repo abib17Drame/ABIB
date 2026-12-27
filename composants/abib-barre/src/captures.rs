@@ -2,11 +2,18 @@
 //! Qui écoute, regarde ou filme : lu chez PipeWire, au changement (TEM-004).
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::systeme::Outil;
+
+/// Entre deux essais, puis le double, sans dépasser le maximum.
+const ATTENTE: Duration = Duration::from_secs(1);
+const ATTENTE_MAX: Duration = Duration::from_secs(30);
+/// Un guet qui a tenu ce temps n'était pas en panne.
+const TENU: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Capture {
@@ -74,32 +81,69 @@ pub fn prevenir(regarde: bool) {
     }
 }
 
+/// Ce qui capte en ce moment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Vues {
+    pub cles: Vec<&'static str>,
+    pub ecran: bool,
+    /// Le guet est tombé alors que PipeWire est là : quelqu'un regarde peut-être (AVI-005).
+    pub inconnues: bool,
+}
+
+/// Bloque son fil, et relance le guet chaque fois qu'il tombe.
+pub fn tenir(mut dire: impl FnMut(Vues)) {
+    let mut attente = ATTENTE;
+    loop {
+        let debut = Instant::now();
+        if let Err(erreur) = suivre(&mut Outil::PwDump.commande(), &mut dire) {
+            eprintln!("captures : {erreur}");
+        }
+        dire(tombe(pipewire_present()));
+        if debut.elapsed() > TENU {
+            attente = ATTENTE;
+        }
+        std::thread::sleep(attente);
+        attente = (attente * 2).min(ATTENTE_MAX);
+    }
+}
+
+/// Sans PipeWire, aucun portail ne montre l'écran : rien à craindre, rien à dire.
+fn tombe(present: bool) -> Vues {
+    Vues { inconnues: present, ..Vues::default() }
+}
+
+fn pipewire_present() -> bool {
+    std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|p| std::path::Path::new(&p).join("pipewire-0").exists())
+}
+
 /// Bloque son fil. Rend la main si PipeWire est absent ou s'arrête.
-pub fn suivre(mut dire: impl FnMut((Vec<&'static str>, bool))) -> std::io::Result<()> {
-    let mut commande = Outil::PwDump.commande();
+fn suivre(commande: &mut Command, dire: &mut impl FnMut(Vues)) -> std::io::Result<()> {
     let mut enfant = commande
         .args(["--monitor", "--no-colors"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let (mut noeuds, mut lot, mut derniere) = (Noeuds::default(), String::new(), (Vec::new(), false));
+    let (mut noeuds, mut lot, mut derniere) = (Noeuds::default(), String::new(), None);
     for ligne in enfant.stdout.take().into_iter().flat_map(|s| BufReader::new(s).lines()) {
-        let ligne = ligne?;
+        let Ok(ligne) = ligne else { break };
         lot.push_str(&ligne);
         lot.push('\n');
         // Chaque lot est un tableau, fermé en début de ligne.
         if ligne == "]" {
             noeuds.recevoir(&lot);
             lot.clear();
-            let cles = noeuds.cles();
-            if cles != derniere {
-                dire(cles.clone());
-                derniere = cles;
+            let (cles, ecran) = noeuds.cles();
+            let vues = Vues { cles, ecran, inconnues: false };
+            // Le premier lot se dit toujours : il lève le doute laissé par une chute.
+            if derniere.as_ref() != Some(&vues) {
+                dire(vues.clone());
+                derniere = Some(vues);
             }
         }
     }
-    enfant.wait().map(drop)
+    let _ = enfant.kill();
+    Err(std::io::Error::other(format!("pw-dump : {}", enfant.wait()?)))
 }
 
 #[cfg(test)]
@@ -123,6 +167,17 @@ mod essais {
         n.recevoir(&noeud(7, "Stream/Input/Audio", "suspended", ""));
         n.recevoir(r#"[{"id":8,"info":null},{"id":9,"info":null}]"#);
         assert_eq!(n.cles(), (vec![], false));
+    }
+
+    #[test]
+    fn un_guet_tombe_laisse_un_doute_que_le_suivant_leve() {
+        let mut dites = Vec::new();
+        let issue = suivre(Command::new("/bin/sh").args(["-c", "exit 1"]), &mut |v| dites.push(v));
+        assert!(issue.is_err() && dites.is_empty());
+        assert!(tombe(true).inconnues && !tombe(false).inconnues);
+        let _ =
+            suivre(Command::new("/bin/sh").args(["-c", "printf '[\\n]\\n[\\n]\\n'"]), &mut |v| dites.push(v));
+        assert_eq!(dites, [Vues::default()], "le premier lot se dit, même vide");
     }
 
     #[test]

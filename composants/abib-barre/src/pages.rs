@@ -11,7 +11,7 @@ use crate::affichage::{Bureau, Message};
 use crate::barre::{Mode, Zone, plier};
 use crate::clavier::Frappe;
 use crate::dessin::{DISCRET, Peinture, arrondi, ecrit, mesurer, px, teinte};
-use crate::feuille::{Demande, Feuille, Onglet, RANGEE, Rangee, TOUCHE};
+use crate::feuille::{Demande, Feuille, Onglet, RANGEE, Rangee, Signes, TOUCHE};
 use crate::menu::Geste;
 use crate::services::{Recu, textes};
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
@@ -102,7 +102,8 @@ impl Bureau {
             self.demander(Demande::Fermer);
             return self.accorder();
         }
-        if self.barre.tiroir.feuille.onglet != onglet {
+        // Un historique gardé d'avant ne se remontre jamais : il se relit.
+        if self.barre.tiroir.feuille.onglet != onglet || onglet == Onglet::Copies {
             self.barre.tiroir.feuille = Feuille { onglet, titre: nom_onglet(onglet), ..Feuille::default() };
         }
         self.barre.tiroir.feuille.phrase = None;
@@ -157,6 +158,13 @@ impl Bureau {
         }
     }
 
+    fn oublier_les_copies(&mut self) {
+        if self.barre.tiroir.feuille.onglet == Onglet::Copies {
+            let titre = nom_onglet(Onglet::Copies);
+            self.barre.feuille(Feuille { onglet: Onglet::Copies, titre, ..Feuille::default() });
+        }
+    }
+
     fn prier_de_fermer(&self, application: &str) {
         let (Some(gestes), voulue) = (&self.gestes, self.trouver(application)) else { return };
         let sienne = |f: &&crate::fenetres::Fenetre| {
@@ -207,11 +215,26 @@ impl Bureau {
                     return tache;
                 }
             }
-            Recu::Signes(signes) => {
-                if signes.ecran_partage != self.barre.signes.ecran_partage {
-                    crate::captures::prevenir(signes.ecran_partage);
+            // Le verrou se ferme : ni les yeux, ni le lecteur d'écran ne retrouvent une copie derrière lui.
+            Recu::Purge => self.oublier_les_copies(),
+            // Les captures ont leur propre voie : les services, eux, peuvent avoir du retard.
+            Recu::Captures(captures, ecran_partage, captures_inconnues) => {
+                let avant = self.barre.signes.regarde();
+                let signes =
+                    Signes { captures, ecran_partage, captures_inconnues, ..self.barre.signes.clone() };
+                if signes.regarde() != avant {
+                    crate::captures::prevenir(signes.regarde());
                 }
                 self.barre.signaler(signes);
+            }
+            Recu::Signes(signes) => {
+                let ici = self.barre.signes.clone();
+                self.barre.signaler(Signes {
+                    captures: ici.captures,
+                    ecran_partage: ici.ecran_partage,
+                    captures_inconnues: ici.captures_inconnues,
+                    ..signes
+                });
                 if let Some((idee, application)) = crate::expliquer::selon(&self.barre.signes)
                     && let Some(tache) = self.expliquer(idee, application)
                 {
@@ -257,7 +280,7 @@ impl Bureau {
     fn expliquer(&mut self, idee: crate::expliquer::Idee, application: String) -> Option<Task<Message>> {
         let libre = self.barre.mode == Mode::Applications
             && self.barre.annonce.is_none()
-            && !self.barre.signes.ecran_partage;
+            && !self.barre.signes.regarde();
         let annonce = if libre { crate::expliquer::dire(idee, application) } else { None };
         annonce.map(|a| self.annoncer(a))
     }

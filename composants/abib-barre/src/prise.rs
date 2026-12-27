@@ -537,7 +537,7 @@ impl Bureau {
         self.barre.cachee = false;
         self.prise.revenue = false;
         // Une autre application regarde peut-être encore.
-        crate::captures::prevenir(self.barre.signes.ecran_partage);
+        crate::captures::prevenir(self.barre.signes.regarde());
         let t = textes();
         let (cle, sous) = match (&issue, film) {
             (Ok(_), false) => ("prise-rangee", "prise-rangee-dit"),

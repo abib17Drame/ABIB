@@ -645,9 +645,7 @@ fn flux_services() -> impl Stream<Item = Message> {
         let (dire_capture, captures) = tokio::sync::mpsc::unbounded_channel();
         dire(&mut sortie, Message::VoieServices(voie));
         std::thread::spawn(move || {
-            if let Err(erreur) = crate::captures::suivre(|vues| drop(dire_capture.send(vues))) {
-                eprintln!("captures : {erreur}");
-            }
+            crate::captures::tenir(|vues| drop(dire_capture.send(vues)));
         });
         let sortie = std::cell::RefCell::new(sortie);
         let rendre = |recu| dire(&mut sortie.borrow_mut(), Message::Recu(Box::new(recu)));

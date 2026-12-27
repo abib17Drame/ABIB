@@ -252,6 +252,9 @@ impl Barre {
             captures.retain(|c| *c != deja);
         }
         tout.extend(captures.into_iter().map(|c| (c, Zone::Onglet(Onglet::Sort), true)));
+        if s.captures_inconnues {
+            tout.push((textes.dire("capture-inconnue", &[]), Zone::Onglet(Onglet::Sort), false));
+        }
         for (nom, octets) in &s.envois {
             let nom = match nom.as_str() {
                 "systeme" => textes.dire("sort-systeme", &[]),
@@ -287,14 +290,14 @@ impl Barre {
 
     pub fn signaler(&mut self, signes: Signes) {
         self.signes = signes;
-        if self.signes.ecran_partage {
+        if self.signes.regarde() {
             self.annonce = None;
         }
         self.viser();
     }
 
     pub fn annoncer(&mut self, annonce: Option<Annonce>) {
-        self.annonce = annonce.filter(|_| !self.signes.ecran_partage);
+        self.annonce = annonce.filter(|_| !self.signes.regarde());
         self.viser();
     }
 
