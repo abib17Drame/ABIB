@@ -195,6 +195,23 @@ lsblk -Jbo NAME,SIZE,START,MODEL,SERIAL /dev/vda""", 180)
     allumer(m)
     volumes = dire(m, "Regarder")[0]["Vue"]["volumes"]
     noyau = next(v["noyau"] for v in volumes if v["noyau"] != "vda3")
+    # Un Fedora posé après ABIB a pris le dossier commun. Puis il part, et tout redevient possible.
+    menu = "mkdir -p /mnt/e; blockdev --setrw /dev/vda /dev/vda1; mount /dev/vda1 /mnt/e; cd /mnt/e/EFI/fedora; "
+    ferme = "; cd /; umount /mnt/e; sync; blockdev --setro /dev/vda1 /dev/vda"
+    m.executer(menu + "cp grub.cfg /run/notre.cfg; cp ../ubuntu/grub.cfg grub.cfg" + ferme)
+    esp = m.executer("sha256sum /dev/vda1", 120)[1]
+    vu = dire(m, {"Ouvrir": {"volume": noyau, "secret": phrase}}, "Reparer",
+              {"Reinstaller": {"secret": phrase, "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}}, delai=1800)
+    exiger("INS-009 le Secours refuse aussi", vu[1:] == [{"Erreur": "refus-voisin"}] * 2, vu)
+    exiger("INS-009 un refus n'écrit rien", m.executer("sha256sum /dev/vda1", 120)[1] == esp, "l'ESP a changé")
+    m.executer(menu + "cp /run/notre.cfg grub.cfg" + ferme)
+    # Sans versions à démarrer, remettre l'ESP ne réparerait rien : le Secours le dit.
+    boot = m.executer("lsblk -nrpo NAME,LABEL /dev/vda | awk '$2 == \"boot\" && $1 != \"/dev/vda2\" {print $1}'")[1]
+    bouger = "blockdev --setrw /dev/vda {0}; mount {0} /mnt/e; mv /mnt/e/{1} /mnt/e/{2}; umount /mnt/e; sync; blockdev --setro {0} /dev/vda"
+    m.executer(bouger.format(boot, "loader", "ailleurs"))
+    vu = dire(m, {"Ouvrir": {"volume": noyau, "secret": phrase}}, "Reparer")
+    exiger("SEC-003 pas de fausse réparation", vu[1] == {"Erreur": "rate-boot"}, vu)
+    m.executer(bouger.format(boot, "ailleurs", "loader"))
     vu = dire(m, {"Ouvrir": {"volume": noyau, "secret": phrase}},
               {"Reinstaller": {"secret": phrase, "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}}, delai=1800)
     if vu[1] != "Fait":
