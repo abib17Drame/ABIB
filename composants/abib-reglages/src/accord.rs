@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use abib_widgets::page::Bouton;
+use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Dire, Fenetre, Geste, Page, Suite};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -26,6 +26,8 @@ const CHEMIN: &str = "/org/freedesktop/portal/desktop";
 const REPOS: Duration = Duration::from_secs(60);
 /// Une application écrit ces textes : elle ne doit pas pouvoir noyer la question.
 const LONGUEUR: usize = 160;
+/// La question ou la réponse entière, en octets.
+const ENTREE: u64 = 65_536;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 struct Question {
@@ -35,6 +37,63 @@ struct Question {
     icone: String,
     titre: String,
     raison: String,
+    /// La suite de l'explication, quand il y en a une.
+    corps: String,
+    /// Tout ce que la réponse contiendra. Rien n'est rendu sans avoir été montré.
+    choix: Vec<Propose>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+struct Propose {
+    id: String,
+    nom: String,
+    /// Vide : oui ou non.
+    valeurs: Vec<(String, String)>,
+    valeur: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+struct Dit {
+    accorde: bool,
+    choix: Vec<(String, String)>,
+}
+
+/// Une question qui en contient trop ne se lit plus : elle est refusée.
+const PLUS_DE_CHOIX: usize = 8;
+
+/// La forme fixée par le portail : l'identifiant, le nom, les valeurs, puis celle d'avance.
+type Choix = Vec<(String, String, Vec<(String, String)>, String)>;
+
+/// `None` : des choix illisibles ou trop nombreux. La question ne se pose pas.
+fn proposer(recu: Choix) -> Option<Vec<Propose>> {
+    let trop = |n: usize| n > PLUS_DE_CHOIX;
+    if trop(recu.len()) || recu.iter().any(|(_, _, valeurs, _)| trop(valeurs.len())) {
+        return None;
+    }
+    let un = |(id, nom, valeurs, valeur): (String, String, Vec<(String, String)>, String)| {
+        let valeurs: Vec<_> = valeurs.into_iter().map(|(v, mot)| (v, court(&mot))).collect();
+        // Une valeur d'avance que l'application n'a pas proposée ne se montre pas : le non, ou la première.
+        let connue =
+            if valeurs.is_empty() { valeur == "true" } else { valeurs.iter().any(|(v, _)| *v == valeur) };
+        let sure = || valeurs.first().map_or_else(|| "false".to_owned(), |(v, _)| v.clone());
+        let valeur = if connue { valeur } else { sure() };
+        Propose { id, nom: court(&nom), valeurs, valeur }
+    };
+    Some(recu.into_iter().map(un).collect())
+}
+
+/// Ce que l'écran a rendu, seulement pour ce qui a été demandé, et avec une valeur proposée.
+fn retenir(question: &Question, dit: Dit) -> Option<Vec<(String, String)>> {
+    let bon = |p: &Propose, v: &str| {
+        if p.valeurs.is_empty() {
+            ["true", "false"].contains(&v)
+        } else {
+            p.valeurs.iter().any(|(x, _)| x == v)
+        }
+    };
+    let justes = dit.choix.len() == question.choix.len()
+        && question.choix.iter().zip(&dit.choix).all(|(p, (id, v))| p.id == *id && bon(p, v));
+    (dit.accorde && justes).then_some(dit.choix)
 }
 
 /// Une ligne, sans signe caché qui retournerait la phrase, et pas trop longue.
@@ -106,7 +165,8 @@ impl Retrait {
     }
 }
 
-async fn poser(question: &Question) -> Option<bool> {
+/// `None` : refusée, fermée ou ratée. Sinon, ce que la personne a laissé ou changé.
+async fn poser(question: &Question) -> Option<Vec<(String, String)>> {
     let mut enfant = tokio::process::Command::new("/proc/self/exe")
         .arg("accord-question")
         .stdin(Stdio::piped())
@@ -116,14 +176,11 @@ async fn poser(question: &Question) -> Option<bool> {
         .ok()?;
     let texte = serde_json::to_vec(question).ok()?;
     enfant.stdin.take()?.write_all(&texte).await.ok()?;
-    let mut reponse = String::new();
-    enfant.stdout.take()?.take(16).read_to_string(&mut reponse).await.ok()?;
+    let mut reponse = Vec::new();
+    enfant.stdout.take()?.take(ENTREE).read_to_end(&mut reponse).await.ok()?;
     let _ = enfant.wait().await;
-    Some(reponse.trim() == "oui")
+    retenir(question, serde_json::from_slice(&reponse).ok()?)
 }
-
-/// Ce que l'application a proposé d'avance dans la question : rendu tel quel.
-type Choix = Vec<(String, String, Vec<(String, String)>, String)>;
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Access")]
 impl Portail {
@@ -136,35 +193,41 @@ impl Portail {
         _fenetre: &str,
         titre: &str,
         sous_titre: &str,
-        _corps: &str,
+        corps: &str,
         options: HashMap<String, OwnedVariant>,
     ) -> (u32, HashMap<String, OwnedVariant>) {
         self.posees.fetch_add(1, Ordering::SeqCst);
         let retrait = Arc::new(Notify::new());
         let _ = objets.at(&poignee, Retrait(retrait.clone())).await;
         let icone = options.get("icon").and_then(|v| <&str>::try_from(v).ok()).unwrap_or_default();
+        let choix = match options.get("choices") {
+            None => Some(Vec::new()),
+            Some(v) => v.try_clone().ok().and_then(|v| Choix::try_from(v).ok()).and_then(proposer),
+        };
         let question = Question {
             application: court(application),
             icone: court(icone),
             titre: court(titre),
             raison: court(sous_titre),
+            corps: court(corps),
+            choix: choix.clone().unwrap_or_default(),
         };
-        let accorde = {
+        let rendus = {
             let _seule = self.une.lock().await;
             tokio::select! {
-                dit = poser(&question) => dit.unwrap_or(false),
-                () = retrait.notified() => false,
+                dit = poser(&question), if choix.is_some() => dit,
+                () = retrait.notified() => None,
+                // Des choix que l'on ne sait pas montrer : personne ne peut les accepter.
+                () = std::future::ready(()), if choix.is_none() => None,
             }
         };
         let _ = objets.remove::<Retrait, _>(&poignee).await;
         self.posees.fetch_sub(1, Ordering::SeqCst);
         self.reveil.notify_one();
-        let choix = options.get("choices").and_then(|v| Choix::try_from(v.try_clone().ok()?).ok());
-        let rendus: Vec<(String, String)> =
-            choix.unwrap_or_default().into_iter().map(|(id, _, _, valeur)| (id, valeur)).collect();
-        let rendus = OwnedVariant::try_from(Variant::from(rendus)).map(|v| ("choices".to_owned(), v));
         // 0 accorde, 1 refuse.
-        (u32::from(!accorde), rendus.into_iter().collect())
+        let Some(rendus) = rendus else { return (1, HashMap::new()) };
+        let rendus = OwnedVariant::try_from(Variant::from(rendus)).map(|v| ("choices".to_owned(), v));
+        (0, rendus.into_iter().collect())
     }
 }
 
@@ -192,6 +255,7 @@ pub(crate) fn servir() -> Result<(), Box<dyn std::error::Error>> {
 pub(crate) enum Quoi {
     Refuser,
     Accorder,
+    Choix(usize),
 }
 
 /// La question elle-même. Un seul écran, deux boutons, le refus tenu d'avance.
@@ -221,7 +285,7 @@ impl Fenetre for Accord {
         // Le premier geste tient le bouton du refus.
         dire.dire(());
         let mut texte = String::new();
-        let _ = std::io::stdin().take(16_384).read_to_string(&mut texte);
+        let _ = std::io::stdin().take(ENTREE).read_to_string(&mut texte);
         let question: Question = serde_json::from_str(&texte).unwrap_or_default();
         let francais = textes().langue == abib_textes::Langue::Francais;
         let connu = entree(&question.application).and_then(|t| nom_affiche(&t, francais));
@@ -247,12 +311,27 @@ impl Fenetre for Accord {
     fn page(&self, page: &mut Page<Quoi>) {
         page.titre(&self.phrase());
         if genre(&self.question.icone) == Some("arriere") || genre(&self.question.icone).is_none() {
-            page.texte(&textes().dire("raison", &[("texte", self.question.raison.clone().into())]));
+            for texte in [&self.question.raison, &self.question.corps].into_iter().filter(|t| !t.is_empty()) {
+                page.texte(&textes().dire("raison", &[("texte", texte.clone().into())]));
+            }
         }
         if self.question.application.is_empty() {
             page.texte(&dire_mot("hors-bac"));
         } else {
             page.note(&textes().dire("identite", &[("id", self.question.application.clone().into())]));
+        }
+        if !self.question.choix.is_empty() {
+            page.section(&dire_mot("aussi"));
+        }
+        for (i, p) in self.question.choix.iter().enumerate() {
+            let controle = if p.valeurs.is_empty() {
+                let oui = p.valeur == "true";
+                Controle::Bascule(oui, dire_mot(if oui { "oui" } else { "non" }))
+            } else {
+                let ici = p.valeurs.iter().position(|(v, _)| *v == p.valeur);
+                Controle::Choix(p.valeurs.iter().map(|(_, mot)| mot.clone()).collect(), ici)
+            };
+            page.ligne(Ligne::nouvelle(p.nom.clone(), controle, Quoi::Choix(i)));
         }
         page.boutons([
             (dire_mot("refuser"), Bouton::Principal, Quoi::Refuser),
@@ -265,13 +344,34 @@ impl Fenetre for Accord {
     }
 
     fn geste(&mut self, quoi: Quoi, geste: Geste) -> Suite<Quoi> {
-        if geste == Geste::Toucher {
-            if quoi == Quoi::Accorder {
-                let _ = std::io::stdout().write_all(b"oui");
+        match (quoi, geste) {
+            (Quoi::Choix(i), geste) => {
+                let Some(p) = self.question.choix.get_mut(i) else { return Suite::Rien };
+                match geste {
+                    Geste::Toucher if p.valeurs.is_empty() => {
+                        p.valeur = if p.valeur == "true" { "false" } else { "true" }.to_owned();
+                    }
+                    Geste::Choisir(n) => {
+                        if let Some((v, _)) = p.valeurs.get(n) {
+                            p.valeur.clone_from(v);
+                        }
+                    }
+                    _ => {}
+                }
+                Suite::Rien
             }
-            return Suite::Fermer;
+            (quoi, Geste::Toucher) => {
+                if quoi == Quoi::Accorder {
+                    let choix =
+                        self.question.choix.iter().map(|p| (p.id.clone(), p.valeur.clone())).collect();
+                    if let Ok(dit) = serde_json::to_vec(&Dit { accorde: true, choix }) {
+                        let _ = std::io::stdout().write_all(&dit);
+                    }
+                }
+                Suite::Fermer
+            }
+            _ => Suite::Rien,
         }
-        Suite::Rien
     }
 
     fn recevoir(&mut self, (): ()) -> Suite<Quoi> {
@@ -300,6 +400,34 @@ mod essais {
         assert_eq!(court("a\nb\u{202e}c  d"), "a b c d");
         assert!(court(&"mot ".repeat(200)).chars().count() <= LONGUEUR + 1);
         assert_eq!(entree("../../etc/passwd"), None);
+    }
+
+    /// ISO-004 : ce qui part au portail a été montré, et reflète ce que la personne a changé.
+    #[test]
+    fn iso_004_les_choix_se_montrent_avant_d_etre_rendus() {
+        let brut = |id: &str, valeurs: Vec<(String, String)>, valeur: &str| {
+            (id.to_owned(), "Nom\u{202e}".to_owned(), valeurs, valeur.to_owned())
+        };
+        let deux = vec![("a".to_owned(), "Un".to_owned()), ("b".to_owned(), "Deux".to_owned())];
+        let choix =
+            proposer(vec![brut("demarrer", vec![], "true"), brut("lieu", deux.clone(), "b")]).unwrap();
+        assert_eq!(
+            (choix[0].nom.as_str(), choix[0].valeur.as_str(), choix[1].valeur.as_str()),
+            ("Nom", "true", "b")
+        );
+        let question = Question { choix, ..Question::default() };
+        let mut ecran = Accord { question: question.clone(), nom: "X".into() };
+        ecran.geste(Quoi::Choix(0), Geste::Toucher);
+        ecran.geste(Quoi::Choix(1), Geste::Choisir(0));
+        let rendus: Vec<_> = ecran.question.choix.iter().map(|p| (p.id.clone(), p.valeur.clone())).collect();
+        assert_eq!(rendus, [("demarrer".into(), "false".into()), ("lieu".into(), "a".into())]);
+        let dit = |choix| Dit { accorde: true, choix };
+        assert_eq!(retenir(&question, dit(rendus.clone())), Some(rendus));
+        assert_eq!(retenir(&question, dit(vec![])), None, "un choix manquant");
+        let faux = vec![("demarrer".into(), "true".into()), ("lieu".into(), "c".into())];
+        assert_eq!(retenir(&question, dit(faux)), None, "une valeur jamais proposée");
+        assert_eq!(proposer(vec![brut("x", deux, "inconnue")]).unwrap()[0].valeur, "a");
+        assert_eq!(proposer(vec![brut("x", vec![], "true"); 9]), None, "trop de choix");
     }
 
     #[test]

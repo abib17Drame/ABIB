@@ -35,3 +35,12 @@ refuser = Refuser
 
 # Bouton. 24.
 accorder = Autoriser
+
+# Titre au-dessus des choix que l'application propose avec sa question. 60.
+aussi = L'application propose aussi
+
+# État d'un choix. 12.
+oui = oui
+
+# État d'un choix. 12.
+non = non
