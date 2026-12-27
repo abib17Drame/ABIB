@@ -31,3 +31,14 @@ fn cod_006_deux_ecrivains_ne_partagent_jamais_un_fichier() {
     assert!(!a.exists() && b.exists());
     fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn fic_001_un_fichier_d_attente_se_note_avant_de_naitre() {
+    let d = std::env::temp_dir().join(format!("abib-annonce-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let dits = std::cell::RefCell::new(Vec::new());
+    let (chemin, _) =
+        abib_etat::a_cote_annonce(&d, "x", |c| dits.borrow_mut().push((c.to_owned(), c.exists()))).unwrap();
+    assert_eq!(dits.into_inner(), [(chemin, false)]);
+    std::fs::remove_dir_all(d).unwrap();
+}

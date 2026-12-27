@@ -66,10 +66,14 @@ impl Partiel {
         };
         for nom in (1..).map(nom_de) {
             let (chemin, reel) = (ancre.chemin().join(&nom), dossier.join(&nom));
+            // La note d'abord, si la place est libre : une coupure entre les deux ne laisse pas de reste inconnu.
+            if symlink_metadata(&chemin).is_err_and(|e| e.kind() == ErrorKind::NotFound) {
+                let _ = noter(&reel, source);
+            }
             let mut options = OpenOptions::new();
             options.read(true).write(true).mode(0o600);
             match options.clone().create_new(true).open(&chemin) {
-                Ok(fichier) => return Ok(Self::naitre(chemin, reel, fichier, source)),
+                Ok(fichier) => return Ok(Self::naitre(chemin, reel, fichier)),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
             }
@@ -84,18 +88,18 @@ impl Partiel {
 
     /// Un nom imprévisible, pour une copie qui recommence plutôt que de reprendre.
     pub(crate) fn neuf(dossier: &Path, source: &Path) -> io::Result<Self> {
-        let (chemin, fichier) = abib_etat::a_cote(dossier, "abib-import")?;
-        let reel = dossier.canonicalize()?.join(chemin.file_name().unwrap_or_default());
-        Ok(Self::naitre(chemin, reel, fichier, source))
-    }
-
-    fn naitre(chemin: PathBuf, reel: PathBuf, fichier: File, source: &Path) -> Self {
-        let _ = flock(&fichier, FlockOperation::NonBlockingLockExclusive);
-        let partiel = Self { chemin, reel, fichier };
+        let vrai = dossier.canonicalize()?;
+        let reel_de = |chemin: &Path| vrai.join(chemin.file_name().unwrap_or_default());
         // Sans cette note, une copie coupée laisse un reste que personne n'ose enlever. Mieux vaut ce reste que de
         // refuser de sortir ses documents d'un disque plein (C1).
-        let _ = noter(&partiel.reel, source);
-        partiel
+        let annoncer = |chemin: &Path| drop(noter(&reel_de(chemin), source));
+        let (chemin, fichier) = abib_etat::a_cote_annonce(dossier, "abib-import", annoncer)?;
+        Ok(Self::naitre(chemin.clone(), reel_de(&chemin), fichier))
+    }
+
+    fn naitre(chemin: PathBuf, reel: PathBuf, fichier: File) -> Self {
+        let _ = flock(&fichier, FlockOperation::NonBlockingLockExclusive);
+        Self { chemin, reel, fichier }
     }
 
     pub(crate) fn retirer(&self) {

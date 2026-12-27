@@ -15,10 +15,17 @@ const RESTE: Duration = Duration::from_hours(24);
 /// Crée un fichier à côté de `nom`, sous un nom imprévisible. Il naît ici : ni un lien ni un fichier d'autrui ne peut
 /// se trouver à sa place (COD-006). L'appelant ne supprime que ce chemin-là.
 pub fn a_cote(dossier: &Path, nom: &str) -> Result<(PathBuf, File)> {
+    a_cote_annonce(dossier, nom, |_| {})
+}
+
+/// Le même, dont le nom se dit juste avant de naître : une coupure entre les deux laisse une note, jamais un reste
+/// sans maître.
+pub fn a_cote_annonce(dossier: &Path, nom: &str, annoncer: impl Fn(&Path)) -> Result<(PathBuf, File)> {
     let court: String = nom.char_indices().take_while(|(i, _)| *i < 200).map(|(_, c)| c).collect();
     loop {
         let chemin =
             dossier.join(format!(".{court}.{:016x}.neuf", RandomState::new().build_hasher().finish()));
+        annoncer(&chemin);
         match File::options().read(true).write(true).create_new(true).open(&chemin) {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             issue => return issue.map(|f| (chemin, f)),
