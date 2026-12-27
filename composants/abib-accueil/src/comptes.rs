@@ -288,7 +288,7 @@ fn creer(nom: &str, passe: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     }
     let partition = if neuve.is_empty() { None } else { Some(partition.ok_or("rate-sans-chiffre")?) };
     if let Some(p) = &partition {
-        if neuve.chars().count() < 12 || neuve == phrase {
+        if abib_disques::phrase_courte(neuve) || neuve == phrase {
             return Err("rate-phrase-neuve");
         }
         if signe_perdu(neuve).is_some() {

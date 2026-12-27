@@ -2,7 +2,7 @@
 //! Le choix de la personne, vérifié deux fois : à l'écran, puis par le programme qui écrit.
 use serde::{Deserialize, Serialize};
 
-use crate::{Contenu, DISQUE_MIN, Disque, PHRASE_MIN, signe_perdu};
+use crate::{Contenu, DISQUE_MIN, Disque, cle_formee, phrase_courte, signe_perdu};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Mode {
@@ -130,11 +130,10 @@ impl Choix {
             return Err(Refus::Recopie);
         }
         let tapable = |t: &str| signe_perdu(t).is_none() && t.len() <= 512;
-        if self.phrase.chars().count() < PHRASE_MIN || !tapable(&self.phrase) {
+        if phrase_courte(&self.phrase) || !tapable(&self.phrase) {
             return Err(Refus::Phrase);
         }
-        let cle_sure = self.cle.len() == 39 && self.cle.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
-        if !cle_sure || !Self::cle_pareille(&self.cle, &self.cle_retapee) {
+        if !cle_formee(&self.cle) || !Self::cle_pareille(&self.cle, &self.cle_retapee) {
             return Err(Refus::Cle);
         }
         let simple = |t: &str| {

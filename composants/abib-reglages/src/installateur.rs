@@ -328,7 +328,7 @@ impl Installateur {
             Etape::Clavier => self.aller(Etape::Quoi),
             Etape::Avant => self.aller(Etape::Disque),
             Etape::BitLocker => self.aller(Etape::Phrase),
-            Etape::Phrase if self.phrase.chars().count() < PHRASE_MIN => {
+            Etape::Phrase if abib_disques::phrase_courte(&self.phrase) => {
                 self.mot = self.t.dire("phrase-courte", &[("n", PHRASE_MIN.into())]);
                 self.rate = true;
                 Suite::Tenir(Quoi::Phrase)

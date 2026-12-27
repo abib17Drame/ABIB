@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 use abib_disques::secours::cle_tapee;
-use abib_disques::{PHRASE_MIN, signe_perdu};
+use abib_disques::{phrase_courte, signe_perdu};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -46,7 +46,7 @@ enum Demande {
 }
 
 fn bonne(neuve: &str, phrase: &str) -> Issue<()> {
-    if neuve.chars().count() < PHRASE_MIN || neuve == phrase {
+    if phrase_courte(neuve) || neuve == phrase {
         return Err("rate-phrase-neuve");
     }
     if signe_perdu(neuve).is_some() { Err("rate-phrase-signe") } else { Ok(()) }

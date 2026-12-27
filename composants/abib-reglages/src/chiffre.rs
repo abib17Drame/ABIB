@@ -317,7 +317,7 @@ impl Chiffre {
                 if abib_disques::signe_perdu(&self.neuve).is_some() {
                     return self.refuser("rate-phrase-signe", Quoi::Neuve);
                 }
-                if self.neuve.chars().count() < abib_disques::PHRASE_MIN {
+                if abib_disques::phrase_courte(&self.neuve) {
                     return self.refuser("rate-phrase-neuve", Quoi::Neuve);
                 }
                 let demande = json!({ "acte": "changer", "phrase": self.phrase, "neuve": self.neuve });
