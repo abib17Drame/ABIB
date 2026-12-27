@@ -11,7 +11,9 @@ use abib_disques::{PHRASE_MIN, signe_perdu};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::comptes::{JETON, ajouter_une_phrase, entete, nommer_la_place, partition};
+use crate::comptes::{
+    JETON, ajouter_une_phrase, balayer, entete, nommer_la_place, partition, retirer_la_place, seul,
+};
 use crate::secours::outils::{faire, lancer, lancer_avec};
 use crate::secours::ouvrir_luks;
 use crate::{Issue, journal, rate};
@@ -88,36 +90,41 @@ fn jeton_de(entete: &Value, place: u32) -> Option<(String, String)> {
     })
 }
 
-fn retirer(partition: &str, place: &str) -> Issue<()> {
-    let mots = ["luksKillSlot", "--batch-mode", partition, place];
-    faire(Command::new("/usr/sbin/cryptsetup"), &mots).map(drop).map_err(|_| "rate-phrase-reste")
-}
-
-/// La neuve d'abord, essayée, puis l'ancienne part. Coupé au milieu, les deux ouvrent.
+/// La neuve d'abord, essayée, puis l'ancienne part. Coupé au milieu, les deux ouvrent, et recommencer finit.
 fn changer(partition: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     bonne(neuve, phrase)?;
     // La clé de secours ouvre aussi. Elle ajoute une phrase, et reste.
     let (connue, secours) = qui_ouvre(partition, phrase)?;
     let avant = trouver_la_place(partition, &connue)?;
-    let nom = if secours { None } else { jeton_de(&entete(partition)?, avant) };
-    let place = ajouter_une_phrase(partition, &connue, neuve, nom.as_ref().map(|(_, c)| c.as_str()))?;
-    if trouver_la_place(partition, neuve) != place.parse::<u32>().map_err(|_| "rate") {
-        let _ = retirer(partition, &place);
-        return Err("rate-phrase-neuve");
+    let ici = entete(partition)?;
+    let nom = if secours { None } else { jeton_de(&ici, avant).map(|(_, compte)| compte) };
+    // La clé de secours, tapée comme phrase neuve, n'en est pas une : elle resterait seule.
+    let deja =
+        if secours || cle_tapee(neuve).is_some() { None } else { trouver_la_place(partition, neuve).ok() };
+    let deja = deja.filter(|p| jeton_de(&ici, *p).map(|(_, compte)| compte) == nom);
+    if deja.is_none() {
+        let place = ajouter_une_phrase(partition, &connue, neuve, nom.as_deref())?;
+        if trouver_la_place(partition, neuve) != place.parse::<u32>().map_err(|_| "rate") {
+            let _ = retirer_la_place(partition, &place);
+            return Err("rate-phrase-neuve");
+        }
+        if let Some(compte) = &nom
+            && let Err(cle) = nommer_la_place(partition, &place, compte)
+        {
+            // « L'ancienne marche toujours » doit être vrai, et la neuve ne doit pas rester.
+            let _ = retirer_la_place(partition, &place);
+            return Err(cle);
+        }
     }
     if secours {
         return Ok(json!({ "fait": "ajoutee" }));
     }
-    if let Some((numero, compte)) = nom {
-        if let Err(cle) = nommer_la_place(partition, &place, &compte) {
-            // « L'ancienne marche toujours » doit être vrai, et la neuve ne doit pas rester.
-            let _ = retirer(partition, &place);
-            return Err(cle);
-        }
-        let mots = ["token", "remove", "--token-id", &numero, partition];
-        faire(Command::new("/usr/sbin/cryptsetup"), &mots).map_err(|_| "rate-phrase-reste")?;
+    // L'ancienne garde son nom tant qu'elle ouvre : sinon, elle ne partirait plus avec le compte (CPT-013).
+    retirer_la_place(partition, &avant.to_string())?;
+    balayer(partition);
+    if trouver_la_place(partition, &connue).is_ok() {
+        return Err("rate-phrase-reste");
     }
-    retirer(partition, &avant.to_string())?;
     Ok(json!({ "fait": "changee" }))
 }
 
@@ -149,8 +156,15 @@ fn relier(partition: &str, phrase: &str, code: &str) -> Issue<Value> {
         }
         return Err(cle);
     }
-    ouvrir_luks(partition, phrase, None).map_err(|_| "rate-puce")?;
-    option_de_demarrage()?;
+    let suite =
+        ouvrir_luks(partition, phrase, None).map_err(|_| "rate-puce").and_then(|()| option_de_demarrage());
+    if let Err(cle) = suite {
+        // Reliée sans servir au démarrage, elle se dirait active à tort.
+        if !deja {
+            let _ = delier(partition);
+        }
+        return Err(cle);
+    }
     Ok(json!({ "fait": "reliee" }))
 }
 
@@ -182,6 +196,7 @@ fn effacer(partition: &str, phrase: &str) -> Issue<Value> {
 fn agir(ligne: &str) -> Issue<Value> {
     std::env::var("PKEXEC_UID").map_err(|_| "rate")?;
     let partition = partition().ok_or("rate-sans-chiffre")?;
+    let _verrou = seul()?;
     // Une demande illisible n'est pas répétée au journal : elle porte un secret.
     match serde_json::from_str::<Demande>(ligne).map_err(|_| "rate")? {
         Demande::Changer { phrase, neuve } => changer(&partition, &phrase, &neuve),
@@ -258,8 +273,29 @@ mod essais {
         let tapee = CLE.replace('-', " ").to_uppercase();
         assert_eq!(changer("p", &tapee, "une phrase toute neuve"), Ok(json!({ "fait": "ajoutee" })));
         assert_eq!(phrases(), [LONGUE, CLE, "une phrase toute neuve"]);
+        assert_eq!(changer("p", LONGUE, CLE), Err("rate-phrase-neuve"), "la clé n'est pas une phrase");
         assert_eq!(changer("p", "pas la bonne phrase", "encore une autre phrase"), Err("rate-phrase"));
         assert_eq!(phrases().len(), 3);
+    }
+
+    /// Un retrait qui rate se dit, ne perd pas le nom de l'ancienne, et recommencer finit sans rien ajouter.
+    #[test]
+    fn chi_009_l_ancienne_qui_reste_garde_son_nom_et_recommencer_finit() {
+        for nommee in [true, false] {
+            let mut c = Coffre { tenace: true, ..coffre(LONGUE) };
+            if !nommee {
+                c.jetons.clear();
+            }
+            faux::poser(c);
+            let changer = || changer("p", LONGUE, "une phrase toute neuve");
+            assert_eq!(changer(), Err("rate-phrase-reste"));
+            let nom = jeton_de(&entete("p").unwrap(), 0).map(|j| j.1);
+            assert_eq!(nom.as_deref(), nommee.then_some("awa"), "elle partira avec le compte");
+            faux::poser(Coffre { tenace: false, ..faux::voir() });
+            assert_eq!(changer(), Ok(json!({ "fait": "changee" })));
+            assert_eq!(phrases(), [CLE, "une phrase toute neuve"]);
+            assert_eq!(faux::voir().jetons.len(), usize::from(nommee));
+        }
     }
 
     #[test]

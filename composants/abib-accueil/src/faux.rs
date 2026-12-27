@@ -14,6 +14,8 @@ pub(crate) struct Coffre {
     pub(crate) puce: Option<String>,
     /// L'effacement se dit fini sans rien faire.
     pub(crate) sourd: bool,
+    /// Aucune place ne part, quoi qu'on demande.
+    pub(crate) tenace: bool,
 }
 
 thread_local!(static COFFRE: RefCell<Option<Coffre>> = const { RefCell::new(None) });
@@ -74,8 +76,14 @@ impl Coffre {
                 self.places.insert(nombre(apres("--key-slot")), neuve);
                 Ok(String::new())
             }
+            "luksKillSlot" if self.tenace => Err(Some(1)),
             "luksKillSlot" => {
-                self.places.remove(&nombre(mots.last().copied())).map(|_| String::new()).ok_or(Some(1))
+                let place = mots.last().copied().unwrap();
+                // Comme le vrai : un jeton ne nomme jamais une place partie.
+                for jeton in self.jetons.values_mut() {
+                    jeton["keyslots"].as_array_mut().unwrap().retain(|p| p != place);
+                }
+                self.places.remove(&nombre(Some(place))).map(|_| String::new()).ok_or(Some(1))
             }
             "erase" => {
                 if !self.sourd {

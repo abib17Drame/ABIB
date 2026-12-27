@@ -713,6 +713,13 @@ impl Secours {
             journal(&format!("comptes : {e}"));
             "rate-comptes"
         })?;
+        // Un compte qui n'est pas revenu n'ouvre plus ce disque (CPT-013). Raté, la prochaine création de compte finit.
+        let reste = read_to_string(neuf.join("etc/passwd")).map_err(|_| "rate-comptes").and_then(|passwd| {
+            crate::comptes::retirer_les_absents(&coffre.partition, &domaine::comptes(&passwd))
+        });
+        if let Err(cle) = reste {
+            journal(&format!("phrases des comptes absents : {cle}"));
+        }
         oublier(&m.0, &jeter).map_err(ecriture)
     }
 }
