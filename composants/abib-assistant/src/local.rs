@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use abib_machine::Outil;
 use abib_textes::Langue;
 
+use crate::demande::Application;
 use crate::releve::{Monde, Session};
 
 pub(crate) struct Local;
@@ -24,6 +25,54 @@ fn nom_montre(texte: &str, francais: bool) -> Option<String> {
     let lire =
         |cle: &str| entete.lines().find_map(|l| l.strip_prefix(cle)?.strip_prefix('=')).map(str::to_owned);
     francais.then(|| lire("Name[fr]")).flatten().or_else(|| lire("Name"))
+}
+
+fn lieux_des_applications() -> [PathBuf; 4] {
+    [
+        maison().join(".local/share/applications"),
+        maison().join(".local/share/flatpak/exports/share/applications"),
+        Path::new("/var/lib/flatpak/exports/share/applications").to_owned(),
+        Path::new("/usr/share/applications").to_owned(),
+    ]
+}
+
+fn montree(texte: &str) -> bool {
+    let entete = texte.split("\n[").next().unwrap_or_default();
+    let vrai = |cle: &str| entete.lines().any(|l| l.replace(' ', "") == format!("{cle}=true"));
+    entete.lines().any(|l| l.replace(' ', "") == "Type=Application") && !vrai("NoDisplay") && !vrai("Hidden")
+}
+
+/// Vrai sauf si la personne a éteint les propositions dans les Réglages (ASS-008, ASS-012).
+pub(crate) fn propositions() -> bool {
+    let choix = std::fs::read(abib_machine::configuration().join("abib/assistant.json")).unwrap_or_default();
+    let choix: serde_json::Value = serde_json::from_slice(&choix).unwrap_or_default();
+    choix.get("propositions").and_then(serde_json::Value::as_bool).unwrap_or(true)
+}
+
+/// Où la personne garde le modèle qu'elle a choisi.
+pub(crate) fn donnees() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME").map_or_else(|| maison().join(".local/share"), PathBuf::from)
+}
+
+/// Les applications que la personne voit. Le premier lieu l'emporte, comme pour le bureau.
+pub(crate) fn applications() -> Vec<Application> {
+    let francais = Langue::du_systeme() == Langue::Francais;
+    let mut vues = std::collections::BTreeSet::new();
+    let mut liste = Vec::new();
+    for lieu in lieux_des_applications() {
+        for entree in std::fs::read_dir(lieu).into_iter().flatten().flatten() {
+            let nom = entree.file_name().to_string_lossy().into_owned();
+            let Some(cle) = nom.strip_suffix(".desktop") else { continue };
+            if !vues.insert(cle.to_owned()) {
+                continue;
+            }
+            let texte = std::fs::read_to_string(entree.path()).unwrap_or_default();
+            if let Some(nom) = nom_montre(&texte, francais).filter(|_| montree(&texte)) {
+                liste.push(Application { cle: cle.to_owned(), nom });
+            }
+        }
+    }
+    liste
 }
 
 impl Monde for Local {
@@ -84,12 +133,7 @@ impl Monde for Local {
 
     fn nom(&self, application: &str) -> String {
         let francais = Langue::du_systeme() == Langue::Francais;
-        let lieux = [
-            maison().join(".local/share/applications"),
-            maison().join(".local/share/flatpak/exports/share/applications"),
-            Path::new("/var/lib/flatpak/exports/share/applications").to_owned(),
-            Path::new("/usr/share/applications").to_owned(),
-        ];
+        let lieux = lieux_des_applications();
         let fichiers = lieux.iter().map(|l| l.join(format!("{application}.desktop")));
         let montre =
             fichiers.filter_map(|f| std::fs::read_to_string(f).ok()).find_map(|t| nom_montre(&t, francais));

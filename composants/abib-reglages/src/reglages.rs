@@ -7,11 +7,13 @@ use std::time::{Duration, Instant};
 use abib_jetons::{Ambiance, Contraste};
 use abib_mouvement::Mouvements;
 use abib_widgets::page::Bouton;
-use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite};
+use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite, sans_accents};
 
 use crate::aide::{self, Aide};
 use crate::applis::{self, Applis};
+use crate::bluetooth::{self, Bluetooth};
 use crate::catalogue::{CATALOGUE, Definition, Genre, RUBRIQUES, Rubrique, Valeur, definition};
+use crate::chiffre::{self, Chiffre};
 use crate::cles::{self, Cles};
 use crate::comptes::{self, Comptes};
 use crate::connexions::{self, Connexions};
@@ -19,8 +21,11 @@ use crate::copies::{self, Copies};
 use crate::ecran::Affichage;
 use crate::ecrans::{self, Ecrans};
 use crate::energie::{self, Energie};
+use crate::enligne::{self, EnLigne};
 use crate::famille::{self, Famille};
 use crate::impression::{self, Impression};
+use crate::materiel::{self, Muet};
+use crate::micrologiciels::{self, Micrologiciels};
 use crate::ouvrier::{self, Etat, Ordre};
 use crate::reprise::{self, Reprise};
 use crate::services::{Cle, Reseau, Secret};
@@ -57,9 +62,11 @@ pub(crate) enum Quoi {
     Internet(String),
     AvisDe(String),
     OublierTemoin,
+    PartDuFil(u32),
     Verifier,
     Preparer,
-    Demarrer(String),
+    Demarrer(&'static str),
+    Epingler,
     Copier,
     Exporter,
     Importer,
@@ -68,15 +75,28 @@ pub(crate) enum Quoi {
     Copies(copies::Quoi),
     Reprise(reprise::Quoi),
     Applis(applis::Quoi),
+    Bluetooth(bluetooth::Quoi),
     Connexions(connexions::Quoi),
     Comptes(comptes::Quoi),
+    Chiffre(chiffre::Quoi),
+    Micrologiciels(micrologiciels::Quoi),
     Cles(cles::Quoi),
     Energie(energie::Quoi),
     Famille(famille::Quoi),
+    EnLigne(enligne::Quoi),
     Ecrans(ecrans::Quoi),
     Son(son::Quoi),
     Impression(impression::Quoi),
     Aide(aide::Quoi),
+}
+
+/// Les parts du disque proposées pour l'historique, en pour cent.
+const PARTS: [u32; 3] = [5, 10, 20];
+/// Celle d'`abib-fil` quand personne n'a choisi.
+const PART_D_ORIGINE: u32 = 10;
+
+fn part_du_disque(total: u64, part: u32) -> u64 {
+    total.saturating_mul(u64::from(part)) / 100
 }
 
 /// Un réglage risqué, tant que la personne n'a pas dit qu'elle voit encore son écran.
@@ -84,6 +104,7 @@ pub(crate) enum Quoi {
 struct Essai {
     id: &'static str,
     avant: String,
+    entier: Option<String>,
     fin: Instant,
 }
 
@@ -102,14 +123,20 @@ pub(crate) struct Reglages {
     copies: Copies,
     reprise: Reprise,
     applis: Applis,
+    bluetooth: Bluetooth,
     connexions: Connexions,
     comptes: Comptes,
+    chiffre: Chiffre,
+    micrologiciels: Micrologiciels,
     cles: Cles,
     energie: Energie,
     famille: Famille,
+    en_ligne: EnLigne,
     ecrans: Ecrans,
     son: Son,
     impression: Impression,
+    /// `None` : pas encore regardé.
+    muets: Option<Vec<Muet>>,
     /// Pour les fils qui travaillent longtemps sans la voie commune.
     voix: Dire<Message>,
     aide: Aide,
@@ -136,14 +163,20 @@ pub(crate) enum Message {
     Copies(copies::Reponse),
     Reprise(reprise::Reponse),
     Applis(applis::Reponse),
+    Windows(crate::windows::Reponse),
+    Bluetooth(bluetooth::Reponse),
     Connexions(connexions::Reponse),
     Comptes(comptes::Reponse),
+    Chiffre(chiffre::Reponse),
+    Micrologiciels(micrologiciels::Reponse),
     Cles(cles::Reponse),
     Energie(energie::Reponse),
     Famille(famille::Reponse),
+    EnLigne(enligne::Reponse),
     Ecrans(ecrans::Reponse),
     Son(son::Reponse),
     Impression(impression::Reponse),
+    Materiel(Vec<Muet>),
     Aide(aide::Reponse),
 }
 
@@ -155,24 +188,15 @@ fn relier<D: Send + 'static>(voie: &Sender<Ordre>, en: fn(D) -> Ordre) -> Sender
     vers
 }
 
-fn sans_accents(texte: &str) -> String {
-    let pli = |c: char| match c {
-        'à' | 'â' | 'ä' => 'a',
-        'é' | 'è' | 'ê' | 'ë' => 'e',
-        'î' | 'ï' => 'i',
-        'ô' | 'ö' => 'o',
-        'ù' | 'û' | 'ü' => 'u',
-        'ç' => 'c',
-        '’' => '\'',
-        c => c,
-    };
-    texte.to_lowercase().chars().map(pli).collect()
-}
-
 pub(crate) fn cle_valeur(d: &Definition, valeur: &str) -> String {
-    let prefixe =
-        if matches!(d.id, "ecran-noir" | "veille-batterie" | "veille-secteur") { "attente" } else { d.id };
-    format!("v-{prefixe}-{}", valeur.split('.').next().unwrap_or(valeur)).to_lowercase().replace('_', "-")
+    let prefixe = match d.id {
+        "ecran-noir" | "veille-batterie" | "veille-secteur" => "attente",
+        "clavier-second" => "clavier",
+        id => id,
+    };
+    format!("v-{prefixe}-{}", valeur.split('.').next().unwrap_or(valeur))
+        .to_lowercase()
+        .replace(['_', '/'], "-")
 }
 
 pub(crate) fn apparence(valeurs: &BTreeMap<&'static str, Valeur>) -> Apparence {
@@ -196,6 +220,10 @@ impl Reglages {
             Genre::Bascule => t.dire(if valeur == "true" { "oui" } else { "non" }, &[]),
             Genre::Curseur => t.dire("pour-cent", &[("n", valeur.parse::<u32>().unwrap_or(0).into())]),
             Genre::Choix(valeurs) if valeurs.contains(&valeur) => t.dire(&cle_valeur(d, valeur), &[]),
+            // « America/Port-au-Prince » : la ville suffit.
+            Genre::Choix(_) if d.id == "fuseau" => {
+                valeur.rsplit('/').next().unwrap_or(valeur).replace('_', " ")
+            }
             Genre::Choix(_) => valeur.to_uppercase(),
             Genre::Materiel => {
                 if let Some(a) = Affichage::depuis(valeur) {
@@ -284,10 +312,10 @@ impl Reglages {
                 self.etat.version.as_ref().and_then(|v| v.as_ref().ok()).map(|v| v.courante.clone())
             }
             Rubrique::Aide => None,
-            Rubrique::Assistant => Some(t.dire("assistant-absent", &[])),
+            Rubrique::Assistant => Some(self.en_ligne.etat()),
             Rubrique::Machine => fiche(0),
             Rubrique::Modifies => {
-                let n = u32::try_from(self.modifies().len()).unwrap_or(0);
+                let n = u32::try_from(self.changes()).unwrap_or(0);
                 Some(t.dire("modifies-n", &[("n", n.into())]))
             }
         };
@@ -472,21 +500,101 @@ impl Reglages {
                 page.boutons([(t.dire("maj-preparer", &[]), Bouton::Principal, Quoi::Preparer)]);
             }
             _ => {
-                page.texte(&t.dire("maj-a-jour", &[]));
+                // Après un refus ou un silence, dire « la dernière » serait faux (C12).
+                if v.erreur.is_empty() {
+                    page.texte(&t.dire("maj-a-jour", &[]));
+                }
                 page.boutons([(t.dire("maj-verifier", &[]), Bouton::Principal, Quoi::Verifier)]);
             }
         }
+        let epinglee = self.etat.gardes.epinglee;
+        let mot = t.dire(if epinglee { "epingle-oui" } else { "epingle-non" }, &[]);
+        let mut ligne =
+            Ligne::nouvelle(t.dire("epingle", &[]), Controle::Bascule(epinglee, mot), Quoi::Epingler);
+        ligne.detail = t.dire("epingle-dit", &[]);
+        page.ligne(ligne);
         if v.etape == "retour" {
-            page.boutons([(t.dire("maj-rester", &[]), Bouton::Simple, Quoi::Demarrer(v.courante.clone()))]);
+            page.boutons([(t.dire("maj-rester", &[]), Bouton::Simple, Quoi::Demarrer("courante"))]);
         } else if !v.precedente.is_empty() {
             page.section(&t.dire("maj-revenir-titre", &[]));
             page.note(&t.dire("maj-revenir-dit", &[]));
-            page.boutons([(
-                t.dire("maj-revenir", &[]),
-                Bouton::Simple,
-                Quoi::Demarrer(v.precedente.clone()),
-            )]);
+            page.boutons([(t.dire("maj-revenir", &[]), Bouton::Simple, Quoi::Demarrer("precedente"))]);
         }
+    }
+
+    /// L'historique : ce qu'il prend, et la part du disque qu'on lui laisse (FIL-009).
+    fn fil(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        let Some((poids, part)) = self.etat.fil else { return page.note(&t.dire("fil-arrete", &[])) };
+        page.section(&t.dire("fil-titre", &[]));
+        if let Some(poids) = poids {
+            page.note(&t.dire("stockage-fil", &[("taille", t.taille(poids).into())]));
+        }
+        for choix in PARTS {
+            let vaut = self.etat.place.map_or(0, |(total, _)| part_du_disque(total, choix));
+            let mots = [("part", choix.into()), ("taille", t.taille(vaut).into())];
+            let quoi = Quoi::PartDuFil(choix);
+            page.option(
+                &t.dire("fil-part", &mots),
+                &t.dire("fil-part-vaut", &mots),
+                choix == part,
+                quoi.clone(),
+            );
+            if self.a_confirmer.as_ref() == Some(&quoi) {
+                self.confirmer_la_part(page, choix);
+            }
+        }
+        self.part_changee(page);
+    }
+
+    fn part_modifiee(&self) -> bool {
+        self.etat.fil.is_some_and(|(_, part)| part != PART_D_ORIGINE)
+    }
+
+    fn changes(&self) -> usize {
+        self.modifies().len() + usize::from(self.part_modifiee())
+    }
+
+    /// La part de l'historique vit dans son service, pas au catalogue. Elle suit les mêmes règles (REG-003, REG-006).
+    fn part_changee(&self, page: &mut Page<Quoi>) {
+        let Some((_, part)) = self.etat.fil.filter(|_| self.part_modifiee()) else { return };
+        let t = textes();
+        let en_mots = |part: u32| t.dire("fil-part", &[("part", part.into())]);
+        let quoi = Quoi::PartDuFil(PART_D_ORIGINE);
+        let valeur = Controle::Valeur(en_mots(part));
+        let mut ligne =
+            Ligne::nouvelle(t.dire("fil-titre", &[]), valeur, Quoi::Rubrique(self.rang_du_stockage()));
+        ligne.detail = t.dire("origine", &[("valeur", en_mots(PART_D_ORIGINE).into())]);
+        ligne.liens = vec![(t.dire("retablir", &[]), quoi.clone())];
+        page.ligne(ligne);
+        if self.ici != Rubrique::Stockage && self.a_confirmer.as_ref() == Some(&quoi) {
+            self.confirmer_la_part(page, PART_D_ORIGINE);
+        }
+    }
+
+    fn rang_du_stockage(&self) -> usize {
+        RUBRIQUES.iter().position(|(r, _)| *r == Rubrique::Stockage).unwrap_or(0)
+    }
+
+    fn confirmer_la_part(&self, page: &mut Page<Quoi>, part: u32) {
+        let t = textes();
+        let vaut = self.etat.place.map_or(0, |(total, _)| part_du_disque(total, part));
+        page.erreur(&t.dire("fil-part-perd", &[("taille", t.taille(vaut).into())]));
+        page.boutons([
+            (
+                t.dire("fil-part-oui", &[]),
+                Bouton::Irreversible,
+                Quoi::Confirmer(Box::new(Quoi::PartDuFil(part))),
+            ),
+            (t.dire("renoncer", &[]), Bouton::Lien, Quoi::Renoncer),
+        ]);
+    }
+
+    /// Ce choix ferait-il partir des états gardés ? Alors il prévient d'abord (C4).
+    fn part_perd(&self, part: u32) -> bool {
+        let ici = self.etat.fil.and_then(|(poids, _)| poids).zip(self.etat.place);
+        // Dans le doute, on prévient.
+        ici.is_none_or(|(poids, (total, _))| poids > part_du_disque(total, part))
     }
 
     fn stockage(&self, page: &mut Page<Quoi>) {
@@ -504,13 +612,12 @@ impl Reglages {
             page.espace(8.0);
             page.progres(Some(part), &t.dire("stockage-place", &mots));
         }
-        match self.etat.fil {
-            Some(poids) => page.note(&t.dire("stockage-fil", &[("taille", t.taille(poids).into())])),
-            None => page.note(&t.dire("fil-arrete", &[])),
-        }
+        self.fil(page);
         page.dans(Quoi::Cles, |p| self.cles.page(p));
         page.dans(Quoi::Copies, |p| self.copies.page(p, self.etat.copies.as_deref()));
         page.dans(Quoi::Reprise, |p| self.reprise.page(p));
+        page.dans(Quoi::Chiffre, |p| self.chiffre.liste(p));
+        crate::entretien::page(page, &self.etat.entretien);
         page.section(&t.dire("mes-reglages", &[]));
         page.note(&t.dire("export-dit", &[]));
         page.boutons([
@@ -525,6 +632,8 @@ impl Reglages {
             page.ligne(Ligne::nouvelle(nom.clone(), Controle::Valeur(valeur.clone()), Quoi::Copier));
         }
         page.boutons([(t.dire("copier-resume", &[]), Bouton::Principal, Quoi::Copier)]);
+        materiel::page(page, self.muets.as_deref());
+        page.espace(12.0);
         page.note(&t.dire("licences", &[]));
     }
 
@@ -535,8 +644,9 @@ impl Reglages {
             && avant != valeur
         {
             // Un second essai revient toujours à la valeur d'avant le premier.
-            let avant = self.essai.take().filter(|e| e.id == d.id).map_or(avant, |e| e.avant);
-            self.essai = Some(Essai { id: d.id, avant, fin: Instant::now() + ESSAI });
+            let (avant, entier) = (self.essai.take().filter(|e| e.id == d.id))
+                .map_or_else(|| (avant, d.garder_avant()), |e| (e.avant, e.entier));
+            self.essai = Some(Essai { id: d.id, avant, entier, fin: Instant::now() + ESSAI });
             self.ordonner(Ordre::Compter);
         }
         // La valeur se voit tout de suite. La relecture dira si elle a tenu.
@@ -549,7 +659,7 @@ impl Reglages {
             && let Some(d) = definition(essai.id)
         {
             self.etat.valeurs.insert(d.id, Valeur { brute: essai.avant.clone(), abimee: false });
-            self.ordonner(Ordre::Regler(d.id, essai.avant));
+            self.ordonner(Ordre::Revenir(d.id, essai.avant, essai.entier));
             self.annoncer("essai-revenu", false);
         }
     }
@@ -574,12 +684,22 @@ impl Reglages {
         if ici == Rubrique::Comptes {
             Comptes::lire(&self.voix);
         }
+        self.chiffre = Chiffre::default();
+        self.micrologiciels = Micrologiciels::default();
+        if ici == Rubrique::Versions {
+            Micrologiciels::lire(&self.voix);
+        }
         self.cles = Cles::default();
         if ici == Rubrique::Stockage {
             Cles::lire(&self.voix);
+            Chiffre::lire(&self.voix);
         }
         self.energie = Energie::default();
         self.famille = Famille::default();
+        self.en_ligne = EnLigne::default();
+        if ici == Rubrique::Assistant {
+            EnLigne::lire(&self.voix);
+        }
         if ici == Rubrique::Comptes {
             Famille::lire(&self.voix);
         }
@@ -589,17 +709,23 @@ impl Reglages {
         if ici == Rubrique::Ecran {
             Ecrans::lancer(&self.voix);
         }
+        if ici == Rubrique::Machine {
+            materiel::lancer(&self.voix);
+        }
         if ici == Rubrique::Imprimantes {
             Impression::suivre(&self.voix);
         }
         if ici == Rubrique::Energie {
             Energie::suivre(&self.voix);
         }
+        // L'ancienne page rend la radio invisible en partant.
+        self.bluetooth = Bluetooth::default();
         if ici == Rubrique::Reseau {
             Connexions::lire(&self.voix);
+            self.bluetooth = Bluetooth::suivre(&self.voix);
         }
         if ici == Rubrique::Applications {
-            self.applis = Applis::nouvelles(None);
+            self.applis = Applis::nouvelles(None, None);
             Applis::lire(&self.voix);
         }
         if ici == Rubrique::Aide {
@@ -726,15 +852,18 @@ impl Reglages {
                     self.ordonner(ordre);
                 }
             }
-            Quoi::OublierTemoin => {
+            Quoi::PartDuFil(part) if !self.part_perd(part) => self.ordonner(Ordre::PartDuFil(part)),
+            Quoi::OublierTemoin | Quoi::PartDuFil(_) => {
                 self.a_confirmer = Some(quoi);
                 // Jamais le bouton irréversible : le clavier attend sur « Renoncer ».
                 return Suite::Tenir(Quoi::Renoncer);
             }
             Quoi::Confirmer(quoi) => {
                 self.a_confirmer = None;
-                if *quoi == Quoi::OublierTemoin {
-                    self.ordonner(Ordre::OublierTemoin);
+                match *quoi {
+                    Quoi::OublierTemoin => self.ordonner(Ordre::OublierTemoin),
+                    Quoi::PartDuFil(part) => self.ordonner(Ordre::PartDuFil(part)),
+                    _ => {}
                 }
             }
             Quoi::Verifier => {
@@ -742,6 +871,7 @@ impl Reglages {
                 self.ordonner(Ordre::Verifier);
             }
             Quoi::Preparer => self.ordonner(Ordre::Preparer),
+            Quoi::Epingler => self.ordonner(Ordre::Epingler(!self.etat.gardes.epinglee)),
             Quoi::Demarrer(version) => self.ordonner(Ordre::Demarrer(version)),
             Quoi::Copier => {
                 self.annoncer("resume-copie", false);
@@ -760,11 +890,15 @@ impl Reglages {
             | Quoi::Copies(_)
             | Quoi::Reprise(_)
             | Quoi::Applis(_)
+            | Quoi::Bluetooth(_)
             | Quoi::Connexions(_)
             | Quoi::Comptes(_)
+            | Quoi::Chiffre(_)
+            | Quoi::Micrologiciels(_)
             | Quoi::Cles(_)
             | Quoi::Energie(_)
             | Quoi::Famille(_)
+            | Quoi::EnLigne(_)
             | Quoi::Ecrans(_)
             | Quoi::Son(_)
             | Quoi::Impression(_)
@@ -827,7 +961,11 @@ impl Fenetre for Reglages {
         // `etranger FICHIER` : un paquet fait pour un autre système.
         let etranger =
             std::env::args().nth(2).filter(|_| std::env::args().nth(1).as_deref() == Some("etranger"));
-        let defaut = if etranger.is_some() { Rubrique::Applications } else { Rubrique::Reseau };
+        // `ouvrir FICHIER` : aucune application ne le connaît.
+        let sans_app =
+            std::env::args().nth(2).filter(|_| std::env::args().nth(1).as_deref() == Some("ouvrir"));
+        let defaut =
+            if etranger.is_some() || sans_app.is_some() { Rubrique::Applications } else { Rubrique::Reseau };
         let ici = demandee.unwrap_or(defaut);
         if ici == Rubrique::Reseau {
             Connexions::lire(&dire);
@@ -837,6 +975,10 @@ impl Fenetre for Reglages {
         }
         if ici == Rubrique::Stockage {
             Cles::lire(&dire);
+            Chiffre::lire(&dire);
+        }
+        if ici == Rubrique::Versions {
+            Micrologiciels::lire(&dire);
         }
         if ici == Rubrique::Energie {
             Energie::suivre(&dire);
@@ -844,18 +986,25 @@ impl Fenetre for Reglages {
         if ici == Rubrique::Comptes {
             Famille::lire(&dire);
         }
+        if ici == Rubrique::Assistant {
+            EnLigne::lire(&dire);
+        }
         if ici == Rubrique::Son {
             Son::suivre(&dire);
         }
         if ici == Rubrique::Ecran {
             Ecrans::lancer(&dire);
         }
+        if ici == Rubrique::Machine {
+            materiel::lancer(&dire);
+        }
         if ici == Rubrique::Imprimantes {
             Impression::suivre(&dire);
         }
+        let bluetooth = if ici == Rubrique::Reseau { Bluetooth::suivre(&dire) } else { Bluetooth::default() };
         let applis = if ici == Rubrique::Applications {
             Applis::lire(&dire);
-            Applis::nouvelles(etranger.as_deref())
+            Applis::nouvelles(etranger.as_deref(), sans_app.as_deref())
         } else {
             Applis::default()
         };
@@ -876,14 +1025,19 @@ impl Fenetre for Reglages {
             copies: Copies::default(),
             reprise: Reprise::default(),
             applis,
+            bluetooth,
             connexions: Connexions::default(),
             comptes: Comptes::default(),
+            chiffre: Chiffre::default(),
+            micrologiciels: Micrologiciels::default(),
             cles: Cles::default(),
             energie: Energie::default(),
             famille: Famille::default(),
+            en_ligne: EnLigne::default(),
             ecrans: Ecrans::default(),
             son: Son::default(),
             impression: Impression::default(),
+            muets: None,
             voix: dire,
             aide,
             ici,
@@ -908,10 +1062,12 @@ impl Fenetre for Reglages {
     fn lieu(&self) -> usize {
         let cherche = usize::from(!self.cherche.is_empty()) * 100;
         let etape = match self.ici {
+            Rubrique::Stockage if self.chiffre.occupe() => self.chiffre.lieu(),
             Rubrique::Stockage if self.reprise.occupe() => self.reprise.lieu(),
             Rubrique::Stockage => self.copies.lieu(),
             Rubrique::Aide => self.aide.lieu(),
             Rubrique::Applications => self.applis.lieu(),
+            Rubrique::Reseau if self.bluetooth.occupe() => self.bluetooth.lieu(),
             Rubrique::Reseau => self.connexions.lieu(),
             Rubrique::Comptes => self.comptes.lieu(),
             _ => 0,
@@ -932,7 +1088,7 @@ impl Fenetre for Reglages {
                 ici: libre && self.ici == *r,
             })
             .collect();
-        let n = self.modifies().len();
+        let n = self.changes();
         if n > 0 || self.ici == Rubrique::Modifies {
             toutes.push(abib_widgets::Rubrique {
                 nom: t.dire("rub-modifies", &[("n", u32::try_from(n).unwrap_or(0).into())]),
@@ -992,11 +1148,17 @@ impl Fenetre for Reglages {
             }
             return;
         }
+        if self.ici == Rubrique::Stockage && self.chiffre.occupe() {
+            return page.dans(Quoi::Chiffre, |p| self.chiffre.page(p));
+        }
         if self.ici == Rubrique::Comptes && self.famille.occupe() {
             return page.dans(Quoi::Famille, |p| self.famille.page(p));
         }
         if self.ici == Rubrique::Comptes && self.comptes.occupe() {
             return page.dans(Quoi::Comptes, |p| self.comptes.page(p));
+        }
+        if self.ici == Rubrique::Reseau && self.bluetooth.occupe() {
+            return page.dans(Quoi::Bluetooth, |p| self.bluetooth.page(p));
         }
         if self.ici == Rubrique::Reseau && self.connexions.occupe() {
             return page.dans(Quoi::Connexions, |p| self.connexions.page(p));
@@ -1020,7 +1182,8 @@ impl Fenetre for Reglages {
             for d in &tous {
                 self.montrer_reglage(page, d);
             }
-            if tous.is_empty() {
+            self.part_changee(page);
+            if tous.is_empty() && !self.part_modifiee() {
                 page.note(&t.dire("modifies-vide", &[]));
             }
             return;
@@ -1034,7 +1197,12 @@ impl Fenetre for Reglages {
             Rubrique::Reseau if vide && !self.etat.valeurs.contains_key("reseau") => {
                 page.note(&t.dire("reseau-absent", &[]))
             }
-            Rubrique::Reseau => self.reseaux(page),
+            Rubrique::Reseau => {
+                self.reseaux(page);
+                if self.entree.is_none() {
+                    page.dans(Quoi::Bluetooth, |p| self.bluetooth.liste(p));
+                }
+            }
             Rubrique::Ecran => {
                 page.dans(Quoi::Ecrans, |p| self.ecrans.page(p));
                 page.espace(8.0);
@@ -1055,8 +1223,11 @@ impl Fenetre for Reglages {
                 page.boutons([(t.dire("compte-ouvrir", &[]), Bouton::Simple, Quoi::Ailleurs("users"))]);
             }
             Rubrique::Stockage => self.stockage(page),
-            Rubrique::Versions => self.versions(page),
-            Rubrique::Assistant => page.texte(&t.dire("assistant-dit", &[])),
+            Rubrique::Versions => {
+                self.versions(page);
+                page.dans(Quoi::Micrologiciels, |p| self.micrologiciels.page(p));
+            }
+            Rubrique::Assistant => page.dans(Quoi::EnLigne, |p| self.en_ligne.page(p)),
             Rubrique::Machine => self.machine(page),
             _ => {}
         }
@@ -1071,13 +1242,19 @@ impl Fenetre for Reglages {
         match self.ici {
             Rubrique::Aide => self.aide.annonce(),
             Rubrique::Imprimantes if self.mot.is_empty() => self.impression.annonce().to_owned(),
+            Rubrique::Assistant if self.mot.is_empty() => self.en_ligne.annonce().to_owned(),
             Rubrique::Energie if self.mot.is_empty() => self.energie.annonce().to_owned(),
             Rubrique::Comptes if self.mot.is_empty() && !self.famille.annonce().is_empty() => {
                 self.famille.annonce().to_owned()
             }
             Rubrique::Comptes if self.mot.is_empty() => self.comptes.annonce().to_owned(),
+            Rubrique::Reseau if !self.bluetooth.annonce().is_empty() => self.bluetooth.annonce(),
             Rubrique::Reseau if self.mot.is_empty() => self.connexions.annonce().to_owned(),
             Rubrique::Applications if self.mot.is_empty() => self.applis.annonce().to_owned(),
+            Rubrique::Versions if !self.micrologiciels.annonce().is_empty() => {
+                self.micrologiciels.annonce().to_owned()
+            }
+            Rubrique::Stockage if !self.chiffre.annonce().is_empty() => self.chiffre.annonce().to_owned(),
             Rubrique::Stockage if self.reprise.occupe() => self.reprise.annonce().to_owned(),
             Rubrique::Stockage if self.mot.is_empty() && !self.cles.annonce().is_empty() => {
                 self.cles.annonce().to_owned()
@@ -1104,14 +1281,26 @@ impl Fenetre for Reglages {
                 let suite = self.famille.geste(quoi, &geste, self.comptes.personnes(), &self.voix);
                 return suite.vers(Quoi::Famille);
             }
+            (Quoi::EnLigne(quoi), geste) => {
+                return self.en_ligne.geste(quoi, &geste, &self.voix).vers(Quoi::EnLigne);
+            }
             (Quoi::Energie(quoi), geste) => {
                 return self.energie.geste(quoi, &geste, &self.voix).vers(Quoi::Energie);
+            }
+            (Quoi::Micrologiciels(quoi), geste) => {
+                return self.micrologiciels.geste(&quoi, &geste, &self.voix).vers(Quoi::Micrologiciels);
+            }
+            (Quoi::Chiffre(quoi), geste) => {
+                return self.chiffre.geste(quoi, geste, &self.voix).vers(Quoi::Chiffre);
             }
             (Quoi::Cles(quoi), geste) => {
                 return self.cles.geste(quoi, &geste, &self.voix).vers(Quoi::Cles);
             }
             (Quoi::Comptes(quoi), geste) => {
                 return self.comptes.geste(quoi, geste, &self.voix).vers(Quoi::Comptes);
+            }
+            (Quoi::Bluetooth(quoi), geste) => {
+                return self.bluetooth.geste(quoi, geste).vers(Quoi::Bluetooth);
             }
             (Quoi::Connexions(quoi), geste) => {
                 return self.connexions.geste(quoi, &geste, &self.voix).vers(Quoi::Connexions);
@@ -1176,16 +1365,24 @@ impl Fenetre for Reglages {
             Message::Impression(reponse) => {
                 return self.impression.recevoir(reponse).vers(Quoi::Impression);
             }
+            Message::Materiel(muets) => self.muets = Some(muets),
             Message::Son(reponse) => return self.son.recevoir(reponse).vers(Quoi::Son),
             Message::Ecrans(reponse) => return self.ecrans.recevoir(reponse).vers(Quoi::Ecrans),
             Message::Famille(reponse) => return self.famille.recevoir(reponse).vers(Quoi::Famille),
+            Message::EnLigne(reponse) => return self.en_ligne.recevoir(reponse).vers(Quoi::EnLigne),
             Message::Energie(reponse) => return self.energie.recevoir(reponse).vers(Quoi::Energie),
+            Message::Micrologiciels(reponse) => {
+                return self.micrologiciels.recevoir(reponse).vers(Quoi::Micrologiciels);
+            }
+            Message::Chiffre(reponse) => return self.chiffre.recevoir(reponse).vers(Quoi::Chiffre),
             Message::Cles(reponse) => return self.cles.recevoir(reponse).vers(Quoi::Cles),
             Message::Comptes(reponse) => return self.comptes.recevoir(reponse).vers(Quoi::Comptes),
+            Message::Bluetooth(reponse) => return self.bluetooth.recevoir(reponse).vers(Quoi::Bluetooth),
             Message::Connexions(reponse) => {
                 return self.connexions.recevoir(reponse).vers(Quoi::Connexions);
             }
             Message::Applis(reponse) => self.applis.recevoir(reponse),
+            Message::Windows(reponse) => self.applis.windows(reponse),
             Message::Reprise(reponse) => {
                 return self.reprise.recevoir(reponse, &self.voix).vers(Quoi::Reprise);
             }
@@ -1240,7 +1437,7 @@ impl Fenetre for Reglages {
             if let Some(essai) = self.essai.take()
                 && let Some(d) = definition(essai.id)
             {
-                return d.ecrire(&essai.avant).is_ok();
+                return d.revenir(&essai.avant, essai.entier.as_deref()).is_ok();
             }
         }
         true

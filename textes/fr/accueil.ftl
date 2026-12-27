@@ -157,7 +157,7 @@ wifi-rate-attente = Le réseau met trop de temps à répondre.
 wifi-rate-carte = Aucune carte Wi-Fi trouvée.
 
 # Disposition de clavier. 30.
-clavier-fr = Français AZERTY
+clavier-fr-oss = Français AZERTY
 
 # Disposition de clavier. 30.
 clavier-fr-bepo = Français BÉPO
@@ -166,7 +166,7 @@ clavier-fr-bepo = Français BÉPO
 clavier-us = Américain QWERTY
 
 # Disposition de clavier. 30.
-clavier-us-intl = QWERTY avec accents
+clavier-us-altgr-intl = QWERTY avec accents
 
 # Disposition de clavier. 30.
 clavier-gb = Britannique
@@ -182,3 +182,48 @@ clavier-ca = Canadien français
 
 # Sous le choix d'un réseau. 120.
 reseau-applications = Le navigateur et la bureautique arrivent avec internet.
+
+# Nom du choix du pays, qui règle dates, papier, monnaie et heure. 30.
+pays = Pays
+
+# Pays. 30.
+pays-sn = Sénégal
+
+# Pays. 30.
+pays-ci = Côte d'Ivoire
+
+# Pays. 30.
+pays-ml = Mali
+
+# Pays. 30.
+pays-bf = Burkina Faso
+
+# Pays. 30.
+pays-bj = Bénin
+
+# Pays. 30.
+pays-tg = Togo
+
+# Pays. 30.
+pays-ne = Niger
+
+# Pays. 30.
+pays-fr = France
+
+# Pays. 30.
+pays-be = Belgique
+
+# Pays. 30.
+pays-lu = Luxembourg
+
+# Pays. 30.
+pays-ch = Suisse
+
+# Pays. 30.
+pays-ca = Canada
+
+# Pays. 30.
+pays-gb = Royaume-Uni
+
+# Pays. 30.
+pays-us = États-Unis

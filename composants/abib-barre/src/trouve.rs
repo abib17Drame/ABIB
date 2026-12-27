@@ -18,6 +18,8 @@ pub enum Trouve {
     Calcul,
     Fenetre(usize),
     Fichier(usize),
+    /// Ce que l'Assistant a compris de la phrase, à confirmer (ASS-004).
+    Proposition,
     Web,
 }
 
@@ -46,6 +48,33 @@ const REGLAGES: &[(Trouve, &str)] = &[
     (Trouve::Verrou, "verrouiller verrou bloquer partir lock leave"),
 ];
 
+/// Le nom que la même chose porte sur un autre système (MIG-004). Sans accent, dans les deux langues.
+const AILLEURS: &[(&str, &str)] = &[
+    (
+        "com.system76.cosmicfiles",
+        "finder explorateur de fichiers windows file explorer ce pc mon ordinateur this pc my computer",
+    ),
+    ("com.system76.cosmicedit", "bloc-notes bloc notes notepad textedit"),
+    ("com.system76.cosmicterm", "invite de commandes command prompt cmd powershell"),
+    ("org.mozilla.firefox", "edge chrome safari internet explorer navigateur browser"),
+    ("org.libreoffice.libreoffice", "microsoft office"),
+    ("org.libreoffice.libreoffice.writer", "microsoft word pages"),
+    ("org.libreoffice.libreoffice.calc", "microsoft excel numbers tableur spreadsheet"),
+    ("org.libreoffice.libreoffice.impress", "microsoft powerpoint keynote diaporama slides"),
+    ("org.mozilla.thunderbird", "outlook mail courrier apple mail"),
+    ("org.gnome.papers", "acrobat reader pdf apercu preview"),
+    ("org.gnome.loupe", "photos visionneuse apercu preview"),
+    ("org.gnome.showtime", "windows media player quicktime film video"),
+    ("org.gnome.decibels", "windows media player itunes musique music"),
+    ("org.gnome.snapshot", "photo booth webcam camera"),
+    ("org.gnome.simplescan", "scanner numeriser telecopie image capture"),
+];
+
+pub fn noms_d_ailleurs(id: &str) -> &'static str {
+    let id = id.to_lowercase();
+    AILLEURS.iter().find(|(nom, _)| *nom == id).map_or("", |(_, mots)| *mots)
+}
+
 /// Une page des Réglages : ses mots d'ouverture, son nom, puis ce que l'on tape pour elle, noms d'ailleurs compris (MIG-004).
 /// Sans accent, dans les deux langues. La phrase entière se cherche aussi : « desinstaller un programme ».
 pub const PAGES: &[(&[&str], &str, &str)] = &[
@@ -56,11 +85,7 @@ pub const PAGES: &[(&[&str], &str, &str)] = &[
          desinstaller retirer supprimer un programme programmes et fonctionnalites ajouter uninstall remove \
          autorisations permissions acces fermer figee bloquee force quit",
     ),
-    (
-        &["reseau"],
-        "page-reseau",
-        "internet wifi connexion centre reseau et partage ethernet network vpn proxy",
-    ),
+    (&["reseau"], "page-reseau", "internet wifi connexion centre reseau et partage ethernet network proxy"),
     (
         &["ecran"],
         "page-ecran",
@@ -110,6 +135,22 @@ pub const PAGES: &[(&[&str], &str, &str)] = &[
         "page-machine",
         "a propos infos systeme processeur memoire modele about this mac properties",
     ),
+    (
+        &["comptes"],
+        "page-preter",
+        "preter l'ordinateur la machine session invite a quelqu'un ami lend my computer guest borrow someone",
+    ),
+    (
+        &["stockage"],
+        "page-ejecter",
+        "ejecter retirer enlever debrancher demonter en toute securite une cle usb disque externe carte sd \
+         eject safely remove unplug drive stick",
+    ),
+    (
+        &["reseau"],
+        "page-vpn",
+        "vpn tunnel wireguard openvpn reseau prive virtuel virtual private network tunnelblick",
+    ),
     (&["aide", "lenteur"], "panne-lenteur", "mon ordinateur est lent rame lenteur slow computer laggy"),
     (&["aide", "pas-de-son"], "panne-son", "pas de son muet n'entends plus rien no sound silent"),
     (
@@ -133,6 +174,7 @@ impl Trouve {
             Self::Fenetre(i) => 100_000 + i,
             Self::Fichier(i) => 200_000 + i,
             Self::Page(i) => 1000 + i,
+            Self::Proposition => 96,
             Self::Web => 97,
             Self::Calcul => 99,
             Self::Curseur(quoi, _) => usize::from(quoi == Curseur::Son),
@@ -223,7 +265,7 @@ const VIDES: &[&str] =
 
 /// Vide pour une application ou un calcul : la Barre connaît leur nom.
 pub fn nom(quoi: Trouve, tiroir: &Tiroir) -> String {
-    let t = *TEXTES;
+    let t = &*TEXTES;
     match quoi {
         Trouve::Curseur(Curseur::Lumiere, _) => t.lumiere.to_owned(),
         Trouve::Curseur(Curseur::Son, _) => t.son.to_owned(),
@@ -237,17 +279,21 @@ pub fn nom(quoi: Trouve, tiroir: &Tiroir) -> String {
         Trouve::Page(i) => {
             PAGES.get(i).map(|(_, cle, _)| crate::services::textes().dire(cle, &[])).unwrap_or_default()
         }
-        Trouve::Application(_) | Trouve::Calcul | Trouve::Fenetre(_) | Trouve::Fichier(_) => String::new(),
+        Trouve::Application(_)
+        | Trouve::Calcul
+        | Trouve::Fenetre(_)
+        | Trouve::Fichier(_)
+        | Trouve::Proposition => String::new(),
     }
 }
 
 /// La nature en toutes lettres, et la valeur quand il y en a une.
 pub fn nature(quoi: Trouve, tiroir: &Tiroir) -> String {
-    let t = *TEXTES;
+    let t = &*TEXTES;
     match quoi {
         Trouve::Application(_) => t.application.to_owned(),
         Trouve::Fenetre(_) => t.fenetre.to_owned(),
-        Trouve::Fichier(_) => String::new(),
+        Trouve::Fichier(_) | Trouve::Proposition => String::new(),
         Trouve::Web => format!("{} ↗", t.sort),
         Trouve::Calcul => t.calcul.to_owned(),
         Trouve::Page(_) => t.reglage.to_owned(),
@@ -266,6 +312,20 @@ pub fn nature(quoi: Trouve, tiroir: &Tiroir) -> String {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// Les raccourcis d'ailleurs, lus dans le fichier livré (MIG-005).
+    #[test]
+    fn mig_s2_les_vieux_raccourcis_sont_livres() {
+        let livres = include_str!("../../../image/etapes/raccourcis.ron");
+        for attendu in [
+            r#"(modifiers: [Ctrl, Shift], key: "Escape"): Spawn("/usr/libexec/abib-reglages applications")"#,
+            r#"(modifiers: [Ctrl, Alt], key: "Delete"): System(LogOut)"#,
+            r#"(modifiers: [Alt], key: "F4"): Close"#,
+            r#"(modifiers: [Alt], key: "Tab"): System(WindowSwitcher)"#,
+        ] {
+            assert!(livres.contains(attendu), "{attendu}");
+        }
+    }
     use crate::systeme::Systeme;
 
     fn tiroir() -> Tiroir {
@@ -303,6 +363,11 @@ mod essais {
             ("windows update", "page-versions"),
             ("mon ordinateur est lent", "panne-lenteur"),
             ("time machine", "page-stockage"),
+            ("preter", "page-preter"),
+            ("lend my computer", "page-preter"),
+            ("ejecter la cle", "page-ejecter"),
+            ("retirer en toute securite", "page-ejecter"),
+            ("vpn", "page-vpn"),
         ] {
             let trouvees = pages(tape);
             let Some((_, Trouve::Page(i))) = trouvees.first() else { panic!("{tape} : rien") };

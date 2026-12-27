@@ -48,6 +48,9 @@ accepter = Accepter et mettre à jour
 # Réussite. 60.
 acceptee = Mise à jour faite.
 
+# La demande n'est plus celle qui a été lue. 140.
+accepter-change = L'application demande maintenant autre chose. Relis la liste avant d'accepter.
+
 # Refus. 90.
 accepter-rate = La mise à jour n'est pas venue. L'ancienne version reste.
 
@@ -238,7 +241,7 @@ etranger-deb = Ce paquet est fait pour Debian et Ubuntu. ABIB ne l'installe pas�
 etranger-rpm = Ce paquet change le système lui-même. ABIB ne l'installe pas : chaque version est testée entière.
 
 # Explication. 200.
-etranger-exe = Ce programme est fait pour Windows. Certains marchent avec Bottles, à prendre dans la boutique. Aucun n'est garanti.
+etranger-exe = Ce fichier n'est pas reconnu. ABIB ne l'ouvre pas.
 
 # Explication. 200.
 etranger-apk = Cette application est faite pour les téléphones Android. ABIB ne sait pas l'ouvrir.
@@ -263,3 +266,87 @@ avis-attend = { $nom } demande un accès en plus
 
 # Texte d'un avis. 120.
 avis-attend-dit = La nouvelle version attend ton accord dans Réglages, Applications.
+
+# Titre de section. 40.
+reponses = Tes réponses à ses questions
+
+# Sous le titre. 160.
+reponses-dit = Caméra, position, image de l'écran : tu as peut-être déjà répondu. L'oubli fait reposer chaque question.
+
+# Bouton. 24.
+reponses-oublier = Oublier mes réponses
+
+# Après l'oubli. 80.
+reponses-oubliees = Oublié. Elle redemandera.
+
+# Échec. 80.
+reponses-rate = Les réponses n'ont pas pu être oubliées.
+
+# Fiche d'une application X11 (AFF-006). 160.
+floue = Cette application utilise un affichage ancien. Quand l'écran est à 125, 150 ou 175 %, elle peut paraître floue.
+
+# Titre. 50.
+sans-app-titre = Rien ne l'ouvre encore
+
+# Explication. $genre : une des lignes « genre- ». 160.
+sans-app-dit = C'est { $genre }. Ces applications libres savent l'ouvrir. Choisis celle qui te plaît.
+
+# Sous le nom d'une application. 30.
+libre = Libre et gratuite
+
+# Après les choix. 120.
+sans-app-apres = Une fois installée, ouvre de nouveau le fichier.
+
+# Un fichier dont on ne sait rien. 160.
+sans-app-inconnu = Son contenu n'est pas reconnu. Demande à la personne qui l'a envoyé quel programme l'a créé.
+
+# Après « C'est ». 40.
+genre-image = une image
+
+# Après « C'est ». 40.
+genre-dessin = un dessin
+
+# Après « C'est ». 40.
+genre-video = une vidéo
+
+# Après « C'est ». 40.
+genre-son = un son
+
+# Après « C'est ». 40.
+genre-pdf = un document à lire
+
+# Après « C'est ». 40.
+genre-bureautique = un document de bureau
+
+# Après « C'est ». 40.
+genre-livre = un livre numérique
+
+# Après « C'est ». 40.
+genre-texte = du texte
+
+# Après « C'est ». 40.
+genre-archive = une archive compressée
+
+# Après « C'est ». 40.
+genre-volume = un objet en trois dimensions
+
+# Après « C'est ». 40.
+genre-torrent = un téléchargement partagé
+
+# Après « C'est ». 40.
+genre-courrier = un message ou un agenda
+
+# Détail dans la liste, et titre dans la fiche. 40.
+inutilisee = Plus ouverte depuis longtemps
+
+# Sous ce titre. $jours : un nombre, 90 au moins. 160.
+inutilisee-dit = Tu ne l'as pas ouverte depuis { $jours } jours. Elle garde pourtant ses accès. Tu peux les couper, et les rendre plus tard.
+
+# Bouton. 30.
+inutilisee-couper = Couper ses accès
+
+# Après ce bouton. 90.
+inutilisee-coupee = Ses accès sont coupés. Chacun peut se rendre ci-dessous.
+
+# Fiche d'une application X11 (ISO-007). 160.
+ancienne = Cette application utilise un affichage ancien. Celles de ce genre peuvent s'observer entre elles, frappes comprises.

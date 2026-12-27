@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Tous les réglages, chacun à un seul endroit (REG-001). Sans affichage.
+use std::io::Write;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+
 use abib_machine::{Reglage, configuration, poser, preference};
 
 use crate::ron;
@@ -62,9 +66,13 @@ enum Source {
     Fichier(&'static str),
     /// Un champ d'un fichier de COSMIC, et le fichier d'origine complet.
     Champ(&'static str, &'static str, &'static str),
+    /// Un agencement du clavier, par son rang.
+    Clavier(usize),
     /// Une durée de `cosmic-idle`, en minutes. 0 : jamais.
     Duree(&'static str),
     Affichage,
+    /// L'heure de toute la machine.
+    Fuseau,
 }
 
 /// Un réglage. Son nom à l'écran et ses mots de recherche sont dans les textes, sous `r-id` et `m-id`.
@@ -81,9 +89,41 @@ pub(crate) struct Definition {
 }
 
 const CLAVIER: &str = "cosmic/com.system76.CosmicComp/v1/xkb_config";
-const CLAVIER_ORIGINE: &str = "(rules: \"\", model: \"\", layout: \"fr\", variant: \"\", options: None, repeat_delay: 600, repeat_rate: 25)";
+const CLAVIER_ORIGINE: &str = "(rules: \"\", model: \"\", layout: \"fr\", variant: \"oss\", options: None, repeat_delay: 600, repeat_rate: 25)";
 const PAVE: &str = "cosmic/com.system76.CosmicComp/v1/input_touchpad";
 const PAVE_ORIGINE: &str = "(state: Enabled, click_method: Some(Clickfinger), disable_while_typing: Some(true), scroll_config: Some((method: None, natural_scroll: Some(true), scroll_button: None, scroll_factor: None)), tap_config: Some((enabled: true, button_map: Some(LeftRightMiddle), drag: true, drag_lock: false)))";
+/// Un autre fuseau, posé ailleurs, se lit et se garde.
+pub(crate) const FUSEAUX: &[&str] = &[
+    "Africa/Dakar",
+    "Africa/Abidjan",
+    "Africa/Bamako",
+    "Africa/Ouagadougou",
+    "Africa/Lome",
+    "Africa/Casablanca",
+    "Africa/Algiers",
+    "Africa/Tunis",
+    "Africa/Niamey",
+    "Africa/Porto-Novo",
+    "Africa/Lagos",
+    "Africa/Douala",
+    "Africa/Kinshasa",
+    "Africa/Cairo",
+    "Africa/Nairobi",
+    "Europe/London",
+    "Europe/Paris",
+    "Europe/Brussels",
+    "Europe/Luxembourg",
+    "Europe/Zurich",
+    "Asia/Dubai",
+    "Indian/Reunion",
+    "America/Martinique",
+    "America/Toronto",
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Los_Angeles",
+    "Etc/UTC",
+];
 const ATTENTES: Genre = Genre::Choix(&["5", "10", "15", "30", "60", "0"]);
 
 const fn reglage(
@@ -112,10 +152,17 @@ pub(crate) const CATALOGUE: &[Definition] = &[
     risque(reglage(
         "clavier",
         Rubrique::Clavier,
-        Genre::Choix(&["fr", "fr-bepo", "us", "us-intl", "gb", "be", "ch-fr", "ca"]),
-        "fr",
-        Source::Champ(CLAVIER, "layout", CLAVIER_ORIGINE),
+        Genre::Choix(&["fr-oss", "us", "us-altgr-intl", "fr-bepo", "gb", "be", "ch-fr", "ca"]),
+        "fr-oss",
+        Source::Clavier(0),
     )),
+    reglage(
+        "clavier-second",
+        Rubrique::Clavier,
+        Genre::Choix(&["aucun", "fr-oss", "us", "us-altgr-intl", "fr-bepo", "gb", "be", "ch-fr", "ca"]),
+        "aucun",
+        Source::Clavier(1),
+    ),
     reglage(
         "langue",
         Rubrique::Clavier,
@@ -124,11 +171,40 @@ pub(crate) const CATALOGUE: &[Definition] = &[
         Source::Fichier("abib/langue"),
     ),
     reglage(
+        "pays",
+        Rubrique::Clavier,
+        Genre::Choix(&["sn", "ci", "ml", "bf", "bj", "tg", "ne", "fr", "be", "lu", "ch", "ca", "gb", "us"]),
+        "sn",
+        Source::Fichier("abib/pays"),
+    ),
+    reglage("fuseau", Rubrique::Clavier, Genre::Choix(FUSEAUX), "", Source::Fuseau),
+    reglage(
         "repetition",
         Rubrique::Clavier,
         Genre::Choix(&["300", "600", "1000"]),
         "600",
         Source::Champ(CLAVIER, "repeat_delay", CLAVIER_ORIGINE),
+    ),
+    reglage(
+        "clavier-ecran",
+        Rubrique::Clavier,
+        Genre::Choix(&["tactile", "toujours", "jamais"]),
+        "tactile",
+        Source::Fichier("abib/clavier-ecran"),
+    ),
+    reglage(
+        "saisie-complexe",
+        Rubrique::Clavier,
+        Genre::Choix(&["aucune", "japonais", "chinois"]),
+        "aucune",
+        Source::Fichier("abib/saisie-complexe"),
+    ),
+    reglage(
+        "copies",
+        Rubrique::Clavier,
+        Genre::Bascule,
+        "false",
+        Source::Fichier("abib/historique-presse-papiers"),
     ),
     reglage(
         "tapoter",
@@ -169,6 +245,8 @@ pub(crate) const CATALOGUE: &[Definition] = &[
         "true",
         Source::Fichier("abib/avis-caches-au-verrou"),
     ),
+    // La Barre lit ce fichier avant chaque explication (ACC-006).
+    reglage("explications", Rubrique::Avis, Genre::Bascule, "true", Source::Fichier("abib/explications")),
     reglage("nuit", Rubrique::Apparence, Genre::Bascule, "false", Source::Machine(Reglage::Nuit)),
     reglage(
         "nuit-auto",
@@ -215,6 +293,58 @@ pub(crate) struct Valeur {
 }
 
 /// `fr-bepo` : la disposition, puis la variante.
+/// Le QWERTY anglais n'a pas d'accents. Alt droite y devient la touche de composition (SAI-001).
+const COMPOSITION: &str = "compose:ralt";
+
+/// Les agencements de la personne, dans l'ordre de `Super+Espace`. Écrits ici `fr-oss`, chez COSMIC `fr` et `oss`.
+fn agencements(texte: &str) -> Option<Vec<String>> {
+    let (noms, variantes) = (ron::lire(texte, "layout")?, ron::lire(texte, "variant")?);
+    let mut variantes = variantes.split(',').map(str::trim);
+    let un = |nom: &str| match variantes.next().unwrap_or("") {
+        "" => nom.trim().to_owned(),
+        variante => format!("{}-{variante}", nom.trim()),
+    };
+    Some(noms.split(',').map(un).collect())
+}
+
+fn poser_agencement(texte: &str, rang: usize, valeur: &str) -> Option<String> {
+    let mut tous = agencements(texte)?;
+    if tous.first().is_none_or(String::is_empty) {
+        tous = vec!["fr-oss".into()];
+    }
+    let ancien = tous.get(rang).cloned();
+    match tous.get_mut(rang) {
+        Some(_) if valeur == "aucun" => tous.truncate(rang),
+        Some(place) => {
+            valeur.clone_into(place);
+            // Celui qu'on choisit était l'autre : ils échangent leurs places, aucun ne se perd (REG-004).
+            let autre = tous.iter().enumerate().position(|(i, v)| i != rang && v == valeur);
+            if let Some((place, ancien)) = autre.and_then(|i| tous.get_mut(i)).zip(ancien) {
+                *place = ancien;
+            }
+        }
+        None if valeur == "aucun" => {}
+        None => tous.push(valeur.to_owned()),
+    }
+    // Deux fois le même : `Super+Espace` ne ferait rien.
+    tous.dedup();
+    let (noms, variantes): (Vec<_>, Vec<_>) = tous.iter().map(|v| disposition(v)).unzip();
+    // Les autres options choisies par la personne restent.
+    let options = ron::lire(texte, "options").filter(|o| o != "None").unwrap_or_default();
+    let mut options: Vec<&str> = options.split(',').filter(|o| !o.is_empty() && *o != COMPOSITION).collect();
+    if tous.first().is_some_and(|v| v == "us") {
+        options.push(COMPOSITION);
+    }
+    let texte = ron::changer(texte, "layout", &noms.join(","))?;
+    let texte = ron::changer(&texte, "variant", &variantes.join(","))?;
+    match (options.join(","), ron::lire(&texte, "options")) {
+        (neuves, None) if neuves.is_empty() => Some(texte),
+        (neuves, Some(lues)) if neuves.is_empty() && lues == "None" => Some(texte),
+        (neuves, Some(lues)) if lues == "None" => ron::changer(&texte, "options", &format!("\"{neuves}\"")),
+        (neuves, _) => ron::changer(&texte, "options", &neuves),
+    }
+}
+
 fn disposition(valeur: &str) -> (&str, &str) {
     valeur.split_once('-').unwrap_or((valeur, ""))
 }
@@ -255,15 +385,14 @@ impl Definition {
                 let Some(v) = ron::lire(&texte, champ).or_else(|| ron::lire(modele, champ)) else {
                     return origine(true);
                 };
-                match ron::lire(&texte, "variant") {
-                    // Une disposition choisie ailleurs reste vraie, même hors de notre liste.
-                    Some(variante) if self.id == "clavier" => {
-                        let brute = if variante.is_empty() { v } else { format!("{v}-{variante}") };
-                        let abimee = brute.is_empty();
-                        return if abimee { origine(false) } else { Some(Valeur { brute, abimee }) };
-                    }
-                    _ => v,
-                }
+                v
+            }
+            Source::Clavier(rang) => {
+                let Some(texte) = preference(CLAVIER) else { return origine(false) };
+                let Some(tous) = agencements(&texte) else { return origine(true) };
+                // Une disposition choisie ailleurs reste vraie, même hors de notre liste.
+                let lue = tous.into_iter().nth(rang).filter(|v| !v.is_empty());
+                return lue.map_or_else(|| origine(false), |brute| Some(Valeur { brute, abimee: false }));
             }
             Source::Duree(nom) => match preference(&format!("cosmic/com.system76.CosmicIdle/v1/{nom}")) {
                 None => return origine(false),
@@ -278,6 +407,8 @@ impl Definition {
                 }
             },
             Source::Affichage => return crate::ecran::lire().map(|brute| Valeur { brute, abimee: false }),
+            // Un fuseau hors de notre liste reste vrai.
+            Source::Fuseau => return Some(Valeur { brute: crate::machine::fuseau(), abimee: false }),
         };
         if self.permise(&lue) {
             return Some(Valeur { brute: lue, abimee: false });
@@ -287,30 +418,32 @@ impl Definition {
 
     pub(crate) fn ecrire(&self, valeur: &str) -> Result<(), String> {
         let connue = self.permise(valeur)
-            || self.id == "clavier" && valeur.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+            || matches!(self.source, Source::Clavier(_))
+                && valeur.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
         if !connue {
             return Err(format!("{} : valeur refusée", self.id));
         }
         let garder = |chemin: &str, texte: &str| poser(chemin, texte).map_err(|e| e.to_string());
         match self.source {
-            Source::Machine(r) => r.ecrire(valeur),
+            Source::Machine(r) => {
+                let issue = r.ecrire(valeur);
+                self.prevenir_la_barre();
+                issue
+            }
             Source::Fichier(chemin) => {
                 garder(chemin, valeur)?;
+                self.prevenir_la_barre();
                 if self.id == "lecteur" { crate::machine::lecteur_d_ecran(valeur == "true") } else { Ok(()) }
             }
             Source::Champ(chemin, champ, modele) => {
                 let texte = preference(chemin).filter(|t| ron::lire(t, champ).is_some());
                 let texte = texte.unwrap_or_else(|| modele.to_owned());
-                let changer =
-                    |t: &str, champ, v: &str| ron::changer(t, champ, v).ok_or("fichier de COSMIC inattendu");
-                let neuf = if self.id == "clavier" {
-                    let (principale, variante) = disposition(valeur);
-                    let variante = if variante == "intl" { "intl" } else { variante };
-                    changer(&changer(&texte, "layout", principale)?, "variant", variante)?
-                } else {
-                    changer(&texte, champ, valeur)?
-                };
-                garder(chemin, &neuf)
+                garder(chemin, &ron::changer(&texte, champ, valeur).ok_or("fichier de COSMIC inattendu")?)
+            }
+            Source::Clavier(rang) => {
+                let texte = preference(CLAVIER).filter(|t| agencements(t).is_some());
+                let texte = texte.unwrap_or_else(|| CLAVIER_ORIGINE.to_owned());
+                garder(CLAVIER, &poser_agencement(&texte, rang, valeur).ok_or("fichier de COSMIC inattendu")?)
             }
             Source::Duree(nom) => {
                 let minutes: u32 = valeur.parse().map_err(|_| "un nombre de minutes")?;
@@ -318,6 +451,31 @@ impl Definition {
                 garder(&format!("cosmic/com.system76.CosmicIdle/v1/{nom}"), &texte)
             }
             Source::Affichage => crate::ecran::ecrire(valeur),
+            Source::Fuseau => crate::machine::poser_fuseau(valeur),
+        }
+    }
+
+    /// Elle porte le même texte et le même contraste que les fenêtres (A11-004, A11-005). Absente, elle les lira au départ.
+    fn prevenir_la_barre(&self) {
+        if ["texte", "contraste", "calme"].contains(&self.id)
+            && let Some(dossier) = std::env::var_os("XDG_RUNTIME_DIR")
+        {
+            let _ = UnixStream::connect(PathBuf::from(dossier).join("abib-barre.sock"))
+                .and_then(|mut prise| prise.write_all(b"apparence\n"));
+        }
+    }
+
+    /// Ce qu'il faut garder avant un essai. Pour le clavier, la liste entière : l'essai du premier déplace le second.
+    pub(crate) fn garder_avant(&self) -> Option<String> {
+        let clavier = matches!(self.source, Source::Clavier(_));
+        clavier.then(|| preference(CLAVIER).unwrap_or_else(|| CLAVIER_ORIGINE.to_owned()))
+    }
+
+    /// L'état d'avant l'essai, entier quand il a été gardé.
+    pub(crate) fn revenir(&self, valeur: &str, entier: Option<&str>) -> Result<(), String> {
+        match entier {
+            Some(texte) => poser(CLAVIER, texte).map_err(|e| e.to_string()),
+            None => self.ecrire(valeur),
         }
     }
 
@@ -328,7 +486,9 @@ impl Definition {
             Source::Duree(nom) => configuration().join("cosmic/com.system76.CosmicIdle/v1").join(nom),
             _ => return self.ecrire(self.origine),
         };
-        match std::fs::remove_file(chemin) {
+        let issue = std::fs::remove_file(chemin);
+        self.prevenir_la_barre();
+        match issue {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ if self.id == "lecteur" => crate::machine::lecteur_d_ecran(false),
             _ => Ok(()),
@@ -368,5 +528,29 @@ mod essais {
         assert!(definition("texte").expect("présent").ecrire("5000").is_err());
         assert!(definition("clavier").expect("présent").ecrire("fr\", x: \"").is_err());
         assert_eq!((disposition("ch-fr"), disposition("us")), (("ch", "fr"), ("us", "")));
+        let mut texte = CLAVIER_ORIGINE.to_owned();
+        let mut suite = |rang, valeur: &str, voulu: &[&str], options: &str| {
+            texte = poser_agencement(&texte, rang, valeur).expect("lisible");
+            assert_eq!(agencements(&texte).expect("lisible"), voulu);
+            assert_eq!(ron::lire(&texte, "options").expect("présent"), options, "{texte}");
+        };
+        suite(1, "us-altgr-intl", &["fr-oss", "us-altgr-intl"], "None");
+        suite(0, "us", &["us", "us-altgr-intl"], "compose:ralt");
+        suite(1, "aucun", &["us"], "compose:ralt");
+        suite(0, "ca", &["ca"], "");
+        suite(1, "ca", &["ca"], "");
+        // REG-004 : essayer le second en premier ne perd rien, et revenir remet tout.
+        suite(0, "fr-oss", &["fr-oss"], "");
+        suite(1, "us", &["fr-oss", "us"], "");
+        suite(0, "us", &["us", "fr-oss"], "compose:ralt");
+        suite(0, "fr-oss", &["fr-oss", "us"], "");
+        // Un troisième clavier réglé dans COSMIC reste.
+        texte = ron::changer(&texte, "layout", "fr,us,de").expect("lisible");
+        texte = ron::changer(&texte, "variant", "oss,,").expect("lisible");
+        texte = poser_agencement(&texte, 1, "gb").expect("lisible");
+        assert_eq!(agencements(&texte).expect("lisible"), ["fr-oss", "gb", "de"]);
+        let sienne = CLAVIER_ORIGINE.replace("None", "Some(\"caps:swapescape\")");
+        let sienne = poser_agencement(&sienne, 0, "us").expect("lisible");
+        assert!(sienne.contains("options: Some(\"caps:swapescape,compose:ralt\")"), "{sienne}");
     }
 }

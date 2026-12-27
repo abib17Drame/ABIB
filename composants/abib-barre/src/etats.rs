@@ -3,6 +3,8 @@
 use std::fs::{read_dir, read_to_string};
 use std::path::Path;
 
+use crate::textes::TEXTES;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reseau {
     Fil,
@@ -27,15 +29,19 @@ impl Etats {
     }
 
     pub fn en_mots(&self) -> String {
-        let reseau = match self.reseau {
-            Reseau::Fil => "réseau par câble",
-            Reseau::Sans => "réseau sans fil",
-            Reseau::Coupe => "réseau coupé",
+        let cle = match self.reseau {
+            Reseau::Fil => "voix-reseau-fil",
+            Reseau::Sans => "voix-reseau-sans",
+            Reseau::Coupe => "voix-reseau-coupe",
         };
+        let reseau = crate::services::textes().dire(cle, &[]);
+        let t = &*TEXTES;
         match self.batterie {
-            None => reseau.to_owned(),
-            Some((n, true)) => format!("{reseau}, batterie {n}\u{a0}%, en charge"),
-            Some((n, false)) => format!("{reseau}, batterie {n}\u{a0}%"),
+            None => reseau,
+            Some((n, charge)) => {
+                let suite = if charge { format!(", {}", t.charge) } else { String::new() };
+                format!("{reseau}, {} {n}\u{a0}%{suite}", t.batterie)
+            }
         }
     }
 

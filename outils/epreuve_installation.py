@@ -18,8 +18,6 @@ import registre
 from registre import lancer
 
 ICI = RACINE / "sortie" / "installation"
-# La touche à enfoncer pour obtenir ce signe sur un clavier AZERTY. QEMU nomme les touches par leur place en QWERTY.
-AZERTY = {"a": "q", "q": "a", "z": "w", "w": "z", "m": "semicolon", " ": "spc", "-": "6"}
 SESSION = ("runuser -u abib -- env HOME=/var/home/abib XDG_RUNTIME_DIR=/run/user/$(id -u abib) "
            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u abib)/bus")
 MESURES = {}
@@ -29,12 +27,6 @@ def etape(nom, valeur):
     MESURES[nom] = valeur
     print(f"=== {nom} : {valeur}", flush=True)
     (ICI / "mesures.json").write_text(json.dumps(MESURES, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-def taper(m, texte):
-    for lettre in texte:
-        m.touches(AZERTY.get(lettre, lettre))
-        time.sleep(0.08)
 
 
 def touches(m, *noms):
@@ -58,11 +50,14 @@ def ecouter(m):
         raise Echec(f"accessibilité : {dit[-400:]}")
 
 
-def attendre_ecran(m, texte, delai, chaque=2):
+def attendre_ecran(m, texte, delai, chaque=2, rate=None):
     fin = time.monotonic() + delai
     while time.monotonic() < fin:
         if texte in (lu := ecran(m)):
             return lu
+        # Une erreur affichée ne s'en ira pas seule : inutile d'attendre la fin du délai.
+        if rate and rate in lu:
+            break
         time.sleep(chaque)
     raise Echec(f"« {texte} » attendu, l'écran dit :\n{lu}")
 
@@ -95,7 +90,7 @@ def installer(m):
             raise Echec(f"phrase ou clé illisible :\n{lu}\n{lu_cle}")
         touches(m, "ret")
         attendre_ecran(m, "Recopie la clé", 10)
-        taper(m, cle.lower())
+        m.taper(cle.lower())
         touches(m, "ret")
         attendre_ecran(m, "Tout est prêt", 10)
         m.photo(ICI / "ecran-4-resume.png")
@@ -104,7 +99,7 @@ def installer(m):
         attendre_ecran(m, "ABIB s'installe", 10)
         time.sleep(45)
         m.photo(ICI / "ecran-5-copie.png")
-        attendre_ecran(m, "C'est installé", 1500, 10)
+        attendre_ecran(m, "C'est installé", 1500, 10, "installation s'est arrêtée")
         etape("durée de la copie, en secondes", round(time.monotonic() - debut))
         m.photo(ICI / "ecran-6-fin.png")
         restes = m.executer("ls /run/abib-installation 2>&1; journalctl -b --no-pager | grep -cF -- '%s' || true" % phrase[1])[1]
@@ -112,7 +107,8 @@ def installer(m):
         return phrase[1], cle.lower()
     except Echec:
         m.photo(ICI / "ecran-rate.png")
-        print(m.executer("journalctl -b --no-pager -u 'abib-installation*' -u abib-support -t abib-installateur -t greetd | tail -80; "
+        print(m.executer(# `-u` et `-t` ensemble ne gardent que ce qui répond aux deux : une demande chacun.
+                         "journalctl -b --no-pager -u 'abib-installation*' | tail -80; journalctl -b --no-pager -t greetd | tail -10; "
                          "tail -n 60 /tmp/anaconda.log /tmp/storage.log; findmnt; lsblk -f", 60)[1])
         raise
 
@@ -123,16 +119,29 @@ def premier_demarrage(m, phrase):
     m.demarrer()
     time.sleep(35)
     m.photo(ICI / "ecran-7-phrase.png")
-    taper(m, phrase)
+    m.taper(phrase)
     m.photo(ICI / "ecran-7-tapee.png")
     m.touches("ret")
     try:
         m.attendre(300)
+        # Pour l'épreuve du Secours, qui part de ce disque. Il ne quitte pas la machine jetable.
+        (ICI / "phrase").write_text(phrase, encoding="utf-8")
     except Echec:
         m.photo(ICI / "ecran-rate.png")
+        # Échap retire l'image du démarrage et montre les messages.
+        m.touches("esc")
+        time.sleep(2)
+        m.photo(ICI / "ecran-rate-messages.png")
         raise
     etape("disques", m.executer("lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS; btrfs subvolume list /sysroot; findmnt -t btrfs")[1])
+    etape("départ graphique", m.executer("systemctl get-default; ls -Zd /var")[1])
     etape("version", m.executer("bootc status --format yaml | grep -E 'image:|transport|signature|version' | head")[1])
+    etape("cartes réseau", m.executer("ls /sys/class/net")[1])
+    if MESURES["cartes réseau"] != "lo":
+        raise Echec("INS-S1 : cette machine a un réseau, l'épreuve ne prouve rien")
+    # ADR-032 : Firefox et LibreOffice viennent de Flathub avec internet. On note ce qui manque, sans le cacher.
+    etape("applications sans réseau", m.executer(
+        "flatpak list --app --columns=application; ls /usr/share/applications", 60)[1])
     luks = m.executer("p=$(blkid -t TYPE=crypto_LUKS -o device); cryptsetup luksDump $p | grep -E 'Version|PBKDF|Memory|Keyslots|^  [0-9]: luks2'")[1]
     etape("chiffrement", luks)
     if luks.count("argon2id") != 2:
@@ -141,6 +150,14 @@ def premier_demarrage(m, phrase):
     time.sleep(8)
     m.photo(ICI / "ecran-8-accueil.png")
     if code:
+        print(m.executer("systemctl get-default; systemctl --no-pager --failed; systemctl --no-pager status cosmic-greeter greetd | head -40; "
+                         "ls -Zd / /var /var/home /var/lib /var/lib/cosmic-greeter /etc; ls -l /dev/dri; tail -n 3 /etc/passwd; cat /proc/cmdline; "
+                         "journalctl -b --no-pager | grep -E 'avc: |AVC ' | tail -40; journalctl -b --no-pager -p warning | tail -80", 60)[1], flush=True)
+        # L'écran s'ouvre-t-il si on le demande ? La réponse sépare un réglage oublié d'un vrai défaut.
+        m.executer("systemctl isolate graphical.target", 60)
+        time.sleep(40)
+        m.photo(ICI / "ecran-9-demande.png")
+        print(m.executer("journalctl -b --no-pager -t abib-accueil -u cosmic-greeter | tail -40")[1], flush=True)
         raise Echec("l'accueil ne s'ouvre pas après l'installation")
 
 
@@ -150,17 +167,16 @@ def main(version):
     registre.ouvrir()
     lancer("podman", "build", "-q", "--build-arg", f"ORIGINE=localhost/abib:{version}", "-t", "localhost/essai:f2",
            "-f", RACINE / "essais/epreuves/f2/Containerfile", RACINE)
-    iso = construire(version, "localhost/essai:f2", "console=ttyS0")
+    # Sans « console= » : Anaconda le recopierait sur le disque, et la phrase se demanderait sur une prise série.
+    iso = construire(version, "localhost/essai:f2", registre.pour_la_cle("localhost/essai:f2"))
     etape("taille de la clé, en Go", round(iso.stat().st_size / 1e9, 2))
     disque = ICI / "disque.raw"
     lancer("truncate", "-s", "60G", disque)
-    m = Machine(disque, ICI / "vm", memoire=6144, cle=iso)
+    m = Machine(disque, ICI / "vm", memoire=6144, cle=iso, reseau=False)
     try:
         phrase, _ = installer(m)
         m.couper()
         premier_demarrage(m, phrase)
-        # Pour l'épreuve du Secours, qui part de ce disque. Il ne quitte pas la machine jetable.
-        (ICI / "phrase").write_text(phrase, encoding="utf-8")
         m.executer("sync")
     finally:
         m.couper()

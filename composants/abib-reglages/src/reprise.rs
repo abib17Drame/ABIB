@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use abib_migration::{Bilan, Compte, Disques, Genre, Raison, Refus, Volume, comptes, importer, peser};
+use abib_migration::{
+    Bilan, Compte, Disques, Genre, Navigateur, Raison, Refus, Volume, comptes, importer, navigateurs, peser,
+};
 use abib_widgets::page::Bouton;
 use abib_widgets::{Dire, Geste, Page, Suite};
 
@@ -35,6 +37,15 @@ const RAISONS: [(Raison, &str); 4] = [
     (Raison::Lien, "migration-raison-lien"),
     (Raison::Technique, "migration-raison-technique"),
 ];
+/// Son nom, puis la clé des gestes qui font sortir favoris et mots de passe.
+const NAVIGATEURS: [(Navigateur, &str, &str); 6] = [
+    (Navigateur::Chrome, "Chrome", "nav-chrome"),
+    (Navigateur::Edge, "Edge", "nav-edge"),
+    (Navigateur::Firefox, "Firefox", "nav-firefox"),
+    (Navigateur::Brave, "Brave", "nav-brave"),
+    (Navigateur::Opera, "Opera", "nav-opera"),
+    (Navigateur::Safari, "Safari", "nav-safari"),
+];
 /// Assez pour reconnaître les fichiers, pas assez pour noyer la page.
 const MONTRES: usize = 5;
 
@@ -50,6 +61,9 @@ pub(crate) enum Quoi {
     Arreter,
     Fermer,
     Fichiers,
+    Navigateurs,
+    Importer,
+    Revenir,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,6 +76,7 @@ enum Vue {
     Choix,
     Copie,
     Fin,
+    Navigateurs,
 }
 
 #[derive(Clone, Debug)]
@@ -92,6 +107,9 @@ pub(crate) struct Reprise {
     lus: (u64, u64),
     bilan: Bilan,
     mot: String,
+    /// La page d'où l'on est venu lire les gestes des navigateurs.
+    avant: Vue,
+    trouves: Vec<Navigateur>,
     arret: Arc<AtomicBool>,
 }
 
@@ -123,7 +141,8 @@ fn refus(e: &Refus) -> String {
             t.dire("migration-refus-difference", &[("nom", nom.into())])
         }
         Refus::Annule => dire("arretee"),
-        Refus::Ecriture(_) => dire("migration-refus-disque"),
+        Refus::SourcePartie => dire("migration-refus-partie"),
+        Refus::Ecriture(_) | Refus::DansLuiMeme => dire("migration-refus-disque"),
     }
 }
 
@@ -227,7 +246,9 @@ impl Reprise {
                 page.section(&dire("reprise-titre"));
                 page.note(&dire("reprise-dit"));
                 page.boutons([(dire("reprise-commencer"), Bouton::Simple, Quoi::Commencer)]);
+                page.rangee(&dire("nav-titre"), &dire("nav-sous"), "", false, Some(Quoi::Navigateurs));
             }
+            Vue::Navigateurs => self.page_navigateurs(page),
             Vue::Disques => {
                 tete(page, "disques-titre", &dire("lecture-seule"));
                 match &self.volumes {
@@ -275,7 +296,7 @@ impl Reprise {
                     );
                     page.option(&dire(cle), &detail, *oui, Quoi::Genre(i));
                 }
-                page.note(&dire("migration-navigateur"));
+                page.rangee(&dire("nav-titre"), &dire("nav-sous"), "", false, Some(Quoi::Navigateurs));
                 let (n, octets) = self.total();
                 let mot = if self.poids.is_empty() {
                     dire("copier")
@@ -311,7 +332,13 @@ impl Reprise {
             Vue::Fin => {
                 let b = &self.bilan;
                 let taille = t.taille(b.octets);
-                page.tete(&dire("fin-titre"), &t.dire("fin-sous", &[("n", b.copies.into())]));
+                let illisibles = b.laisses.iter().filter(|(r, _)| *r == Raison::Illisible).count();
+                let titre = if illisibles == 0 { "fin-titre" } else { "fin-titre-incomplete" };
+                page.tete(&dire(titre), &t.dire("fin-sous", &[("n", b.copies.into())]));
+                if illisibles > 0 {
+                    // Avant toute bonne nouvelle : sans elle, l'ancien disque pourrait être effacé trop tôt.
+                    page.erreur(&t.dire("fin-illisibles", &[("n", illisibles.into())]));
+                }
                 page.texte(
                     &t.dire("migration-fin", &[("fichiers", b.copies.into()), ("taille", taille.into())]),
                 );
@@ -332,13 +359,37 @@ impl Reprise {
                     }
                 }
                 page.section(&dire("fin-suite"));
-                page.note(&dire("migration-navigateur"));
+                page.rangee(&dire("nav-titre"), &dire("nav-sous"), "", false, Some(Quoi::Navigateurs));
                 page.boutons([
                     (dire("voir"), Bouton::Principal, Quoi::Fichiers),
                     (dire("fini"), Bouton::Lien, Quoi::Fermer),
                 ]);
             }
         }
+    }
+
+    /// MIG-003 : le navigateur fait sortir les siens, l'autre les reçoit. Aucun mot de passe ne passe par ABIB.
+    fn page_navigateurs(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        page.tete(&dire("nav-titre"), &dire("nav-sous"));
+        page.section(&dire("nav-ancien"));
+        page.texte(&dire("nav-ancien-dit"));
+        page.erreur(&dire("nav-clair"));
+        let trouves =
+            NAVIGATEURS.iter().filter(|(n, ..)| self.trouves.is_empty() || self.trouves.contains(n));
+        for (_, nom, cle) in trouves {
+            page.texte(&t.dire("nav-un", &[("nom", (*nom).into()), ("gestes", dire(cle).into())]));
+        }
+        page.note(&dire("nav-ferme"));
+        page.section(&dire("nav-ici"));
+        page.texte(&dire("nav-ici-dit"));
+        if !self.mot.is_empty() {
+            page.erreur(&self.mot);
+        }
+        page.boutons([
+            (dire("nav-importer"), Bouton::Principal, Quoi::Importer),
+            (dire("retour"), Bouton::Lien, Quoi::Revenir),
+        ]);
     }
 
     pub(crate) fn geste(&mut self, quoi: Quoi, geste: Geste, voix: &Dire<Message>) -> Suite<Quoi> {
@@ -437,6 +488,28 @@ impl Reprise {
                 self.refermer();
                 *self = Self::default();
                 return Suite::Tenir(Quoi::Commencer);
+            }
+            Quoi::Navigateurs => {
+                self.trouves = self.compte.as_ref().map(navigateurs).unwrap_or_default();
+                self.avant = std::mem::replace(&mut self.vue, Vue::Navigateurs);
+                return Suite::Tenir(Quoi::Importer);
+            }
+            Quoi::Revenir => {
+                self.vue = std::mem::take(&mut self.avant);
+                return Suite::Tenir(Quoi::Navigateurs);
+            }
+            Quoi::Importer => {
+                if !crate::flatpak::presente("org.mozilla.firefox") {
+                    self.mot = dire("nav-absent");
+                    return Suite::Rien;
+                }
+                // La page d'import de Firefox. Déjà ouvert, il l'ajoute dans un onglet.
+                let ordre = std::process::Command::new("/usr/bin/flatpak")
+                    .args(["run", "org.mozilla.firefox", "about:preferences#general-migrate"])
+                    .spawn();
+                if ordre.is_err() {
+                    self.mot = dire("nav-absent");
+                }
             }
             Quoi::Cle => {}
         }

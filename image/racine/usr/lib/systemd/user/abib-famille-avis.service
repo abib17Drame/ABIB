@@ -3,9 +3,12 @@
 Description=Dit à l'enfant combien de temps il reste (FAM-003)
 
 [Service]
+Slice=session.slice
 Type=oneshot
 ExecStart=/usr/libexec/abib-reglages famille-avis
 MemoryHigh=60M
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native

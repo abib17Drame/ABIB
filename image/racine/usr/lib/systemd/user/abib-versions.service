@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Dit que des mises à jour sont retenues (PUB-012)
+After=abib-avis.service
+
+[Service]
+Slice=background.slice
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages examiner-versions
+MemoryHigh=80M
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+Nice=10

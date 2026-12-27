@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! La fin de la batterie : prévenir, laisser le temps d'enregistrer, éteindre proprement (ENE-004).
-use std::collections::HashMap;
+use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,8 @@ use abib_machine::Outil;
 abib_textes::textes!("batterie");
 
 const COMPTE: Duration = Duration::from_secs(60);
+/// Ce que la Barre laisse aux applications pour se fermer.
+const LAISSEES: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Acte {
@@ -80,26 +83,7 @@ impl Garde {
 
 /// Un avis remplace le précédent : la batterie n'en laisse qu'un.
 fn aviser(bus: &zbus::Connection, avant: u32, titre: &str, texte: &str, grave: bool) -> u32 {
-    let urgence = zbus::Variant::from(if grave { 2_u8 } else { 1_u8 });
-    let options = HashMap::from([("urgency", urgence)]);
-    let corps = (
-        "ABIB",
-        avant,
-        "battery-caution",
-        titre,
-        texte,
-        Vec::<&str>::new(),
-        options,
-        if grave { 0 } else { -1_i32 },
-    );
-    let envoi = bus.call_method(
-        Some("org.freedesktop.Notifications"),
-        "/org/freedesktop/Notifications",
-        Some("org.freedesktop.Notifications"),
-        "Notify",
-        &corps,
-    );
-    zbus::block_on(envoi).ok().and_then(|r| r.body().deserialize().ok()).unwrap_or(avant)
+    crate::avis(bus, avant, "battery-caution", titre, texte, grave).unwrap_or(avant)
 }
 
 /// ENE-006 : « Charger à 100 % cette fois » vaut jusqu'au prochain débranchement.
@@ -114,6 +98,22 @@ fn remettre_la_limite() {
     if Outil::Busctl.faire(&[&ordre[..], &["EnableChargeThreshold", "b", "true"]].concat()).is_ok() {
         let _ = std::fs::remove_file(marque);
     }
+}
+
+/// La Barre prie chaque application de se fermer. Faux : elle n'est pas là, et rien n'est à attendre.
+fn dire_a_la_barre(ordre: &[u8]) -> bool {
+    let Some(dossier) = std::env::var_os("XDG_RUNTIME_DIR") else { return false };
+    UnixStream::connect(PathBuf::from(dossier).join("abib-barre.sock"))
+        .and_then(|mut prise| prise.write_all(ordre))
+        .is_ok()
+}
+
+/// L'avis promet que brancher annule : cela reste vrai pendant que les fenêtres se ferment (ENE-S2).
+fn revenu(delai: Duration, secteur: impl Fn() -> bool, dormir: impl Fn(Duration)) -> bool {
+    (0..delai.as_secs()).any(|_| {
+        dormir(Duration::from_secs(1));
+        secteur()
+    })
 }
 
 #[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
@@ -143,6 +143,14 @@ pub(crate) fn garder(bus: &zbus::Connection) {
             }
             Some(Acte::Eteindre) => {
                 eprintln!("batterie à {part} % : extinction");
+                if dire_a_la_barre(b"batterie-vide\n") {
+                    // La Barre éteint dès que tout est fermé. Au-delà, personne n'est attendu (SES-007).
+                    if revenu(LAISSEES, abib_machine::secteur, std::thread::sleep) {
+                        dire_a_la_barre(b"batterie-revenue\n");
+                        garde = Garde::default();
+                        continue;
+                    }
+                }
                 if let Err(e) = Outil::Systemctl.faire(&["poweroff", "--ignore-inhibitors"]) {
                     eprintln!("extinction : {e}");
                 }
@@ -157,6 +165,17 @@ pub(crate) fn garder(bus: &zbus::Connection) {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn brancher_pendant_la_fermeture_annule_encore() {
+        let secondes = std::cell::Cell::new(0);
+        let dormir = |_| secondes.set(secondes.get() + 1);
+        assert!(revenu(LAISSEES, || secondes.get() == 4, dormir));
+        assert_eq!(secondes.get(), 4);
+        secondes.set(0);
+        assert!(!revenu(LAISSEES, || false, dormir));
+        assert_eq!(secondes.get(), LAISSEES.as_secs());
+    }
 
     #[test]
     fn ene_s2_le_secteur_annule_l_extinction() {

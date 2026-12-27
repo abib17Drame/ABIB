@@ -5,7 +5,10 @@
 //! comparée octet par octet avant de prendre son nom. Rien n'est écrasé, rien n'est déplacé.
 mod disque;
 mod domaine;
+mod navigateurs;
+pub mod surs;
 
+use std::collections::HashMap;
 use std::fs::{File, Metadata, OpenOptions, read_dir, symlink_metadata};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -13,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 pub use disque::{Disques, Volume};
 pub use domaine::Genre;
+pub use navigateurs::{Navigateur, navigateurs};
 use rustix::fs::{Advice, CWD, RenameFlags};
 
 /// Un compte trouvé sur l'ancien disque.
@@ -64,8 +68,12 @@ pub enum Refus {
     Annule,
     /// La copie relue diffère de la source. Le fichier abîmé a été retiré.
     CopieDifferente(PathBuf),
+    /// Un dossier vers un de ses propres dossiers.
+    DansLuiMeme,
     /// La destination n'accepte plus d'écriture.
     Ecriture(io::Error),
+    /// L'ancien disque a disparu en route.
+    SourcePartie,
 }
 
 impl std::fmt::Display for Refus {
@@ -75,6 +83,8 @@ impl std::fmt::Display for Refus {
             Self::Place(manque) => write!(f, "il manque {manque} octets"),
             Self::Annule => f.write_str("arrêté à la demande"),
             Self::CopieDifferente(chemin) => write!(f, "copie différente : {}", chemin.display()),
+            Self::SourcePartie => f.write_str("la source n'est plus là"),
+            Self::DansLuiMeme => f.write_str("un dossier ne se copie pas dans lui-même"),
             Self::Ecriture(e) => write!(f, "écriture refusée : {e}"),
         }
     }
@@ -186,6 +196,61 @@ pub fn en_lecture_seule(source: &Path) -> bool {
     domaine::lecture_seule(&montages, &reel.to_string_lossy()) == Some(true)
 }
 
+/// L'ancien disque tel qu'il était au début : le même point de montage, et un disque encore branché derrière.
+struct Source<'a> {
+    chemin: &'a Path,
+    identite: (u64, u64),
+    peripherique: Option<PathBuf>,
+}
+
+impl<'a> Source<'a> {
+    fn nouvelle(chemin: &'a Path) -> Result<Self, Refus> {
+        let infos = symlink_metadata(chemin).map_err(|_| Refus::SourcePartie)?;
+        let montages = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+        let reel = chemin.canonicalize().map_err(|_| Refus::SourcePartie)?;
+        let peripherique = domaine::peripherique(&montages, &reel.to_string_lossy()).map(PathBuf::from);
+        // Déjà absent d'ici : un conteneur, par exemple. Son absence ne dira rien.
+        let peripherique = peripherique.filter(|p| p.exists());
+        Ok(Self { chemin, identite: (infos.dev(), infos.ino()), peripherique })
+    }
+
+    /// Un disque chiffré ouvert garde son nom quand celui qu'il cache est débranché : on regarde aussi dessous.
+    fn branchee(&self) -> bool {
+        let Some(nom) = &self.peripherique else { return true };
+        let reel = nom.canonicalize();
+        let dessous = reel.iter().filter_map(|r| r.file_name()).flat_map(|n| {
+            read_dir(Path::new("/sys/class/block").join(n).join("slaves")).into_iter().flatten().flatten()
+        });
+        reel.is_ok() && dessous.map(|e| e.path()).all(|e| e.exists())
+    }
+
+    fn verifier(&self) -> Result<(), Refus> {
+        let ici = symlink_metadata(self.chemin).is_ok_and(|m| (m.dev(), m.ino()) == self.identite);
+        if ici && read_dir(self.chemin).is_ok() && self.branchee() {
+            Ok(())
+        } else {
+            Err(Refus::SourcePartie)
+        }
+    }
+}
+
+/// Le dossier d'arrivée d'un dossier. Un fichier d'ici peut porter son nom : le dossier prend un numéro.
+fn accueillir(parent: &Path, nom: &str) -> Result<PathBuf, Refus> {
+    for numero in 1.. {
+        let ici = parent.join(domaine::nom_de_rang(nom, numero));
+        match std::fs::create_dir(&ici) {
+            Ok(()) => return Ok(ici),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                if ici.is_dir() {
+                    return Ok(ici);
+                }
+            }
+            Err(e) => return Err(Refus::Ecriture(e)),
+        }
+    }
+    Err(Refus::Ecriture(io::ErrorKind::AlreadyExists.into()))
+}
+
 /// Copie `source` dans `destination`. `suivi` est appelé à chaque morceau, avec le bilan en cours et les octets lus.
 /// Il rend faux pour arrêter. Relancer après un arrêt reprend : ce qui est déjà là n'est pas recopié.
 pub fn importer(
@@ -196,6 +261,7 @@ pub fn importer(
     if !en_lecture_seule(source) {
         return Err(Refus::SourceOuverteEnEcriture);
     }
+    let garde = Source::nouvelle(source)?;
     let pesee = peser(source, |_| suivi(&Bilan::default(), 0))?;
     std::fs::create_dir_all(destination).map_err(Refus::Ecriture)?;
     let place = rustix::fs::statvfs(destination).map_err(|e| Refus::Ecriture(e.into()))?;
@@ -206,17 +272,34 @@ pub fn importer(
         return Err(Refus::Place(voulu - libre));
     }
     let mut bilan = Bilan::default();
-    let mut lus = 0;
+    let (mut lus, mut vus) = (0, 0_u64);
+    // Où chaque dossier est arrivé : un dossier renommé emmène tout son contenu.
+    let mut places = HashMap::from([(source.to_path_buf(), destination.to_path_buf())]);
+    let chez = |places: &HashMap<PathBuf, PathBuf>, chemin: &Path| {
+        let parent = chemin.parent().and_then(|p| places.get(p)).map_or(destination, PathBuf::as_path);
+        (parent.to_path_buf(), chemin.file_name().unwrap_or_default().to_os_string())
+    };
     parcourir(source, |t| {
         match t {
+            Trouve::Dossier(d) if d == source => {}
             Trouve::Dossier(d) => {
-                let relatif = d.strip_prefix(source).unwrap_or(&d);
-                std::fs::create_dir_all(destination.join(relatif)).map_err(Refus::Ecriture)?;
+                let (parent, nom) = chez(&places, &d);
+                let ici = accueillir(&parent, &nom.to_string_lossy())?;
+                if ici.file_name() != Some(&nom) {
+                    bilan.renommes.push(ici.clone());
+                }
+                places.insert(d, ici);
             }
-            Trouve::Laisse(raison, chemin) => bilan.laisses.push((raison, chemin)),
+            Trouve::Laisse(raison, chemin) => {
+                if raison == Raison::Illisible {
+                    garde.verifier()?;
+                }
+                bilan.laisses.push((raison, chemin));
+            }
             Trouve::Fichier(chemin, infos) => {
-                let relatif = chemin.strip_prefix(source).unwrap_or(&chemin);
-                let arrivee = destination.join(relatif);
+                vus += 1;
+                let (parent, nom) = chez(&places, &chemin);
+                let arrivee = parent.join(nom);
                 let suite = copier(&chemin, &infos, &arrivee, &mut |n| {
                     lus += n;
                     suivi(&bilan, lus)
@@ -230,12 +313,20 @@ pub fn importer(
                         }
                     }
                     Suite::Deja => bilan.deja += 1,
-                    Suite::Illisible => bilan.laisses.push((Raison::Illisible, chemin)),
+                    Suite::Illisible => {
+                        garde.verifier()?;
+                        bilan.laisses.push((Raison::Illisible, chemin));
+                    }
                 }
             }
         }
         if suivi(&bilan, lus) { Ok(()) } else { Err(Refus::Annule) }
     })?;
+    // Moins de fichiers qu'à la pesée : la source s'est dérobée, même si aucune lecture ne l'a dit.
+    garde.verifier()?;
+    if vus < pesee.fichiers {
+        return Err(Refus::SourcePartie);
+    }
     // Les noms aussi doivent être sur le disque avant de dire que c'est fini.
     File::open(destination)
         .and_then(|d| rustix::fs::syncfs(&d).map_err(Into::into))
@@ -316,22 +407,34 @@ fn copier(
         Err(refus) => return retirer(refus),
     }
     // Relire le disque, pas la mémoire : c'est ce qui restera demain.
-    let relue = lire_seulement(&attente).and_then(|mut copie| {
+    let ouverte = lire_seulement(&attente).and_then(|copie| {
         rustix::fs::fadvise(&copie, 0, None, Advice::DontNeed)?;
-        identiques(source, &mut copie)
+        Ok(copie)
     });
-    match relue {
+    let mut copie = match ouverte {
+        Ok(copie) => copie,
+        Err(e) => return retirer(Refus::Ecriture(e)),
+    };
+    match identiques(source, &mut copie) {
         Ok(true) => {}
         Ok(false) => return retirer(Refus::CopieDifferente(arrivee.to_path_buf())),
-        Err(e) => return retirer(Refus::Ecriture(e)),
+        // La source se lisait, puis plus : la copie ne se prouve pas, elle ne reste pas.
+        Err(_) => {
+            let _ = std::fs::remove_file(&attente);
+            return Ok(Suite::Illisible);
+        }
     }
     // La date du document est un repère. Une date impossible ne vaut pas un échec.
     if let (Ok(date), Ok(copie)) = (infos.modified(), OpenOptions::new().write(true).open(&attente)) {
         let _ = copie.set_modified(date);
     }
     for numero in 1.. {
-        let ici =
-            if numero == 1 { arrivee.to_path_buf() } else { dossier.join(domaine::numeroter(&nom, numero)) };
+        // Un nom d'un autre alphabet que le nôtre garde ses octets : seul un nom trop long change dès le premier essai.
+        let ici = if numero == 1 && nom.len() <= 255 {
+            arrivee.to_path_buf()
+        } else {
+            dossier.join(domaine::nom_de_rang(&nom, numero))
+        };
         match rustix::fs::renameat_with(CWD, &attente, CWD, &ici, RenameFlags::NOREPLACE) {
             Ok(()) => return Ok(Suite::Copie(ici)),
             Err(rustix::io::Errno::EXIST) => {
@@ -433,6 +536,49 @@ mod essais {
         assert!(matches!(copier(&source, &infos, &arrivee, &mut avance), Ok(Suite::Deja)));
         assert!(matches!(copier(&source, &infos, &l.join("a/z"), &mut |_| false), Err(Refus::Annule)));
         assert_eq!(read_dir(l.join("a")).unwrap().count(), 2);
+        std::fs::remove_dir_all(l).unwrap();
+    }
+
+    #[test]
+    fn mig_002_un_fichier_qui_porte_le_nom_d_un_dossier_n_arrete_rien() {
+        let l = lieu("dossier");
+        poser(&l.join("Projets"), "un fichier d'ici");
+        let ici = accueillir(&l, "Projets").unwrap();
+        assert_eq!(ici, l.join("Projets (2)"));
+        assert_eq!(accueillir(&l, "Projets").unwrap(), ici, "une reprise retrouve le même dossier");
+        std::fs::remove_dir_all(l).unwrap();
+    }
+
+    #[test]
+    fn un_nom_trop_long_et_deja_pris_arrive_quand_meme() {
+        let l = lieu("long");
+        let nom = format!("{}.txt", "n".repeat(248));
+        let (source, arrivee) = (l.join("s"), l.join("a").join(nom));
+        poser(&source, "ancien");
+        poser(&arrivee, "d'ici");
+        let infos = symlink_metadata(&source).unwrap();
+        for _ in 0..2 {
+            assert!(!matches!(
+                copier(&source, &infos, &arrivee, &mut |_| true),
+                Ok(Suite::Illisible) | Err(_)
+            ));
+        }
+        assert_eq!(read_dir(l.join("a")).unwrap().count(), 2);
+        std::fs::remove_dir_all(l).unwrap();
+    }
+
+    #[test]
+    fn mig_s1_une_source_disparue_se_voit() {
+        let l = lieu("partie");
+        std::fs::create_dir_all(l.join("source")).unwrap();
+        let source = l.join("source");
+        let garde = Source::nouvelle(&source).unwrap();
+        assert!(garde.verifier().is_ok());
+        // Un autre dossier au même endroit : ce qui reste quand un disque se démonte.
+        std::fs::rename(&source, l.join("ailleurs")).unwrap();
+        assert!(matches!(garde.verifier(), Err(Refus::SourcePartie)));
+        std::fs::create_dir(&source).unwrap();
+        assert!(matches!(garde.verifier(), Err(Refus::SourcePartie)));
         std::fs::remove_dir_all(l).unwrap();
     }
 }

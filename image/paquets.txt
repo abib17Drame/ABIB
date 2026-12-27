@@ -10,6 +10,8 @@ greenboot-default-health-checks
 plymouth
 plymouth-plugin-two-step
 plymouth-system-theme
+# dracut n'embarque la puce TPM2 qu'avec ses outils (CHI-007)
+tpm2-tools
 tpm2-tss
 smartmontools
 zram-generator
@@ -51,9 +53,14 @@ webkitgtk6.0
 wpa_supplicant
 
 # --- Son et image
+# Le film de l'écran : VP8 et WebM, sans brevet à payer (AUD-007, AUD-012)
+gstreamer1-plugins-good
 pipewire
 pipewire-alsa
+pipewire-gstreamer
 pipewire-pulseaudio
+# pw-dump dit à la Barre qui écoute et qui filme (TEM-004)
+pipewire-utils
 wireplumber
 
 # --- Impression et numérisation
@@ -88,10 +95,18 @@ cosmic-store
 cosmic-term
 cosmic-workspaces
 gnome-keyring
+# Une capture va dans le presse-papiers (AUD-008)
+wl-clipboard
 xdg-desktop-portal-cosmic
 xdg-desktop-portal-gtk
 xdg-user-dirs
 xorg-x11-server-Xwayland
+
+# --- Saisie : clavier à l'écran, japonais et chinois (SAI-007, SAI-008)
+cosmic-osk
+fcitx5
+fcitx5-chinese-addons
+fcitx5-mozc
 
 # --- Accessibilité
 at-spi2-core
@@ -101,9 +116,11 @@ orca
 speech-dispatcher
 speech-dispatcher-espeak-ng
 
-# --- Sauvegarde et disques externes
+# --- Sauvegarde, disques externes et téléphones (PER-008)
 gvfs
 gvfs-fuse
+gvfs-gphoto2
+gvfs-mtp
 gvfs-smb
 restic
 udisks2

@@ -36,7 +36,7 @@ La plupart ont des modes : `abib-reglages installer`, `abib-accueil famille-gard
 
 - `image/` : le Containerfile, les paquets et leurs empreintes, et `racine/`, copiée telle quelle dans l'image. Unités systemd, règles polkit, udev et firewalld s'y trouvent.
 - `contrats/` : interfaces D-Bus, comparées au code. Pour les réécrire : `python3 outils/contrats.py ecrire`.
-- `textes/fr` et `textes/en` : toutes les phrases. `textes/*/aide.md` : les 22 pages d’aide.
+- `textes/fr` et `textes/en` : toutes les phrases. `textes/*/aide.md` : les pages d’aide.
 - `outils/` : contrôles, construction, épreuves. `outils/atelier/` : regarder un écran.
 - `design/prototype/` : la référence visuelle.
 

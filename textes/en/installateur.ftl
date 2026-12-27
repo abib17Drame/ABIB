@@ -46,7 +46,7 @@ retour = Back
 rate = That did not work. Nothing was written. Try again.
 
 # Disposition de clavier. 30.
-clavier-fr = French AZERTY
+clavier-fr-oss = French AZERTY
 
 # Disposition de clavier. 30.
 clavier-fr-bepo = French BÉPO
@@ -55,7 +55,7 @@ clavier-fr-bepo = French BÉPO
 clavier-us = American QWERTY
 
 # Disposition de clavier. 30.
-clavier-us-intl = QWERTY with accents
+clavier-us-altgr-intl = QWERTY with accents
 
 # Disposition de clavier. 30.
 clavier-gb = British
@@ -162,6 +162,9 @@ phrase = Phrase
 # Trop court. 60.
 phrase-courte = At least { $n } signs are needed.
 
+# Signe absent du clavier de démarrage. $signe : une lettre. 110.
+phrase-signe = “{ $signe }” may not be typable at startup. Keep to plain letters and digits.
+
 # Tire d'autres mots. 24.
 phrase-autre = Other words
 
@@ -202,7 +205,7 @@ resume-entier = { $nom }, { $detail }. Everything will be erased. This cannot be
 resume-vide = { $nom }, { $detail }. ABIB will take the whole disk.
 
 # Résumé à côté. 200.
-resume-a-cote = { $nom }. ABIB will go in { $libre } of free space. The rest does not change.
+resume-a-cote = { $nom }, { $detail }. ABIB will go in { $libre } of free space. The rest does not change.
 
 # Nom du champ. 80.
 recopie = To erase, copy: { $nom }
@@ -244,13 +247,16 @@ refus-change = This disk has changed since the summary. Nothing was written. Cho
 refus-support = ABIB is running from this disk right now.
 
 # Refus. 90.
-refus-petit = At least 40 GB are needed.
+refus-petit = A disk of at least 58 GB is needed.
 
 # Refus. 120.
 refus-raid = A RAID array is there. Undo it in the firmware first.
 
 # Refus. 90.
 refus-a-cote = There are not 40 GB free in one piece.
+
+# Refus au dernier moment : les deux systèmes partageraient le même dossier de démarrage. 120.
+refus-voisin = A Fedora or another ABIB already starts from here. Nothing was written. Choose another disk.
 
 # Refus. 90.
 refus-recopie = This is not the name of this disk.
@@ -265,7 +271,7 @@ refus-cle = This is not the same key.
 refus-support-abime = This USB key is damaged. Nothing was written. Make it again.
 
 # L'installation s'est arrêtée. 160.
-rate-installation = The installation stopped. The chosen disk is not usable. You can start again from here.
+rate-installation = The installation stopped. The chosen disk does not start yet. You can start again from here.
 
 # Titre. 40.
 avant-titre = Save these first
@@ -275,3 +281,69 @@ avant-note = If this computer has been used, tick what is done. Nothing is touch
 
 # Bouton. 24.
 avant-suite = Choose the disk
+
+# Détail d'un disque qui annonce sa panne. $detail : taille et contenu. 160.
+disque-mourant = { $detail }. It reports a failure.
+
+# Titre. 30.
+mourant-titre = This disk is about to fail
+
+# Explication. 200.
+mourant = The disk itself reports that it is failing. ABIB could install, then lose everything overnight. Replace this disk first.
+
+# Bouton. 30.
+mourant-autre = Choose another disk
+
+# Bouton. 30.
+mourant-insister = Install on the failing disk
+
+# Refus au dernier moment. 140.
+refus-mourant = This disk reports a failure. Nothing was written. Choose it again to read why.
+
+# Contenu d'un disque : installation coupée. 40.
+contenu-inacheve = an unfinished ABIB
+
+# Au-dessus de la liste. $nom : nom du disque. 200.
+disque-inacheve = The installation of ABIB stopped partway on { $nom }. Choose this disk to start over.
+
+# Titre. 40.
+support-titre = This USB key is damaged
+
+# Explication. 200.
+support-dit = It cannot be read back in full. No disk was touched. Create it again from another computer, on another key if possible.
+
+# Bouton. 24.
+support-eteindre = Turn off the computer
+
+# Au-dessus de la liste, avec un autre système sur le disque. $nom : nom du disque. 200.
+disque-inacheve-a-cote = The installation of ABIB stopped partway on { $nom }. The rest of the disk has not changed. Choose this disk to start over.
+
+# Un choix, après une installation coupée. 40.
+reprendre = Resume the installation
+
+# Détail. $libre : une taille. 120.
+reprendre-detail = In the { $libre } ABIB had taken. The other partitions do not change.
+
+# Résumé d'une reprise. $libre : une taille. 200.
+resume-reprendre = { $nom }, { $detail }. ABIB remakes its own partitions, { $libre }. The rest does not change.
+
+# Titre : la machine ne peut pas recevoir ABIB. 50.
+manques-titre = ABIB cannot be installed here
+
+# Manque : processeur trop ancien. 140.
+manque-processeur = The processor is too old. An Intel or AMD model from 2011 or later is needed.
+
+# Manque : démarrage ancien. 160.
+manque-uefi = The machine did not start in 64-bit UEFI mode. Look for UEFI in the firmware settings.
+
+# Manque : mémoire. 90.
+manque-memoire = At least 4 GB of memory is needed.
+
+# Sous les manques. 120.
+manques-note = Nothing was written. You can still try ABIB from the USB stick.
+
+# Sous un disque mécanique. 120.
+lent-disque = This disk looks mechanical. ABIB will work, but slower than intended.
+
+# Sous la liste, petit écran. 140.
+lent-ecran = This screen is smaller than 1366 × 768. Some windows will be cramped.

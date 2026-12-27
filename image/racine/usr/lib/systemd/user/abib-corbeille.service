@@ -3,6 +3,7 @@
 Description=Efface les anciens de la corbeille, si la personne l'a demandé (FIC-005)
 
 [Service]
+Slice=background.slice
 Type=oneshot
 ExecCondition=/usr/libexec/abib-econome
 ExecStart=/usr/libexec/abib-reglages corbeille

@@ -24,8 +24,11 @@ disable cups.service
 enable abib-majd.service
 enable abib-temoind.service
 enable abib-usb.service
+enable abib-entretien.timer
 enable abib-famille.path
 enable abib-accueil.socket
 enable abib-secours.socket
 enable abib-entree-secours.service
 enable abib-applications-origine.service
+# C3 : la liste des micrologiciels ne se demande que sur un geste, dans les Réglages.
+disable fwupd-refresh.timer

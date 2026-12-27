@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# L'écran de démarrage et la phrase du disque (ADR-065). Images et couleurs écrites par outils/demarrage.js.
+[Plymouth Theme]
+Name=ABIB
+Description=Phrase du disque, démarrage et arrêt
+ModuleName=two-step
+
+[two-step]
+ImageDir=/usr/share/plymouth/themes/abib
+Font=Noto Sans 11
+TitleFont=Noto Sans 24
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.45
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=.4
+HorizontalAlignment=.5
+VerticalAlignment=.45
+Transition=none
+TransitionDuration=0.0
+BackgroundStartColor=0x0A1217
+BackgroundEndColor=0x0A1217
+MessageBelowAnimation=true
+
+[boot-up]
+UseEndAnimation=false
+
+[shutdown]
+UseEndAnimation=false
+
+[reboot]
+UseEndAnimation=false

@@ -95,7 +95,7 @@ let themeAvant = -1;
 function dessinerDecor() {
   const calme = [D.heure, D.expo, D.zoom, D.cx, D.cy, D.tx, D.ty, ...D.g, ...D.b, ...D.d].every(m => m.auRepos()); if (calme !== fine) nettete(calme); // net au repos, léger en mouvement
   const v = m => m.map(x => x.valeur), clair = L / H / 1.78;
-  Fond.dessiner({ centre: [D.cx.valeur * (portrait ? 0 : clair), D.cy.valeur + (portrait ? 0.1 : 0)], tilt: [D.tx.valeur, D.ty.valeur], zoom: D.zoom.valeur * (portrait ? 0.42 : 1), heure: borner(D.heure.valeur), expo: Math.max(0, D.expo.valeur), g: v(D.g), b: v(D.b), d: v(D.d) });
+  Fond.dessiner({ accent: 1, centre: [D.cx.valeur * (portrait ? 0 : clair), D.cy.valeur + (portrait ? 0.1 : 0)], tilt: [D.tx.valeur, D.ty.valeur], zoom: D.zoom.valeur * (portrait ? 0.42 : 1), heure: borner(D.heure.valeur), expo: Math.max(0, D.expo.valeur), g: v(D.g), b: v(D.b), d: v(D.d) });
   const n = Math.round(lisse(0.5, 0.7, D.heure.valeur) * 40) / 40;
   if (n !== themeAvant) { themeAvant = n; for (const [k, [a, b]] of Object.entries(THEME)) { const x = canaux(a), y = canaux(b), r = x.map((c, i) => melange(c, y[i], n)); document.documentElement.style.setProperty(k, `rgb(${r.slice(0, 3).map(Math.round).join(' ')} / ${r[3] / 255})`); } }
 }

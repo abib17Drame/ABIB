@@ -24,14 +24,19 @@ pub(crate) struct Application {
     /// Ce que la nouvelle version demande en plus et attend (APP-003).
     pub(crate) en_plus: Permissions,
     pub(crate) donnees: u64,
+    /// Jours depuis la dernière ouverture (ISO-005).
+    pub(crate) sans_ouvrir: u64,
 }
 
 /// Du plus grave au moins grave. Le début de l'accès, puis la clé de sa phrase (ISO-002, ISO-010).
-const PHRASES: [(&str, &str); 21] = [
+const PHRASES: [(&str, &str); 23] = [
     ("talk=org.freedesktop.Flatpak", "acces-hors-bac"),
     ("sockets=session-bus", "acces-session"),
     ("sockets=system-bus", "acces-systeme"),
     ("filesystems=host", "acces-tout"),
+    // Tous les bus à la fois, l'interdit de sortir du bac compris.
+    ("talk=org.freedesktop.*", "acces-session"),
+    ("talk=org.freedesktop.systemd1", "acces-hors-bac"),
     ("filesystems=home", "acces-dossiers"),
     ("devices=all", "acces-appareils"),
     ("devices=input", "acces-manettes"),
@@ -50,23 +55,40 @@ const PHRASES: [(&str, &str); 21] = [
     ("sockets=cups", "acces-imprimantes"),
     ("sockets=ssh-auth", "acces-ssh"),
 ];
-/// Les cinq premiers : ils sautent aux yeux dans la fiche.
-const GRAVES: usize = 9;
+/// Les premiers : ils sautent aux yeux dans la fiche.
+const GRAVES: usize = 11;
+
+/// Ce que presque toute application demande, et qui ne lui montre rien d'autre qu'elle-même. Le reste se dit.
+const ANODINS: [&str; 10] = [
+    "shared=ipc",
+    "sockets=wayland",
+    "sockets=fallback-x11",
+    "devices=dri",
+    "talk=org.freedesktop.portal",
+    "talk=org.freedesktop.Notifications",
+    "talk=org.kde.StatusNotifierWatcher",
+    "talk=com.canonical.AppMenu.Registrar",
+    "talk=org.freedesktop.ScreenSaver",
+    "talk=org.a11y.Bus",
+];
 
 /// Le rang et la clé de la phrase. `None` : rien à dire à une personne (Wayland, carte graphique).
 pub(crate) fn phrase(acces: &str) -> Option<(usize, &'static str)> {
+    // Le même dossier sous un autre nom.
+    let nu = acces.strip_suffix(":ro").or_else(|| acces.strip_suffix(":rw")).unwrap_or(acces);
+    let partout = ["filesystems=~", "filesystems=/home", "filesystems=/var/home", "filesystems=/var"];
+    let acces = if partout.contains(&nu.trim_end_matches('/')) { "filesystems=home" } else { acces };
     let convient = |debut: &str| {
         acces.strip_prefix(debut).is_some_and(|r| r.is_empty() || r.starts_with([':', '/', '.']))
     };
     if let Some((rang, (_, cle))) = PHRASES.iter().enumerate().find(|(_, (d, _))| convient(d)) {
         return Some((rang, cle));
     }
-    // Un dossier que l'on ne connaît pas se dit quand même. Les dossiers techniques, non.
-    let dossier = acces.strip_prefix("filesystems=")?;
-    (!dossier.starts_with("xdg-run")
-        && !dossier.starts_with("xdg-config")
-        && !dossier.starts_with("xdg-data"))
-    .then_some((PHRASES.len(), "acces-autre-dossier"))
+    // Un accès que l'on ne connaît pas se dit quand même : « elle ne voit rien » serait faux (ISO-002, C12).
+    if acces.starts_with("filesystems=") {
+        return Some((PHRASES.len(), "acces-autre-dossier"));
+    }
+    (!ANODINS.iter().any(|d| convient(d))).then_some((PHRASES.len() + 1, "acces-technique"))
 }
 
 pub(crate) fn grave(acces: &str) -> bool {
@@ -119,9 +141,15 @@ fn couvert(acces: &str, avant: &Permissions) -> bool {
     let ecrit = nu == acces;
     let large = |quoi: &str| avant.contains(quoi) || (!ecrit && avant.contains(&format!("{quoi}:ro")));
     nu.strip_prefix("filesystems=").is_some_and(|dossier| {
-        let chez_soi = dossier.starts_with("xdg-") || dossier.starts_with('~');
-        large("filesystems=host") && dossier != "host-os" && dossier != "host-etc"
-            || chez_soi && large("filesystems=home")
+        // `xdg-run` porte les prises des services, et `~/.var/app` les données des autres : ni `home` ni `host`
+        // ne les donnent.
+        let a_part = dossier.starts_with("xdg-run") || dossier.contains("..") || dossier.contains(".var");
+        let chez_soi = dossier.starts_with("xdg-") || dossier.starts_with('~') || dossier == "home";
+        let ailleurs = ["/home", "/media", "/opt", "/run/media", "/srv"]
+            .iter()
+            .any(|d| dossier.strip_prefix(d).is_some_and(|r| r.is_empty() || r.starts_with('/')));
+        !a_part
+            && ((chez_soi || ailleurs) && large("filesystems=host") || chez_soi && large("filesystems=home"))
     }) || nu == "sockets=fallback-x11" && avant.contains("sockets=x11")
         || nu.starts_with("devices=") && avant.contains("devices=all")
         || nu.starts_with("talk=") && avant.contains("sockets=session-bus")
@@ -211,7 +239,7 @@ fn donnees(id: &str) -> PathBuf {
 }
 
 /// Sans suivre de lien : un lien vers le disque entier ne compte pas.
-fn poids(dossier: &Path) -> u64 {
+pub(crate) fn poids(dossier: &Path) -> u64 {
     let entrees = std::fs::read_dir(dossier).into_iter().flatten().flatten();
     let un = |e: std::fs::DirEntry| match e.metadata() {
         Ok(m) if m.is_dir() => poids(&e.path()),
@@ -237,6 +265,10 @@ fn garder(attentes: &Attente) -> Result<(), String> {
     abib_etat::ecrire(&attente(), &texte).map_err(|e| e.to_string())
 }
 
+pub(crate) fn presente(id: &str) -> bool {
+    flatpak(&["info", "--show-ref", id]).is_ok()
+}
+
 pub(crate) fn lire() -> Result<Vec<Application>, String> {
     let texte = flatpak(&[
         "list",
@@ -246,14 +278,30 @@ pub(crate) fn lire() -> Result<Vec<Application>, String> {
     let mut applications = liste(&texte);
     let mut attentes = en_attente();
     for a in &mut applications {
-        a.acces =
+        let demandes =
             permissions(&flatpak(&["info", "--show-metadata", ou(a.a_soi), &a.id]).unwrap_or_default()).0;
-        a.retires = permissions(&flatpak(&["override", "--user", "--show", &a.id]).unwrap_or_default()).1;
+        let regles = |ou| permissions(&flatpak(&["override", ou, "--show", &a.id]).unwrap_or_default());
+        (a.acces, a.retires) = en_vigueur(demandes, regles("--system"), regles("--user"));
+        a.sans_ouvrir = abib_machine::vues::jours_sans_ouvrir(&a.id);
         a.en_plus = attentes.remove(&a.id).unwrap_or_default();
         a.donnees = poids(&donnees(&a.id));
     }
     applications.sort_by_key(|a| a.nom.to_lowercase());
     Ok(applications)
+}
+
+/// Ce que l'application demande, corrigé par ABIB (ISO-003), puis par la personne, qui a le dernier mot.
+fn en_vigueur(
+    demandes: Permissions,
+    (mut donnes, mut retires): (Permissions, Permissions),
+    (rendus, coupes): (Permissions, Permissions),
+) -> (Permissions, Permissions) {
+    let nu = |a: &str| a.split(':').next().unwrap_or(a).to_owned();
+    let rendus_nus: BTreeSet<String> = rendus.iter().map(|a| nu(a)).collect();
+    retires.retain(|a| !rendus_nus.contains(&nu(a)));
+    retires.extend(coupes);
+    donnes.extend(demandes);
+    (donnes, retires)
 }
 
 /// `flatpak override` écrit `!home`. La base écrit `home` ou `home:ro` : les deux sont retirés par le même mot.
@@ -267,6 +315,11 @@ pub(crate) fn permettre(id: &str, acces: &str, rendre: bool) -> Result<(), Strin
     flatpak(&["override", "--user", &option, id]).map(drop)
 }
 
+/// Ce que la personne a répondu aux questions du portail : accordé ou refusé, tout est redemandé (ISO-004).
+pub(crate) fn oublier_les_reponses(id: &str) -> Result<(), String> {
+    flatpak(&["permission-reset", id]).map(drop)
+}
+
 /// Garde ses données, ou les efface avec elle (APP-004).
 pub(crate) fn retirer(application: &Application, effacer: bool) -> Result<(), String> {
     let mut arguments = vec!["uninstall", "--noninteractive", "-y", "--app", ou(application.a_soi)];
@@ -277,8 +330,33 @@ pub(crate) fn retirer(application: &Application, effacer: bool) -> Result<(), St
     flatpak(&arguments).map(drop)
 }
 
-/// La personne accepte : la nouvelle version vient, avec ses accès.
+/// La version du dépôt demande autre chose que ce que la personne a lu.
+pub(crate) const DEMANDE_CHANGEE: &str = "la demande a changé depuis";
+
+/// Ce que la version du dépôt demande de plus que celle qui est installée.
+fn demande_de_plus(a_soi: bool, id: &str, depot: &str, branche: &str) -> Result<Permissions, String> {
+    let ancien = flatpak(&["info", "--show-metadata", ou(a_soi), id])?;
+    let nouveau =
+        flatpak(&["remote-info", "--show-metadata", ou(a_soi), depot, &format!("{id}//{branche}")])?;
+    Ok(en_plus(&permissions(&ancien).0, &permissions(&nouveau).0))
+}
+
+/// La personne accepte ce qu'elle a lu : la nouvelle version vient. Si elle demande plus qu'avant, elle attend encore.
 pub(crate) fn accepter(application: &Application) -> Result<(), String> {
+    let colonnes =
+        flatpak(&["list", "--app", ou(application.a_soi), "--columns=application:f,origin:f,branch:f"])?;
+    let place = colonnes.lines().find_map(|l| {
+        let mut champs = l.split('\t').map(str::trim);
+        (champs.next()? == application.id).then_some((champs.next()?, champs.next()?))
+    });
+    let (depot, branche) = place.ok_or("application partie")?;
+    let demande = demande_de_plus(application.a_soi, &application.id, depot, branche)?;
+    if !demande.is_subset(&application.en_plus) {
+        let mut attentes = en_attente();
+        attentes.insert(application.id.clone(), demande);
+        garder(&attentes)?;
+        return Err(DEMANDE_CHANGEE.into());
+    }
     flatpak(&["update", "--noninteractive", "-y", "--app", ou(application.a_soi), &application.id])?;
     let mut attentes = en_attente();
     attentes.remove(&application.id);
@@ -289,29 +367,29 @@ pub(crate) fn accepter(application: &Application) -> Result<(), String> {
 pub(crate) fn mettre_a_jour() -> Result<Vec<String>, String> {
     let (avant, mut attentes) = (en_attente(), Attente::new());
     for a_soi in [true, false] {
-        let texte = flatpak(&[
+        let lue = flatpak(&[
             "remote-ls",
             "--app",
             "--updates",
             ou(a_soi),
             "--columns=application:f,origin:f,branch:f",
-        ])
-        .unwrap_or_default();
+        ]);
+        // Hors ligne, on ne sait rien de neuf : ce qui attendait attend encore.
+        let Ok(texte) = lue else {
+            attentes.extend(avant.clone());
+            continue;
+        };
         for ligne in texte.lines() {
             let mut champs = ligne.split('\t').map(str::trim);
             let (Some(id), Some(depot), Some(branche)) = (champs.next(), champs.next(), champs.next()) else {
                 continue;
             };
-            let branche = format!("{id}//{branche}");
-            // Une fiche illisible ne vaut pas accord : l'ancienne version reste.
-            let (Ok(ancien), Ok(nouveau)) = (
-                flatpak(&["info", "--show-metadata", ou(a_soi), id]),
-                flatpak(&["remote-info", "--show-metadata", ou(a_soi), depot, &branche]),
-            ) else {
+            // Une fiche illisible ne vaut pas accord : l'ancienne version reste, et sa demande aussi.
+            let Ok(plus) = demande_de_plus(a_soi, id, depot, branche) else {
                 eprintln!("{id} : accès illisibles, mise à jour remise");
+                attentes.extend(avant.get_key_value(id).map(|(i, p)| (i.clone(), p.clone())));
                 continue;
             };
-            let plus = en_plus(&permissions(&ancien).0, &permissions(&nouveau).0);
             if plus.is_empty() {
                 if let Err(e) = flatpak(&["update", "--noninteractive", "-y", "--app", ou(a_soi), id]) {
                     eprintln!("{id} : {e}");
@@ -334,13 +412,34 @@ pub(crate) fn mettre_a_jour() -> Result<Vec<String>, String> {
 /// Une application ouverte : identifiant, unités, mémoire.
 pub(crate) type Ouverte = (String, Vec<String>, u64);
 
-/// L'arbre des processus de la session, rangé par application.
 pub(crate) fn ouvertes() -> Vec<Ouverte> {
-    let sien = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
-    let Some((avant, _)) = sien.trim().trim_start_matches("0::").split_once("/app.slice") else {
-        return Vec::new();
+    abib_machine::vues::app_slice().map(|racine| ouvertes_dans(&racine)).unwrap_or_default()
+}
+
+/// Microsecondes de calcul : la machine entière, puis chaque unité avec son application (ENE-008).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Calcul {
+    pub(crate) machine: u64,
+    pub(crate) unites: BTreeMap<String, (String, u64)>,
+}
+
+pub(crate) fn calcul() -> Calcul {
+    let racine = Path::new("/sys/fs/cgroup");
+    abib_machine::vues::app_slice().map(|apps| calcul_dans(racine, &apps)).unwrap_or_default()
+}
+
+fn calcul_dans(machine: &Path, apps: &Path) -> Calcul {
+    let temps = |dossier: &Path| {
+        let texte = std::fs::read_to_string(dossier.join("cpu.stat")).ok()?;
+        texte.lines().find_map(|l| l.strip_prefix("usage_usec "))?.trim().parse::<u64>().ok()
     };
-    ouvertes_dans(&PathBuf::from(format!("/sys/fs/cgroup{avant}/app.slice")))
+    let une = |entree: std::fs::DirEntry| {
+        let unite = entree.file_name().to_string_lossy().into_owned();
+        let id = abib_machine::application_de(&unite)?;
+        Some((unite, (id, temps(&entree.path())?)))
+    };
+    let unites = std::fs::read_dir(apps).into_iter().flatten().flatten().filter_map(une).collect();
+    Calcul { machine: temps(machine).unwrap_or(0), unites }
 }
 
 fn ouvertes_dans(racine: &Path) -> Vec<Ouverte> {
@@ -388,6 +487,34 @@ mod essais {
         assert_eq!(retires, p(&["filesystems=host", "talk=org.x"]));
     }
 
+    /// Chaque réduction livrée vise une application d'origine, et retire bien un accès grave.
+    #[test]
+    fn iso_003_les_reductions_livrees_retirent_ce_qu_elles_annoncent() {
+        let racine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../image/racine/usr/share/abib");
+        let origine = std::fs::read_to_string(racine.join("applications-origine")).unwrap();
+        let mut vues = 0;
+        for fiche in std::fs::read_dir(racine.join("acces")).unwrap().flatten() {
+            let id = fiche.file_name().to_string_lossy().into_owned();
+            assert!(origine.lines().any(|l| l == id), "{id} n'est pas installée d'origine");
+            let (donnes, retires) = permissions(&std::fs::read_to_string(fiche.path()).unwrap());
+            assert!(!retires.is_empty() && retires.iter().all(|a| grave(a)), "{id} : {retires:?}");
+            assert!(!donnes.iter().any(|a| grave(a)), "{id} rend un accès grave : {donnes:?}");
+            vues += 1;
+        }
+        assert!(vues >= 4);
+    }
+
+    #[test]
+    fn iso_003_la_personne_a_le_dernier_mot_sur_nos_reductions() {
+        let abib = || (p(&["filesystems=xdg-documents"]), p(&["filesystems=host"]));
+        let demandes = || p(&["filesystems=host", "sockets=x11"]);
+        let (acces, retires) = en_vigueur(demandes(), abib(), (p(&[]), p(&["sockets=x11"])));
+        assert_eq!(acces, p(&["filesystems=host", "filesystems=xdg-documents", "sockets=x11"]));
+        assert_eq!(retires, p(&["filesystems=host", "sockets=x11"]));
+        let (_, retires) = en_vigueur(demandes(), abib(), (p(&["filesystems=host:ro"]), p(&[])));
+        assert_eq!(retires, p(&[]), "rendu par la personne");
+    }
+
     #[test]
     fn un_acces_de_plus_attend_un_acces_couvert_passe() {
         let avant = p(&["filesystems=home:ro", "shared=ipc", "sockets=x11"]);
@@ -397,6 +524,21 @@ mod essais {
         assert_eq!(en_plus(&avant, &p(&["filesystems=home"])).len(), 1);
         assert_eq!(en_plus(&avant, &p(&["filesystems=xdg-documents"])).len(), 1);
         assert_eq!(en_plus(&p(&["filesystems=host"]), &p(&["filesystems=home"])).len(), 0);
+        // Une prise de service ouvre une porte que `home` et `host` n'ouvrent pas.
+        for (large, porte) in [
+            ("home", "xdg-run/podman"),
+            ("home", "xdg-run/gnupg:ro"),
+            ("host", "xdg-run/docker"),
+            ("host", "/run/docker.sock"),
+            ("host", "/var/run/docker.sock"),
+            ("host", "host-etc"),
+            ("home", "~/.var/app/org.x.Y"),
+        ] {
+            let (avant, apres) =
+                (p(&[&format!("filesystems={large}")]), p(&[&format!("filesystems={porte}")]));
+            assert_eq!(en_plus(&avant, &apres), apres, "{large} ne donne pas {porte}");
+        }
+        assert!(en_plus(&p(&["filesystems=host"]), &p(&["filesystems=/run/media:ro"])).is_empty());
         // Un accès dont on n'a pas la phrase bloque quand même.
         assert_eq!(en_plus(&avant, &p(&["features=devel"])).len(), 1);
     }
@@ -423,9 +565,43 @@ mod essais {
     }
 
     #[test]
+    fn ene_008_le_temps_de_calcul_se_lit_par_unite() {
+        let racine = std::env::temp_dir().join(format!("abib-calcul-{}", std::process::id()));
+        for (unite, temps) in
+            [("app-org.a.B-12.scope", "40"), ("dbus.service", "9"), ("app-org.a.B-13.scope", "2")]
+        {
+            std::fs::create_dir_all(racine.join(unite)).unwrap();
+            std::fs::write(racine.join(unite).join("cpu.stat"), format!("usage_usec {temps}\nuser_usec 1\n"))
+                .unwrap();
+        }
+        std::fs::write(racine.join("cpu.stat"), "usage_usec 100\n").unwrap();
+        let lu = calcul_dans(&racine, &racine);
+        std::fs::remove_dir_all(&racine).unwrap();
+        assert_eq!(lu.machine, 100);
+        assert_eq!(lu.unites.get("app-org.a.B-12.scope"), Some(&("org.a.B".to_owned(), 40)));
+        assert_eq!(lu.unites.len(), 2, "un service n'est pas une application : {:?}", lu.unites);
+    }
+
+    #[test]
     fn les_phrases_vont_du_plus_grave_au_moins_grave() {
         assert!(phrase("filesystems=host") < phrase("shared=network"));
-        assert!(phrase("sockets=wayland").is_none());
+        for rien in ["sockets=wayland", "devices=dri", "talk=org.freedesktop.portal.Desktop"] {
+            assert!(phrase(rien).is_none(), "{rien}");
+        }
+        // Un accès puissant et mal connu ne se tait jamais.
+        for (acces, cle) in [
+            ("filesystems=xdg-config", "acces-autre-dossier"),
+            ("filesystems=xdg-run/gnupg", "acces-autre-dossier"),
+            ("sockets=gpg-agent", "acces-technique"),
+            ("talk-systeme=org.freedesktop.login1", "acces-technique"),
+        ] {
+            assert_eq!(phrase(acces).map(|p| p.1), Some(cle), "{acces}");
+        }
+        assert!(
+            ["filesystems=/var/home", "talk=org.freedesktop.systemd1", "talk=org.freedesktop.*"]
+                .iter()
+                .all(|a| grave(a))
+        );
         assert_eq!(phrase("filesystems=xdg-download/x").map(|p| p.1), Some("acces-telechargements"));
         assert_eq!(phrase("filesystems=~/Jeux").map(|p| p.1), Some("acces-autre-dossier"));
         assert!(grave("sockets=pulseaudio") && !grave("shared=network"));

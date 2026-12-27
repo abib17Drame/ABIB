@@ -5,6 +5,9 @@ import re
 import shutil
 from pathlib import Path
 
+import icones
+
+MINIATURES = Path("/usr/share/thumbnailers")
 COSMIC = Path("/usr/share/cosmic")
 BARRE = "/usr/libexec/abib-barre"
 ORDRES = {"Launcher": f"{BARRE} basculer", "AppLibrary": f"{BARRE} basculer", "PowerOff": f"{BARRE} arret", "LogOut": f"{BARRE} arret"}
@@ -12,9 +15,14 @@ ORDRES = {"Launcher": f"{BARRE} basculer", "AppLibrary": f"{BARRE} basculer", "P
 ORIGINE = {
     "com.system76.CosmicTheme.Mode/v1/is_dark": "false",
     "com.system76.CosmicTheme.Mode/v1/auto_switch": "false",
+    # Nos icônes, claires ou sombres comme le texte voisin.
+    "com.system76.CosmicTheme.Light/v1/icon_theme": '"ABIB"',
+    "com.system76.CosmicTheme.Dark/v1/icon_theme": '"ABIB"',
     "com.system76.CosmicBackground/v1/same-on-all": "true",
     "com.system76.CosmicBackground/v1/all": '(output: "all", source: Path("/usr/share/backgrounds/abib/jour.jpg"), filter_by_theme: false, '
         "rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)",
+    # Au-dessus de 1 Mo, Fichiers confie l'image au bac d'ABIB au lieu de la décoder lui-même (MEN-002, ADR-057).
+    "com.system76.CosmicFiles/v1/thumb_cfg": "(jobs: 4, max_mem_mb: 2000, max_size_mb: 1)",
 }
 
 
@@ -26,7 +34,17 @@ def rediriger(texte):
     return texte
 
 
+def une_seule_porte(dossier):
+    """Fichiers essaie toutes les fiches d'un même type. Une seule sans bac suffirait à une image piégée."""
+    for fiche in dossier.glob("*.thumbnailer"):
+        if not fiche.name.startswith("abib"):
+            fiche.unlink()
+    if not list(dossier.glob("abib*.thumbnailer")):
+        raise SystemExit("les miniatures d'ABIB manquent")
+
+
 def main():
+    une_seule_porte(MINIATURES)
     raccourcis = COSMIC / "com.system76.CosmicSettings.Shortcuts/v1"
     ordres = raccourcis / "system_actions"
     ordres.write_text(rediriger(ordres.read_text(encoding="utf-8")), encoding="utf-8")
@@ -35,6 +53,7 @@ def main():
         chemin = COSMIC / nom
         chemin.parent.mkdir(parents=True, exist_ok=True)
         chemin.write_text(valeur, encoding="utf-8")
+    icones.ecrire()
     # Une seule session proposée. Celle de COSMIC n'a pas la Barre et n'en dirait rien.
     for session in Path("/usr/share/wayland-sessions").glob("cosmic*.desktop"):
         session.unlink()

@@ -57,14 +57,32 @@ def exiger(m, mode, requete=None):
         raise Echec(f"attendu {mode} {requete!r}, trouvé {trouve}")
 
 
+def attendre_image(m, photo, delai=120):
+    """Le programme tourne avant que son écran soit peint : une touche tapée trop tôt se perd."""
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        m.photo(photo)
+        # Le fond uni du compositeur pèse 5 Ko, l'accueil plus de 300.
+        if photo.stat().st_size > 100_000:
+            time.sleep(2)
+            m.photo(photo)
+            return
+        time.sleep(1)
+    raise Echec(f"l'écran reste vide après {delai} s")
+
+
 def accueil(m):
     """Le premier démarrage, au clavier seul : ACC-S1. Le compte vient de l'accueil, pas de l'épreuve."""
     code, sortie = m.executer("for i in $(seq 90); do pgrep -f 'abib-reglages accueil' > /dev/null && exit 0; sleep 1; done; "
                               "journalctl -b --no-pager -t abib-accueil -t greetd | tail -40; journalctl -b --no-pager -u 'cosmic-greeter*' | tail -20; exit 1", 120)
     if code:
         raise Echec(f"l'accueil ne s'ouvre pas : {sortie}")
-    time.sleep(8)
-    m.photo(ICI / "ecran-0-accueil.png")
+    attendre_image(m, ICI / "ecran-0-accueil.png")
+    # ACC-S3 : une coupure pendant la création laisse sa marque et un compte à moitié fait. L'accueil revient quand même.
+    code, sortie = m.executer("printf coupe > /var/lib/abib/accueil-en-cours && sync && useradd --create-home coupe && systemctl restart cosmic-greeter; "
+                              "sleep 3; for i in $(seq 60); do pgrep -f 'abib-reglages accueil' > /dev/null && exit 0; sleep 1; done; exit 1", 90)
+    seuil("ACC-S3 : l'accueil reprend après une coupure", sortie or "ouvert", code == 0)
+    attendre_image(m, ICI / "ecran-0-accueil.png")
     m.touches("tab")
     m.touches("ret")
     time.sleep(3)
@@ -90,6 +108,8 @@ def accueil(m):
     if code:
         m.photo(ICI / "ecran-0-rate.png")
         raise Echec(f"l'accueil ne crée pas le compte : {sortie}")
+    seuil("ACC-S3 : aucun compte incomplet ne reste", *(lambda r: (r[1] or "aucun", r[0] == 0))(
+        m.executer("! getent passwd coupe && [ ! -e /var/home/coupe ]")))
     etape("compte de l'accueil", m.executer("id essai; stat -c '%a %U %C' /var/home/essai; cat /etc/locale.conf /etc/vconsole.conf")[1])
     return debut
 
@@ -172,6 +192,18 @@ def seuil(nom, valeur, tenu):
 
 
 def ouvertures(m):
+    # Super lance un programme qui envoie l'ordre : ce que ce lancement coûte, hors de la Barre.
+    etape("lancer un ordre, 50 fois (ms)", m.executer(SESSION + """ python3 - <<'FIN'
+import subprocess, time
+durees = []
+for _ in range(50):
+    debut = time.perf_counter()
+    subprocess.run(["/usr/libexec/abib-barre", "etat"], check=True)
+    durees.append((time.perf_counter() - debut) * 1000)
+    time.sleep(0.05)
+durees.sort()
+print(f"médiane {durees[25]:.1f}, p95 {durees[47]:.1f}, max {durees[-1]:.1f}")
+FIN""", 60)[1])
     avant = len(journal(m))
     rates = []
     for i in range(OUVERTURES):
@@ -182,6 +214,10 @@ def ouvertures(m):
         mode, requete, _ = etat(m)
         if (mode, requete) != ("Recherche", "f"):
             rates.append((i, mode, requete))
+            charge = m.executer("cat /proc/pressure/cpu; ps -eo pcpu,comm --sort=-pcpu | head -6")[1]
+            time.sleep(0.5)
+            # Une lettre en retard finit par arriver. Une lettre perdue est partie à la fenêtre d'avant.
+            etape(f"ouverture {i} sans la frappe, une demi-seconde plus tard", f"{etat(m)}\n{journal(m)[-400:]}\n{charge}")
         if mode == "Recherche":
             m.touches("esc")
             time.sleep(0.15)
@@ -191,7 +227,8 @@ def ouvertures(m):
     seuil("focus perdus", texte.count("focus_perdu"), "focus_perdu" not in texte)
     mesure = {"n": len(temps), "médiane": statistics.median(temps), "p95": temps[int(len(temps) * 0.95)], "max": temps[-1]} if temps else {}
     # Le reste du chemin (touche, compositeur, lancement de l'ordre) n'est pas dans ce chiffre : le rapport le dit.
-    seuil("ordre reçu à première image (ms), moins de 150", mesure, len(temps) >= OUVERTURES and temps[-1] < 150)
+    # Le 95e centile, comme tout budget (budgets.md). Le maximum reste écrit.
+    seuil("ordre reçu à première image (ms), p95 sous 150", mesure, len(temps) >= OUVERTURES and mesure["p95"] < 150)
 
 
 def ecrans(m):
@@ -242,6 +279,41 @@ def volets(m):
     exiger(m, "Applications")
 
 
+def captures(m):
+    """AUD-S3 : l'écran, puis une zone, au clavier. Un avis affiché n'y est pas, et la zone est exacte."""
+    images = "$(runuser -u essai -- env HOME=/home/essai xdg-user-dir PICTURES)"
+
+    def prendre(nom, *touches):
+        m.touches("print")
+        time.sleep(1)
+        for touche in touches:
+            m.touches(touche)
+            time.sleep(0.8)
+        time.sleep(4)
+        m.executer(f'd="{images}"; mv "$d/$(ls -t "$d" | head -n1)" /tmp/{nom}.png')
+        return m.executer(f"/usr/bin/python3 -c \"import struct; print(*struct.unpack('>II', open('/tmp/{nom}.png','rb').read(24)[16:]))\"")[1]
+
+    def ecart(a, b, rogne=""):
+        """La part des octets qui diffèrent entre deux images décodées, en pour cent."""
+        lire = "gst-launch-1.0 -q filesrc location=/tmp/{}.png ! pngdec ! videoconvert ! {} video/x-raw,format=RGB ! filesink location=/tmp/{}.rgb"
+        return m.executer(f"{lire.format(a, rogne, a)} && {lire.format(b, '', b)} && "
+                          f"n=$(stat -c %s /tmp/{b}.rgb) && [ $n = $(stat -c %s /tmp/{a}.rgb) ] && "
+                          f"echo $(( $(cmp -l /tmp/{a}.rgb /tmp/{b}.rgb | wc -l) * 100 / n ))", 60)
+
+    entiere = prendre("entiere", "ret")
+    seuil("capture de l'écran", entiere, entiere == "1366 768")
+    m.executer(f"{SESSION} gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications "
+               "--method org.freedesktop.Notifications.Notify essai 0 '' 'Un avis privé' 'Il ne doit pas être dans l image' '[]' '{}' 20000")
+    time.sleep(1.5)
+    m.photo(ICI / "ecran-8-avis.png")
+    prendre("sans-avis", "ret")
+    vu = ecart("entiere", "sans-avis")
+    seuil("capture sans l'avis (écart en %)", vu[1], vu == (0, "0"))
+    zone = prendre("zone", "down", "ret", "ret")
+    vu = ecart("sans-avis", "zone", "videocrop left=342 right=341 top=192 bottom=192 !")
+    seuil("zone au clavier, exacte (taille, écart en %)", f"{zone}, {vu[1]}", zone == "683 384" and vu == (0, "0"))
+
+
 def repos(m):
     """BUR-009 : processeur au repos, et mémoire telle que systemd la compte pour l'unité de la Barre."""
     time.sleep(3)
@@ -249,8 +321,137 @@ def repos(m):
     code, sortie = m.executer(
         f"p=$(pgrep -x abib-barre); a=$({calcul}); sleep 20; b=$({calcul}); echo processeur $((b-a)); "
         "g=/sys/fs/cgroup$(cut -d: -f3 /proc/$p/cgroup); echo unité $g; echo MemoryCurrent $(($(cat $g/memory.current) / 1048576)) Mio; "
-        "grep -E '^(anon|file|shmem|kernel) ' $g/memory.stat; grep -E 'VmRSS|RssAnon' /proc/$p/status", 60)
+        "echo cartes $(readlink /sys/class/drm/renderD*/device/driver); tr '\\0' '\\n' < /proc/$p/environ | grep ICED_BACKEND; "
+        "grep -E '^(anon|file|shmem|kernel) ' $g/memory.stat; grep -E 'VmRSS|RssAnon|Threads' /proc/$p/status; "
+        "for q in $(cat $g/cgroup.procs); do echo \"$(cat /proc/$q/comm) $(grep RssAnon /proc/$q/status)\"; done; "
+        # Ce qui pèse, par origine : sans ce détail, un écart entre deux bancs ne s'explique pas.
+        "awk '/^[0-9a-f]+-/{n=$6?$6:\"[anonyme]\"} /^Rss:/{r[n]+=$2} /^Anonymous:/{a[n]+=$2} END{for(n in r) print r[n], a[n], n}' "
+        "/proc/$p/smaps | sort -nr | head -15", 60)
     etape("processeur au repos (centièmes de seconde sur 20 s) et mémoire", sortie if code == 0 else f"non mesuré : {sortie}")
+
+
+def origine(m):
+    """Ce que la machine neuve doit être : formats du pays, provenance, poids, ports fermés."""
+    milieu = m.executer(f"{SESSION} systemctl --user show-environment | grep '^LC_'; timedatectl show -p Timezone --value; "
+                        "grep -o 'fr-SN' /home/essai/.var/app/org.libreoffice.LibreOffice/config/libreoffice/4/user/registrymodifications.xcu")[1]
+    seuil("LNG-004 formats du Sénégal", milieu, all(v in milieu for v in ("LC_PAPER=fr_FR.UTF-8", "LC_TIME=fr_FR.UTF-8", "Africa/Dakar", "fr-SN")))
+    source = m.executer("python3 -c \"import json; d = json.load(open('/usr/share/abib/provenance.json')); "
+                        "print(d['predicate']['buildDefinition']['resolvedDependencies'][0]['digest']['gitCommit'])\"")
+    seuil("PUB-007 provenance", source[1], source[0] == 0 and re.fullmatch(r"[0-9a-f]{40}", source[1]) is not None)
+    poids = m.executer("du -sx --block-size=1M /usr | cut -f1", 120)[1]
+    seuil("IMG-007 poids de /usr (Mio), sous 6 Go", poids, poids.isdigit() and int(poids) < 5722)
+    # Un voisin de réseau : une interface de plus, vue du dehors, tous les ports TCP et les UDP connus.
+    code, vus = m.executer("""
+        ip netns add voisin && ip link add dedans type veth peer name dehors && ip link set dehors netns voisin
+        ip addr add 10.77.0.1/24 dev dedans && ip link set dedans up
+        ip netns exec voisin ip addr add 10.77.0.2/24 dev dehors && ip netns exec voisin ip link set dehors up; sleep 2
+        ip netns exec voisin timeout 100 python3 - <<'FIN'
+import asyncio, socket
+async def voir(porte, borne):
+    async with borne:
+        try:
+            _, ecrit = await asyncio.wait_for(asyncio.open_connection("10.77.0.1", porte), 1)
+            ecrit.close()
+            return porte
+        except ConnectionRefusedError:
+            return -porte
+        except (OSError, asyncio.TimeoutError):
+            return 0
+async def tout():
+    borne = asyncio.Semaphore(900)
+    vus = await asyncio.gather(*(voir(p, borne) for p in range(1, 65536)))
+    print("ouverts", [p for p in vus if p > 0], "refus", sum(p < 0 for p in vus))
+import resource
+resource.setrlimit(resource.RLIMIT_NOFILE, (4096, 4096))
+asyncio.run(tout())
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(1); recus = []
+for p in (53, 67, 68, 69, 111, 123, 137, 138, 161, 500, 631, 1900, 5353, 5355):
+    s.sendto(b"\\0" * 12, ("10.77.0.1", p))
+    try:
+        s.recvfrom(100); recus.append(p)
+    except OSError:
+        pass
+print("udp", recus)
+FIN
+        r=$?; ip netns del voisin; exit $r""", 130)
+    seuil("MEN-S2 tous les ports, vus d'un voisin", vus, code == 0 and "ouverts []" in vus and "udp []" in vus)
+
+
+def solidite(m):
+    """Une Barre tuée revient. Tuée trois fois, COSMIC la remplace, et la touche Super sert encore."""
+    unite = f"{SESSION} systemctl --user"
+    seuil("SES-S5 le terminal a sa portée", *(lambda s: (s, "cosmic" in s.lower() and s.count("/app.slice/") > 0))(
+        m.executer("for p in $(pgrep -u essai -x cosmic-term); do cat /proc/$p/cgroup; done")[1]))
+    ouvert = m.executer("pgrep -u essai -x cosmic-term")[1]
+    duree = m.executer(f"a=$(pgrep -x abib-barre); d=$(date +%s%N); kill -KILL $a; "
+                       "for i in $(seq 100); do b=$(pgrep -x abib-barre); [ -n \"$b\" ] && [ \"$b\" != \"$a\" ] && "
+                       "[ -S /run/user/$(id -u essai)/abib-barre.sock ] && break; sleep 0.05; done; echo $(( ($(date +%s%N) - d) / 1000000 ))")[1]
+    seuil("ARC-S1 la Barre tuée revient (ms)", duree, duree.isdigit() and int(duree) < 2000)
+    seuil("ARC-S1 le programme ouvert reste", ouvert, ouvert != "" and m.executer("pgrep -u essai -x cosmic-term")[1] == ouvert)
+    cause = m.executer("journalctl --no-pager -b USER_UNIT=abib-barre.service | grep -i 'kill' | tail -2")[1]
+    seuil("ARC-S1 le journal dit la cause", cause, "KILL" in cause)
+    m.executer(f"for i in 1 2 3; do pkill -KILL -x abib-barre; sleep 1.5; done; sleep 6; {unite} is-active abib-barre")
+    vues = m.executer("ps -u essai -o comm= | grep -E 'cosmic-(panel|launcher|notif)' | sort -u")[1]
+    seuil("SES-S1 les remplaçants", vues, all(n in vues for n in ("cosmic-panel", "cosmic-launcher", "cosmic-notific")))
+    time.sleep(3)
+    m.photo(ICI / "ecran-9-secours.png")
+    m.touches("meta_l")
+    time.sleep(3)
+    m.photo(ICI / "ecran-9-secours-super.png")
+    avant, apres = ((ICI / f"ecran-9-secours{n}.png").read_bytes() for n in ("", "-super"))
+    seuil("ARC-S3 la touche Super ouvre la recherche de COSMIC", f"{len(avant)} puis {len(apres)} octets", avant != apres)
+    m.touches("esc")
+    dit = m.executer("journalctl --no-pager -b -o cat USER_UNIT=abib-secours-dire.service | tail -5")[1]
+    seuil("SES-S1 l'avis est parti", dit, "Finished" in dit)
+    tenu = m.executer(f"{SESSION} busctl --user status org.freedesktop.Notifications | grep ^Comm=")[1]
+    seuil("SES-002 le nom des avis change de main", tenu, "cosmic-notific" in tenu)
+    # Masquée, elle laisse sa place dès l'ouverture : le même relais, demandé par abib-session.
+    m.executer(f"{unite} reset-failed; {unite} start abib-avis abib-barre; sleep 4")
+    seuil("la Barre reprend sa place", *(lambda s: (s, "cosmic-panel" not in s and "abib-barre" in s))(
+        m.executer("ps -u essai -o comm= | grep -E 'cosmic-panel|abib-barre' | sort -u")[1]))
+
+
+def verrou(m):
+    """CPT-S2 : Super+L verrouille. Le programme du verrou est tué : rien du bureau ne se montre, et il revient."""
+    def vue(nom):
+        m.photo(ICI / f"ecran-10-{nom}.png")
+        return (ICI / f"ecran-10-{nom}.png").read_bytes()
+    marque = "ls /run/user/$(id -u essai)/cosmic-greeter-*.lock"
+    bureau = vue("bureau")
+    m.touches("meta_l", "l")
+    time.sleep(4)
+    seuil("CPT-003 l'ordre de verrouiller est suivi", m.executer(marque)[1], m.executer(marque)[0] == 0 and vue("verrou") != bureau)
+    tue = m.executer("p=$(pgrep -u essai -x cosmic-greeter); kill -KILL $p && echo $p")[1]
+    time.sleep(0.4)
+    seuil("CPT-S2 sans son programme, l'écran reste fermé", "photo", vue("tue") != bureau)
+    time.sleep(6)
+    neuf = m.executer("pgrep -u essai -x cosmic-greeter")[1]
+    seuil("CPT-S2 le verrou revient", f"{tue} puis {neuf}", neuf not in ("", tue) and vue("revenu") != bureau)
+    # Verrouillé, le compositeur garde le clavier : la Barre ne s'ouvre pas.
+    m.touches("meta_l")
+    time.sleep(1)
+    mode = etat(m)[0]
+    seuil("CPT-S2 le bureau reste fermé", mode, mode == "Applications")
+    m.taper("soleil")
+    m.touches("ret")
+    time.sleep(6)
+    vue("ouvert")
+    seuil("le mot de passe rouvre", m.executer(marque)[1], m.executer(marque)[0] != 0)
+
+
+def perte(m):
+    """SES-S2 : le compositeur meurt. L'explication vient avant la connexion, en moins de cinq secondes."""
+    duree = m.executer("d=$(date +%s%N); pkill -KILL -u essai -x cosmic-comp; for i in $(seq 200); do pgrep -f 'abib-reglages perte' > /dev/null && break; sleep 0.1; done; "
+                       "echo $(( ($(date +%s%N) - d) / 1000000 ))")[1]
+    time.sleep(3)
+    m.photo(ICI / "ecran-11-perte.png")
+    seuil("SES-S2 de la panne à l'explication (ms)", duree, duree.isdigit() and int(duree) < 5000)
+    m.touches("ret")
+    m.executer("for i in $(seq 40); do pgrep -u cosmic-greeter -x cosmic-greeter && exit 0; sleep 0.5; done; exit 1")
+    time.sleep(6)
+    m.photo(ICI / "ecran-11-connexion.png")
+    code, vus = m.executer("ls -A /run/abib-perte; pgrep -u cosmic-greeter -x cosmic-greeter")
+    seuil("SES-S2 puis la connexion", vus, code == 0 and m.executer("pgrep -f 'abib-reglages perte'")[0] != 0)
 
 
 def main(version):
@@ -265,8 +466,13 @@ def main(version):
         lecteur(m)
         ouvertures(m)
         volets(m)
+        captures(m)
         repos(m)
         ecrans(m)
+        origine(m)
+        solidite(m)
+        verrou(m)
+        perte(m)
         if FAUTES:
             raise Echec("seuils ratés : " + " ; ".join(FAUTES))
     finally:

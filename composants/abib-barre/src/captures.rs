@@ -62,6 +62,18 @@ fn nature(info: &Value) -> Option<Capture> {
     }
 }
 
+/// Dit aux fenêtres d'ABIB que l'écran est regardé : elles masquent ce qui se vole d'un coup d'œil (AUD-010).
+pub fn prevenir(regarde: bool) {
+    let Some(marque) = abib_widgets::regard() else { return };
+    let issue = if regarde { std::fs::write(marque, "") } else { std::fs::remove_file(marque) };
+    match issue {
+        Err(erreur) if erreur.kind() != std::io::ErrorKind::NotFound => {
+            eprintln!("écran regardé : {erreur}");
+        }
+        _ => {}
+    }
+}
+
 /// Bloque son fil. Rend la main si PipeWire est absent ou s'arrête.
 pub fn suivre(mut dire: impl FnMut((Vec<&'static str>, bool))) -> std::io::Result<()> {
     let mut commande = Outil::PwDump.commande();

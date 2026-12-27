@@ -18,10 +18,26 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Réseau | DNS chiffré, fenêtre du portail d'hôtel, rejoindre un Wi-Fi | `connexions.rs`, `abib-portail` |
 | Clés USB | NTFS et règles udev, éjection sans perte | `cles.rs` |
 | Applications | Retrait réel, paquet étranger, fermeture forcée | `applis.rs` |
+| Thème | La Barre suit « Fenêtres sombres » sur `cosmic-comp`, même fermée | `affichage.rs` |
+| Souris | Le thème ABIB à l'écran de connexion, dans GTK, Qt, Flatpak et XWayland | `abib-session`, `icons/ABIB` |
+| Clavier | `Super+Espace` montre le nom du clavier, la carte change avec lui | `clavier.rs`, `carte.rs` |
+| Assistant | « Coupe Firefox » coupe vraiment le réseau, un rappel paraît après un redémarrage | `proposition.rs`, `rappels.rs` |
+| Journal du bac | Une tentative de réseau du moteur paraît au journal. Une lecture de fichier refusée, elle, n'est pas notée une par une | `epreuve_moteur.sh` |
+| Clavier des premiers écrans | Le nom de l'agencement se lit au déverrouillage (Plymouth) et à la connexion (COSMIC l'affiche en haut), même quand la session en emploie un autre | SAI-S2, machine virtuelle |
+| Moteur local | `bwrap` présent dans l'image, `Approfondir` avec un vrai moteur, seuil de pression mesuré | `moteur.rs` |
+| Service en ligne | Un vrai service en `https`, le choix d'un fichier par le portail, un PDF, la clé après un redémarrage | `enligne.rs`, `trousseau.rs` |
+| Épreuve de l'Assistant | 300 cas écrits par des personnes | `essais/assistant` |
+| Programmes Windows | Le vrai Wine en Wayland seul, un installateur `.msi`, les raccourcis trouvés, le retrait | `windows.rs` |
 | Diagnostic | « Agir » puis « Défaire » sur la vraie machine | `abib-assistant` |
-| Secours | Les six actions | `epreuve_secours.py` |
+| Secours | Sur une vraie machine. En machine virtuelle : tenu (épreuve 52071801695), sauf « démarrer la version précédente », jamais lancé depuis le Secours | `epreuve_secours.py` |
 | Sauvegarde | Un stockage S3 | `sauvegarde` |
 | Affichage | Fenêtre étroite, texte à 200 %, contraste élevé, lecteur d'écran sur chaque page | `abib-widgets` |
+| Chiffrement | Changer la phrase, relier la puce avec `swtpm`, code demandé au démarrage, effacement puis disque qui ne s'ouvre plus | `chiffre.rs`, CHI-S4 et CHI-S6 |
+| Thunderbolt | Une station d'accueil attend l'ouverture de la session | `usb.rs` |
+| Appareil muet | L'avis paraît quand on branche un appareil USB sans pilote, et le compte peut lire le journal du noyau | `materiel.rs`, `82-abib-materiel.rules` |
+| Wi-Fi refusé | Le diagnostic distingue la clé fausse du signal trop faible | `services.rs`, `pannes.json` |
+| Téléphones | Un Android et un appareil photo paraissent dans Fichiers | `gvfs-mtp`, `gvfs-gphoto2` |
+| Santé du disque | Une vérification Btrfs entière, un octet abîmé exprès, le fichier nommé, l'avis chez son propriétaire seulement | `entretien.rs`, STO-S3 |
 | Versions | La page des mises à jour avec une vraie version prête | `abib-majd` |
 
 ## Déjà prouvé
@@ -96,5 +112,62 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | [tests](../../specs/05-qualite/tests.md) | 3 | TST-006 | TST-004, 005, 007, 008 |
 | [versions](../../specs/05-qualite/versions.md) | 0 |  | VER-001, 002, 003, 004 |
 | [licences-droit](../../specs/06-projet/licences-droit.md) | 1 |  | LIC-002, 003, 004 |
+| Installateur, disque mourant | Un disque dont SMART annonce la panne est nommé, refusé d'office, permis à qui insiste | Vrai disque usé |
+| Installateur, taille des fichiers Windows | La taille montrée est celle que Windows affiche, à quelques Mo près. Le format n'a été lu que sur une image fabriquée par le test | Vrai disque Windows |
+| Micrologiciels et chargeur | La page liste les mises à jour et le chargeur attend le certificat de 2023 | Vrai ordinateur |
+| Icônes d'ABIB dans Fichiers, Terminal et Applications | Les boutons des fenêtres portent nos dessins, en clair et en sombre. Les dossiers et les types de fichiers gardent ceux de COSMIC | Épreuve `bureau` |
+| Question du portail | Firefox demande la caméra : la question d'ABIB s'affiche par-dessus tout, au lecteur d'écran aussi. « Oublier mes réponses » la fait revenir | Épreuve `bureau`, avec un Flatpak qui demande la caméra |
+| Mémoire de 60 pages (MIG-S3) | Le même `.docx` garde ses pages et ses coupures dans Word et dans LibreOffice | Un ordinateur avec le vrai Word |
+| Applications sans réseau (INS-S1) | La spec demande Firefox et LibreOffice dès l'installation, ADR-032 les fait venir avec internet. L'épreuve note ce qui manque : au fondateur de trancher | Décision |
+| Essai depuis la clé (INS-007) | Un disque interne ext4, Btrfs ou NTFS s'ouvre en lecture seule, son journal n'est pas rejoué, et son empreinte ne change pas | Machine virtuelle avec un second disque |
+| Installation coupée (INS-006) | Débranchée en pleine copie, la machine redémarre sur la clé et l'installateur nomme le disque inachevé | Machine virtuelle, puis vrai ordinateur |
+| Clé abîmée (INS-008) | Un octet changé sur la clé : l'écran s'arrête avant le choix du disque | Machine virtuelle |
+| Mémoire soudée (eMMC) | Elle est rangée avec les disques internes, une carte SD avec les externes | Petit portable |
+| Miniatures (I1) | Fichiers prend nos miniatures et les unités surveillent les dossiers. Limite connue : Fichiers décode lui-même une image de moins de 1 Mo sur une clé | Session réelle |
+| Avis de sécurité (I4) | `vulnerabilites.yml` lit les avis de Fedora 45 et l'image de base, l'inventaire porte l'époque des paquets | GitHub Actions |
+| Versions signées (I3) | bootc accepte la politique écrite, refuse après une rotation, SELinux laisse `abib-majd` l'écrire, `ostree admin undeploy 0` retire une version échangée | Machine virtuelle, registre d'essai |
+| Liste de confiance (I3) | Le téléchargement depuis l'adresse prévue. Aucune clé racine n'existe encore | Après la première publication |
+| Application par défaut (G5) | Identifiants Flathub, comportement dans Fichiers, liens vers la boutique | Session réelle |
+| Copie vérifiée (G1) | Clé retirée en pleine copie, menu dans Fichiers | Vraie clé USB |
+| Import des navigateurs (G6) | L'import de Firefox s'ouvre, les menus des anciens navigateurs sont bien nommés | Session réelle |
+| Aperçu d'impression (G7) | Papier, marges, pilote USB ancien, bouton « Préparer cette imprimante » | Vraie imprimante |
+| Accueil en situation (G8) | La phrase « des données partent » | Vrai Témoin |
+| Casque Bluetooth (F2) | Vraie radio, expiration à 3 minutes, casque qui se reconnecte | Machine réelle |
+| Mémoire de la Barre (BUR-009) | 60 Mio ou moins, et l'origine des 49 Mio en propre | Épreuve `bureau` |
+| Partage d'écran | Firefox en appel, « Arrêter » coupe en moins de 500 ms. Avec deux partages, aucun ne continue | Machine virtuelle |
+| Secrets masqués (AUD-010) | Le QR et le mot de passe du Wi-Fi absents d'une capture | Vraie machine avec Wi-Fi |
+| Captures et films | La Barre revient au bord pendant un film, un écran tourné donne une image droite, le film arrêté se lit | Machine virtuelle |
+| Clavier à l'écran (SAI-008) | Il apparaît au toucher et le français s'écrit | Tablette |
+| Japonais et chinois (SAI-007) | La saisie marche dans un Flatpak et en dehors | Machine virtuelle |
+| Historique des copies (SAI-010) | KeePassXC et Bitwarden n'y entrent pas, il est vide après la veille et le verrou | Machine virtuelle |
+| Session Invité | Les hachures dans la vraie session prêtée, jour et nuit | Machine virtuelle |
+| Reprise après le retrait de la clé qui porte l'original | L'écran demande de la rebrancher, puis la copie repart où elle en était | Vraie clé |
+| Accents de `fr(oss)` et `us(altgr-intl)` avec le japonais allumé | Les accents directs restent les mêmes | Machine installée |
+| Arrêt d'un partage dans Firefox | L'image distante se fige en moins de 500 ms, même quand une autre demande de partage attend | Machine installée avec réseau |
+| Chaîne complète des mises à jour signées | Le gardien écrit sa politique avec des clés d'essai, un vrai bootc prend la bonne version, refuse la clé retirée, SELinux allumé | Machine virtuelle |
+| Retrait d'une version échangée | `ostree admin undeploy 0` ôte bien la version posée, même quand un retour à la précédente est déjà choisi | Machine virtuelle |
+| Poids du Fil sur un vrai Btrfs | Le poids affiché suit `btrfs filesystem du`, et des photos plus grosses que la part ne chassent aucun point | Machine installée |
+| Ancien disque Linux mal arrêté | ext4, XFS et Btrfs s'ouvrent, et l'empreinte du disque entier ne change pas | Machine virtuelle |
+| Reprendre une installation à côté de Windows, coupée | La reprise est proposée, Windows démarre encore, ABIB aussi | Machine avec Windows, ou machine virtuelle |
+| Mémoire de la Barre avec une vraie puce graphique (BUR-009) | `MemoryCurrent` sous 60 Mio, et le moteur choisi | Machine réelle |
+| Mémoire saturée (SES-S4) | Sous 5,5 Go de charge, `oomctl` montre qu'une application de derrière part d'abord, la Barre et la sauvegarde restent, la Recherche répond en 300 ms | Machine Plancher |
+| Éteindre avec un document ouvert (SES-007) | La fenêtre est nommée, un dialogue qui s'ouvre ne déplace pas le choix, la Barre relancée ne croit pas l'écran vide | `fin.rs`, vraie session |
+| Écran de la phrase du disque | Le thème ABIB, le nom du clavier, le verrou des majuscules, puis le retour au texte si le thème est abîmé | Photo de l'essai d'installation |
+| Saisie en clair au démarrage (CHI-006) | Plymouth ne sait pas la faire : à demander à l'amont, ou au fondateur de revoir l'exigence | Amont de Plymouth |
+| Barre en grand texte et contraste élevé (A11-004, A11-005) | Changer les deux dans les Réglages : la Barre suit aussitôt, les fenêtres maximisées lui laissent sa place. Vu dans l'atelier seulement | `barre.rs`, `catalogue.rs` |
+| Annonces de la Barre au lecteur d'écran (A11-002) | Orca lit un avis, un film en cours et la croix quand une autre fenêtre a le clavier | `acces.rs` |
+| Question du portail pendant une frappe (INT-S3) | Aucune lettre perdue, puis `Tab` et `Entrée` répondent après un silence | `silence.rs` |
+| Réinstallation coupée après la pose (SEC-S4, C1) | Couper pendant « garder-apres », démarrer, recommencer : les comptes et le système actuel restent | `secours/mod.rs` |
+| Installation à côté d'un vrai Ubuntu et d'un vrai Fedora (INS-009). Avec un faux voisin chiffré, l'essai 24 l'a prouvé en machine virtuelle | Les deux démarrent encore après l'installation ou le refus | `installation.rs`, `kickstart.rs` |
+| Réinstallation avec un second disque chiffré par la même phrase (ADR-069) | Le second disque reste fermé ou intact | `image/cle/blivet.sh` |
+| Lettre tapée juste après Super (REC-001) | Essai 52049624189 : 2 lettres absentes sur 200, 120 ms après l'appui. Cause non prouvée. Essai 52055907633 : 0 sur 200, et lancer l'ordre y prend parfois 33 ms. À mesurer sur la machine de référence. L'épreuve dit maintenant où part une lettre manquante | `clavier.rs`, `epreuve_bureau.py` |
+| Accès réduits (ISO-003, ISO-S2) | LibreOffice, Loupe, Papers et Thunderbird s'ouvrent, enregistrent et impriment avec leurs accès réduits. Firefox accepte une clé de sécurité | Session réelle |
+| Deux sessions qui ne s'ouvrent pas (MAJ-S6) | Après une vraie mise à jour cassée, l'écran de connexion propose la version d'avant | Machine réelle, ou version cassée exprès |
+| Machine trop faible (MAT-001, MAT-002) | L'installateur dit ce qui manque et n'écrit rien | Vieil ordinateur |
+| Pays et fuseau (LNG-S1) | Un tableur neuf en F CFA sans décimale, un Flatpak dans la bonne langue. Le papier A4 est prouvé avec LibreOffice 24.2 | Session réelle |
+| Barre remplacée par celle de COSMIC (SES-S1, ARC-S3) | La barre de secours, la recherche et l'avis se lisent bien | Photos de l'essai du bureau |
+| Session figée, puis bouton d'alimentation (MAJ-S6, ADR-070) | Deux fois de suite, puis l'écran de connexion propose la version d'avant. Le menu reprend sa hâte après le retour | Machine réelle, ou version cassée exprès |
+| Capot fermé puis ouvert (CPT-S3) | La première image est le verrou | Ordinateur portable |
+| Correctif isolé (IMG-S2) | `corriger.yml` avec un vrai avis de Fedora, puis l'épreuve `image` | GitHub Actions |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

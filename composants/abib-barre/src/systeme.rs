@@ -44,7 +44,11 @@ pub enum Ordre {
     /// La seule demande qui sort de l'ordinateur, sur un choix explicite (REC-004).
     Web(String),
     /// Une page des Réglages, par ses mots d'ouverture.
-    Reglages(&'static [&'static str]),
+    Reglages(Vec<String>),
+    /// L'application dont une fenêtre vient de passer devant (SES-005).
+    Devant(String),
+    /// Le film de l'écran s'arrête et se range (AUD-007).
+    FinirFilm,
 }
 
 /// `None` : la machine n'a pas ce réglage, il ne s'affiche pas.
@@ -73,11 +77,15 @@ pub enum Outil {
     Busctl,
     Firefox,
     Flatpak,
+    GstLaunch,
     Loginctl,
     Nmcli,
+    PwCli,
     PwDump,
     Systemctl,
     SystemdRun,
+    WlCopy,
+    WlPaste,
     Wpctl,
     XdgOpen,
 }
@@ -88,11 +96,15 @@ impl Outil {
             Self::Busctl => Command::new("/usr/bin/busctl"),
             Self::Firefox => Command::new("/usr/bin/firefox"),
             Self::Flatpak => Command::new("/usr/bin/flatpak"),
+            Self::GstLaunch => Command::new("/usr/bin/gst-launch-1.0"),
             Self::Loginctl => Command::new("/usr/bin/loginctl"),
             Self::Nmcli => Command::new("/usr/bin/nmcli"),
+            Self::PwCli => Command::new("/usr/bin/pw-cli"),
             Self::PwDump => Command::new("/usr/bin/pw-dump"),
             Self::SystemdRun => Command::new("/usr/bin/systemd-run"),
             Self::Systemctl => Command::new("/usr/bin/systemctl"),
+            Self::WlCopy => Command::new("/usr/bin/wl-copy"),
+            Self::WlPaste => Command::new("/usr/bin/wl-paste"),
             Self::Wpctl => Command::new("/usr/bin/wpctl"),
             Self::XdgOpen => Command::new("/usr/bin/xdg-open"),
         }
@@ -119,7 +131,7 @@ fn ouvrir(quoi: &Path) {
 }
 
 /// Une page précise des Réglages, dans sa propre unité.
-fn ouvrir_les_reglages(mots: &[&str]) {
+fn ouvrir_les_reglages(mots: &[String]) {
     let suite = ["--user", "--collect", "--quiet", "--slice=app.slice", "/usr/libexec/abib-reglages"];
     laisser(Outil::SystemdRun.commande().args(suite).args(mots));
 }
@@ -139,6 +151,7 @@ pub fn marquer_tout_coupe(coupe: bool) {
         if marque().exists() { Ok(()) } else { std::fs::write(marque(), "") }
     } else {
         std::fs::remove_file(marque())
+            .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
     };
     if let Err(erreur) = issue {
         eprintln!("tout couper : {erreur}");
@@ -261,6 +274,19 @@ impl Systeme {
         }
     }
 
+    /// La taille du texte, 1 pour 100 %, et le contraste : les mêmes fichiers que les fenêtres.
+    pub fn apparence() -> (f64, abib_jetons::Contraste) {
+        use abib_jetons::Contraste;
+        let taille = preference("abib/taille-du-texte").and_then(|t| t.trim().parse::<f64>().ok());
+        let eleve = vrai("abib/contraste-eleve");
+        (taille.unwrap_or(100.0) / 100.0, if eleve { Contraste::Eleve } else { Contraste::Normal })
+    }
+
+    /// Le thème choisi, sans interroger la machine.
+    pub fn nuit() -> bool {
+        vrai(NUIT)
+    }
+
     fn basculer(&self, quoi: Bascule) {
         let radio = |allumee: bool| if allumee { "off" } else { "on" };
         match quoi {
@@ -317,9 +343,37 @@ fn finir(quoi: Fin) {
     }
 }
 
+/// Les unités qui portent cette application, dans la liste de systemd.
+fn unites_de(liste: &str, application: &str) -> Vec<String> {
+    let siennes = liste.lines().filter_map(|l| l.split_whitespace().next()).filter(|unite| {
+        !unite.ends_with(".slice")
+            && abib_machine::application_de(unite).is_some_and(|a| a.eq_ignore_ascii_case(application))
+    });
+    siennes.map(String::from).collect()
+}
+
+/// Sous manque de mémoire, `systemd-oomd` ne connaît pas la fenêtre de devant : la Barre la lui dit (SES-005).
+/// Il ne suit ce souhait que sous condition, écrite dans l'ADR-050.
+fn proteger(application: &str, protegees: &mut Vec<String>) {
+    let genres = ["--user", "list-units", "--type=scope,service", "--state=active", "--plain", "--no-legend"];
+    let Some(liste) = sortie(Outil::Systemctl, &genres) else { return };
+    let voulues = unites_de(&liste, application);
+    let regler = |unite: &String, souhait: &str| {
+        let souhait = format!("ManagedOOMPreference={souhait}");
+        faire(Outil::Systemctl, &["--user", "set-property", "--runtime", unite, &souhait]);
+    };
+    // La nouvelle d'abord : à aucun moment tout n'est sans protection.
+    voulues.iter().filter(|u| !protegees.contains(u)).for_each(|u| regler(u, "avoid"));
+    // Une unité finie a déjà perdu la sienne.
+    let vit = |unite: &String| liste.lines().any(|l| l.split_whitespace().next() == Some(unite));
+    protegees.iter().filter(|u| !voulues.contains(u) && vit(u)).for_each(|u| regler(u, "none"));
+    *protegees = voulues;
+}
+
 /// Lance sans attendre la fin, puis ramasse le programme quand il s'arrête.
 fn laisser(commande: &mut Command) {
-    match commande.spawn() {
+    // Les polices réduites de la Barre ne sont que pour elle.
+    match commande.env_remove("FONTCONFIG_FILE").spawn() {
         Ok(mut enfant) => drop(std::thread::spawn(move || enfant.wait())),
         Err(erreur) => eprintln!("ouverture refusée : {erreur}"),
     }
@@ -337,6 +391,7 @@ fn web(demande: &str) {
 /// Bloque son fil. Dort tant que le tiroir est fermé.
 pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
     let mut suivre = false;
+    let mut protegees = Vec::new();
     // Lu une fois d'avance : le tiroir a sa bonne taille dès la première ouverture.
     let mut dernier = Systeme::lire();
     dire(dernier.clone());
@@ -353,6 +408,7 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
         };
         // Un curseur tiré vite envoie cent valeurs : seule la dernière compte.
         let mut curseurs = [None, None];
+        let mut devant = None;
         let mut suivant = premier;
         while let Some(ordre) = suivant {
             match ordre {
@@ -362,7 +418,9 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
                 Ordre::Finir(quoi) => finir(quoi),
                 Ordre::Ouvrir(chemin) => ouvrir(&chemin),
                 Ordre::Web(demande) => web(&demande),
-                Ordre::Reglages(mots) => ouvrir_les_reglages(mots),
+                Ordre::Reglages(mots) => ouvrir_les_reglages(&mots),
+                Ordre::FinirFilm => crate::prise::nettoyer(),
+                Ordre::Devant(application) => devant = Some(application),
             }
             suivant = ordres.try_recv().ok();
         }
@@ -370,6 +428,9 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
             if let Some(valeur) = valeur {
                 regler(quoi, valeur);
             }
+        }
+        if let Some(application) = devant {
+            proteger(&application, &mut protegees);
         }
         if !suivre {
             continue;
@@ -385,6 +446,18 @@ pub fn servir(ordres: &Receiver<Ordre>, mut dire: impl FnMut(Systeme)) {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn les_unites_d_une_application_se_reconnaissent() {
+        let liste = "app-flatpak-org.mozilla.firefox-4242.scope loaded active running Firefox\n\
+                     app-cosmic-org.mozilla.firefox-12.scope loaded active running Firefox\n\
+                     abib-barre.service loaded active running La Barre\n\
+                     app-org.gnome.Loupe-7.scope loaded active running Loupe\n";
+        let deux = ["app-flatpak-org.mozilla.firefox-4242.scope", "app-cosmic-org.mozilla.firefox-12.scope"];
+        assert_eq!(unites_de(liste, "org.mozilla.Firefox"), deux);
+        assert_eq!(unites_de(liste, "org.gnome.Loupe"), ["app-org.gnome.Loupe-7.scope"]);
+        assert!(unites_de(liste, "abib-barre").is_empty());
+    }
 
     #[test]
     fn les_reponses_du_systeme_se_lisent() {

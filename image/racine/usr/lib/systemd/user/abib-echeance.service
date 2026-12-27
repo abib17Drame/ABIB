@@ -5,6 +5,7 @@ PartOf=graphical-session.target
 Before=graphical-session.target
 
 [Service]
+Slice=session.slice
 Type=dbus
 BusName=sn.abib.Echeance1
 ExecStart=/usr/libexec/abib-echeance
@@ -15,6 +16,8 @@ NoNewPrivileges=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native
 
 

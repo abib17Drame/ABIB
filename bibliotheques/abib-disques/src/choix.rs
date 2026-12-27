@@ -2,7 +2,7 @@
 //! Le choix de la personne, vérifié deux fois : à l'écran, puis par le programme qui écrit.
 use serde::{Deserialize, Serialize};
 
-use crate::{Contenu, Disque, PHRASE_MIN, PLACE_MIN};
+use crate::{Contenu, DISQUE_MIN, Disque, PHRASE_MIN, signe_perdu};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Mode {
@@ -10,6 +10,8 @@ pub enum Mode {
     Entier,
     /// Dans l'espace libre. Aucune partition existante ne change, sauf l'ESP, complétée (INS-009).
     ACote,
+    /// Les partitions d'une installation « à côté » coupée en route, et rien d'autre (INS-006).
+    Reprise,
 }
 
 /// Ce que l'installateur reçoit. Jamais écrit dans un journal : la phrase y est.
@@ -26,6 +28,9 @@ pub struct Choix {
     pub cle_retapee: String,
     pub langue: String,
     pub clavier: String,
+    /// La personne a lu que le disque annonce sa panne, et insiste.
+    #[serde(default)]
+    pub malgre_panne: bool,
 }
 
 impl std::fmt::Debug for Choix {
@@ -44,6 +49,8 @@ pub enum Refus {
     Support,
     Petit,
     Raid,
+    /// Le disque annonce sa panne.
+    Mourant,
     /// Rien n'est libre, ou il n'y a pas de partition de démarrage.
     PasACote,
     Recopie,
@@ -60,6 +67,7 @@ impl Refus {
             Self::Support => "refus-support",
             Self::Petit => "refus-petit",
             Self::Raid => "refus-raid",
+            Self::Mourant => "refus-mourant",
             Self::PasACote => "refus-a-cote",
             Self::Recopie => "refus-recopie",
             Self::Phrase => "refus-phrase",
@@ -78,9 +86,12 @@ impl Disque {
         if self.contient(Contenu::Raid) {
             return Err(Refus::Raid);
         }
+        if self.taille < DISQUE_MIN {
+            return Err(Refus::Petit);
+        }
         match mode {
-            Mode::Entier if self.taille < PLACE_MIN => Err(Refus::Petit),
             Mode::ACote if !self.accueille_a_cote() => Err(Refus::PasACote),
+            Mode::Reprise if self.reprise.is_none() => Err(Refus::PasACote),
             _ => Ok(()),
         }
     }
@@ -112,7 +123,7 @@ impl Choix {
         {
             return Err(Refus::Recopie);
         }
-        let tapable = |t: &str| !t.chars().any(char::is_control) && t.len() <= 512;
+        let tapable = |t: &str| signe_perdu(t).is_none() && t.len() <= 512;
         if self.phrase.chars().count() < PHRASE_MIN || !tapable(&self.phrase) {
             return Err(Refus::Phrase);
         }
@@ -149,6 +160,7 @@ mod essais {
             cle,
             langue: "fr_FR.UTF-8".into(),
             clavier: "fr".into(),
+            malgre_panne: false,
         }
     }
 
@@ -176,12 +188,15 @@ mod essais {
     }
 
     #[test]
-    fn le_support_et_les_petits_disques_sont_refuses() {
+    fn mat_001_le_support_et_les_petits_disques_sont_refuses() {
         let disques = exemple();
         assert_eq!(choix(&disques[2], Mode::Entier).verifier(&disques), Err(Refus::Support));
         assert_eq!(disques[1].convient(Mode::ACote), Err(Refus::PasACote));
-        let petit = Disque { taille: PLACE_MIN - 1, ..disques[1].clone() };
-        assert_eq!(petit.convient(Mode::Entier), Err(Refus::Petit));
+        assert_eq!(disques[0].convient(Mode::Reprise), Err(Refus::PasACote), "rien à reprendre");
+        let petit = Disque { taille: DISQUE_MIN - 1, ..disques[1].clone() };
+        for mode in [Mode::Entier, Mode::ACote, Mode::Reprise] {
+            assert_eq!(petit.convient(mode), Err(Refus::Petit));
+        }
     }
 
     #[test]

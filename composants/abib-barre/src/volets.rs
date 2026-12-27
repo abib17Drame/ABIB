@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Réglages rapides, agenda et arrêt : ce qu'on y touche et ce qu'on y voit.
-use abib_jetons::{Ambiance, Contraste, Palette, Rayon, Style, palette};
+use abib_jetons::{Palette, Rayon, Style};
 use cosmic::app::Task;
 use cosmic::iced::advanced::svg;
 use cosmic::iced::widget::canvas::{self, Frame, Path};
 use cosmic::iced::{Point, Rectangle, Size};
 
 use crate::affichage::{Bureau, Message};
-use crate::barre::{Barre, Mode, Zone};
+use crate::barre::{Barre, Comprise, Mode, Zone};
 use crate::clavier::Frappe;
 pub use abib_widgets::dessin::{centre, tenir};
 
-use crate::dessin::{Peinture, arrondi, ecrit, mesurer, px, teinte};
-use crate::feuille::Onglet;
+use crate::dessin::{DISCRET, Peinture, arrondi, ecrit, fondre, mesurer, px, teinte};
+use crate::feuille::{Demande, Onglet};
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
 use crate::textes::TEXTES;
 use crate::tiroir::{Cadre, MARGE};
@@ -63,7 +63,13 @@ impl Bureau {
             }
             Trouve::Page(i) => {
                 if let Some((mots, ..)) = PAGES.get(i) {
-                    self.commander(Ordre::Reglages(mots));
+                    self.commander(Ordre::Reglages(mots.iter().map(|m| (*m).to_owned()).collect()));
+                }
+                self.barre.refermer();
+            }
+            Trouve::Proposition => {
+                if let Comprise::Sue(numero, ..) = self.barre.comprise {
+                    self.demander(Demande::Faire(numero));
                 }
                 self.barre.refermer();
             }
@@ -98,21 +104,24 @@ impl Bureau {
         match zone {
             Zone::Etats => self.barre.aller(Mode::Reglages),
             Zone::Heure => self.barre.aller(Mode::Agenda),
+            // Déjà demandé : le choix vient tout de suite, sans attendre la fin du délai.
+            Zone::Arret if self.arret.quoi().is_some() => {
+                let suite = self.arret.presser();
+                return self.suivre_l_arret(suite);
+            }
             Zone::Arret => self.barre.aller(Mode::Arret),
             Zone::Bascule(quoi) => self.commander(Ordre::Basculer(quoi)),
             Zone::Menu(i) => return self.choisir_menu(i),
             Zone::Rangee(_) | Zone::Acte(_) | Zone::Onglet(_) | Zone::Annonce | Zone::FermerAnnonce => {
                 return self.toucher_feuille(zone);
             }
+            Zone::Film => return self.arreter_le_film(),
             Zone::Mois(sens) => self.barre.tiroir.decalage += sens,
             Zone::TousLesReglages => {
                 self.barre.refermer();
                 return Task::batch([self.accorder(), self.ouvrir_reglages()]);
             }
-            Zone::Fin(quoi) => {
-                self.barre.refermer();
-                self.commander(Ordre::Finir(quoi));
-            }
+            Zone::Fin(quoi) => return self.finir(quoi, false),
             _ => {}
         }
         self.accorder()
@@ -126,6 +135,7 @@ impl Bureau {
         let recule = tout.len().saturating_sub(1);
         match (frappe, zone) {
             (Frappe::Echap, _) if self.barre.mode == Mode::Arret => self.barre.aller(Mode::Reglages),
+            (Frappe::Echap, _) if self.barre.mode == Mode::Menu => self.barre.quitter_le_menu(),
             (Frappe::Echap, _) => self.barre.refermer(),
             (Frappe::Gauche | Frappe::Droite, Some(Zone::Curseur(quoi))) => {
                 let valeur = self.barre.tiroir.valeur(quoi).unwrap_or(0);
@@ -152,7 +162,7 @@ impl Bureau {
 
 /// Ce que porte un élément : son dessin, puis ses mots.
 pub fn nom(zone: Zone) -> &'static str {
-    let t = *TEXTES;
+    let t = &*TEXTES;
     match zone {
         Zone::Curseur(Curseur::Lumiere) => t.lumiere,
         Zone::Curseur(Curseur::Son) => t.son,
@@ -163,6 +173,7 @@ pub fn nom(zone: Zone) -> &'static str {
         Zone::Arret | Zone::Fin(Fin::Eteindre) => t.eteindre,
         Zone::Mois(sens) if sens < 0 => t.mois_avant,
         Zone::Mois(_) => t.mois_apres,
+        Zone::FermerAnnonce => t.fermer,
         _ => "",
     }
 }
@@ -216,6 +227,7 @@ pub fn glyphe(cadre: &mut Frame, barre: &Barre, quoi: Trouve, milieu: Point, cou
         Trouve::Fichier(i) if barre.index.fichiers.get(i).is_some_and(|f| f.dossier) => Zone::Cran,
         Trouve::Fichier(_) => Zone::Champ,
         Trouve::Web => Zone::Vide,
+        Trouve::Proposition => return centre(cadre, "?", milieu, Style::Titre, couleur),
         Trouve::Calcul | Trouve::Application(_) => return centre(cadre, "=", milieu, Style::Titre, couleur),
     };
     let ou = Rectangle::new(Point::new(milieu.x - 10.0, milieu.y - 10.0), Size::new(20.0, 20.0));
@@ -233,7 +245,7 @@ pub fn poser(cadre: &mut Frame, quoi: Option<&'static [u8]>, ou: Rectangle, coul
 impl Peinture<'_> {
     /// `dans` : la taille de la Barre pendant qu'elle se transforme. Le volet reste centré dedans.
     pub fn volet(&self, cadre: &mut Frame, dans: Size, mode: Mode, opacite: f32) {
-        let p = palette(Ambiance::Jour, Contraste::Normal);
+        let p = &self.barre.palette();
         let tiroir = &self.barre.tiroir;
         let (large, haut) = tiroir.taille(mode);
         let glisse = (dans.width - px(large)) / 2.0;
@@ -278,12 +290,17 @@ impl Peinture<'_> {
                 }
             }
             if tiroir.vise == Some(i) {
-                let anneau = canvas::Stroke::default().with_width(3.0).with_color(teinte(p.ici, opacite));
                 let rayon = if matches!(zone, Zone::Curseur(_) | Zone::Bascule(_)) { 22.0 } else { h / 2.0 };
-                cadre.stroke(&arrondi(x + 1.5, y + 1.5, l - 3.0, h - 3.0, rayon.min(24.0)), anneau);
+                // Doublé d'encre : le soufre seul ne se voit pas sur le clair.
+                for (large, couleur) in [(5.0, p.barre_texte), (3.0, p.ici)] {
+                    let anneau =
+                        canvas::Stroke::default().with_width(large).with_color(teinte(couleur, opacite));
+                    let forme = arrondi(x + 2.5, y + 2.5, l - 5.0, h - 5.0, rayon.min(24.0) - 2.5);
+                    cadre.stroke(&forme, anneau);
+                }
             }
         }
-        let discret = teinte(p.barre_texte, 0.65 * opacite);
+        let discret = teinte(p.barre_texte, self.barre.pale(DISCRET) * opacite);
         match mode {
             Mode::Reglages => {
                 let texte = self.energie_en_mots();
@@ -308,7 +325,7 @@ impl Peinture<'_> {
     }
 
     pub fn energie_en_mots(&self) -> String {
-        let t = *TEXTES;
+        let t = &*TEXTES;
         match self.etats.batterie {
             None => t.secteur.to_owned(),
             Some((n, charge)) => {
@@ -346,7 +363,7 @@ impl Peinture<'_> {
         let tiroir = &self.barre.tiroir;
         let part = px(tiroir.allumees[quoi as usize].valeur() / 100.0).clamp(0.0, 1.0);
         cadre.fill(&arrondi(x, y, l, h, 22.0), teinte(p.barre_texte, (0.08 + 0.92 * part) * opacite));
-        let encre = teinte(if part > 0.5 { p.barre } else { p.barre_texte }, opacite);
+        let encre = fondre(teinte(p.barre_texte, opacite), teinte(p.barre, opacite), part);
         let zone = Zone::Bascule(quoi);
         let ou = Rectangle::new(Point::new(x + 15.0, y + 13.0), Size::new(22.0, 22.0));
         poser(cadre, dessin(zone, tiroir.allumee(quoi)), ou, encre);
@@ -363,7 +380,7 @@ impl Peinture<'_> {
             etat,
             Point::new(x + 15.0, y + 73.0),
             Style::Note,
-            cosmic::iced::Color { a: encre.a * 0.75, ..encre },
+            cosmic::iced::Color { a: encre.a * self.barre.pale(0.75), ..encre },
         );
     }
 
@@ -385,7 +402,13 @@ impl Peinture<'_> {
         let (cote, haut) = (px(*cote), px(*haut));
         for (i, lettre) in (0_i16..).zip(TEXTES.jours) {
             let milieu = Point::new(px(MARGE) + (f32::from(i) + 0.5) * cote, haut - cote / 2.0);
-            centre(cadre, lettre, milieu, Style::Note, teinte(p.barre_texte, 0.65 * opacite));
+            centre(
+                cadre,
+                lettre,
+                milieu,
+                Style::Note,
+                teinte(p.barre_texte, self.barre.pale(DISCRET) * opacite),
+            );
         }
         for (jour, (x, y, l, h)) in &jours {
             let (x, y, l, h) = (px(*x), px(*y), px(*l), px(*h));

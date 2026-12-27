@@ -26,6 +26,10 @@ rouge scenario:
 interface:
     cd composants/abib-barre && cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked
 
+# Failles, licences, crates retirées, nouveaux éditeurs. Demande le réseau et cargo-deny
+dependances:
+    python3 outils/dependances.py
+
 # Relie exigences, scénarios, tests et commits
 trace:
     python3 outils/tracabilite.py

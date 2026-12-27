@@ -23,6 +23,7 @@ name = "abib-barre"
 version = "0.0.0"
 dependencies = [
  "abib-jetons",
+ "abib-machine",
  "abib-mouvement",
  "abib-textes",
  "abib-widgets",
@@ -34,6 +35,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "xkbcommon 0.8.0",
  "zbus 6.8.0",
 ]
 
@@ -91,10 +93,15 @@ dependencies = [
  "abib-widgets",
  "chrono",
  "futures-util",
+ "gif",
+ "image",
+ "png 0.18.1",
  "qrcodegen",
+ "resvg",
  "serde",
  "serde_json",
  "tokio",
+ "url",
  "zbus 6.8.0",
 ]
 
@@ -2709,6 +2716,7 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png 0.18.1",
@@ -5518,6 +5526,7 @@ version = "1.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
 dependencies = [
+ "getrandom 0.4.4",
  "js-sys",
  "serde_core",
  "wasm-bindgen",

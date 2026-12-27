@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 //! La description d'une fenêtre : des pièces posées de haut en bas. Sans affichage.
 use abib_jetons::Style;
+/// Une image gardée d'un dessin à l'autre : `Points::from_rgba`.
+pub use cosmic::iced::advanced::image::Handle as Points;
 
 use crate::dessin::plier;
 
@@ -65,6 +67,8 @@ pub enum Forme {
     /// De 0 à 1. Sans valeur : ça avance, sans qu'on sache de combien.
     Progres(Option<f32>),
     Icone(&'static [u8]),
+    /// Une photo ou un aperçu, déjà décodé.
+    Image(Points),
     /// Un carré à lire avec un téléphone : le côté, puis chaque case.
     Damier(usize, Vec<bool>),
 }
@@ -158,7 +162,8 @@ fn nombre(n: usize) -> f64 {
 }
 
 impl<Q> Page<Q> {
-    pub(crate) const fn nouvelle(large: f64, mesure: Mesure) -> Self {
+    #[must_use]
+    pub const fn nouvelle(large: f64, mesure: Mesure) -> Self {
         Self { pieces: Vec::new(), large, haut: 8.0, mesure }
     }
 
@@ -370,6 +375,15 @@ impl<Q> Page<Q> {
         if let Some(piece) = self.pieces.iter_mut().rev().find(|p| p.quoi.is_some()) {
             piece.eteint = Some(raison.to_owned());
         }
+        self.dire_pourquoi(raison);
+    }
+
+    /// CMO-002 : la raison se lit aussi à l'écran, sous la pièce éteinte, une seule fois.
+    fn dire_pourquoi(&mut self, raison: &str) {
+        let deja = |p: &Piece<Q>| p.quoi.is_none() && p.nom == raison;
+        if !self.pieces.iter().any(deja) {
+            self.note(raison);
+        }
     }
 
     /// Éteint une pièce précise, avec la raison.
@@ -380,6 +394,7 @@ impl<Q> Page<Q> {
         if let Some(piece) = self.pieces.iter_mut().find(|p| p.quoi.as_ref() == Some(quoi)) {
             piece.eteint = Some(raison.to_owned());
         }
+        self.dire_pourquoi(raison);
     }
 
     /// `nom` dit au lecteur d'écran ce que le carré contient.
@@ -388,6 +403,15 @@ impl<Q> Page<Q> {
         let cadre = (MARGE, self.haut, TAILLE, TAILLE);
         self.piece(Forme::Damier(cote, cases), nom.to_owned(), cadre, None);
         self.haut += TAILLE + 14.0;
+    }
+
+    /// Des points rouge, vert, bleu, opacité, tels qu'un bac isolé les a rendus. `nom` dit ce que l'on voit.
+    pub fn image(&mut self, plus_haut: f64, (large, haut): (u32, u32), points: &Points, nom: &str) {
+        let part = f64::from(large) / f64::from(haut.max(1));
+        let l = (plus_haut * part).min(self.large - 2.0 * MARGE).max(1.0);
+        let cadre = (MARGE, self.haut, l, l / part.max(0.001));
+        self.piece(Forme::Image(points.clone()), nom.to_owned(), cadre, None);
+        self.haut += cadre.3 + 14.0;
     }
 
     pub fn icone(&mut self, octets: &'static [u8], taille: f64) {

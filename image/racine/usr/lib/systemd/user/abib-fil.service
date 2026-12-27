@@ -5,6 +5,7 @@ PartOf=graphical-session.target
 After=graphical-session-pre.target
 
 [Service]
+Slice=session.slice
 Type=dbus
 BusName=sn.abib.Fil1
 ExecStart=/usr/libexec/abib-fil
@@ -17,6 +18,8 @@ NoNewPrivileges=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native
 
 

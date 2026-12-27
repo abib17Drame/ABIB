@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Le démarrage de l'autre système : ses versions, sa partition EFI, sa place dans le micrologiciel (SEC-003).
 use std::fs::{File, create_dir_all, read, read_dir, read_to_string, rename};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -14,6 +14,8 @@ pub(super) struct Entree {
     rang: u32,
     pub(super) titre: String,
     noyau: String,
+    /// Le système qu'elle lance, vu depuis sa racine.
+    lance: Option<String>,
 }
 
 fn champ<'a>(texte: &'a str, nom: &str) -> Option<&'a str> {
@@ -25,6 +27,9 @@ fn entree(texte: &str) -> Option<Entree> {
         rang: champ(texte, "version")?.parse().ok()?,
         titre: champ(texte, "title")?.to_owned(),
         noyau: champ(texte, "linux")?.to_owned(),
+        lance: champ(texte, "options")
+            .and_then(|o| o.split_whitespace().find_map(|m| m.strip_prefix("ostree=")))
+            .map(|c| c.trim_start_matches('/').to_owned()),
     })
 }
 
@@ -43,13 +48,15 @@ pub(super) fn numero(titre: &str) -> String {
     mots.clone().find(numero).unwrap_or(titre).to_owned()
 }
 
-/// Vrai si une version au moins a son noyau sur la partition.
-pub(super) fn demarrable(boot: &Path) -> bool {
+/// Vrai si une version au moins a son noyau sur la partition, et son système dans `racine`. Après une réinstallation
+/// ratée, `/boot` peut ne connaître que le système neuf, qui n'est plus là.
+pub(super) fn demarrable(boot: &Path, racine: Option<&Path>) -> bool {
+    let la = |e: &Entree| racine.zip(e.lance.as_ref()).is_none_or(|(r, c)| r.join(c).exists());
     let present = |e: &Entree| {
         let chemin = e.noyau.trim_start_matches('/');
         boot.join(chemin).exists() || boot.join(chemin.trim_start_matches("boot/")).exists()
     };
-    versions(boot).iter().any(present) && boot.join("grub2/grub.cfg").exists()
+    versions(boot).iter().any(|e| present(e) && la(e)) && boot.join("grub2/grub.cfg").exists()
 }
 
 /// Une fois seulement : au démarrage d'après, l'ordre habituel revient.
@@ -117,9 +124,69 @@ fn copier(source: &Path, cible: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Les identités de disque d'un menu. `cryptomount` écrit les siennes sans traits.
+fn identites(menu: &str) -> Vec<String> {
+    let mots = menu.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'));
+    mots.filter_map(|m| {
+        let nu = m.replace('-', "").to_lowercase();
+        if nu.len() != 32 || !nu.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let bouts = [nu.get(..8)?, nu.get(8..12)?, nu.get(12..16)?, nu.get(16..20)?, nu.get(20..)?];
+        Some(bouts.join("-"))
+    })
+    .collect()
+}
+
+/// Un menu de démarrage tient en quelques Kio. Au-delà, on ne le lit pas : la partition vient peut-être d'ailleurs.
+const MENU_MAX: u64 = 1 << 20;
+
+/// Vrai si un autre système que `nous` démarre par le dossier du chargeur signé de Fedora, que nous partageons avec
+/// lui (INS-009). Son menu nomme ses disques : tous disparus, le dossier n'est qu'un reste. `None` : il ne se lit pas.
+pub(crate) fn voisin(esp: &Path, nous: Option<&str>, present: &dyn Fn(&str) -> bool) -> Option<bool> {
+    let dossier = esp.join("EFI/fedora");
+    if !dossier.try_exists().ok()? {
+        return Some(false);
+    }
+    // Le menu de Fedora écrit l'identité lui-même. Celui de `bootupd`, le nôtre, la range à côté.
+    for nom in ["grub.cfg", "bootuuid.cfg"] {
+        let mut octets = Vec::new();
+        match File::open(dossier.join(nom)) {
+            Ok(f) => f.take(MENU_MAX + 1).read_to_end(&mut octets).ok()?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        };
+        if u64::try_from(octets.len()).ok()? > MENU_MAX {
+            return None;
+        }
+        let uuids = identites(&String::from_utf8_lossy(&octets));
+        if !uuids.is_empty() {
+            return Some(uuids.iter().any(|u| nous != Some(u) && present(u)));
+        }
+    }
+    // Un chargeur sans menu lisible : au Secours, c'est le nôtre, à réparer. À l'installation, le doute protège.
+    Some(nous.is_none() && read_dir(&dossier).ok()?.next().is_some())
+}
+
+/// La preuve qu'aucun autre système ne démarre par notre dossier. Seule [`libre`] la donne.
+pub(super) struct Libre(());
+
+pub(super) fn libre(esp: &Path, nous: &str, present: &dyn Fn(&str) -> bool) -> Result<Libre, &'static str> {
+    match voisin(esp, Some(nous), present) {
+        Some(false) => Ok(Libre(())),
+        Some(true) => Err("refus-voisin"),
+        None => Err("rate-esp"),
+    }
+}
+
+/// Ce système de fichiers est sur un disque de cette machine.
+pub(crate) fn present(uuid: &str) -> bool {
+    Path::new("/dev/disk/by-uuid").join(uuid).exists()
+}
+
 /// Remet nos fichiers sur l'ESP. `Microsoft/` et les autres dossiers ne sont ni lus ni changés.
 /// Rend le chemin du programme de démarrage, vu par le micrologiciel.
-pub(super) fn esp(systeme: &Path, esp: &Path, uuid_boot: &str) -> Result<String, &'static str> {
+pub(super) fn esp(systeme: &Path, esp: &Path, uuid_boot: &str, _: &Libre) -> Result<String, &'static str> {
     let rate = |e: std::io::Error| {
         journal(&format!("partition EFI : {e}"));
         "rate-ecriture"
@@ -199,6 +266,52 @@ pub(super) fn micrologiciel(
 mod essais {
     use super::*;
 
+    #[test]
+    fn ins_009_un_reste_n_est_pas_un_voisin_et_un_doute_en_est_un() {
+        let lieu = std::env::temp_dir().join(format!("abib-voisin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lieu);
+        let (la, nous) = ("11111111-2222-3333-4444-555555555555", "aaaaaaaa-2222-3333-4444-555555555555");
+        let present = |u: &str| u == la || u == nous;
+        let vu = |qui| voisin(&lieu, qui, &present);
+        assert_eq!(vu(None), Some(false));
+        let ici = lieu.join("EFI/fedora");
+        create_dir_all(&ici).unwrap();
+        assert_eq!(vu(None), Some(false), "un dossier vide");
+        std::fs::write(ici.join("shimx64.efi"), "").unwrap();
+        assert_eq!((vu(None), vu(Some(nous))), (Some(true), Some(false)));
+        std::fs::write(ici.join("grub.cfg"), "search --fs-uuid \"${BOOT_UUID}\" --set prefix\n").unwrap();
+        std::fs::write(ici.join("bootuuid.cfg"), format!("set BOOT_UUID=\"{nous}\"\n")).unwrap();
+        assert_eq!((vu(None), vu(Some(nous))), (Some(true), Some(false)));
+        // Un Fedora posé après nous a remplacé le menu, et laissé notre second fichier.
+        let menu = |u: &str| {
+            format!("search --no-floppy --root-dev-only --fs-uuid --set=dev {u}\nset prefix=($dev)/grub2\n")
+        };
+        std::fs::write(ici.join("grub.cfg"), menu(la)).unwrap();
+        assert_eq!((vu(None), vu(Some(nous))), (Some(true), Some(true)));
+        std::fs::write(ici.join("grub.cfg"), menu("99999999-2222-3333-4444-555555555555")).unwrap();
+        assert_eq!((vu(None), vu(Some(nous))), (Some(false), Some(false)), "effacé depuis");
+        // `/boot` chiffré : le disque intérieur est fermé, donc absent. L'extérieur est bien là.
+        let ferme = format!(
+            "cryptomount -u {}\n{}",
+            la.replace('-', ""),
+            menu("99999999-2222-3333-4444-555555555555")
+        );
+        std::fs::write(ici.join("grub.cfg"), ferme).unwrap();
+        assert_eq!((vu(None), vu(Some(nous))), (Some(true), Some(true)));
+        assert_eq!(libre(&lieu, nous, &present).err(), Some("refus-voisin"));
+        // Notre disque d'abord, un autre ensuite : c'est un voisin.
+        std::fs::write(ici.join("grub.cfg"), format!("{}{}", menu(nous), menu(la))).unwrap();
+        assert_eq!(vu(Some(nous)), Some(true));
+        std::fs::write(ici.join("grub.cfg"), " ".repeat(2 << 20)).unwrap();
+        assert_eq!(vu(None), None, "trop gros pour être un menu");
+        // Un menu illisible n'est pas une absence.
+        std::fs::remove_file(ici.join("grub.cfg")).unwrap();
+        create_dir_all(ici.join("grub.cfg")).unwrap();
+        assert_eq!(vu(None), None);
+        assert_eq!(libre(&lieu, nous, &present).err(), Some("rate-esp"));
+        std::fs::remove_dir_all(&lieu).unwrap();
+    }
+
     const EFI: &str = "BootCurrent: 0003\nTimeout: 1 seconds\nBootOrder: 0000,0003,0001\n\
         Boot0000* Windows Boot Manager\tHD(1,GPT,AAAA-1,0x800,0x200000)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)\n\
         Boot0001* UEFI: USB\tPciRoot(0x0)\n\
@@ -236,13 +349,18 @@ mod essais {
             create_dir_all(d).unwrap();
         }
         for (n, titre) in [(1, "ABIB 2026.11.4"), (2, "ABIB 2026.12.1")] {
-            let texte = format!("title {titre}\nversion {n}\nlinux /ostree/a/vmlinuz\noptions root=x\n");
+            let texte = format!(
+                "title {titre}\nversion {n}\nlinux /ostree/a/vmlinuz\noptions root=x ostree=/ostree/boot.1/default/a{n}/0\n"
+            );
             std::fs::write(boot.join(format!("loader/entries/ostree-{n}.conf")), texte).unwrap();
         }
-        assert!(!demarrable(&boot));
+        assert!(!demarrable(&boot, None));
         std::fs::write(boot.join("ostree/a/vmlinuz"), "").unwrap();
         std::fs::write(boot.join("grub2/grub.cfg"), "").unwrap();
-        assert!(demarrable(&boot));
+        assert!(demarrable(&boot, None));
+        assert!(!demarrable(&boot, Some(&lieu)), "le système que le menu lance n'est plus là");
+        create_dir_all(lieu.join("ostree/boot.1/default/a1/0")).unwrap();
+        assert!(demarrable(&boot, Some(&lieu)));
         assert_eq!(versions(&boot)[0].titre, "ABIB 2026.12.1");
 
         let reserve = systeme.join("usr/lib/efi/shim/16/EFI");
@@ -250,7 +368,7 @@ mod essais {
         std::fs::write(reserve.join("BOOT/BOOTX64.EFI"), "nous").unwrap();
         std::fs::write(part.join("EFI/BOOT/BOOTX64.EFI"), "windows").unwrap();
         std::fs::write(systeme.join("usr/lib/bootupd/grub2-static/grub-static-efi.cfg"), "cfg").unwrap();
-        assert_eq!(esp(&systeme, &part, "u-u").unwrap(), "\\EFI\\fedora\\shimx64.efi");
+        assert_eq!(esp(&systeme, &part, "u-u", &Libre(())).unwrap(), "\\EFI\\fedora\\shimx64.efi");
         assert_eq!(std::fs::read_to_string(part.join("EFI/BOOT/BOOTX64.EFI")).unwrap(), "windows");
         assert!(std::fs::read_to_string(part.join("EFI/fedora/bootuuid.cfg")).unwrap().contains("u-u"));
         std::fs::remove_dir_all(lieu).unwrap();

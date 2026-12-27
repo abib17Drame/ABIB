@@ -112,6 +112,12 @@ cause-pas-de-wifi-non-choisi = { $wifi-reseaux } networks are in range, but none
 cause-sans-internet-portail = This network waits for you to accept its sign-in page: state { $connectivite }.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
+cause-sans-internet-signal = The Wi-Fi signal is at { $wifi-signal }. Internet is lost before the access point. Move closer.
+
+# Conclusion du diagnostic. Les variables sont les mesures citées. 140.
+cause-sans-internet-passe = The network refused the password of the last try: refused { $wifi-refus }. Type it again.
+
+# Conclusion du diagnostic. Les variables sont les mesures citées. 140.
 cause-sans-internet-adresse = The computer is linked ({ $reseau-etat }), but the network gave it no address.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
@@ -356,6 +362,9 @@ mesure-wifi-reseaux = Networks in range
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-wifi-signal = Signal
+
+# Nom d'une mesure dans la liste des contrôles. 40.
+mesure-wifi-refus = Password refused
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-wifi-bande = Wi-Fi frequency
@@ -666,6 +675,18 @@ valeur-erreur-maj-signature = signature refused
 # Valeur lue, dans une phrase. 15.
 valeur-erreur-maj-place = not enough space
 
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-confiance = unknown signature
+
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-perimee = list expired
+
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-ecart = unexpected version
+
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-retenue = no news
+
 # Valeur lue, dans une phrase. 15.
 valeur-erreur-maj-reseau = no network
 
@@ -758,3 +779,102 @@ aide-absente = The diagnosis does not answer. Close this window, then open it ag
 
 # Échec. 80.
 aide-ratee = That did not work. Nothing changed.
+
+# Suggestion in Search. $reglage: name, $avant and $apres: values. 60.
+demande-regler = { $reglage }: { $avant } → { $apres }
+
+# Slider value. $n: number. 6.
+demande-pour-cent = { $n }%
+
+# End of a suggestion. $quand: time or date. 30.
+demande-jusqua = until { $quand }
+
+# End of a suggestion. 30.
+demande-session = until you log out
+
+# Suggestion. $nom: application. 60.
+demande-couper = Cut the network of { $nom }
+
+# Suggestion. $nom: application. 60.
+demande-ouvrir = Open { $nom }
+
+# Suggestion. $nom: Settings page. 60.
+demande-page = Open Settings, { $nom }
+
+# Suggestion. $texte: the person's words. 60.
+demande-chercher = Search for “{ $texte }”
+
+# Suggestion. $titre: problem. 80.
+demande-diagnostiquer = Find the cause: { $titre }
+
+# Suggestion. $texte: the person's words. 80.
+demande-restaurer = Show past states of “{ $texte }”
+
+# Suggestion. $quand: time or date, $texte: the person's words. 80.
+demande-rappeler = Reminder, { $quand }: { $texte }
+
+# To the right of a suggestion that only opens. 30.
+demande-ouvre = changes nothing
+
+# Setting name in a suggestion. 24.
+demande-reglage-lumiere = Brightness
+
+# Setting name in a suggestion. 24.
+demande-reglage-volume = Volume
+
+# Setting name in a suggestion. 24.
+demande-reglage-muet = Sound off
+
+# Setting name in a suggestion. 24.
+demande-reglage-sortie = Sound output
+
+# Setting name in a suggestion. 24.
+demande-reglage-silence = Quiet
+
+# Setting name in a suggestion. 24.
+demande-reglage-nuit = Night
+
+# Setting name in a suggestion. 24.
+demande-reglage-energie = Power
+
+# Setting name in a suggestion. 24.
+demande-reglage-wifi = Wi-Fi
+
+# Setting name in a suggestion. 24.
+demande-reglage-bluetooth = Bluetooth
+
+# Setting name in a suggestion. 24.
+demande-reglage-reseau = Network
+
+# Setting name in a suggestion. 24.
+demande-reglage-calme = Reduced motion
+
+# Settings page in a suggestion. 24.
+demande-page-reseau = Network
+
+# Settings page in a suggestion. 24.
+demande-page-ecran = Display
+
+# Settings page in a suggestion. 24.
+demande-page-son = Sound
+
+# Settings page in a suggestion. 24.
+demande-page-imprimantes = Printers
+
+# Settings page in a suggestion. 24.
+demande-page-clavier = Keyboard
+
+# Settings page in a suggestion. 24.
+demande-page-energie = Power
+
+# Settings page in a suggestion. 24.
+demande-page-apparence = Appearance
+
+# Settings page in a suggestion. 24.
+demande-page-comptes = Accounts
+
+# Settings page in a suggestion. 24.
+demande-page-stockage = Storage
+
+# Settings page in a suggestion. 24.
+demande-page-applications = Applications

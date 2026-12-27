@@ -10,3 +10,10 @@ polkit.addRule(function (action, subject) {
     return polkit.Result.YES;
   }
 });
+
+// Le fuseau suit un voyage sans mot de passe, pour qui administre. Un enfant ne décale pas ses horaires (FAM-002).
+polkit.addRule(function (action, subject) {
+  if (subject.local && subject.active && subject.isInGroup("wheel") && action.id === "org.freedesktop.timedate1.set-timezone") {
+    return polkit.Result.YES;
+  }
+});

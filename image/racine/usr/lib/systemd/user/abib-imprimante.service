@@ -3,9 +3,12 @@
 Description=Vérifie que l'imprimante habituelle est bien la même sur ce réseau (IMP-007)
 
 [Service]
+Slice=session.slice
 Type=oneshot
 ExecStart=/usr/libexec/abib-reglages verifier-imprimante
 MemoryHigh=60M
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native

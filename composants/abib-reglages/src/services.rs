@@ -38,6 +38,15 @@ pub(crate) struct Version {
     pub erreur: String,
 }
 
+/// Ce que le système garde pour revenir en arrière.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Gardes {
+    /// Deux sessions ont échoué : l'écran de connexion propose de revenir (MAJ-S6).
+    pub propose: bool,
+    pub precedente: String,
+    pub epinglee: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cle {
     Aucune,
@@ -178,12 +187,33 @@ const PROPRIETES: &str = "org.freedesktop.DBus.Properties";
 pub(crate) fn aviser(titre: &str, texte: &str) -> Issue<()> {
     let services = Services::ouvrir();
     let options: HashMap<&str, Variant<'_>> = HashMap::new();
-    let actions: [&str; 0] = [];
+    // Une liste, pas un tableau : « [&str; 0] » part comme un octet, et l'avis est refusé.
+    let actions: Vec<&str> = Vec::new();
     let icone = "io.github.abib17drame.Abib.Reglages";
     let corps = ("ABIB", 0_u32, icone, titre, texte, actions, options, -1_i32);
     let adresse =
         ("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications");
     services.demander::<_, u32>(services.session.as_ref(), adresse, "Notify", &corps).map(drop)
+}
+
+/// La Barre est tombée trois fois (SES-S1). Le service des avis de secours arrive en même temps que nous. Vrai si dit.
+pub(crate) fn dire_barre_arretee() -> bool {
+    let t = crate::textes();
+    (0..10).any(|_| {
+        let dit = aviser(&t.dire("barre-arretee-titre", &[]), &t.dire("barre-arretee", &[])).is_ok();
+        if !dit {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        dit
+    })
+}
+
+/// Une fois par semaine : des versions retenues se disent même à qui n'ouvre jamais les Réglages (PUB-012).
+pub(crate) fn dire_retenue() {
+    if Services::ouvrir().version().is_ok_and(|v| v.erreur == "erreur-maj-retenue") {
+        let t = crate::textes();
+        let _ = aviser(&t.dire("maj-retenue-titre", &[]), &t.dire("erreur-maj-retenue", &[]));
+    }
 }
 
 impl Services {
@@ -241,7 +271,12 @@ impl Services {
     }
 
     pub(crate) fn appliquer(&self, reglage: &str, valeur: &str, condition: &str) -> Issue<()> {
-        let corps = (vec![(reglage, valeur)], condition);
+        self.appliquer_ensemble(&[(reglage, valeur)], condition)
+    }
+
+    /// Une seule échéance pour tous : ils reviennent ensemble.
+    pub(crate) fn appliquer_ensemble(&self, reglages: &[(&str, &str)], condition: &str) -> Issue<()> {
+        let corps = (reglages, condition);
         self.appeler::<_, u32>(self.session.as_ref(), "Echeance1", "Appliquer", &corps).map(drop)
     }
 
@@ -280,12 +315,20 @@ impl Services {
         self.appeler(self.systeme.as_ref(), "Temoin1", "Oublier", &())
     }
 
-    /// Octets occupés par l'historique des fichiers.
-    pub(crate) fn poids_du_fil(&self) -> Option<u64> {
+    /// L'historique des fichiers : octets occupés, et part du disque qui lui est laissée, en pour cent.
+    /// Une mesure ratée n'est pas un service arrêté : les octets manquent, le reste se règle quand même.
+    pub(crate) fn fil(&self) -> Option<(Option<u64>, u32)> {
         let ou = ("sn.abib.Fil1", "/sn/abib/Fil1", PROPRIETES);
-        let lu: OwnedVariant =
-            self.demander(self.session.as_ref(), ou, "Get", &("sn.abib.Fil1", "Poids")).ok()?;
-        u64::try_from(i64::try_from(lu).ok()?).ok()
+        let lire = |nom: &str| -> Option<OwnedVariant> {
+            self.demander(self.session.as_ref(), ou, "Get", &("sn.abib.Fil1", nom)).ok()
+        };
+        let poids = u64::try_from(i64::try_from(lire("Poids")?).ok()?).ok();
+        Some((poids, u32::try_from(lire("Part")?).ok()?))
+    }
+
+    pub(crate) fn laisser_au_fil(&self, part: u32) -> Issue<()> {
+        let ou = ("sn.abib.Fil1", "/sn/abib/Fil1", PROPRIETES);
+        self.demander(self.session.as_ref(), ou, "Set", &("sn.abib.Fil1", "Part", Variant::from(part)))
     }
 
     /// Dit chaque `Progression` d'un service, sur son propre fil : opération, étape, part.
@@ -404,6 +447,10 @@ impl Services {
         self.copie("NonSauvegarde", &())
     }
 
+    pub(crate) fn abimes_de_copie(&self, id: &str) -> Issue<Vec<String>> {
+        self.copie("Abimes", &id)
+    }
+
     pub(crate) fn procedure(&self, id: &str) -> Issue<String> {
         self.copie("Procedure", &id)
     }
@@ -436,6 +483,20 @@ impl Services {
         self.appeler::<_, u32>(self.systeme.as_ref(), "Maj1", "Preparer", &()).map(drop)
     }
 
+    pub(crate) fn gardes(&self) -> Issue<Gardes> {
+        let (propose, precedente, epinglee) = self.appeler(self.systeme.as_ref(), "Maj1", "Gardes", &())?;
+        Ok(Gardes { propose, precedente, epinglee })
+    }
+
+    pub(crate) fn accepter_retour(&self) -> Issue<()> {
+        self.appeler(self.systeme.as_ref(), "Maj1", "AccepterRetour", &())
+    }
+
+    pub(crate) fn epingler(&self, oui: bool) -> Issue<()> {
+        self.appeler(self.systeme.as_ref(), "Maj1", "Epingler", &oui)
+    }
+
+    /// `precedente` ou `courante` : les deux seuls mots que le service connaît.
     pub(crate) fn choisir_demarrage(&self, version: &str) -> Issue<()> {
         self.appeler(self.systeme.as_ref(), "Maj1", "ChoisirDemarrage", &version)
     }
@@ -456,6 +517,19 @@ impl Services {
 
     /// Entre dans un réseau et attend la fin. L'erreur est la clé d'un texte (RES-005).
     pub(crate) fn rejoindre(&self, reseau: &Reseau, secret: Option<&Secret>) -> Issue<()> {
+        let issue = self.entrer(reseau, secret);
+        // Le diagnostic lit ici à quelle étape le dernier essai s'est arrêté. Ni nom de réseau, ni mot de passe.
+        if let Some(marque) = std::env::var_os("XDG_RUNTIME_DIR") {
+            let marque = std::path::PathBuf::from(marque).join("abib-wifi-rate");
+            match &issue {
+                Ok(()) => drop(std::fs::remove_file(marque)),
+                Err(cle) => drop(std::fs::write(marque, cle)),
+            }
+        }
+        issue
+    }
+
+    fn entrer(&self, reseau: &Reseau, secret: Option<&Secret>) -> Issue<()> {
         let bus = self.systeme.as_ref();
         let ou = (NM, "/org/freedesktop/NetworkManager", NM);
         let appareils: Vec<OwnedObjectPath> = self.demander(bus, ou, "GetDevices", &()).unwrap_or_default();

@@ -2,8 +2,9 @@
 //! L'état de la Barre, sans affichage ni système : ce fichier se teste seul.
 use std::time::Duration;
 
-use abib_jetons::{MARGE_BARRE, Ressort};
+use abib_jetons::{Contraste, MARGE_BARRE, Ressort};
 use abib_mouvement::{Coulee, Mobile, Mouvements, cascade};
+pub use abib_widgets::sans_accents as plier;
 
 use crate::feuille::{Annonce, Onglet, Signes};
 use crate::fichiers::Index;
@@ -14,6 +15,7 @@ use crate::trouve::{self, Trouve};
 
 /// Avant que le compositeur ait dit la largeur de l'écran.
 pub const LARGEUR_PREVUE: f64 = 1366.0;
+const HAUTEUR_PREVUE: f64 = 768.0;
 pub const HAUTEUR_SURFACE: f32 = 460.0;
 pub const TUILE: f64 = 40.0;
 pub const LIGNE: f64 = 60.0;
@@ -22,6 +24,8 @@ const PLACE: f64 = 54.0;
 /// Largeur sous laquelle une icône ne se reconnaît plus.
 const PLACE_MIN: f64 = 32.0;
 const DEBUT: f64 = 64.0;
+/// L'épaisseur du bord qui fait revenir la Barre cachée.
+const BORD: f64 = 2.0;
 pub const ETATS: f64 = 146.0;
 const LARGEUR_RECHERCHE: f64 = 640.0;
 /// La plus petite largeur et la hauteur en plus quand un avis arrive.
@@ -71,6 +75,8 @@ pub enum Zone {
     Rangee(usize),
     Acte(usize),
     Onglet(Onglet),
+    /// Arrêter le film de l'écran.
+    Film,
     Annonce,
     FermerAnnonce,
     /// Dans un volet, entre ses éléments.
@@ -85,6 +91,17 @@ pub struct Place {
     pub leve: Mobile,
     pub fenetres: usize,
     pub epinglee: bool,
+}
+
+/// La réponse de l'Assistant à la phrase tapée.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Comprise {
+    /// Un mot seul est une recherche, pas une demande.
+    #[default]
+    Rien,
+    Attendue,
+    /// Numéro, effet exact, et ce que cela change : écrits par le service, jamais par un modèle.
+    Sue(u32, String, String),
 }
 
 #[derive(Debug)]
@@ -102,6 +119,7 @@ pub struct Barre {
     pub requete: String,
     /// Le résultat du calcul tapé, s'il y en a un.
     pub resultat: Option<String>,
+    pub comprise: Comprise,
     pub choix: usize,
     pub survol: Option<Zone>,
     pub active: Option<usize>,
@@ -118,34 +136,29 @@ pub struct Barre {
     pub web: bool,
     pub tiroir: Tiroir,
     pub signes: Signes,
+    /// Rien ne se dessine : l'écran est en train d'être pris (AUD-008).
+    pub cachee: bool,
+    /// La personne filme son écran.
+    pub film: bool,
     pub annonce: Option<Annonce>,
     /// 0 cachée, 100 montrée.
     pub vue_annonce: Mobile,
     pub soufre: Coulee,
     pub soufre_lignes: Coulee,
     pub mouvements: Mouvements,
+    /// La largeur de l'écran, comptée à la taille d'origine du texte.
     pub ecran: f64,
+    /// Largeur et hauteur de l'écran, en vrais pixels.
+    surface: (f64, f64),
+    /// La taille du texte voulue, 1 pour 100 %.
+    pub voulue: f64,
+    pub contraste: Contraste,
+    /// D'où vient le menu ouvert, et ce qui y était tenu : `Échap` y retourne (INT-004).
+    avant_menu: (Mode, Option<usize>),
     /// Nombre d'applications qui ne tiennent pas.
     pub reste: usize,
     /// Largeur du nom de l'application active, mesurée par l'affichage.
     pub largeur_nom: fn(&str) -> f64,
-}
-
-/// Minuscules sans accents : « Mémoire » se trouve avec « memoire » (LNG-007).
-pub fn plier(texte: &str) -> String {
-    texte
-        .to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'à' | 'â' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'î' | 'ï' => 'i',
-            'ô' | 'ö' => 'o',
-            'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            c => c,
-        })
-        .collect()
 }
 
 impl Place {
@@ -190,6 +203,7 @@ impl Barre {
             mode: Mode::Applications,
             requete: String::new(),
             resultat: None,
+            comprise: Comprise::Rien,
             choix: 0,
             survol: None,
             active: None,
@@ -202,12 +216,18 @@ impl Barre {
             web: false,
             tiroir: Tiroir::nouveau(chrono::Local::now().date_naive(), largeur_nom),
             signes: Signes::default(),
+            cachee: false,
+            film: false,
             annonce: None,
             vue_annonce: Mobile::pose(0.0, Ressort::Souple),
             soufre: Coulee::pose(DEBUT, DEBUT),
             soufre_lignes: Coulee::pose(0.0, LIGNE),
             mouvements: Mouvements::Vivants,
             ecran: LARGEUR_PREVUE,
+            surface: (LARGEUR_PREVUE, HAUTEUR_PREVUE),
+            voulue: 1.0,
+            contraste: Contraste::Normal,
+            avant_menu: (Mode::Applications, None),
             reste: 0,
             largeur_nom,
         };
@@ -221,10 +241,17 @@ impl Barre {
     }
 
     /// Les marques à gauche du réseau : le mot, l'onglet qu'il ouvre, et si des données sortent.
-    pub fn marques(&self) -> Vec<(String, Onglet, bool)> {
+    pub fn marques(&self) -> Vec<(String, Zone, bool)> {
         let s = &self.signes;
         let textes = crate::services::textes();
-        let mut tout: Vec<_> = s.captures.iter().map(|c| (c.clone(), Onglet::Sort, true)).collect();
+        let mut tout = Vec::new();
+        let mut captures = s.captures.clone();
+        if self.film {
+            tout.push((textes.dire("prise-arreter", &[]), Zone::Film, true));
+            let deja = textes.dire("capture-ecran", &[]);
+            captures.retain(|c| *c != deja);
+        }
+        tout.extend(captures.into_iter().map(|c| (c, Zone::Onglet(Onglet::Sort), true)));
         for (nom, octets) in &s.envois {
             let nom = match nom.as_str() {
                 "systeme" => textes.dire("sort-systeme", &[]),
@@ -235,16 +262,16 @@ impl Barre {
                     .map_or(id, |a| &a.nom)
                     .to_owned(),
             };
-            tout.push((format!("↗ {nom} {}", textes.taille(*octets)), Onglet::Sort, true));
+            tout.push((format!("↗ {nom} {}", textes.taille(*octets)), Zone::Onglet(Onglet::Sort), true));
         }
         if s.temoin_arrete {
-            tout.push((textes.dire("sort-arrete-court", &[]), Onglet::Sort, false));
+            tout.push((textes.dire("sort-arrete-court", &[]), Zone::Onglet(Onglet::Sort), false));
         }
         if s.echeances > 0 {
-            tout.push((format!("╱╱ {}", s.echeances), Onglet::Echeances, false));
+            tout.push((format!("╱╱ {}", s.echeances), Zone::Onglet(Onglet::Echeances), false));
         }
         if s.avis > 0 {
-            tout.push((format!("● {}", s.avis), Onglet::Avis, false));
+            tout.push((format!("● {}", s.avis), Zone::Onglet(Onglet::Avis), false));
         }
         tout
     }
@@ -277,8 +304,38 @@ impl Barre {
     }
 
     pub fn mesurer_ecran(&mut self, largeur: f64) {
-        self.ecran = largeur.max(320.0);
+        self.surface.0 = largeur;
+        self.ecran = (largeur / self.echelle()).max(320.0);
         self.viser();
+    }
+
+    /// Vrai si l'écran a une autre largeur que celle déjà connue.
+    pub fn autre_largeur(&self, largeur: f64) -> bool {
+        (largeur - self.surface.0).abs() >= 0.5
+    }
+
+    pub fn mesurer_hauteur(&mut self, hauteur: f64) {
+        self.surface.1 = hauteur;
+        self.mesurer_ecran(self.surface.0);
+    }
+
+    /// Tout grandit avec le texte (A11-005), tant que le plus grand volet tient dans l'écran.
+    pub fn echelle(&self) -> f64 {
+        let large = self.surface.0 / (LARGEUR_RECHERCHE + 2.0 * f64::from(MARGE_BARRE));
+        let haut = self.surface.1 / f64::from(HAUTEUR_SURFACE);
+        self.voulue.min(large).min(haut).max(self.voulue.min(1.0))
+    }
+
+    /// Le texte et le contraste choisis dans les Réglages.
+    pub fn apparaitre(&mut self, voulue: f64, contraste: Contraste) {
+        self.voulue = voulue.clamp(0.9, 2.0);
+        self.contraste = contraste;
+        self.mesurer_ecran(self.surface.0);
+    }
+
+    /// L'opacité d'un texte secondaire. En contraste élevé, il reste à 7 au moins (JET-005).
+    pub fn pale(&self, part: f32) -> f32 {
+        if self.contraste == Contraste::Eleve { part.max(0.85) } else { part }
     }
 
     fn viser(&mut self) {
@@ -359,6 +416,42 @@ impl Barre {
         self.viser();
     }
 
+    /// Un menu, posé sur ce qui est ouvert.
+    pub fn ouvrir_le_menu(&mut self, menu: Vec<(crate::menu::Geste, String)>, nom: String) {
+        if self.mode != Mode::Menu {
+            self.avant_menu = (self.mode, self.tiroir.vise);
+        }
+        (self.tiroir.menu, self.tiroir.menu_nom) = (menu, nom);
+        self.mode = Mode::Applications;
+        self.aller(Mode::Menu);
+    }
+
+    /// `Échap` ferme un niveau à la fois : la phrase tapée ou le réglage tenu sont encore là (INT-004).
+    pub fn quitter_le_menu(&mut self) {
+        (self.mode, self.tiroir.vise) = std::mem::replace(&mut self.avant_menu, (Mode::Applications, None));
+        self.viser();
+    }
+
+    /// Tout clair ou tout sombre, en fondu avec l'interrupteur « Nuit » (ADR-044).
+    pub fn palette(&self) -> abib_jetons::Palette {
+        use abib_jetons::{Ambiance, palette};
+        let part = crate::dessin::px(self.tiroir.allumees[Bascule::Nuit as usize].valeur() / 100.0);
+        let jour = palette(Ambiance::Jour, self.contraste);
+        jour.vers(palette(Ambiance::Nuit, self.contraste), part)
+    }
+
+    /// Le haut du dégradé. En contraste élevé, la Barre est unie : tout son texte y reste à 7 (JET-005).
+    pub fn haut_de_laque(&self, p: &abib_jetons::Palette) -> abib_jetons::Couleur {
+        if self.contraste == Contraste::Eleve { p.barre } else { p.barre_forme }
+    }
+
+    /// Le thème a changé ailleurs. `d_un_coup` : à l'ouverture, sans éclair de l'autre thème.
+    pub fn nuit(&mut self, sombre: bool, d_un_coup: bool) {
+        self.tiroir.systeme.nuit = sombre;
+        let voulu = if d_un_coup { Mouvements::Reduits } else { self.mouvements };
+        self.tiroir.allumees[Bascule::Nuit as usize].viser(if sombre { 100.0 } else { 0.0 }, voulu);
+    }
+
     pub fn recevoir(&mut self, systeme: crate::systeme::Systeme) {
         self.mouvements = if systeme.calme { Mouvements::Reduits } else { Mouvements::Vivants };
         self.tiroir.recevoir(systeme, self.mouvements);
@@ -381,21 +474,59 @@ impl Barre {
     }
 
     pub fn chercher(&mut self) {
+        let phrase = self.requete.split_whitespace().count() > 1;
+        self.comprise = if phrase { Comprise::Attendue } else { Comprise::Rien };
+        self.composer();
+        self.choix = 0;
+        self.montrer_choix();
+    }
+
+    /// La réponse à une phrase qui n'est plus tapée ne sert à rien. Les lignes déjà là gardent leur place (REC-003).
+    pub fn comprendre(&mut self, texte: &str, sue: Option<(u32, String, String)>) {
+        if self.comprise != Comprise::Attendue || self.requete != texte {
+            return;
+        }
+        self.comprise = sue.map_or(Comprise::Rien, |(n, effet, change)| Comprise::Sue(n, effet, change));
+        if self.mode == Mode::Recherche {
+            // Sans reclasser : les fenêtres et les fichiers ont pu changer pendant que l'Assistant lisait.
+            let mut lignes: Vec<Trouve> = self.lignes.iter().map(|l| l.quoi).collect();
+            if matches!(self.comprise, Comprise::Sue(..)) {
+                lignes.push(Trouve::Proposition);
+            }
+            if self.web && self.resultat.is_none() {
+                lignes.push(Trouve::Web);
+            }
+            self.placer(lignes);
+            self.montrer_choix();
+        }
+    }
+
+    /// L'Assistant lit encore la phrase.
+    pub fn attend(&self) -> bool {
+        self.comprise == Comprise::Attendue
+    }
+
+    fn composer(&mut self) {
         let mots: Vec<String> = plier(&self.requete).split_whitespace().map(String::from).collect();
         self.resultat = crate::calcul::calculer(&self.requete, TEXTES.virgule);
         let mut trouves: Vec<(u8, Trouve)> = if mots.is_empty() {
             self.places.iter().map(|p| (1, Trouve::Application(p.application))).take(LIGNES).collect()
         } else {
+            // Ce que l'on tape se découpe comme les noms : « bloc-notes » trouve Bloc-notes.
+            let pliee = plier(&self.requete);
+            let nets: Vec<&str> =
+                pliee.split(|c: char| !c.is_alphanumeric()).filter(|m| !m.is_empty()).collect();
             let debute = |texte: &str, mot: &str| {
                 texte.split(|c: char| !c.is_alphanumeric()).any(|m| m.starts_with(mot))
             };
+            let tous = |vrai: &dyn Fn(&str) -> bool| !nets.is_empty() && nets.iter().all(|m| vrai(m));
             let note = |a: &Application| {
                 let nom = plier(&a.nom);
                 if nom.starts_with(&mots.join(" ")) {
                     4
-                } else if mots.iter().all(|m| debute(&nom, m)) {
+                } else if tous(&|m| debute(&nom, m)) {
                     3
-                } else if mots.iter().all(|m| debute(&nom, m) || debute(&a.cherche, m)) {
+                } else if tous(&|m| debute(&nom, m) || debute(&a.cherche, m)) {
                     2
                 } else {
                     u8::from(mots.iter().all(|m| nom.split(' ').any(|n| trouve::presque(m, n))))
@@ -410,7 +541,7 @@ impl Barre {
             let calcul = self.resultat.iter().map(|_| (5, Trouve::Calcul));
             let fenetres = self.titres.iter().enumerate().filter_map(|(i, (_, titre))| {
                 let titre = plier(titre);
-                mots.iter().all(|m| debute(&titre, m)).then_some((2, Trouve::Fenetre(i)))
+                tous(&|m| debute(&titre, m)).then_some((2, Trouve::Fenetre(i)))
             });
             let fichiers = self.index.chercher(&mots, 3).into_iter().map(|(n, i)| (n, Trouve::Fichier(i)));
             calcul
@@ -425,13 +556,22 @@ impl Barre {
         trouves.sort_by_key(|(note, _)| std::cmp::Reverse(*note));
         // Le web, toujours le plus loin du champ (REC-004).
         let web = self.web && !mots.is_empty() && self.resultat.is_none();
-        trouves.truncate(LIGNES - usize::from(web));
-        if web {
+        let phrase = self.comprise != Comprise::Rien;
+        trouves.truncate(LIGNES - usize::from(web) - usize::from(phrase));
+        if matches!(self.comprise, Comprise::Sue(..)) {
+            trouves.push((0, Trouve::Proposition));
+        }
+        // La ligne du web attend la proposition : arrivée avant, elle devrait lui céder sa place.
+        if web && self.comprise != Comprise::Attendue {
             trouves.push((0, Trouve::Web));
         }
-        let nombre = trouves.len();
+        self.placer(trouves.into_iter().map(|(_, quoi)| quoi).collect());
+    }
+
+    fn placer(&mut self, voulues: Vec<Trouve>) {
+        let nombre = voulues.len();
         let mut anciennes = std::mem::take(&mut self.lignes);
-        for (rang, (_, quoi)) in trouves.into_iter().enumerate() {
+        for (rang, quoi) in voulues.into_iter().enumerate() {
             // Le meilleur résultat est contre le champ.
             let place = if self.en_haut { rang } else { nombre - 1 - rang };
             let y = f64::from(u8::try_from(place).unwrap_or(0)) * LIGNE;
@@ -448,8 +588,6 @@ impl Barre {
             ligne.y.viser(y, self.mouvements);
             self.lignes.push(ligne);
         }
-        self.choix = 0;
-        self.montrer_choix();
         self.viser();
     }
 
@@ -480,13 +618,20 @@ impl Barre {
             Trouve::Fenetre(i) => self.titres.get(i).map(|(_, titre)| titre.clone()).unwrap_or_default(),
             Trouve::Fichier(i) => self.index.fichiers.get(i).map(|f| f.nom.to_string()).unwrap_or_default(),
             Trouve::Calcul => format!("= {}", self.resultat.as_deref().unwrap_or_default()),
+            Trouve::Proposition => match &self.comprise {
+                Comprise::Sue(_, effet, _) => effet.clone(),
+                _ => String::new(),
+            },
             autre => trouve::nom(autre, &self.tiroir),
         }
     }
 
     /// « Rien pour … », quand la machine n'a rien. La ligne du web ne compte pas.
     pub fn rien(&self) -> Option<String> {
-        let vide = !self.requete.trim().is_empty() && self.lignes.iter().all(|l| l.quoi == Trouve::Web);
+        // Tant que l'Assistant lit la phrase, « rien » serait peut-être faux.
+        let vide = self.comprise != Comprise::Attendue
+            && !self.requete.trim().is_empty()
+            && self.lignes.iter().all(|l| l.quoi == Trouve::Web);
         vide.then(|| format!("{} «\u{a0}{}\u{a0}»", TEXTES.rien, self.requete.trim()))
     }
 
@@ -494,6 +639,10 @@ impl Barre {
     pub fn nature(&self, quoi: Trouve) -> String {
         match quoi {
             Trouve::Fichier(i) => self.index.ou(i),
+            Trouve::Proposition => match &self.comprise {
+                Comprise::Sue(.., change) => change.clone(),
+                _ => String::new(),
+            },
             autre => trouve::nature(autre, &self.tiroir),
         }
     }
@@ -596,6 +745,15 @@ impl Barre {
         ((self.ecran - l) / 2.0, self.sommet(h), l, h)
     }
 
+    /// Ce qui reçoit la souris. Cachée, la Barre garde le bord de l'écran : le toucher la fait revenir.
+    pub fn sensible(&self) -> (f64, f64, f64, f64) {
+        if self.cachee {
+            let y = if self.en_haut { 0.0 } else { f64::from(HAUTEUR_SURFACE) - BORD };
+            return (0.0, y, self.ecran, BORD);
+        }
+        self.cadre_vise()
+    }
+
     pub fn zone(&self, x: f64, y: f64) -> Option<Zone> {
         let (gauche, haut, l, h) = self.cadre();
         let (x, y) = (x - gauche, y - haut);
@@ -632,10 +790,10 @@ impl Barre {
             return Some(Zone::Suite);
         }
         let mut marque = l - self.etats() + 8.0;
-        for (mot, onglet, _) in self.marques() {
+        for (mot, zone, _) in self.marques() {
             let suite = marque + self.largeur_marque(&mot);
             if (marque..suite).contains(&x) {
-                return Some(Zone::Onglet(onglet));
+                return Some(zone);
             }
             marque = suite;
         }
@@ -648,6 +806,65 @@ impl Barre {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// A11-005 : à 200 %, la Barre grandit avec le texte, et son plus grand volet reste dans l'écran.
+    #[test]
+    fn a11_005_la_barre_suit_la_taille_du_texte() {
+        let mut b = barre();
+        for (large, haut) in [(1280.0, 720.0), (1366.0, 768.0), (3840.0, 2160.0)] {
+            b.mesurer_ecran(large);
+            b.mesurer_hauteur(haut);
+            for voulue in [0.9, 1.0, 1.5, 2.0] {
+                b.apparaitre(voulue, Contraste::Normal);
+                let e = b.echelle();
+                assert!(
+                    e <= voulue && f64::from(HAUTEUR_SURFACE) * e <= haut + 0.5,
+                    "{large} {voulue} : {e}"
+                );
+                b.aller(Mode::Recherche);
+                let (x, _, l, _) = b.cadre_vise();
+                assert!(x >= 0.0 && (x + l) * e <= large + 0.5, "{large} {voulue} : {x} {l}");
+                b.refermer();
+            }
+            assert!(b.echelle() >= if large > 3000.0 { 2.0 } else { 1.5 });
+        }
+    }
+
+    /// JET-005 et A11-004 : les textes pâles de la Barre, sur ses deux couleurs, le jour et la nuit.
+    #[test]
+    fn les_textes_pales_restent_lisibles() {
+        let mut b = barre();
+        for (contraste, seuil) in [(Contraste::Normal, 4.5), (Contraste::Eleve, 7.0)] {
+            b.apparaitre(1.0, contraste);
+            for nuit in [false, true] {
+                b.nuit(nuit, true);
+                let p = b.palette();
+                for fond in [p.barre, b.haut_de_laque(&p)] {
+                    let vu = fond.vers(p.barre_texte, b.pale(crate::dessin::DISCRET)).contraste(fond);
+                    assert!(vu >= seuil, "{contraste:?} nuit {nuit} : {vu}");
+                    assert!(p.barre_sort.contraste(fond) >= seuil, "{contraste:?} nuit {nuit} : envoi");
+                }
+            }
+        }
+    }
+
+    /// INT-S2 : `Échap` ferme le menu, et la phrase tapée est encore là.
+    #[test]
+    fn int_s2_echap_ferme_un_niveau_a_la_fois() {
+        let mut b = barre();
+        b.basculer();
+        b.taper("term");
+        b.ouvrir_le_menu(vec![(crate::menu::Geste::Cote, "Ouvrir".into())], "Terminal".into());
+        // Un menu refait sur place ne perd pas d'où il vient.
+        b.ouvrir_le_menu(vec![(crate::menu::Geste::Cote, "Ouvrir".into())], "Terminal".into());
+        b.quitter_le_menu();
+        assert!(b.mode == Mode::Recherche && b.requete == "term" && !b.lignes.is_empty());
+        b.aller(Mode::Reglages);
+        b.tiroir.vise = Some(2);
+        b.ouvrir_le_menu(vec![(crate::menu::Geste::Cote, "Une heure".into())], "Wi-Fi".into());
+        b.quitter_le_menu();
+        assert!(b.mode == Mode::Reglages && b.tiroir.vise == Some(2));
+    }
 
     fn barre() -> Barre {
         let app = |id: &str, nom: &str, cherche: &str| Application {
@@ -687,6 +904,86 @@ mod essais {
         b.taper("e");
         let bas = b.lignes.iter().map(|l| l.y.cible()).fold(0.0, f64::max);
         assert_eq!(b.lignes[0].y.cible(), bas);
+    }
+
+    /// Les noms de Windows et de macOS mènent à l'application d'ici, vers son vrai identifiant (MIG-004).
+    #[test]
+    fn mig_s2_les_noms_d_ailleurs_menent_a_l_application_d_ici() {
+        let origine = include_str!("../../../image/racine/usr/share/abib/applications-origine");
+        let flatpaks = origine.lines().filter(|l| !l.starts_with('#') && !l.is_empty());
+        let ids: Vec<&str> =
+            ["com.system76.CosmicFiles", "com.system76.CosmicEdit", "com.system76.CosmicTerm"]
+                .into_iter()
+                .chain(["org.libreoffice.LibreOffice.writer", "org.libreoffice.LibreOffice.calc"])
+                .chain(flatpaks)
+                .collect();
+        let applications = ids
+            .iter()
+            .map(|id| Application {
+                id: (*id).into(),
+                nom: "x".into(),
+                cherche: plier(trouve::noms_d_ailleurs(id)),
+            })
+            .collect();
+        let mut b = Barre::nouvelle(applications, &[], |_| 8.0);
+        b.basculer();
+        for (tape, id) in [
+            ("Finder", "com.system76.CosmicFiles"),
+            ("Explorateur", "com.system76.CosmicFiles"),
+            ("ce pc", "com.system76.CosmicFiles"),
+            ("Bloc-notes", "com.system76.CosmicEdit"),
+            ("PowerShell", "com.system76.CosmicTerm"),
+            ("Chrome", "org.mozilla.firefox"),
+            ("Word", "org.libreoffice.LibreOffice.writer"),
+            ("Excel", "org.libreoffice.LibreOffice.calc"),
+            ("Outlook", "org.mozilla.thunderbird"),
+            ("Acrobat", "org.gnome.Papers"),
+        ] {
+            b.requete.clear();
+            b.taper(tape);
+            let Some(Trouve::Application(i)) = b.choisie() else { panic!("{tape} ne trouve rien") };
+            assert_eq!(ids[i], id, "{tape}");
+        }
+    }
+
+    /// REC-S2 et ASS-012 : la proposition s'ajoute à la suite, et ne répond qu'à la phrase encore tapée.
+    #[test]
+    fn une_proposition_s_ajoute_sans_rien_deplacer() {
+        let mut b = barre();
+        b.web = true;
+        b.basculer();
+        b.taper("editeur de");
+        assert_eq!((b.comprise.clone(), b.lignes.len()), (Comprise::Attendue, 1));
+        b.comprendre("editeur", Some((1, "périmée".into(), String::new())));
+        assert_eq!(b.comprise, Comprise::Attendue);
+        b.comprendre("editeur de", Some((2, "Couper le réseau de Firefox".into(), "s'annule".into())));
+        let ordre: Vec<_> = b.lignes.iter().map(|l| l.quoi).collect();
+        assert_eq!(ordre, [Trouve::Application(1), Trouve::Proposition, Trouve::Web]);
+        assert_eq!(b.choisie(), Some(Trouve::Application(1)));
+        assert_eq!(b.nom(Trouve::Proposition), "Couper le réseau de Firefox");
+        // Une fenêtre s'ouvre pendant que l'Assistant lit : elle ne passe pas devant ce qui est montré (REC-003).
+        b.requete.clear();
+        b.taper("rapport final");
+        let avant: Vec<_> = b.lignes.iter().map(|l| l.quoi).collect();
+        b.titres.push((None, "Rapport final de vente".into()));
+        b.comprendre("rapport final", None);
+        let apres: Vec<_> = b.lignes.iter().map(|l| l.quoi).collect();
+        assert_eq!(apres.get(..avant.len()), Some(avant.as_slice()));
+        assert!(!apres.contains(&Trouve::Fenetre(0)));
+        b.titres.clear();
+        // Une phrase que rien d'autre ne trouve : Entrée confirme la proposition.
+        b.requete.clear();
+        b.taper("coupe firefox");
+        assert!(b.lignes.is_empty() && b.rien().is_none());
+        b.comprendre("coupe firefox", Some((3, "x".into(), String::new())));
+        assert_eq!(b.choisie(), Some(Trouve::Proposition));
+        b.taper(" z");
+        assert_eq!(b.choisie(), None, "continuer à taper retire la proposition");
+        b.comprendre("coupe firefox z", None);
+        assert!(b.rien().is_some());
+        b.requete.clear();
+        b.taper("firefox");
+        assert_eq!(b.comprise, Comprise::Rien, "un mot seul est une recherche");
     }
 
     #[test]

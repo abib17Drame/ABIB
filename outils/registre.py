@@ -9,6 +9,8 @@ from machine import Echec, exiger_jetable
 
 ESSAI = RACINE / "sortie" / "essai"
 DEPOT = "10.0.2.2:5000/abib"
+# Le chemin réel de la clé démarrée. /run/install/repo n'est qu'un lien, et la politique ne lit que le chemin réel.
+CLE = "/run/initramfs/live/abib"
 REGISTRE = "docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
 
 
@@ -26,6 +28,15 @@ def lancer(*args, **options):
     subprocess.run([str(a) for a in args], check=True, **options)
 
 
+def politique(cle_publique):
+    """Tout est refusé, sauf notre dépôt et la clé USB, et seulement signés. Sur la clé, la signature porte le nom du dépôt."""
+    def signe(identite):
+        return [{"type": "sigstoreSigned", "keyPath": cle_publique, "signedIdentity": identite}]
+    return {"default": [{"type": "reject"}], "transports": {
+        "docker": {DEPOT: signe({"type": "matchRepository"})},
+        "dir": {CLE: signe({"type": "exactRepository", "dockerRepository": DEPOT})}}}
+
+
 def confiance():
     """Clé éphémère, créée ici et détruite avec la machine. Aucun lien avec une clé de publication."""
     racine = ESSAI / "confiance"
@@ -35,9 +46,7 @@ def confiance():
     for nom in ("bonne", "etrangere"):
         lancer("skopeo", "generate-sigstore-key", "--output-prefix", ESSAI / nom, "--passphrase-file", ESSAI / "phrase")
     (racine / "usr/share/abib-essai/essai.pub").write_bytes((ESSAI / "bonne.pub").read_bytes())
-    regle = [{"type": "sigstoreSigned", "keyPath": "/usr/share/abib-essai/essai.pub", "signedIdentity": {"type": "matchRepository"}}]
-    politique = {"default": [{"type": "reject"}], "transports": {"docker": {DEPOT: regle}}}
-    (racine / "etc/containers/policy.json").write_text(json.dumps(politique))
+    (racine / "etc/containers/policy.json").write_text(json.dumps(politique("/usr/share/abib-essai/essai.pub")))
     attaches = f"docker:\n  {DEPOT}:\n    use-sigstore-attachments: true\n"
     (racine / "etc/containers/registries.d/essai.yaml").write_text(attaches)
     (racine / "etc/containers/registries.conf.d/essai.conf").write_text(f'[[registry]]\nlocation = "{DEPOT.split("/", maxsplit=1)[0]}"\ninsecure = true\n')
@@ -53,8 +62,17 @@ def ouvrir():
     lancer("podman", "run", "-d", "--name", "registre", "--network=host", REGISTRE)
 
 
+def signer(cle):
+    return ["--sign-by-sigstore-private-key", ESSAI / f"{cle}.private", "--sign-passphrase-file", ESSAI / "phrase"]
+
+
+def pour_la_cle(image, cle="bonne"):
+    """De quoi copier l'image sur la clé USB, compressée et signée au nom du dépôt."""
+    return ["--dest-compress", *signer(cle), "--sign-identity", f"{DEPOT}:stable", f"containers-storage:{image}"]
+
+
 def publier(image, cle="bonne"):
-    signature = ["--sign-by-sigstore-private-key", ESSAI / f"{cle}.private", "--sign-passphrase-file", ESSAI / "phrase"] if cle else []
+    signature = signer(cle) if cle else []
     lancer("skopeo", "copy", "-q", "--dest-tls-verify=false", *signature, f"containers-storage:{image}", f"docker://{DEPOT}:stable")
 
 

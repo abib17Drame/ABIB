@@ -112,6 +112,12 @@ cause-pas-de-wifi-non-choisi = { $wifi-reseaux } réseaux sont à portée, mais 
 cause-sans-internet-portail = Ce réseau attend que tu acceptes sa page de connexion : état { $connectivite }.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
+cause-sans-internet-signal = Le signal du Wi-Fi est à { $wifi-signal }. Internet se perd avant la borne. Approche-toi.
+
+# Conclusion du diagnostic. Les variables sont les mesures citées. 140.
+cause-sans-internet-passe = Le réseau a refusé le mot de passe du dernier essai : refus { $wifi-refus }. Retape-le.
+
+# Conclusion du diagnostic. Les variables sont les mesures citées. 140.
 cause-sans-internet-adresse = La machine est reliée ({ $reseau-etat }), mais le réseau ne lui a donné aucune adresse.
 
 # Conclusion du diagnostic. Les variables sont les mesures citées. 140.
@@ -356,6 +362,9 @@ mesure-wifi-reseaux = Réseaux à portée
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-wifi-signal = Signal
+
+# Nom d'une mesure dans la liste des contrôles. 40.
+mesure-wifi-refus = Mot de passe refusé
 
 # Nom d'une mesure dans la liste des contrôles. 40.
 mesure-wifi-bande = Fréquence du Wi-Fi
@@ -666,6 +675,18 @@ valeur-erreur-maj-signature = signature refusée
 # Valeur lue, dans une phrase. 15.
 valeur-erreur-maj-place = place insuffisante
 
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-confiance = signature inconnue
+
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-perimee = liste expirée
+
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-ecart = version inattendue
+
+# Valeur lue, dans une phrase. 20.
+valeur-erreur-maj-retenue = sans nouvelles
+
 # Valeur lue, dans une phrase. 15.
 valeur-erreur-maj-reseau = réseau absent
 
@@ -758,3 +779,102 @@ aide-absente = Le diagnostic ne répond pas. Ferme cette fenêtre, puis rouvre-l
 
 # Échec. 80.
 aide-ratee = Ce geste n'a pas marché. Rien n'a changé.
+
+# Proposition dans la Recherche. $reglage : nom, $avant et $apres : valeurs. 60.
+demande-regler = { $reglage } : { $avant } → { $apres }
+
+# Valeur d'un curseur. $n : nombre. 6.
+demande-pour-cent = { $n } %
+
+# Fin d'une proposition. $quand : heure ou date. 30.
+demande-jusqua = jusqu'à { $quand }
+
+# Fin d'une proposition. 30.
+demande-session = jusqu'à la déconnexion
+
+# Proposition. $nom : application. 60.
+demande-couper = Couper le réseau de { $nom }
+
+# Proposition. $nom : application. 60.
+demande-ouvrir = Ouvrir { $nom }
+
+# Proposition. $nom : page des Réglages. 60.
+demande-page = Ouvrir les Réglages, { $nom }
+
+# Proposition. $texte : mots de la personne. 60.
+demande-chercher = Chercher « { $texte } »
+
+# Proposition. $titre : panne. 80.
+demande-diagnostiquer = Chercher la cause : { $titre }
+
+# Proposition. $texte : mots de la personne. 80.
+demande-restaurer = Montrer les états passés de « { $texte } »
+
+# Proposition. $quand : heure ou date, $texte : mots de la personne. 80.
+demande-rappeler = Rappel, { $quand } : { $texte }
+
+# À droite d'une proposition qui ouvre seulement. 30.
+demande-ouvre = ne change rien
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-lumiere = Lumière
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-volume = Volume
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-muet = Son coupé
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-sortie = Sortie du son
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-silence = Silence
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-nuit = Nuit
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-energie = Énergie
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-wifi = Wi-Fi
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-bluetooth = Bluetooth
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-reseau = Réseau
+
+# Nom d'un réglage dans une proposition. 24.
+demande-reglage-calme = Mouvement réduit
+
+# Page des Réglages dans une proposition. 24.
+demande-page-reseau = Réseau
+
+# Page des Réglages dans une proposition. 24.
+demande-page-ecran = Écran
+
+# Page des Réglages dans une proposition. 24.
+demande-page-son = Son
+
+# Page des Réglages dans une proposition. 24.
+demande-page-imprimantes = Imprimantes
+
+# Page des Réglages dans une proposition. 24.
+demande-page-clavier = Clavier
+
+# Page des Réglages dans une proposition. 24.
+demande-page-energie = Énergie
+
+# Page des Réglages dans une proposition. 24.
+demande-page-apparence = Apparence
+
+# Page des Réglages dans une proposition. 24.
+demande-page-comptes = Comptes
+
+# Page des Réglages dans une proposition. 24.
+demande-page-stockage = Stockage
+
+# Page des Réglages dans une proposition. 24.
+demande-page-applications = Applications

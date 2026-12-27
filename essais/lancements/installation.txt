@@ -1,3 +1,29 @@
 Épreuve « installation ». Changer la ligne suivante la lance.
 4 : le robot active l'accessibilité avant de lire l'installateur
 5 : le robot ne demande plus qu'IsEnabled, seule propriété publiée depuis at-spi 2.61
+6 : un champ sans clavier donne son texte, la phrase du disque se lit
+7 : Anaconda reçoit un bus de session, et son journal est montré en entier
+8 : Anaconda lit nos ordres (sans --liveinst) et ne redémarre plus la machine
+9 : Anaconda reçoit LANG et le profil d'ABIB, une erreur à l'écran arrête l'épreuve tout de suite
+10 : la clé porte l'image avec sa signature, et la politique d'ABIB la vérifie
+11 : /mnt est un vrai dossier sur la clé, l'installation se fait sans aucune carte réseau
+12 : sans console série la phrase se demande à l'écran, et l'installateur porte ses corrections (clé abîmée, installation coupée)
+13 : la machine installée démarre sur son écran, et un échec se raconte en entier
+14 : le disque du Secours comparé bloc par bloc, politique de la clé réglée au démarrage
+15 : la prise de commande de QEMU est attendue avant de taper au menu du Secours
+16 : l'épreuve du Secours prend la place de l'écran ouvert, chaque service borne ses appels, thème de la phrase du disque
+17 : réinstaller attend la relecture de la clé, le menu n'écrit plus rien, la clé de secours ne vise que le coffre d'ABIB
+18 : réinstaller donne la phrase à Anaconda par son interface, et blivet ne l'oublie plus
+19 : Anaconda laisse /var/home, et ne plante plus en voulant le reformater
+20 : le menu de démarrage n'est plus régénéré, et un Fedora voisin garde le sien
+21 : la cible d'Anaconda se démonte du dernier montage au premier
+22 : après « tout effacer », le Secours relit le disque avant de répondre
+23 : un voisin chiffré sur le disque, ABIB s'installe et se réinstalle à côté
+24 : le Secours refuse à côté d'un Fedora, et note sa partition avant de la refaire
+25 : la réinstallation à côté d'un voisin est coupée en route, puis recommencée
+26 : même essai, la partition se retrouve aussi après une coupure à la toute fin
+27 : même essai, avec les corrections de la relecture du Secours
+28 : même essai, le menu doit lancer ce système-ci
+29 : tout ce qui restait à coder, avant la fusion dans main
+30 : la fiche du disque dit s'il est mécanique, l'essai d'avant envoyait l'ancienne
+31 : code exact de la fusion dans main, l'ISO à essayer sur un vrai ordinateur

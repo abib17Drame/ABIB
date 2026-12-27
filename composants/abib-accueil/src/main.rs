@@ -4,15 +4,22 @@
 //!     abib-accueil              crée le premier compte (ACC-007, CPT-002)
 //!     abib-accueil installer    installe ABIB, sur la clé seulement (INS)
 //!     abib-accueil comptes      ajoute ou retire un compte, avec l'accord de polkit (CPT)
+//!     abib-accueil chiffrement  change la phrase, relie la puce TPM2, efface avant une vente (CHI)
 //!     abib-accueil famille      pose un cadre avec un enfant, `famille-garde` le tient (FAM)
 //!     abib-accueil usb          retient les appareils neufs, écran verrouillé (PER-003)
+//!     abib-accueil verifier     relit le disque chaque mois et nomme un fichier abîmé (STO-004)
 //!     abib-accueil secours      répare, depuis la clé ou le menu de démarrage (SEC)
 //!
 //! systemd ouvre la prise et la réserve à l'écran d'accueil. Dès qu'une personne a son compte, toute demande est
 //! refusée.
+mod chiffre;
 mod comptes;
 mod domaine;
+mod entretien;
 mod famille;
+#[cfg(test)]
+#[allow(clippy::indexing_slicing, clippy::panic, clippy::unwrap_used, reason = "essai")]
+mod faux;
 mod installation;
 mod kickstart;
 mod secours;
@@ -139,6 +146,11 @@ fn creer(demande: &Demande) -> Issue<String> {
             journal(&format!("{etape} : {e}"));
         }
     }
+    if !demande.fuseau.is_empty()
+        && let Err(e) = lancer(Command::new("/usr/bin/timedatectl"), &["set-timezone", &demande.fuseau], "")
+    {
+        journal(&format!("fuseau : {e}"));
+    }
     // Tout sur le disque, puis la marque part : à partir d'ici le compte existe en entier.
     lancer(Command::new("/usr/bin/sync"), &[], "").map_err(rate("sync"))?;
     effacer_marque(EN_COURS).map_err(rate("marque"))?;
@@ -149,6 +161,8 @@ fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("installer") => return installation::repondre(),
         Some("comptes") => return comptes::repondre(),
+        Some("chiffrement") => return chiffre::repondre(),
+        Some("verifier") => std::process::exit(i32::from(!entretien::verifier())),
         Some("famille") => return famille::repondre(),
         Some("famille-garde") => return famille::tenir(),
         Some("usb") => std::process::exit(i32::from(usb::garder() != std::process::ExitCode::SUCCESS)),

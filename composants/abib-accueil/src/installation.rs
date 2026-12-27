@@ -7,11 +7,12 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use abib_disques::Choix;
+use abib_disques::{Choix, Disque, Mode, Refus};
 use serde_json::{Value, json};
 
 use crate::journal;
 use crate::kickstart::{SOURCE, kickstart};
+use crate::secours::{Montage, demarrage};
 
 /// En mémoire vive, root seul : la phrase et la clé y passent.
 const DOSSIER: &str = "/run/abib-installation";
@@ -33,7 +34,7 @@ fn poser(nom: &str, texte: &str) -> std::io::Result<()> {
     fichier.write_all(texte.as_bytes())
 }
 
-fn preparer(texte: &str, secrets: Option<(&str, &str)>) -> Result<(), &'static str> {
+fn preparer(texte: &str, (phrase, cle): (&str, &str)) -> Result<(), &'static str> {
     let rate = |e: std::io::Error| {
         journal(&format!("préparation : {e}"));
         "rate"
@@ -44,7 +45,6 @@ fn preparer(texte: &str, secrets: Option<(&str, &str)>) -> Result<(), &'static s
     }
     DirBuilder::new().mode(0o700).create(DOSSIER).map_err(rate)?;
     poser("ks", texte).map_err(rate)?;
-    let Some((phrase, cle)) = secrets else { return Ok(()) };
     poser("phrase", phrase).and_then(|()| poser("cle", cle)).map_err(rate)
 }
 
@@ -61,13 +61,23 @@ fn part(poses: u64, attendus: u64) -> f64 {
     if attendus == 0 { 0.0 } else { (poses as f64 / attendus as f64).min(0.95) }
 }
 
+/// Sans `--liveinst` : avec lui, Anaconda 45 ignore `--kickstart` (`find_kickstart`) et n'installe rien.
+const ORDRE: [&str; 6] =
+    ["--", "/usr/bin/anaconda", "--cmdline", "--nosave=all", "--kickstart", "/run/abib-installation/ks"];
+/// Le premier dossier porte le `systemctl` qui refuse à Anaconda de redémarrer la machine.
+const CHEMINS: &str = "/usr/libexec/abib-anaconda:/usr/sbin:/usr/bin";
+/// `LANG` est lue sans défaut par `write_vc_configuration` : absente, Anaconda tombe avant de toucher au disque.
+const MILIEU: [(&str, &str); 5] =
+    [("PATH", CHEMINS), ("HOME", "/root"), ("LANG", "en_US.UTF-8"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")];
+
 fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str> {
     let attendus: u64 =
         read_to_string(format!("{SOURCE}.octets")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
-    let lance = Command::new("/usr/bin/anaconda")
-        .args(["--liveinst", "--cmdline", "--nosave=all", "--kickstart", "/run/abib-installation/ks"])
+    // Anaconda cherche un bus de session pour empêcher la veille. Sans bus, il s'arrête net : on lui en donne un, vide.
+    let lance = Command::new("/usr/bin/dbus-run-session")
+        .args(ORDRE)
         .env_clear()
-        .envs([("PATH", "/usr/sbin:/usr/bin"), ("HOME", "/root"), ("LC_ALL", "C.UTF-8"), ("TERM", "dumb")])
+        .envs(MILIEU)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -112,7 +122,7 @@ fn anaconda(suivi: &mut dyn FnMut(&str, Option<f64>)) -> Result<(), &'static str
 /// Écrit les ordres en mémoire, lance Anaconda, puis efface les ordres. `secrets` : la phrase et la clé de secours.
 pub(crate) fn poser_systeme(
     texte: &str,
-    secrets: Option<(&str, &str)>,
+    secrets: (&str, &str),
     suivi: &mut dyn FnMut(&str, Option<f64>),
 ) -> Result<(), &'static str> {
     let issue = preparer(texte, secrets).and_then(|()| anaconda(suivi));
@@ -122,20 +132,64 @@ pub(crate) fn poser_systeme(
     issue
 }
 
-fn installer(ligne: &str) -> Result<(), &'static str> {
-    // Le contenu n'est pas répété : il porte la phrase du disque.
-    let choix: Choix = serde_json::from_str(ligne).map_err(|_| "rate")?;
-    if !Path::new(SUPPORT_SAIN).exists() {
+/// La santé des disques et la place de leurs fichiers. Lire les disques demande root, l'écran ne l'a pas.
+fn examiner() {
+    let examens = abib_disques::examiner().unwrap_or_else(|e| {
+        journal(&format!("examen : {e}"));
+        Vec::new()
+    });
+    dire(&json!({ "examens": examens }));
+}
+
+/// Ce que le programme regarde lui-même avant d'écrire, sans croire l'écran.
+struct Constat<'a> {
+    /// Ce qui manque à la machine (MAT-001).
+    manques: &'a [&'static str],
+    /// La marque de la clé relue.
+    sain: &'a Path,
+    presents: &'a dyn Fn() -> std::io::Result<Vec<Disque>>,
+    mourant: &'a dyn Fn(&str) -> bool,
+    voisin: &'a dyn Fn(&str) -> Option<bool>,
+}
+
+fn voisin(esp: &str) -> Option<bool> {
+    let esp = Montage::nouveau(&format!("/dev/{esp}"), "esp-voisin", "ro,nosuid,nodev,noexec")?;
+    demarrage::voisin(&esp.0, None, &demarrage::present)
+}
+
+fn permettre(choix: &Choix, vu: &Constat<'_>) -> Result<(), &'static str> {
+    if let Some(premier) = vu.manques.first() {
+        journal(&format!("machine refusée : {:?}", vu.manques));
+        return Err(premier);
+    }
+    if !vu.sain.exists() {
         return Err("refus-support-abime");
     }
-    let presents = abib_disques::lire().map_err(|e| {
+    let presents = (vu.presents)().map_err(|e| {
         journal(&format!("lsblk : {e}"));
         "refus-change"
     })?;
-    choix.verifier(&presents).map_err(abib_disques::Refus::cle)?;
+    choix.verifier(&presents).map_err(Refus::cle)?;
+    // Relu ici : l'écran a pu ne pas attendre la réponse du disque.
+    if !choix.malgre_panne && (vu.mourant)(&choix.disque.noyau) {
+        return Err(Refus::Mourant.cle());
+    }
+    // Une reprise y a peut-être déjà posé le nôtre : elle passe (INS-006). À côté, on n'écrase personne (INS-009).
+    if let (Mode::ACote, Some(esp)) = (choix.mode, &choix.disque.esp)
+        && (vu.voisin)(esp).ok_or("rate")?
+    {
+        return Err("refus-voisin");
+    }
+    Ok(())
+}
+
+fn installer(ligne: &str, vu: &Constat<'_>) -> Result<(), &'static str> {
+    // Le contenu n'est pas répété : il porte la phrase du disque.
+    let choix: Choix = serde_json::from_str(ligne).map_err(|_| "rate")?;
+    permettre(&choix, vu)?;
     journal(&format!("installation : {choix:?}"));
     let texte = kickstart(&choix).ok_or("rate")?;
-    poser_systeme(&texte, Some((&choix.phrase, &choix.cle)), &mut |cle, part| {
+    poser_systeme(&texte, (&choix.phrase, &choix.cle), &mut |cle, part| {
         dire(&json!({ "etape": [cle, part] }));
     })
 }
@@ -143,7 +197,17 @@ fn installer(ligne: &str) -> Result<(), &'static str> {
 pub(crate) fn repondre() {
     let mut ligne = String::new();
     let lue = BufReader::new(std::io::stdin().take(65_536)).read_line(&mut ligne);
-    let issue = if lue.is_ok() { installer(&ligne) } else { Err("rate") };
+    if lue.is_ok() && ligne.trim() == "\"examiner\"" {
+        return examiner();
+    }
+    let vu = Constat {
+        manques: &abib_disques::machine::manques(),
+        sain: Path::new(SUPPORT_SAIN),
+        presents: &abib_disques::lire,
+        mourant: &abib_disques::mourant,
+        voisin: &voisin,
+    };
+    let issue = if lue.is_ok() { installer(&ligne, &vu) } else { Err("rate") };
     dire(&match issue {
         Ok(()) => json!("fini"),
         Err(cle) => json!({ "erreur": cle }),
@@ -162,7 +226,95 @@ mod essais {
     }
 
     #[test]
+    fn anaconda_lit_nos_ordres_et_ne_redemarre_pas_la_machine() {
+        assert!(!ORDRE.contains(&"--liveinst"), "avec lui, --kickstart est ignoré");
+        assert_eq!(ORDRE.last(), Some(&format!("{DOSSIER}/ks").as_str()));
+        assert!(MILIEU.iter().any(|(nom, _)| *nom == "LANG"), "sans elle, Anaconda s'arrête");
+        let premier = CHEMINS.split(':').next().unwrap();
+        let faux = format!("{}/../../image/cle/racine{premier}/systemctl", env!("CARGO_MANIFEST_DIR"));
+        let rendu = Command::new(&faux).args(["--no-wall", "reboot"]).output().unwrap();
+        assert!(rendu.status.success() && !rendu.stderr.is_empty());
+    }
+
+    #[test]
     fn une_demande_illisible_n_ecrit_rien() {
-        assert_eq!(installer("{}"), Err("rate"));
+        let vu = Constat {
+            manques: &[],
+            sain: Path::new("/"),
+            presents: &|| Ok(Vec::new()),
+            mourant: &|_| false,
+            voisin: &|_| None,
+        };
+        assert_eq!(installer("{}", &vu), Err("rate"));
+    }
+
+    /// Le disque du choix n'existe pas ici : même si un contrôle sautait, rien ne s'écrirait.
+    fn choix() -> Choix {
+        let json = r#"{"disque":{"noyau":"absent0","modele":"Essai","serie":"","taille":60000000000,"externe":false,
+            "support":false,"contenus":[],"occupe":0,"libre":59000000000,"esp":null,"gpt":false},"mode":"Entier",
+            "recopie":"","phrase":"canard violon pluie","cle":"cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv",
+            "cle_retapee":"cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv","langue":"fr_FR.UTF-8","clavier":"fr"}"#;
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn ins_s6_une_cle_non_verifiee_n_ecrit_rien() {
+        let c = choix();
+        let presents = || Ok(vec![choix().disque]);
+        let sain = Constat {
+            manques: &[],
+            sain: Path::new("/"),
+            presents: &presents,
+            mourant: &|_| false,
+            voisin: &|_| None,
+        };
+        assert_eq!(permettre(&c, &sain), Ok(()));
+        let abime = Constat { sain: Path::new("/absent/marque"), ..sain };
+        assert_eq!(permettre(&c, &abime), Err("refus-support-abime"));
+        let faible = Constat { manques: &["manque-memoire"], sain: Path::new("/"), ..abime };
+        assert_eq!(permettre(&c, &faible), Err("manque-memoire"), "MAT-001 : avant toute écriture");
+    }
+
+    #[test]
+    fn un_disque_mourant_ou_change_est_refuse_meme_si_l_ecran_l_a_accepte() {
+        let mut c = choix();
+        let presents = || Ok(vec![choix().disque]);
+        let vu = Constat {
+            manques: &[],
+            sain: Path::new("/"),
+            presents: &presents,
+            mourant: &|n| n == "absent0",
+            voisin: &|_| None,
+        };
+        assert_eq!(permettre(&c, &vu), Err("refus-mourant"));
+        c.malgre_panne = true;
+        assert_eq!(permettre(&c, &vu), Ok(()));
+        let parti = || Ok(Vec::new());
+        assert_eq!(permettre(&c, &Constat { presents: &parti, ..vu }), Err("refus-change"));
+    }
+
+    #[test]
+    fn ins_009_un_fedora_voisin_garde_son_demarrage() {
+        let mut c = choix();
+        c.mode = Mode::ACote;
+        c.disque.esp = Some("absent0p1".into());
+        (c.disque.gpt, c.disque.occupe) = (true, 90_000_000_000);
+        let disque = c.disque.clone();
+        let presents = || Ok(vec![disque.clone()]);
+        let avec = |voisin: &dyn Fn(&str) -> Option<bool>, c: &Choix| {
+            permettre(
+                c,
+                &Constat {
+                    manques: &[],
+                    sain: Path::new("/"),
+                    presents: &presents,
+                    mourant: &|_| false,
+                    voisin,
+                },
+            )
+        };
+        assert_eq!(avec(&|n| Some(n == "absent0p1"), &c), Err("refus-voisin"));
+        assert_eq!(avec(&|_| Some(false), &c), Ok(()), "Windows ou Ubuntu : chacun son dossier");
+        assert_eq!(avec(&|_| None, &c), Err("rate"), "dans le doute, rien n'est écrit");
     }
 }

@@ -8,6 +8,9 @@ pub(crate) const SECONDE: i64 = 1_000_000;
 const HEURE: i64 = 3600 * SECONDE;
 pub(crate) const JOUR: i64 = 24 * HEURE;
 const REGROUPE: i64 = 30 * SECONDE;
+/// Part du disque laissée au Fil, en pour cent, et ce que la personne peut choisir (FIL-009).
+pub(crate) const PART: u32 = 10;
+pub(crate) const PARTS: std::ops::RangeInclusive<u32> = 1..=50;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Point {
@@ -21,9 +24,10 @@ pub(crate) struct Point {
     pub(crate) protege: Horodatage,
 }
 
-/// Deux enregistrements rapprochés ne font qu'un point. Ni le départ ni un point protégé ne se remplace.
-pub(crate) fn remplace(dernier: &Point, instant: Horodatage) -> bool {
-    !dernier.depart && dernier.protege <= instant && instant - dernier.instant < REGROUPE
+/// Deux enregistrements rapprochés ne font qu'un point. Ni le départ ni un point protégé ne se remplace. `debut` :
+/// le premier enregistrement du groupe. Il ne glisse pas : enregistrer toutes les 20 s laisse quand même une histoire.
+pub(crate) fn remplace(dernier: &Point, debut: Horodatage, instant: Horodatage) -> bool {
+    !dernier.depart && dernier.protege <= instant && instant - debut < REGROUPE
 }
 
 /// Tout pendant 24 h, un par heure pendant 7 jours, un par jour pendant 60 jours. `points` : ceux d'un seul fichier.
@@ -149,11 +153,11 @@ mod essais {
     #[test]
     fn le_regroupement_ne_mange_ni_le_depart_ni_un_point_protege() {
         let mut p = point(1, 0);
-        assert!(remplace(&p, 29 * SECONDE) && !remplace(&p, 30 * SECONDE));
+        assert!(remplace(&p, p.instant, 29 * SECONDE) && !remplace(&p, p.instant, 30 * SECONDE));
         p.depart = true;
-        assert!(!remplace(&p, SECONDE));
+        assert!(!remplace(&p, p.instant, SECONDE));
         p = Point { protege: JOUR, ..point(1, 0) };
-        assert!(!remplace(&p, SECONDE));
+        assert!(!remplace(&p, p.instant, SECONDE));
     }
 
     #[test]

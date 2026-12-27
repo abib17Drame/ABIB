@@ -126,6 +126,7 @@ Rebranche le câble des deux côtés, puis choisis la bonne entrée sur l'écran
 2. Appuie sur le bouton source de l'écran.
 3. Essaie un autre câble ou un autre adaptateur.
 4. Active l'écran dans Réglages, Écran.
+5. Si tout est noir, tape Super+Ctrl+Maj+B. Recommence pour une image simple.
 
 Une prise USB-C ne transporte pas toujours l'image. Cherche le symbole DP à côté.
 
@@ -197,6 +198,33 @@ Regarde d'abord le voyant de Verr. maj., puis la disposition du clavier.
 4. Éteins les touches rémanentes si Maj reste enfoncée.
 
 Avant de taper un mot de passe, écris-le une fois dans un champ visible.
+
+## cle-execution : Un programme ne se lance pas depuis ma clé
+C'est voulu. Aucun programme ne part tout seul d'une clé ou d'une carte, et un double-clic ne le lance pas.
+
+1. Copie le fichier dans ton dossier personnel si tu en connais l'origine.
+2. Cherche plutôt l'application dans la Boutique.
+3. Ouvre les photos et les documents comme d'habitude.
+
+Cette protection réduit le risque sans l'annuler. Un programme déjà présent, comme Python, peut encore lire un script de la clé.
+
+## limites : Ce qu'ABIB ne peut pas empêcher
+Éteinte, une machine volée ne livre pas tes documents. Deux cas restent hors de notre portée.
+
+1. Quelqu'un touche ta machine plusieurs fois, à ton insu. Il peut modifier le démarrage ou cacher un appareil qui lit tes touches.
+2. Un adversaire très puissant te vise, avec des failles que personne ne connaît encore.
+
+Garde ta machine avec toi, et éteins-la quand tu la laisses. Si tu penses qu'on l'a ouverte, ne tape plus ta phrase. Demande de l'aide depuis une autre machine.
+
+## vendre : Je vends ou je donne ma machine
+Effacer des fichiers ne suffit pas. ABIB détruit les clés du disque, et tout devient illisible d'un coup.
+
+1. Copie tes documents sur un disque externe, et ouvre-en quelques-uns pour vérifier.
+2. Ouvre Réglages, Stockage et Fil, puis « Effacer avant de vendre ».
+3. Tape ta phrase, puis confirme deux fois.
+4. Éteins la machine. Elle ne démarrera plus sans une nouvelle installation.
+
+La limite : l'en-tête du disque contient les clés, et peut être copié. Si quelqu'un en a gardé une copie ancienne, elle reste utilisable avec la phrase de l'époque. En cas de doute, garde le disque ou détruis-le.
 
 ## venir : Je viens de Windows ou de macOS
 Avant d'installer, note cinq choses et sauvegarde tes documents. Après, l'ancien disque se lit sans être modifié.

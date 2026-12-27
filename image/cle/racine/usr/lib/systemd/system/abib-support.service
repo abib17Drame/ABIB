@@ -5,6 +5,8 @@ Description=Vérifie la clé d'installation
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# Avant la marque : personne n'installe tant que la politique de la clé n'est pas réglée (PUB-001).
+ExecStartPre=/usr/libexec/abib-majd cle
 ExecStart=/usr/libexec/abib-support
 Restart=no
 Nice=10

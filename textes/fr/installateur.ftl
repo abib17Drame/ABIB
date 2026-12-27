@@ -46,7 +46,7 @@ retour = Retour
 rate = Cela n'a pas marché. Rien n'a été écrit. Réessaie.
 
 # Disposition de clavier. 30.
-clavier-fr = Français AZERTY
+clavier-fr-oss = Français AZERTY
 
 # Disposition de clavier. 30.
 clavier-fr-bepo = Français BÉPO
@@ -55,7 +55,7 @@ clavier-fr-bepo = Français BÉPO
 clavier-us = Américain QWERTY
 
 # Disposition de clavier. 30.
-clavier-us-intl = QWERTY avec accents
+clavier-us-altgr-intl = QWERTY avec accents
 
 # Disposition de clavier. 30.
 clavier-gb = Britannique
@@ -162,6 +162,9 @@ phrase = Phrase
 # Trop court. 60.
 phrase-courte = Il faut au moins { $n } signes.
 
+# Signe absent du clavier de démarrage. $signe : une lettre. 110.
+phrase-signe = « { $signe } » ne se tape pas à coup sûr au démarrage. Garde des lettres sans accent et des chiffres.
+
 # Tire d'autres mots. 24.
 phrase-autre = D'autres mots
 
@@ -202,7 +205,7 @@ resume-entier = { $nom }, { $detail }. Tout sera effacé. Cela ne s'annule pas.
 resume-vide = { $nom }, { $detail }. ABIB prendra tout le disque.
 
 # Résumé à côté. 200.
-resume-a-cote = { $nom }. ABIB ira dans { $libre } libres. Le reste ne change pas.
+resume-a-cote = { $nom }, { $detail }. ABIB ira dans { $libre } libres. Le reste ne change pas.
 
 # Nom du champ. 80.
 recopie = Pour effacer, recopie : { $nom }
@@ -244,13 +247,16 @@ refus-change = Ce disque a changé depuis le résumé. Rien n'a été écrit. Ch
 refus-support = ABIB démarre depuis ce disque en ce moment.
 
 # Refus. 90.
-refus-petit = Il faut au moins 40 Go.
+refus-petit = Il faut un disque de 58 Go au moins.
 
 # Refus. 120.
 refus-raid = Une grappe RAID est là. Défais-la d'abord dans le micrologiciel.
 
 # Refus. 90.
 refus-a-cote = Il n'y a pas 40 Go libres d'un seul tenant.
+
+# Refus au dernier moment : les deux systèmes partageraient le même dossier de démarrage. 120.
+refus-voisin = Un Fedora ou un autre ABIB démarre déjà d'ici. Rien n'a été écrit. Choisis un autre disque.
 
 # Refus. 90.
 refus-recopie = Ce n'est pas le nom de ce disque.
@@ -265,7 +271,7 @@ refus-cle = Ce n'est pas la même clé.
 refus-support-abime = Cette clé USB est abîmée. Rien n'a été écrit. Recrée-la.
 
 # L'installation s'est arrêtée. 160.
-rate-installation = L'installation s'est arrêtée. Le disque choisi n'est pas utilisable. Tu peux recommencer d'ici.
+rate-installation = L'installation s'est arrêtée. Le disque choisi ne démarre pas encore. Tu peux recommencer d'ici.
 
 # Titre. 40.
 avant-titre = À mettre à l'abri d'abord
@@ -275,3 +281,69 @@ avant-note = Si cet ordinateur a déjà servi, coche ce qui est fait. Rien n'est
 
 # Bouton. 24.
 avant-suite = Choisir le disque
+
+# Détail d'un disque qui annonce sa panne. $detail : taille et contenu. 160.
+disque-mourant = { $detail }. Il annonce sa panne.
+
+# Titre. 30.
+mourant-titre = Ce disque va lâcher
+
+# Explication. 200.
+mourant = Le disque annonce lui-même sa panne. ABIB pourrait s'installer, puis tout perdre du jour au lendemain. Change ce disque avant.
+
+# Bouton. 30.
+mourant-autre = Choisir un autre disque
+
+# Bouton. 30.
+mourant-insister = Installer malgré la panne
+
+# Refus au dernier moment. 140.
+refus-mourant = Ce disque annonce sa panne. Rien n'a été écrit. Choisis-le de nouveau pour lire pourquoi.
+
+# Contenu d'un disque : installation coupée. 40.
+contenu-inacheve = un ABIB inachevé
+
+# Au-dessus de la liste. $nom : nom du disque. 200.
+disque-inacheve = L'installation d'ABIB s'est arrêtée en route sur { $nom }. Choisis ce disque pour recommencer.
+
+# Titre. 40.
+support-titre = Cette clé USB est abîmée
+
+# Explication. 200.
+support-dit = Elle ne se relit pas en entier. Aucun disque n'a été touché. Recrée-la depuis un autre ordinateur, sur une autre clé si possible.
+
+# Bouton. 24.
+support-eteindre = Éteindre l'ordinateur
+
+# Au-dessus de la liste, avec un autre système sur le disque. $nom : nom du disque. 200.
+disque-inacheve-a-cote = L'installation d'ABIB s'est arrêtée en route sur { $nom }. Le reste du disque n'a pas changé. Choisis ce disque pour recommencer.
+
+# Un choix, après une installation coupée. 40.
+reprendre = Reprendre l'installation
+
+# Détail. $libre : une taille. 120.
+reprendre-detail = Dans les { $libre } qu'ABIB avait pris. Les autres partitions ne changent pas.
+
+# Résumé d'une reprise. $libre : une taille. 200.
+resume-reprendre = { $nom }, { $detail }. ABIB refait ses propres partitions, { $libre }. Le reste ne change pas.
+
+# Titre : la machine ne peut pas recevoir ABIB. 50.
+manques-titre = ABIB ne peut pas s'installer ici
+
+# Manque : processeur trop ancien. 140.
+manque-processeur = Le processeur est trop ancien. Il faut un modèle Intel ou AMD de 2011 ou plus récent.
+
+# Manque : démarrage ancien. 160.
+manque-uefi = La machine n'a pas démarré en mode UEFI 64 bits. Cherche UEFI dans les réglages du micrologiciel.
+
+# Manque : mémoire. 90.
+manque-memoire = Il faut au moins 4 Go de mémoire.
+
+# Sous les manques. 120.
+manques-note = Rien n'a été écrit. Tu peux encore essayer ABIB depuis la clé.
+
+# Sous un disque mécanique. 120.
+lent-disque = Ce disque semble mécanique. ABIB marchera, mais plus lentement que prévu.
+
+# Sous la liste, petit écran. 140.
+lent-ecran = Cet écran est plus petit que 1366 × 768. Certaines fenêtres seront à l'étroit.

@@ -1,0 +1,23 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Écrire en japonais ou en chinois. Fcitx parle au compositeur, qui parle aux applications, isolées ou non (SAI-007).
+choix="$(head -c 16 "${XDG_CONFIG_HOME:-$HOME/.config}/abib/saisie-complexe" 2> /dev/null)"
+case "$choix" in
+  japonais) methode=mozc ;;
+  chinois) methode=pinyin ;;
+  *) exit 0 ;;
+esac
+profil="${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/profile"
+# Un profil qui connaît déjà la méthode est celui de la personne : il reste tel quel.
+if ! grep -qsx "Name=$methode" "$profil"; then
+  agencement="$(sed -n 's/^XKBLAYOUT=//p' /etc/vconsole.conf 2> /dev/null | tr -d '"' | cut -d, -f1)"
+  variante="$(sed -n 's/^XKBVARIANT=//p' /etc/vconsole.conf 2> /dev/null | tr -d '"' | cut -d, -f1)"
+  # Fcitx écrit « fr-oss » : sans la variante, les accents directs se perdraient (SAI-001).
+  agencement="${agencement:-fr}${variante:+-$variante}"
+  mkdir -p "${profil%/*}"
+  [ ! -e "$profil" ] || cp --backup=numbered "$profil" "$profil.avant"
+  printf '%s\n' '[Groups/0]' 'Name=ABIB' "Default Layout=$agencement" "DefaultIM=$methode" \
+    '[Groups/0/Items/0]' "Name=keyboard-$agencement" 'Layout=' \
+    '[Groups/0/Items/1]' "Name=$methode" 'Layout=' '[GroupOrder]' '0=ABIB' > "$profil"
+fi
+exec /usr/bin/fcitx5

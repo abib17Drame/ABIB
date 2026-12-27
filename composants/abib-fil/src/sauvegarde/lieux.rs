@@ -26,12 +26,38 @@ fn registre() -> PathBuf {
     etat().join("registre.json")
 }
 
-pub(crate) fn lire() -> std::io::Result<Registre> {
-    Ok(abib_etat::lire(&registre())?.unwrap_or_default())
+fn copie_du_registre() -> PathBuf {
+    etat().join("registre.copie.json")
+}
+
+/// Le registre, et vrai s'il a fallu repartir de zéro. Un registre abîmé ne doit pas arrêter la sauvegarde : sa copie
+/// le remplace. Sans elle, il est mis de côté, et la personne rouvre ses sauvegardes avec leurs clés.
+pub(crate) fn ouvrir() -> std::io::Result<(Registre, bool)> {
+    let erreur = match abib_etat::lire(&registre()) {
+        Ok(Some(lu)) => return Ok((lu, false)),
+        // Aucune copie non plus : la première fois.
+        Ok(None) if !copie_du_registre().exists() => return Ok((Registre::default(), false)),
+        Ok(None) => None,
+        Err(e) if e.get_ref().is_some_and(|e| e.is::<serde_json::Error>()) => Some(e),
+        // Un disque qui ne répond pas n'est pas un registre abîmé : systemd réessaiera.
+        Err(e) => return Err(e),
+    };
+    if let Some(e) = erreur {
+        super::journal(&format!("registre des sauvegardes abîmé, mis de côté : {e}"));
+        std::fs::rename(registre(), etat().join(format!("registre.abime-{}.json", super::maintenant())))?;
+    }
+    match abib_etat::lire(&copie_du_registre()) {
+        Ok(Some(lu)) => {
+            abib_etat::garder(&registre(), &lu)?;
+            Ok((lu, false))
+        }
+        _ => Ok((Registre::default(), true)),
+    }
 }
 
 pub(crate) fn garder(valeur: &Registre) -> std::io::Result<()> {
-    abib_etat::garder(&registre(), valeur)
+    abib_etat::garder(&registre(), valeur)?;
+    abib_etat::garder(&copie_du_registre(), valeur)
 }
 
 pub(crate) fn cle(id: &str) -> PathBuf {
@@ -66,6 +92,11 @@ pub(crate) fn disques() -> Vec<(String, String, PathBuf)> {
             Some((uuid, point.file_name()?.to_string_lossy().into_owned(), point))
         })
         .collect()
+}
+
+/// Où serait son dossier, qu'il existe ou non. `None` : le disque n'est pas branché.
+pub(crate) fn endroit(d: &Destination) -> Option<PathBuf> {
+    if d.genre == Genre::Partage { Some(PathBuf::from(&d.lieu)) } else { dossier(d) }
 }
 
 /// Le dossier de la destination sur cette machine, s'il est là maintenant. `None` pour S3 aussi.

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Les décisions de la sauvegarde : quand, quoi, et ce que l'on a le droit d'en dire. Sans entrée ni sortie.
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 pub(crate) const JOUR: i64 = 86_400;
@@ -84,6 +86,8 @@ pub(crate) struct Destination {
     pub(crate) inconnu: serde_json::Map<String, serde_json::Value>,
 }
 
+pub(crate) const ABIMEE: &str = "erreur-sauvegarde-abimee";
+
 impl Destination {
     pub(crate) fn nouvelle(
         id: String,
@@ -118,16 +122,39 @@ impl Destination {
     pub(crate) fn reussir(&mut self, maintenant: i64, illisibles: Vec<String>) {
         self.terminee = maintenant;
         self.essai = maintenant;
-        self.echecs = 0;
         self.inachevee = false;
-        self.cause.clear();
-        self.illisibles = illisibles;
+        // Cent suffisent pour prévenir.
+        self.illisibles = illisibles.into_iter().take(100).collect();
+        // Une copie de plus ne répare rien : seule une relecture complète et saine efface l'alerte (SAU-S2).
+        if self.abimes.is_empty() {
+            self.echecs = 0;
+            self.cause.clear();
+        }
+    }
+
+    /// Le résultat d'une relecture complète.
+    pub(crate) fn relue(&mut self, maintenant: i64, abimes: Vec<String>) {
+        self.abimes = abimes;
+        if self.abimes.is_empty() {
+            self.complete = maintenant;
+            if self.cause == ABIMEE {
+                self.echecs = 0;
+                self.cause.clear();
+            }
+        }
     }
 
     pub(crate) fn echouer(&mut self, maintenant: i64, cause: &str) {
         self.essai = maintenant;
         self.echecs = self.echecs.saturating_add(1);
-        cause.clone_into(&mut self.cause);
+        if cause == ABIMEE && self.abimes.is_empty() {
+            // Trouvé par l'échantillon : on ne sait pas encore quels fichiers sont touchés.
+            self.abimes.push(".".into());
+        }
+        // Une destination débranchée ne fait pas oublier qu'elle est abîmée.
+        if self.abimes.is_empty() || cause == ABIMEE {
+            cause.clone_into(&mut self.cause);
+        }
     }
 
     /// Une fois par jour, et pas plus d'un essai par heure après un échec.
@@ -228,6 +255,11 @@ pub(crate) fn est_machine(nom: &str) -> bool {
     [".qcow2", ".vdi", ".vmdk", ".vhdx", ".img", ".raw"].iter().any(|s| nom.to_lowercase().ends_with(s))
 }
 
+/// Un chemin contient l'autre, ou c'est le même.
+pub(crate) fn se_touchent(a: &str, b: &str) -> bool {
+    Path::new(a).starts_with(b) || Path::new(b).starts_with(a)
+}
+
 /// Un motif restic qui désigne ce chemin et lui seul.
 pub(crate) fn motif(relatif: &str) -> String {
     let mut motif = String::from("/");
@@ -294,6 +326,12 @@ pub(crate) fn traduire(texte: &str, code: i32) -> &'static str {
     } else {
         "erreur-sauvegarde-inconnue"
     }
+}
+
+/// Les fichiers que restic n'a pas pu lire. Tous, sans borne : ce qui manque ici, « Remplacer » l'écraserait (SAU-008).
+pub(crate) fn illisibles(erreurs: &str) -> Vec<String> {
+    let lignes = erreurs.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
+    lignes.filter_map(|v| Some(v.get("item")?.as_str()?.to_owned())).collect()
 }
 
 /// Ce que restic déclare abîmé ou absent : « pack <empreinte> … [blob <empreinte>: … ».
@@ -399,6 +437,15 @@ mod essais {
     }
 
     #[test]
+    fn sau_008_aucun_fichier_illisible_n_est_oublie() {
+        let dit: String = (0..150)
+            .map(|n| format!("{{\"message_type\":\"error\",\"item\":\"/home/awa/{n}.odt\"}}\npas du json\n"))
+            .collect();
+        let lus = illisibles(&dit);
+        assert_eq!((lus.len(), lus.last().map(String::as_str)), (150, Some("/home/awa/149.odt")));
+    }
+
+    #[test]
     fn la_cle_se_recopie_sans_ambiguite() {
         let mut hasard = [0; 30];
         for (i, o) in hasard.iter_mut().enumerate() {
@@ -425,6 +472,29 @@ mod essais {
         assert_eq!((d.terminee, d.complete, d.echecs), (3 * JOUR, 2 * JOUR, 3));
         assert_eq!(d.cause, "erreur-sauvegarde-place");
         assert_eq!(d.echantillon, 0);
+    }
+
+    #[test]
+    fn sau_s2_seule_une_relecture_saine_efface_l_alerte() {
+        let mut d = une();
+        d.reussir(JOUR, Vec::new());
+        d.relue(2 * JOUR, vec!["Documents/a".into()]);
+        d.echouer(2 * JOUR, ABIMEE);
+        d.reussir(3 * JOUR, Vec::new());
+        d.echouer(4 * JOUR, "erreur-sauvegarde-debranchee");
+        assert_eq!((d.cause.as_str(), d.complete, d.abimes.len()), (ABIMEE, 0, 1));
+        d.relue(5 * JOUR, Vec::new());
+        assert_eq!((d.cause.as_str(), d.echecs, d.complete), ("", 0, 5 * JOUR));
+        // L'échantillon trouve un dommage : la copie du lendemain ne l'efface pas non plus.
+        d.echouer(6 * JOUR, ABIMEE);
+        d.reussir(7 * JOUR, Vec::new());
+        assert_eq!(d.cause, ABIMEE);
+    }
+
+    #[test]
+    fn deux_chemins_se_touchent() {
+        assert!(se_touchent("VMs", "VMs/a.qcow2") && se_touchent("VMs/a.qcow2", "VMs"));
+        assert!(!se_touchent("VM", "VMs/a.qcow2"));
     }
 
     #[test]

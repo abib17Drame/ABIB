@@ -11,8 +11,8 @@ Une ligne par étape, mise à jour dans le commit qui la termine. Une étape n'e
 | 0.3 | Harness : permissions, hooks, déclenchés un par un | fait | [sorties](harness.md) |
 | 0.4 | Intégration continue | fait | workflow `controler` |
 | 0.5 | `abib-jetons`, comparé à la spec | fait | `cargo test -p abib-jetons` : 9 tests lisent `jetons.md` |
-| F1 | Image : construire, signer, installer, mettre à jour, revenir | en cours | workflow `image` |
-| F2 | Bureau : barre et recherche jetables sur `cosmic-comp` | seuils tenus deux fois, ratés une fois avec le lecteur d'écran | [rapport](rapport-f2.md) |
+| F1 | Image : construire, signer, installer, mettre à jour, revenir | réussie en machine virtuelle, deux fois | [rapport](rapport-f1.md) |
+| F2 | Bureau : barre et recherche jetables sur `cosmic-comp` | seuils tenus par la Barre du produit, une fois ; mémoire deux fois trop grande | [rapport](rapport-f2.md) |
 | F3 | Accès : Orca et libcosmic | Barre et Recherche lues, applications de COSMIC muettes | [rapport](rapport-f3.md) |
 | F4 | Disque : Btrfs et coupures | partie virtuelle faite, coupures réelles à faire par une personne | [rapport](rapport-f4.md) |
 | F5 | Témoin : compter et couper | fait en machine virtuelle | [rapport](rapport-f5.md) |

@@ -108,6 +108,11 @@ fn personnes(comptes: &str, wheel: &str, moi: u32) -> Vec<Personne> {
     toutes
 }
 
+pub(crate) fn phrase_au_hasard() -> String {
+    abib_disques::phrase(abib_textes::Langue::du_systeme() == abib_textes::Langue::Francais)
+        .unwrap_or_default()
+}
+
 fn relever() -> Reponse {
     let moi = lire(Command::new("/usr/bin/id"), &["-u"]).trim().parse().unwrap_or(0);
     let gens = lire(Command::new("/usr/bin/getent"), &["passwd"]);
@@ -274,11 +279,6 @@ impl Comptes {
         });
     }
 
-    fn phrase_au_hasard() -> String {
-        abib_disques::phrase(abib_textes::Langue::du_systeme() == abib_textes::Langue::Francais)
-            .unwrap_or_default()
-    }
-
     pub(crate) fn geste(&mut self, quoi: Quoi, geste: Geste, voix: &Dire<Message>) -> Suite<Quoi> {
         match (quoi, geste) {
             (Quoi::Nom, Geste::Ecrire(t)) => self.nom = t,
@@ -310,7 +310,7 @@ impl Comptes {
                 self.vider();
                 self.vue = Vue::Ajout;
                 self.a_part = self.chiffre;
-                self.neuve = Self::phrase_au_hasard();
+                self.neuve = phrase_au_hasard();
                 return Suite::Tenir(Quoi::Nom);
             }
             Quoi::Preter => {
@@ -320,7 +320,7 @@ impl Comptes {
                 }
             }
             Quoi::APart => self.a_part = !self.a_part,
-            Quoi::AutrePhrase => self.neuve = Self::phrase_au_hasard(),
+            Quoi::AutrePhrase => self.neuve = phrase_au_hasard(),
             Quoi::Creer => {
                 let a_part = self.chiffre && self.a_part;
                 if self.nom.trim().is_empty() {
@@ -334,6 +334,10 @@ impl Comptes {
                 if a_part && self.phrase.is_empty() {
                     self.dit("rate-phrase", true);
                     return Suite::Tenir(Quoi::Phrase);
+                }
+                if a_part && abib_disques::signe_perdu(&self.neuve).is_some() {
+                    self.dit("rate-phrase-signe", true);
+                    return Suite::Tenir(Quoi::Neuve);
                 }
                 let (phrase, neuve) = if a_part { (&*self.phrase, &*self.neuve) } else { ("", "") };
                 let demande = json!({

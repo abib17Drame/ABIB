@@ -82,6 +82,12 @@ impl Base {
         Ok(lu.optional()?.unwrap_or(false))
     }
 
+    pub(crate) fn interdire(&self, chemin: &Path) -> Result<()> {
+        let fichier = self.fichier(chemin)?;
+        self.0.execute("UPDATE fichiers SET prive = 1 WHERE id = ?1", [fichier])?;
+        Ok(())
+    }
+
     /// Un fichier renommé garde son histoire. Celle du fichier remplacé reste à l'ancien nom de ce dernier.
     pub(crate) fn renommer(&self, avant: &Path, apres: &Path) -> Result<()> {
         if self.connu(apres)?.is_none() {
@@ -89,6 +95,36 @@ impl Base {
                 "UPDATE fichiers SET chemin = ?2 WHERE chemin = ?1",
                 [octets(avant), octets(apres)],
             )?;
+        } else if self.prive(avant)? {
+            // Le nom d'arrivée a déjà son histoire. Le fichier qui le prend maintenant est privé.
+            self.interdire(apres)?;
+        }
+        Ok(())
+    }
+
+    /// Un dossier renommé emmène l'histoire de tout ce qu'il contient.
+    pub(crate) fn renommer_dossier(&mut self, avant: &Path, apres: &Path) -> Result<()> {
+        let connus: Vec<std::path::PathBuf> = self
+            .0
+            .prepare("SELECT chemin FROM fichiers")?
+            .query_map([], |l| l.get(0).map(chemin))?
+            .collect::<Result<_>>()?;
+        for ancien in connus {
+            if let Ok(suite) = ancien.strip_prefix(avant) {
+                self.renommer(&ancien, &apres.join(suite))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Le trou en cours pour cette raison dure jusqu'à maintenant.
+    pub(crate) fn prolonger(&self, raison: &str, debut: Horodatage, fin: Horodatage) -> Result<()> {
+        let change = self.0.execute(
+            "UPDATE trous SET fin = ?3 WHERE raison = ?1 AND debut = ?2",
+            params![raison, debut, fin],
+        )?;
+        if change == 0 {
+            self.trouer(&Trou { debut, fin, raison: raison.into() })?;
         }
         Ok(())
     }

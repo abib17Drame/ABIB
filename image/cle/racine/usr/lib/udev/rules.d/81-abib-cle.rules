@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# INS-007 : pendant un essai, un disque interne s'ouvre en lecture seule, et son journal n'est pas rejoué. Sans les
+# options propres à chaque format, le noyau « répare » un volume mal fermé même quand on lui dit « ro ».
+ACTION=="remove", GOTO="abib_cle_fin"
+SUBSYSTEM!="block", GOTO="abib_cle_fin"
+ENV{ID_FS_USAGE}!="filesystem", GOTO="abib_cle_fin"
+ENV{ID_BUS}=="usb", GOTO="abib_cle_fin"
+
+ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}="ro,noexec"
+ENV{ID_FS_TYPE}=="ext3|ext4", ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}="ro,noexec,noload"
+ENV{ID_FS_TYPE}=="btrfs", ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}="ro,noexec,rescue=nologreplay", ENV{UDISKS_MOUNT_OPTIONS_BTRFS_ALLOW}="rescue=nologreplay,subvol,subvolid"
+ENV{ID_FS_TYPE}=="xfs", ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}="ro,noexec,norecovery", ENV{UDISKS_MOUNT_OPTIONS_XFS_ALLOW}="norecovery"
+
+LABEL="abib_cle_fin"

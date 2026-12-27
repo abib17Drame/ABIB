@@ -36,6 +36,11 @@ Redémarre ensuite sur la clé, depuis le menu du fabricant : souvent F12, F10, 
 - Pour garder Windows, note d'abord sa clé de récupération BitLocker.
 - Note la phrase et la clé de secours du disque. Personne ne peut les retrouver à ta place.
 
+## Ce que cette version ne fait pas
+
+- **Elle ne se met pas à jour.** Il n'existe pas encore de canal public. Pour une version plus récente, refais la clé, puis choisis « Réinstaller » dans le Secours.
+- Elle contient l'outil du banc d'essai. Il ne démarre que dans la machine virtuelle de ce banc.
+
 ## Ce qui n'est pas prouvé
 
 Aucun essai sur un vrai ordinateur. Carte graphique, Wi-Fi, veille, son et empreinte restent à vérifier. Dis ce que tu vois dans les [tickets](https://github.com/abib17Drame/ABIB/issues).

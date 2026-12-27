@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Elle connaît Wayland : elle n'a pas à voir les fenêtres anciennes (ISO-003, ISO-007).
+[Context]
+sockets=!x11;wayland;

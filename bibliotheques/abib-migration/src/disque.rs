@@ -30,7 +30,10 @@ pub struct Disques(zbus::Connection);
 
 impl Disques {
     pub fn ouvrir() -> zbus::Result<Self> {
-        zbus::block_on(zbus::Connection::system()).map(Self)
+        zbus::block_on(
+            zbus::connection::Builder::system().method_timeout(std::time::Duration::from_secs(120)).build(),
+        )
+        .map(Self)
     }
 
     /// Les volumes qui peuvent porter un ancien système. Celui d'ABIB est écarté : udisks le dit « système ».
@@ -64,10 +67,30 @@ impl Disques {
         let vide: HashMap<&str, Variant<'_>> = HashMap::new();
         // Échoue s'il n'était pas monté : c'est l'état voulu.
         let _ = zbus::block_on(self.0.call_method(Some(SERVICE), &chemin, Some(VOLUME), "Unmount", &(vide,)));
-        let arguments = (HashMap::from([("options", Variant::from("ro"))]),);
+        // « ro » ne suffit pas : après un arrêt brutal, ces formats rejouent leur journal, donc écrivent sur l'ancien
+        // disque. Les deux derniers mots sont permis par image/racine/etc/udisks2/mount_options.conf.
+        let options = match self.format(&chemin)?.as_str() {
+            "ext4" => "ro,noload",
+            "xfs" => "ro,norecovery",
+            "btrfs" => "ro,rescue=nologreplay",
+            _ => "ro",
+        };
+        let arguments = (HashMap::from([("options", Variant::from(options))]),);
         let demande = self.0.call_method(Some(SERVICE), &chemin, Some(VOLUME), "Mount", &arguments);
         let point: String = zbus::block_on(demande)?.body().deserialize()?;
         Ok(PathBuf::from(point))
+    }
+
+    fn format(&self, objet: &ObjectPath<'_>) -> zbus::Result<String> {
+        let lire = self.0.call_method(
+            Some(SERVICE),
+            objet,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(BLOC, "IdType"),
+        );
+        let lu: OwnedVariant = zbus::block_on(lire)?.body().deserialize()?;
+        Ok(<&str>::try_from(&*lu).unwrap_or_default().to_owned())
     }
 
     pub fn demonter(&self, objet: &str) -> zbus::Result<()> {

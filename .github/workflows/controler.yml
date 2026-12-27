@@ -10,6 +10,42 @@ concurrency:
   group: controler-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  dependances:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: cargo-deny-0.22.3
+      - name: Failles, licences, crates retirées, nouveaux éditeurs
+        run: |
+          test -x ~/.cargo/bin/cargo-deny || cargo install --locked cargo-deny@0.22.3
+          python3 outils/dependances.py
+  interface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            composants/abib-barre/target
+          key: interface-${{ hashFiles('composants/abib-barre/Cargo.lock', 'rust-toolchain.toml') }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libwayland-dev pkg-config bubblewrap poppler-utils gnome-keyring dbus flatpak
+      - run: pip install --quiet rust-just==1.60.0
+      - run: just interface
+      - name: Le vrai trousseau et le vrai lecteur de PDF
+        # Ubuntu interdit les espaces de noms aux programmes ordinaires. Fedora, non.
+        run: |
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+          dbus-run-session -- bash outils/epreuve_enligne.sh
+      - name: Un programme Windows qui fouille, dans le vrai Flatpak (CMP-S2)
+        run: dbus-run-session -- bash outils/epreuve_windows.sh
   controler:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -24,11 +60,24 @@ jobs:
             ~/.cargo/registry
             target
           key: cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-      - run: sudo apt-get install -y -qq --no-install-recommends clang libbpf-dev iperf3
+      - run: sudo apt-get install -y -qq --no-install-recommends clang libbpf-dev iperf3 bubblewrap
       - run: pip install --quiet rust-just==1.60.0 pykickstart==3.78
+      # Ubuntu interdit les espaces de noms aux programmes ordinaires. Fedora, non. Les essais des bacs en ont besoin.
+      - run: sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
       - run: just controler
       - name: Le Témoin sur le vrai noyau, réseau fermé
         run: cargo build --release --locked -p abib-temoind && sudo python3 outils/epreuve_temoin.py
+      - name: Le moteur de l'Assistant, enfermé
+        run: |
+          sudo loginctl enable-linger "$USER"
+          bash outils/epreuve_moteur.sh
+      - name: Ce que le noyau a noté
+        if: failure()
+        run: |
+          id; cat /proc/sys/kernel/seccomp/actions_logged; sudo auditctl -s || true
+          systemctl is-active auditd systemd-journald-audit.socket || true
+          sudo journalctl --no-pager --since=-5min --grep='type=1326|SECCOMP|syscall=42' | tail -20
+          sudo dmesg | grep -i audit | tail -20
       - name: L'import d'un ancien disque
         run: cargo build --release --locked -p abib-migration --example importer && sudo python3 outils/epreuve_migration.py
       - name: La sauvegarde avec le vrai restic

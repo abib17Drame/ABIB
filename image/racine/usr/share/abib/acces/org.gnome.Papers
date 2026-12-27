@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Lire un PDF ne demande pas le micro (ISO-003).
+[Context]
+sockets=!pulseaudio;

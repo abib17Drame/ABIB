@@ -101,6 +101,28 @@ def essayer(lieu, octets):
     seuil("disque trop petit : dit avant de copier", erreur, "Place(" in erreur and not empreintes(petit))
 
 
+def debrancher(lieu):
+    """L'ancien disque part en route : jamais un succès, jamais « ce disque n'accepte plus d'écriture » (MIG-S1)."""
+    source, monte = lieu / "petits", lieu / "amovible"
+    monte.mkdir()
+    for i in range(3000):
+        d = source / f"Users/Awa/Documents/dossier {i % 60}"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"note {i}.txt").write_bytes(os.urandom(2000))
+    issues = []
+    for essai in range(12):
+        arrivee = lieu / f"venue {essai}"
+        subprocess.run(["mount", "--bind", source, monte], check=True)
+        subprocess.run(["mount", "-o", "remount,bind,ro", monte], check=True)
+        p = subprocess.Popen([IMPORTER, monte, arrivee], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        while len(list(arrivee.rglob("*.txt"))) < 40 * (essai + 1) and p.poll() is None:
+            time.sleep(0.002)
+        subprocess.run(["umount", "-l", monte], check=True)
+        _, erreur = p.communicate()
+        issues.append(erreur.strip() or f"code {p.returncode}, {len(list(arrivee.rglob('*.txt')))} fichiers")
+    seuil("disque débranché : toujours dit, 12 fois", sorted(set(issues)), all("SourcePartie" in i for i in issues))
+
+
 def main():
     if "--dedans" not in sys.argv:
         return subprocess.run(["unshare", "--mount", "--propagation", "private", sys.executable, __file__, "--dedans", *sys.argv[1:]]).returncode
@@ -109,8 +131,9 @@ def main():
         lieu = Path(lieu)
         try:
             essayer(lieu, octets)
+            debrancher(lieu)
         finally:
-            for point in ("petit", "monte"):
+            for point in ("petit", "monte", "amovible"):
                 subprocess.run(["umount", lieu / point], capture_output=True)
     print(f"{len(RATES)} raté(s)")
     return bool(RATES)

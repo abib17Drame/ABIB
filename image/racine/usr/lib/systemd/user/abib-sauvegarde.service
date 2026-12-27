@@ -5,6 +5,7 @@ PartOf=graphical-session.target
 After=graphical-session-pre.target abib-avis.service
 
 [Service]
+Slice=background.slice
 Type=dbus
 BusName=sn.abib.Sauvegarde1
 ExecStart=/usr/libexec/abib-fil sauvegarde
@@ -20,4 +21,6 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 # Le réseau sert au stockage S3, seulement si la personne en a choisi un (C3).
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native

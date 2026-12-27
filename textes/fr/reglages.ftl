@@ -189,6 +189,42 @@ r-repetition = Répétition des touches
 # Mots de recherche, jamais montrés.
 m-repetition = vitesse délai touche
 
+# Nom d'un réglage. Il apparaît quand un champ attend du texte. 40.
+r-clavier-ecran = Clavier à l'écran
+
+# Mots de recherche, jamais montrés.
+m-clavier-ecran = tactile virtuel toucher osk tablette
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-tactile = Si l'écran se touche
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-toujours = Toujours
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-jamais = Jamais
+
+# Nom d'un réglage : composer des signes que le clavier n'a pas. Ctrl+Espace bascule. 40.
+r-saisie-complexe = Japonais ou chinois
+
+# Mots de recherche, jamais montrés.
+m-saisie-complexe = fcitx méthode saisie mozc pinyin kana ime
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-aucune = Non
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-japonais = Japonais
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-chinois = Chinois
+
+# Nom d'un réglage. Super+V l'ouvre. Éteint d'origine. 40.
+r-copies = Historique du presse-papiers
+
+# Mots de recherche, jamais montrés.
+m-copies = copier coller copies super v mot de passe
+
 # Nom d'un réglage. 40.
 r-tapoter = Toucher pour cliquer
 
@@ -244,6 +280,12 @@ r-avis-verrou = Cacher le contenu au verrou
 m-avis-verrou = privé verrouillage notification
 
 # Nom d'un réglage. 40.
+r-explications = Expliquer une fois ce qui est nouveau
+
+# Mots de recherche, jamais montrés.
+m-explications = aide explication astuce conseil début
+
+# Nom d'un réglage. 40.
 r-nuit = Fenêtres sombres
 
 # Mots de recherche, jamais montrés.
@@ -292,7 +334,7 @@ r-trouver-pointeur = Secouer pour trouver le pointeur
 m-trouver-pointeur = curseur souris perdu
 
 # Valeur de Clavier. 24.
-v-clavier-fr = Français AZERTY
+v-clavier-fr-oss = Français AZERTY
 
 # Valeur de Clavier. 24.
 v-clavier-fr-bepo = Français BÉPO
@@ -301,7 +343,7 @@ v-clavier-fr-bepo = Français BÉPO
 v-clavier-us = Américain QWERTY
 
 # Valeur de Clavier. 24.
-v-clavier-us-intl = QWERTY avec accents
+v-clavier-us-altgr-intl = QWERTY avec accents
 
 # Valeur de Clavier. 24.
 v-clavier-gb = Britannique
@@ -483,9 +525,6 @@ texte-a = Taille du texte : { $taille }
 # État en tête de page. $n : combien. 50.
 coupees = Applications coupées d'internet : { $n }
 
-# État en tête de page. 30.
-assistant-absent = Pas installé
-
 # État en tête de page. $n : combien. 40.
 modifies-n = Réglages changés : { $n }
 
@@ -589,7 +628,7 @@ ecran-ouvrir = Disposer les écrans
 son-absent = Aucune sortie de son trouvée. Branche un casque pour essayer.
 
 # Sous les réglages de langue. 70.
-langue-dit = La langue change à la prochaine ouverture de session.
+langue-dit = La langue et le pays changent à la prochaine ouverture de session.
 
 # Titre de section. 30.
 avis-applications = Par application
@@ -640,7 +679,7 @@ compte-ouvrir = Mot de passe et photo
 stockage-place = { $libre } libres sur { $total }
 
 # Taille de l'historique. 90.
-stockage-fil = Dont { $taille } au plus pour les anciens états de tes fichiers. Le Fil en rend dès que la place manque.
+stockage-fil = Ils prennent { $taille } au plus. Au-delà de la part choisie, les états les plus anciens partent.
 
 # L'historique ne répond pas. 70.
 fil-arrete = L'historique est arrêté. Rien n'est gardé en ce moment.
@@ -688,7 +727,7 @@ version-courante = en service
 version-precedente = gardée, prête
 
 # Une version écartée. $nom. 100.
-version-refusee = La version { $nom } n'a pas démarré ici. ABIB est revenu à la précédente et ne la proposera plus.
+version-refusee = La version { $nom } ne marchait pas sur cet ordinateur. Tu es revenu à la précédente. ABIB ne la proposera plus.
 
 # Le service ne répond pas. 90.
 maj-absente = Les mises à jour sont arrêtées. La version en service continue.
@@ -738,14 +777,26 @@ erreur-maj-signature = La signature de cette version est fausse. Elle a été re
 # Disque trop plein. 60.
 erreur-maj-place = Il manque de la place pour préparer une version.
 
+# Liste de confiance mal signée ou absente. 100.
+erreur-maj-confiance = ABIB ne sait plus à quelle signature croire. Aucune version ne se prépare.
+
+# Liste de confiance trop vieille. 120.
+erreur-maj-perimee = La liste des signatures valables a expiré. Aucune version ne se prépare avant la suivante.
+
+# La version reçue n'est pas celle annoncée. 110.
+erreur-maj-ecart = Le serveur ne donne pas la version annoncée. Rien n'a changé. Réessaie demain.
+
+# 21 jours sans nouvelle signée, avec du réseau. 130.
+erreur-maj-retenue = Aucune nouvelle signée des versions depuis trois semaines, alors que le réseau marche. Quelqu'un les retient peut-être.
+
+# Titre de l'avis. 40.
+maj-retenue-titre = Mises à jour sans nouvelles
+
 # Pas de réseau. 70.
 erreur-maj-reseau = Le serveur des versions ne répond pas. Vérifie la connexion.
 
 # Autre échec. 60.
 erreur-maj-inconnue = La mise à jour a échoué. La version en service continue.
-
-# État de l'Assistant. 200.
-assistant-dit = Tout marche sans lui. S'il est installé un jour, il tournera sur cette machine, sans réseau, et proposera des actions que tu confirmes.
 
 # Ligne de la fiche. 24.
 fiche-modele = Modèle
@@ -800,3 +851,222 @@ m-rub-aide = panne probleme lent bloque aide secours pourquoi diagnostic
 
 # Titre d'une partie. 40.
 internet-section = Internet
+
+# Nom d'un réglage. 40.
+r-clavier-second = Second clavier
+
+# Mots de recherche, jamais montrés.
+m-clavier-second = deuxième disposition super espace changer
+
+# Valeur de Second clavier. 24.
+v-clavier-aucun = Aucun
+
+# Section du stockage. 40.
+fil-titre = Anciens états de tes fichiers
+
+# Nom d'un réglage, dans la liste d'un import. 40.
+r-fil-part = Part du disque pour l'historique
+
+# Choix. $part : nombre. 40.
+fil-part = { $part } % du disque au plus
+
+# Sous le choix. $taille : la même part en octets. 40.
+fil-part-vaut = Soit { $taille }
+
+# Avant une part trop petite. $taille : la part. 200.
+fil-part-perd = Des états anciens vont partir dans l'heure, jusqu'à tenir dans { $taille }. Ils ne reviendront pas.
+
+# Bouton irréversible. 40.
+fil-part-oui = Effacer ces états anciens
+
+# Titre plein écran, avant la connexion. 60.
+retour-titre = Ta session ne s'ouvre pas
+
+# Sous le titre. $nom : la version d'avant. 160.
+retour-dit = Deux essais ont échoué avec la version installée en dernier. La version { $nom } marchait sur cet ordinateur.
+
+# Bouton. $nom : la version d'avant. 50.
+retour-oui = Revenir à { $nom } et redémarrer
+
+# Bouton discret : l'écran de connexion suit. 40.
+retour-non = Réessayer de se connecter
+
+# Pendant le retour. 60.
+retour-cours = Retour en cours, puis redémarrage.
+
+# Le service a refusé. 120.
+retour-rate = Le retour n'a pas marché. Au démarrage, choisis la deuxième ligne du menu.
+
+# La version en cours n'a encore ouvert aucune session. 120.
+erreur-maj-essai = Cette version vient d'arriver. ABIB attend qu'une session ait tenu une minute.
+
+# Réglage. 40.
+epingle = Garder cette version
+
+# Sous ce réglage. 140.
+epingle-dit = Les mises à jour suivantes ne l'effaceront pas. Elle restera au menu de démarrage.
+
+# État du réglage. 20.
+epingle-oui = gardée
+
+# État du réglage. 20.
+epingle-non = non
+
+# Nom d'un réglage. 40.
+r-pays = Pays
+
+# Mots de recherche, jamais montrés.
+m-pays = dates papier monnaie région format
+
+# Nom d'un réglage. 40.
+r-fuseau = Fuseau horaire
+
+# Mots de recherche, jamais montrés.
+m-fuseau = heure horloge voyage ville
+
+# Valeur de Pays. 24.
+v-pays-sn = Sénégal
+
+# Valeur de Pays. 24.
+v-pays-ci = Côte d'Ivoire
+
+# Valeur de Pays. 24.
+v-pays-ml = Mali
+
+# Valeur de Pays. 24.
+v-pays-bf = Burkina Faso
+
+# Valeur de Pays. 24.
+v-pays-bj = Bénin
+
+# Valeur de Pays. 24.
+v-pays-tg = Togo
+
+# Valeur de Pays. 24.
+v-pays-ne = Niger
+
+# Valeur de Pays. 24.
+v-pays-fr = France
+
+# Valeur de Pays. 24.
+v-pays-be = Belgique
+
+# Valeur de Pays. 24.
+v-pays-lu = Luxembourg
+
+# Valeur de Pays. 24.
+v-pays-ch = Suisse
+
+# Valeur de Pays. 24.
+v-pays-ca = Canada
+
+# Valeur de Pays. 24.
+v-pays-gb = Royaume-Uni
+
+# Valeur de Pays. 24.
+v-pays-us = États-Unis
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-dakar = Dakar
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-abidjan = Abidjan
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-bamako = Bamako
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-ouagadougou = Ouagadougou
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-lome = Lomé
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-casablanca = Casablanca
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-algiers = Alger
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-tunis = Tunis
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-niamey = Niamey
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-porto-novo = Porto-Novo
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-lagos = Lagos
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-douala = Douala
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-kinshasa = Kinshasa
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-cairo = Le Caire
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-nairobi = Nairobi
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-london = Londres
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-paris = Paris
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-brussels = Bruxelles
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-luxembourg = Luxembourg
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-zurich = Zurich
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-asia-dubai = Dubaï
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-indian-reunion = La Réunion
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-martinique = Martinique
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-toronto = Toronto
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-new-york = New York
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-chicago = Chicago
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-denver = Denver
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-los-angeles = Los Angeles
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-etc-utc = Temps universel
+
+# Titre plein écran, avant la connexion. 40.
+affichage-perdu-titre = L'affichage s'était arrêté
+
+# Sous le titre. 150.
+affichage-perdu = La session s'est fermée d'un coup. Reconnecte-toi : Super+Z retrouve l'état gardé d'un document.
+
+# Bouton. 40.
+affichage-perdu-suite = Aller à la connexion
+
+# Le retour est fait, le redémarrage refusé. 120.
+retour-eteindre = La version d'avant est remise. Éteins l'ordinateur, puis rallume-le.
+
+# Titre de l'avis quand la Barre tombe trois fois. 40.
+barre-arretee-titre = La Barre s'est arrêtée
+
+# Corps de l'avis. 190.
+barre-arretee = Une barre de secours la remplace. La page Mises à jour ramène la version d'avant. La page Aide prépare un rapport.

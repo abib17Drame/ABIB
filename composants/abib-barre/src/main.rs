@@ -8,14 +8,19 @@ mod affichage;
 mod barre;
 mod calcul;
 mod captures;
+mod carte;
 mod clavier;
+mod copies;
 mod dessin;
 mod etats;
+mod expliquer;
 mod fenetres;
 mod feuille;
 mod fichiers;
+mod fin;
 mod menu;
 mod pages;
+mod prise;
 mod services;
 mod signal;
 mod systeme;
@@ -23,11 +28,27 @@ mod textes;
 mod tiroir;
 mod trouve;
 mod volets;
+mod zoneur;
+
+/// La Barre est arrêtée : la touche Super et la sortie de session restent utilisables (SES-002, ARC-005).
+fn relayer(ordre: &str) {
+    use std::os::unix::process::CommandExt;
+    let mut remplacant = match ordre {
+        "basculer" => std::process::Command::new("/usr/bin/cosmic-launcher"),
+        "arret" => std::process::Command::new("/usr/bin/cosmic-osd"),
+        _ => return,
+    };
+    if ordre == "arret" {
+        remplacant.arg("shutdown");
+    }
+    eprintln!("{}", remplacant.exec());
+}
 
 fn main() -> cosmic::iced::Result {
     if let Some(ordre) = std::env::args().nth(1) {
         if let Err(erreur) = signal::envoyer(&ordre) {
             eprintln!("La Barre ne répond pas : {erreur}");
+            relayer(&ordre);
             std::process::exit(1);
         }
         return Ok(());

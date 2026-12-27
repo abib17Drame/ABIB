@@ -79,6 +79,15 @@ def sans_boucle(m):
         raise Echec(f"boucle d'ordre au démarrage : {boucles[:600]}")
 
 
+def polices(m):
+    """MIG-006 : un document Office garde ses coupures si la police de remplacement a le même encombrement."""
+    for office, ici in {"Calibri": "Carlito", "Cambria": "Caladea", "Arial": "Liberation Sans",
+                        "Times New Roman": "Liberation Serif"}.items():
+        dit = m.executer(f"fc-match -f '%{{family}}' {shlex.quote(office)}")[1]
+        if ici not in dit:
+            raise Echec(f"MIG-006 : {office} devient « {dit} » au lieu de {ici}")
+
+
 def mettre_a_jour(m, attendue, oubli=0):
     """« oubli » : secondes entre la mise à jour prête et l'arrêt. Personne n'éteint sa machine dans la seconde."""
     debut = time.monotonic()
@@ -302,6 +311,7 @@ def main(version, mode="", nombre="20", graine="1"):
             return
         bilan(m)
         sans_boucle(m)
+        polices(m)
         time.sleep(15)
         m.photo(ESSAI / "ecran-A.png")
         for suivante in "BC":

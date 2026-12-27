@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Une application ajoutée ne prend la place d'aucune autre (APP-005)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-reglages garder-par-defaut
+Slice=background.slice
+MemoryMax=100M
+NoNewPrivileges=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native

@@ -20,6 +20,7 @@ const HABITUELLE: &str = "abib/imprimante";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Quoi {
     Choisir(String),
+    Preparer(usize),
     Annuler(String),
     Reprendre(String),
     Chercher,
@@ -41,13 +42,22 @@ pub(crate) struct Travail {
     pages: u32,
 }
 
+/// Une imprimante sans le langage commun. Beaucoup parlent un ancien langage que CUPS sait écrire (IMP-002).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Muette {
+    modele: String,
+    /// Ce que la machine dit d'elle, mot pour mot (IEEE 1284).
+    identite: String,
+    pilote: Option<&'static str>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Releve {
     /// Nom, habituelle, cause.
     imprimantes: Vec<(String, bool, &'static str)>,
     travaux: Vec<Travail>,
     /// Branchées en USB, mais elles ne parlent pas le langage commun.
-    muettes: Vec<String>,
+    muettes: Vec<Muette>,
 }
 
 #[derive(Clone, Debug)]
@@ -123,28 +133,72 @@ fn travaux(groupes: &[Groupe], imprimantes: &[Groupe]) -> Vec<Travail> {
     groupes.iter().map(un).filter(|t| !t.numero.is_empty()).collect()
 }
 
+/// Les langages que l'imprimante annonce, `CMD:` ou `COMMAND SET:`, et le pilote libre livré avec CUPS qui les écrit.
+fn pilote(identite: &str) -> Option<&'static str> {
+    let champ = |c: &str| {
+        let (cle, valeur) = c.split_once(':')?;
+        ["CMD", "COMMAND SET"].contains(&cle.trim()).then(|| valeur.to_uppercase())
+    };
+    let langages = identite.split(';').find_map(champ)?;
+    let parle = |f: fn(&str) -> bool| langages.split(',').any(|l| f(l.trim()));
+    if parle(|l| l.starts_with("POSTSCRIPT") || l == "PS" || l.starts_with("BR-SCRIPT")) {
+        Some("drv:///sample.drv/generic.ppd")
+    } else if parle(|l| l == "PCL" || l.starts_with("PCL5") || l == "PCL6" || l == "PCL 6") {
+        Some("drv:///sample.drv/generpcl.ppd")
+    } else {
+        // PCL3GUI, GDI, CAPT, UFR : le langage d'un seul fabricant.
+        None
+    }
+}
+
+/// `lpinfo -l -v` : l'adresse USB de la machine. Rien si deux machines pareilles sont branchées.
+fn adresse(liste: &str, identite: &str) -> Option<String> {
+    let siennes = liste.split("Device: ").filter_map(|appareil| {
+        let champ = |cle: &str| appareil.lines().find_map(|l| l.trim().strip_prefix(cle)).map(str::trim);
+        let uri = champ("uri = ")?;
+        (uri.starts_with("usb://") && champ("device-id = ")? == identite).then(|| uri.to_owned())
+    });
+    let toutes: Vec<String> = siennes.collect();
+    <[String; 1]>::try_from(toutes).ok().map(|[seule]| seule)
+}
+
+fn file(modele: &str) -> String {
+    modele.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
+}
+
+fn preparer(m: &Muette) -> Result<(), String> {
+    let pilote = m.pilote.ok_or("aucun pilote")?;
+    let liste = Outil::Lpinfo.lire(&["-l", "-v"]).ok_or("liste refusée")?;
+    let uri = adresse(&liste, &m.identite).ok_or("adresse introuvable")?;
+    let nom = file(&m.modele);
+    Outil::Lpadmin.faire(&["-p", &nom, "-E", "-v", &uri, "-m", pilote, "-o", "PageSize=A4"])
+}
+
 /// IMP-002 : la classe 7 est une imprimante, le protocole 4 celui qui se passe de pilote.
-fn muettes(racine: &Path) -> Vec<String> {
+fn muettes(racine: &Path) -> Vec<Muette> {
     let lire = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default().trim().to_owned();
     let dossiers = || std::fs::read_dir(racine).into_iter().flatten().flatten();
     let mut toutes = Vec::new();
     for appareil in dossiers() {
         let nom = appareil.file_name().to_string_lossy().into_owned();
-        let fonctions: Vec<_> = dossiers()
+        let fonctions: Vec<PathBuf> = dossiers()
             .filter(|f| f.file_name().to_string_lossy().starts_with(&format!("{nom}:")))
-            .filter(|f| lire(f.path().join("bInterfaceClass")) == "07")
-            .map(|f| lire(f.path().join("bInterfaceProtocol")))
+            .map(|f| f.path())
+            .filter(|f| lire(f.join("bInterfaceClass")) == "07")
             .collect();
-        if !fonctions.is_empty() && fonctions.iter().all(|p| p != "04") {
+        if !fonctions.is_empty() && fonctions.iter().all(|f| lire(f.join("bInterfaceProtocol")) != "04") {
             let mots = [lire(appareil.path().join("manufacturer")), lire(appareil.path().join("product"))];
-            toutes.push(mots.join(" ").trim().to_owned());
+            let identite = fonctions.iter().map(|f| lire(f.join("ieee1284_id"))).find(|i| !i.is_empty());
+            let identite = identite.unwrap_or_default();
+            let (modele, pilote) = (mots.join(" ").trim().to_owned(), pilote(&identite));
+            toutes.push(Muette { modele, identite, pilote });
         }
     }
     toutes.sort();
     toutes
 }
 
-fn cups(mut outil: Command, mots: &[&str]) -> Result<String, String> {
+pub(crate) fn cups(mut outil: Command, mots: &[&str]) -> Result<String, String> {
     outil.env_clear().env("LC_ALL", "C.UTF-8").args(mots);
     for nom in ["HOME", "USER"] {
         outil.env(nom, std::env::var_os(nom).unwrap_or_default());
@@ -157,11 +211,11 @@ fn cups(mut outil: Command, mots: &[&str]) -> Result<String, String> {
     }
 }
 
-fn lpstat(mots: &[&str]) -> String {
+pub(crate) fn lpstat(mots: &[&str]) -> String {
     cups(Command::new("/usr/bin/lpstat"), mots).unwrap_or_default()
 }
 
-fn habituelle() -> String {
+pub(crate) fn habituelle() -> String {
     lpstat(&["-d"]).split_once(": ").map(|(_, n)| n.to_owned()).unwrap_or_default()
 }
 
@@ -186,8 +240,12 @@ fn choisir(nom: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Lancé à chaque réseau rejoint. Une autre imprimante du même nom ne reçoit rien sans accord (IMP-007).
+/// Lancé à chaque réseau rejoint, même quand NetworkManager y revient seul. Une autre imprimante du même nom ne reçoit rien sans accord (IMP-007).
 pub(crate) fn verifier() {
+    // Le réseau est là : le dernier refus du Wi-Fi n'explique plus rien (DIA-S1).
+    if let Some(passage) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let _ = std::fs::remove_file(PathBuf::from(passage).join("abib-wifi-rate"));
+    }
     std::thread::sleep(Duration::from_secs(8));
     let Ok(note) = std::fs::read_to_string(abib_machine::configuration().join(HABITUELLE)) else { return };
     let mut lignes = note.lines();
@@ -220,11 +278,9 @@ fn relever() -> Releve {
     let liste = lpstat(&["-e"]);
     let mut imprimantes: Vec<_> = liste.lines().map(|n| (n.to_owned(), n == ici, etat(n))).collect();
     imprimantes.sort_by_key(|(_, ici, _)| !ici);
-    Releve {
-        travaux: travaux(&attente, &connues),
-        imprimantes,
-        muettes: muettes(Path::new("/sys/bus/usb/devices")),
-    }
+    let mut muettes = muettes(Path::new("/sys/bus/usb/devices"));
+    muettes.retain(|m| !liste.lines().any(|n| n == file(&m.modele)));
+    Releve { travaux: travaux(&attente, &connues), imprimantes, muettes }
 }
 
 /// IMP-S3 : la page coincée ressort, les précédentes non. L'imprimante repart en dernier : relancée avant, elle
@@ -291,14 +347,16 @@ impl Impression {
         if self.releve.imprimantes.is_empty() && self.lu {
             page.note(&dire("vide"));
         }
-        for modele in &self.releve.muettes {
-            page.rangee(
-                &t.dire("muette", &[("modele", modele.clone().into())]),
-                &dire("muette-dit"),
-                "",
-                false,
-                None,
-            );
+        for (i, m) in self.releve.muettes.iter().enumerate() {
+            let modele = [("modele", m.modele.clone().into())];
+            if m.pilote.is_some() {
+                page.rangee(&t.dire("ancienne", &modele), "", "", false, None);
+                page.note(&dire("ancienne-dit"));
+                page.boutons([(dire("preparer"), Bouton::Simple, Quoi::Preparer(i))]);
+            } else {
+                page.rangee(&t.dire("muette", &modele), "", "", false, None);
+                page.note(&dire("muette-dit"));
+            }
         }
         if !self.releve.travaux.is_empty() {
             page.section(&dire("attente"));
@@ -380,6 +438,10 @@ impl Impression {
         match quoi {
             Quoi::Choisir(nom) => {
                 std::thread::spawn(move || relire(choisir(&nom), "rate-choix", &voix));
+            }
+            Quoi::Preparer(i) => {
+                let Some(muette) = self.releve.muettes.get(i).cloned() else { return Suite::Rien };
+                std::thread::spawn(move || relire(preparer(&muette), "rate-preparer", &voix));
             }
             Quoi::Annuler(numero) => {
                 std::thread::spawn(move || {
@@ -476,6 +538,33 @@ mod essais {
         assert_eq!(c(&["media-empty-error"]), "papier");
         assert_eq!(c(&["offline-report"]), "");
         assert_eq!(c(&["document-format-error"]), "format");
+    }
+
+    #[test]
+    fn imp_002_un_pilote_libre_est_nomme_ou_son_absence() {
+        let ps = Some("drv:///sample.drv/generic.ppd");
+        assert_eq!(pilote("MFG:HP;MDL:LaserJet 2300;CMD:PJL,PCL,PCLXL,POSTSCRIPT;"), ps);
+        assert_eq!(pilote("COMMAND SET:PCL5e,PJL;"), Some("drv:///sample.drv/generpcl.ppd"));
+        assert_eq!(pilote("MFG:HP;CMD:LDL,MLC,PCL3GUI,PJL;"), None);
+        assert_eq!(pilote("MFG:Canon;CMD:CAPT;"), None);
+        assert_eq!(pilote(""), None);
+        let ici = std::env::temp_dir().join(format!("abib-usb-{}", std::process::id()));
+        let (appareil, fonction) = (ici.join("1-2"), ici.join("1-2:1.0"));
+        for d in [&appareil, &fonction] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(appareil.join("manufacturer"), "HP\n").unwrap();
+        std::fs::write(appareil.join("product"), "LaserJet 1200\n").unwrap();
+        std::fs::write(fonction.join("bInterfaceClass"), "07\n").unwrap();
+        std::fs::write(fonction.join("bInterfaceProtocol"), "02\n").unwrap();
+        std::fs::write(fonction.join("ieee1284_id"), "MFG:HP;CMD:PCL;\n").unwrap();
+        let vues = muettes(&ici);
+        std::fs::remove_dir_all(ici).unwrap();
+        assert_eq!((vues.len(), &*vues[0].modele, vues[0].pilote.is_some()), (1, "HP LaserJet 1200", true));
+        let une = "Device: uri = usb://HP/LaserJet%201200?serial=1\n  class = direct\n  device-id = MFG:HP;CMD:PCL;\n";
+        assert_eq!(adresse(une, &vues[0].identite).unwrap(), "usb://HP/LaserJet%201200?serial=1");
+        assert_eq!(adresse(&une.repeat(2), &vues[0].identite), None, "deux pareilles : aucune au hasard");
+        assert_eq!(adresse(&une.replace("usb:", "ipp:"), &vues[0].identite), None);
     }
 
     #[test]

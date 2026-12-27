@@ -13,7 +13,19 @@ vide = Aucune imprimante. Celles d'un réseau de confiance apparaissent seules, 
 muette = { $modele } ne peut pas imprimer ici
 
 # Détail. 200.
-muette-dit = Ce modèle demande un pilote que ABIB n'a pas. Enregistre le document en PDF, puis imprime-le ailleurs.
+muette-dit = Son langage appartient au fabricant, et aucun pilote libre livré ici ne le parle. Enregistre le document en PDF, puis imprime-le ailleurs.
+
+# Imprimante ancienne, un pilote libre existe. 80.
+ancienne = { $modele } peut imprimer
+
+# Détail. 200.
+ancienne-dit = Un pilote libre général parle son langage. Il fait du noir et blanc simple, sans agrafage ni réglages du fabricant.
+
+# Bouton. 30.
+preparer = Préparer cette imprimante
+
+# Refus. 120.
+rate-preparer = L'imprimante n'est pas prête. Rebranche-la, et réessaie avec un compte administrateur.
 
 # Titre d'une partie. 30.
 attente = En attente

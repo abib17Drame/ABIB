@@ -2,26 +2,38 @@
 //! La fenêtre vivante : elle reçoit la souris, le clavier et le lecteur d'écran, et anime la page décrite.
 use std::fmt::Debug;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use abib_jetons::{Ambiance, Contraste, Palette, Ressort, palette};
+use abib_jetons::{Ambiance, Contraste, Duree, Palette, Ressort, palette};
 use abib_mouvement::{Coulee, Mobile, Mouvements};
 use cosmic::app::{Core, Settings, Task};
 use cosmic::iced::futures::channel::mpsc;
 use cosmic::iced::keyboard::{self, Key, Modifiers, key::Named};
-use cosmic::iced::widget::canvas::Canvas;
+use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
+    IcedOutput, SctkLayerSurfaceSettings,
+};
+use cosmic::iced::platform_specific::shell::commands::layer_surface::{
+    Anchor, KeyboardInteractivity, Layer, get_layer_surface, set_keyboard_interactivity,
+};
+use cosmic::iced::widget::canvas::{Cache, Canvas};
 use cosmic::iced::{Color, Event, Length, Limits, Size, Subscription, event, window};
 use cosmic::{Application, Element, iced::clipboard};
 
 use crate::acces::{self, DuLecteur};
 use crate::decor::Decor;
 use crate::dessin::{charger_polices, mesurer};
-use crate::page::{BANDEAU, Cadre, Forme, MARGE, Page, Piece, RUBRIQUE, Rubrique, TETE};
+use crate::page::{BANDEAU, Bouton, Cadre, Forme, MARGE, Page, Piece, RUBRIQUE, Rubrique, TETE};
 use crate::peinture::{Mur, Peinture, Plan};
+
+/// La page montrée tient un secret, à masquer dès que l'écran est regardé.
+pub(crate) static SURVEILLE: AtomicBool = AtomicBool::new(false);
 
 pub(crate) const COTE: f64 = 226.0;
 /// Largeur du panneau d'une fenêtre plein écran.
 pub(crate) const PANNEAU: f64 = 500.0;
+/// ISO-008.
+const CLIC_VOLE: Duration = Duration::from_millis(500);
 const LARGE_COTE: f64 = 206.0;
 /// En dessous, les rubriques passent dans un menu en haut de la page.
 const SERREE: f64 = 640.0;
@@ -46,6 +58,10 @@ impl<M> Debug for Dire<M> {
 }
 
 impl<M> Dire<M> {
+    pub fn nouvelle(faire: impl Fn(M) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(faire))
+    }
+
     pub fn dire(&self, message: M) {
         (self.0)(message);
     }
@@ -145,6 +161,9 @@ pub trait Fenetre: Sized + 'static {
     }
     /// Une étape qu'on ne quitte pas : le premier démarrage.
     const PLEINE: bool = false;
+    /// Une question de confiance, avec `PLEINE` : posée par-dessus tout, le reste assombri (ISO-009). Elle n'accepte
+    /// aucun geste à son apparition (ISO-008).
+    const VOILE: bool = false;
     /// Le ciel, de 0 l'aube à 3 la nuit. Sans valeur : celui de l'heure.
     fn ciel(&self) -> Option<f64> {
         None
@@ -177,7 +196,11 @@ pub enum Interne<M> {
     Fermeture(window::Id),
     Colle(Option<String>),
     AccesPret,
+    /// L'écran commence ou finit d'être filmé.
+    Regard,
     Acces(DuLecteur),
+    /// La personne ne tape plus : une question de confiance peut prendre le clavier (INT-006).
+    Silence,
 }
 
 pub(crate) struct Menu<Q> {
@@ -190,15 +213,85 @@ pub(crate) struct Menu<Q> {
     pub cadre: Cadre,
     pub ouverture: Mobile,
     pub defil: f64,
+    /// Le soufre sous le choix, en pixels depuis la première ligne.
+    pub soufre: Coulee,
     /// Le menu des rubriques, quand la fenêtre est étroite.
     pub rubriques: bool,
 }
 
+/// Minuscules sans accents : « Économie » se trouve avec « economie » (LNG-007).
+#[must_use]
+pub fn sans_accents(texte: &str) -> String {
+    let pli = |c: char| match c {
+        'à' | 'â' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'î' | 'ï' => 'i',
+        'ô' | 'ö' => 'o',
+        'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        '’' => '\'',
+        c => c,
+    };
+    texte.to_lowercase().chars().map(pli).collect()
+}
+
 impl<Q> Menu<Q> {
     pub(crate) fn gardees(&self) -> Vec<usize> {
-        let cherche = self.filtre.to_lowercase();
-        let garde = |i: &usize| self.options.get(*i).is_some_and(|o| o.to_lowercase().contains(&cherche));
+        let cherche = sans_accents(&self.filtre);
+        let garde = |i: &usize| self.options.get(*i).is_some_and(|o| sans_accents(o).contains(&cherche));
         (0..self.options.len()).filter(garde).collect()
+    }
+}
+
+/// Un dessin par zone. Seule la zone qui bouge se refait : le reste garde son image d'avant.
+#[derive(Default)]
+pub(crate) struct Toiles {
+    pub fond: Cache,
+    pub tete: Cache,
+    pub ascenseur: Cache,
+    pub colonne: Cache,
+    pub page: Cache,
+}
+
+impl Toiles {
+    fn tout_refaire(&self) {
+        for toile in [&self.fond, &self.tete, &self.ascenseur, &self.colonne, &self.page] {
+            toile.clear();
+        }
+    }
+}
+
+/// Le passage d'un thème à l'autre.
+struct Teintes {
+    avant: Palette,
+    cible: Palette,
+    ici: Palette,
+    ecoule: Duration,
+}
+
+impl Teintes {
+    const fn pose(palette: Palette) -> Self {
+        Self { avant: palette, cible: palette, ici: palette, ecoule: Duree::Longue.duree() }
+    }
+
+    fn viser(&mut self, cible: Palette, mouvements: Mouvements) {
+        if cible == self.cible {
+            return;
+        }
+        *self = match mouvements {
+            Mouvements::Reduits => Self::pose(cible),
+            Mouvements::Vivants => Self { avant: self.ici, cible, ici: self.ici, ecoule: Duration::ZERO },
+        };
+    }
+
+    fn au_repos(&self) -> bool {
+        self.ecoule >= Duree::Longue.duree()
+    }
+
+    fn avancer(&mut self, ecoule: Duration) {
+        self.ecoule += ecoule;
+        let part = self.ecoule.as_secs_f32() / Duree::Longue.duree().as_secs_f32();
+        self.ici = if self.au_repos() { self.cible } else { self.avant.vers(&self.cible, part) };
     }
 }
 
@@ -227,6 +320,11 @@ pub(crate) struct Vue<F: Fenetre> {
     pub survol: Option<Endroit>,
     pub appui: Option<Endroit>,
     pub enfonce: Mobile,
+    /// Ce que la souris vient d'éclairer ou de quitter, et sa lumière de 0 à 1.
+    lueurs: Vec<(Endroit, f32)>,
+    teintes: Teintes,
+    regarde: bool,
+    pub toiles: Toiles,
     tire: Option<F::Quoi>,
     /// Rang du curseur de texte, en lettres, dans le champ tenu.
     pub curseur: usize,
@@ -237,7 +335,14 @@ pub(crate) struct Vue<F: Fenetre> {
     /// Hauteur du panneau d'une fenêtre plein écran.
     pub panneau: Mobile,
     avant: Option<Instant>,
+    /// La première image montrée. Rien n'est accepté avant, ni juste après.
+    vue_depuis: Option<Instant>,
     lecteur: Option<accesskit_unix::Adapter>,
+}
+
+/// `depuis` : le temps écoulé depuis la première image. Avant elle, personne n'a rien pu lire.
+fn trop_tot(depuis: Option<Duration>) -> bool {
+    depuis.is_none_or(|d| d < CLIC_VOLE)
 }
 
 fn dans((x, y, l, h): Cadre, px: f64, py: f64) -> bool {
@@ -272,8 +377,49 @@ fn compte(n: usize) -> f64 {
 }
 
 impl<F: Fenetre> Vue<F> {
-    pub(crate) fn palette(&self) -> &'static Palette {
-        palette(self.apparence.ambiance, self.apparence.contraste)
+    pub(crate) const fn palette(&self) -> &Palette {
+        &self.teintes.ici
+    }
+
+    /// Un plein écran suit son ciel : panneau sombre la nuit, clair au lever du jour.
+    fn ambiance(&self) -> Ambiance {
+        match self.app.ciel().filter(|_| F::PLEINE) {
+            Some(ciel) if ciel > 1.5 => Ambiance::Nuit,
+            Some(_) => Ambiance::Jour,
+            None => self.apparence.ambiance,
+        }
+    }
+
+    /// La lumière du survol sur cet endroit, de 0 à 1.
+    pub(crate) fn lueur(&self, ou: Endroit) -> f32 {
+        self.lueurs.iter().find(|(e, _)| *e == ou).map_or(0.0, |(_, v)| *v)
+    }
+
+    fn eclairer(&mut self, ou: Option<Endroit>) {
+        self.survol = ou;
+        if let Some(ou) = ou
+            && !self.lueurs.iter().any(|(e, _)| *e == ou)
+        {
+            self.lueurs.push((ou, 0.0));
+        }
+        if self.apparence.mouvements == Mouvements::Reduits {
+            self.lueurs.retain_mut(|(e, v)| {
+                *v = 1.0;
+                Some(*e) == ou
+            });
+            self.toiles.tout_refaire();
+        }
+    }
+
+    fn refaire_autour(&self, ou: Endroit) {
+        match ou {
+            Endroit::Piece(i) if i < self.n_cote => self.toiles.colonne.clear(),
+            Endroit::Piece(_) => self.toiles.page.clear(),
+            Endroit::Reduire | Endroit::Agrandir | Endroit::Fermer | Endroit::Tete => {
+                self.toiles.tete.clear();
+            }
+            Endroit::Menu(_) => {}
+        }
     }
 
     pub(crate) fn serree(&self) -> bool {
@@ -308,7 +454,10 @@ impl<F: Fenetre> Vue<F> {
 
     /// Relit l'application et garde ce qui bouge en mouvement.
     fn rafraichir(&mut self) {
+        SURVEILLE.store(false, Ordering::Relaxed);
         self.apparence = self.app.apparence();
+        let ambiance = self.ambiance();
+        self.teintes.viser(*palette(ambiance, self.apparence.contraste), self.apparence.mouvements);
         self.nom = self.app.nom();
         let rubriques = self.app.rubriques();
         let mut pieces = Vec::new();
@@ -385,6 +534,7 @@ impl<F: Fenetre> Vue<F> {
         self.decor.viser(lieu, self.apparence.ambiance, self.app.ciel(), self.apparence.mouvements);
         if std::mem::replace(&mut self.lieu, lieu) != lieu {
             self.entree = Duration::ZERO;
+            self.lueurs.clear();
             self.defil = Mobile::pose(0.0, Ressort::Souple);
         }
         if self.apparence.mouvements == Mouvements::Reduits {
@@ -457,9 +607,11 @@ impl<F: Fenetre> Vue<F> {
             && self.enfonce.au_repos()
             && self.decor.au_repos()
             && self.panneau.au_repos()
+            && self.teintes.au_repos()
+            && self.lueurs.iter().all(|(e, v)| Some(*e) == self.survol && *v >= 1.0)
             && self.soufre.is_none_or(|s| s.au_repos())
             && self.bascules.iter().all(|(_, m)| m.au_repos())
-            && self.menu.as_ref().is_none_or(|m| m.ouverture.au_repos())
+            && self.menu.as_ref().is_none_or(|m| m.ouverture.au_repos() && m.soufre.au_repos())
             && !self.pieces.iter().any(|p| p.forme == Forme::Progres(None));
         if immobile || self.apparence.mouvements == Mouvements::Reduits && self.entree >= ENTREE {
             self.avant = None;
@@ -471,7 +623,16 @@ impl<F: Fenetre> Vue<F> {
     fn avancer(&mut self, maintenant: Instant) {
         let ecoule = self.avant.map_or(Duration::ZERO, |a| maintenant.saturating_duration_since(a));
         let ecoule = ecoule.min(Duration::from_millis(50));
+        self.perimer();
         self.entree += ecoule;
+        self.teintes.avancer(ecoule);
+        let pas = ecoule.as_secs_f32() / Duree::Breve.duree().as_secs_f32();
+        let survol = self.survol;
+        self.lueurs.retain_mut(|(e, v)| {
+            let ici = Some(*e) == survol;
+            *v = (if ici { *v + pas } else { *v - pas }).clamp(0.0, 1.0);
+            ici || *v > 0.0
+        });
         self.defil.avancer(ecoule);
         self.enfonce.avancer(ecoule);
         self.decor.avancer(ecoule);
@@ -484,9 +645,39 @@ impl<F: Fenetre> Vue<F> {
         }
         if let Some(menu) = &mut self.menu {
             menu.ouverture.avancer(ecoule);
+            menu.soufre.avancer(ecoule);
         }
         self.avant = Some(maintenant);
         self.reveiller();
+    }
+
+    /// Jette les dessins de ce qui bouge pendant cette image. Le vol du décor seul ne jette rien.
+    fn perimer(&self) {
+        if !self.teintes.au_repos() {
+            return self.toiles.tout_refaire();
+        }
+        let entre = self.entree < ENTREE;
+        let defile = !self.defil.au_repos();
+        let panneau = F::PLEINE && !self.panneau.au_repos();
+        let attend = self.pieces.iter().any(|p| p.forme == Forme::Progres(None));
+        if entre || defile || panneau {
+            self.toiles.tete.clear();
+            self.toiles.ascenseur.clear();
+        }
+        if entre || defile || panneau || attend || self.bascules.iter().any(|(_, m)| !m.au_repos()) {
+            self.toiles.page.clear();
+        }
+        if self.soufre.is_some_and(|s| !s.au_repos()) {
+            self.toiles.colonne.clear();
+        }
+        for (ou, v) in &self.lueurs {
+            if Some(*ou) != self.survol || *v < 1.0 {
+                self.refaire_autour(*ou);
+            }
+        }
+        if let Some(ou) = self.appui.filter(|_| !self.enfonce.au_repos()) {
+            self.refaire_autour(ou);
+        }
     }
 
     pub(crate) fn boutons_tete(&self) -> [(Endroit, Cadre); 3] {
@@ -522,6 +713,13 @@ impl<F: Fenetre> Vue<F> {
             .map(Endroit::Piece)
     }
 
+    /// En plein écran, Entrée suit le bouton principal tant que rien n'est tenu. Une question de confiance se vise :
+    /// une touche partie trop tôt n'accorde rien (ISO-009).
+    fn principal(&self) -> Option<usize> {
+        let plein = F::PLEINE && !F::VOILE;
+        self.pieces.iter().position(|p| plein && matches!(p.forme, Forme::Bouton(Bouton::Principal)))
+    }
+
     fn suivre(&mut self, suite: Suite<F::Quoi>) -> Task<Interne<F::Message>> {
         let ancre = self.tenue.as_ref().and_then(|q| self.piece_de(q));
         self.rafraichir();
@@ -545,6 +743,9 @@ impl<F: Fenetre> Vue<F> {
         if !self.app.fermer() {
             self.rafraichir();
             return Task::none();
+        }
+        if F::VOILE {
+            return cosmic::iced::exit();
         }
         self.core.main_window_id().map_or_else(cosmic::iced::exit, window::close)
     }
@@ -579,9 +780,11 @@ impl<F: Fenetre> Vue<F> {
         let mut ouverture = Mobile::pose(0.0, Ressort::Souple);
         ouverture.viser(100.0, self.apparence.mouvements);
         let choix = ici.unwrap_or(0);
+        let soufre = Coulee::pose(compte(choix) * RANG_MENU, compte(choix + 1) * RANG_MENU);
         let cadre = (gauche, y, large, haut);
         let filtre = String::new();
-        self.menu = Some(Menu { quoi, options, ici, choix, filtre, cadre, ouverture, defil: 0.0, rubriques });
+        self.menu =
+            Some(Menu { quoi, options, ici, choix, filtre, cadre, ouverture, defil: 0.0, soufre, rubriques });
         self.suivre_menu();
         self.reveiller();
     }
@@ -591,6 +794,7 @@ impl<F: Fenetre> Vue<F> {
         let y = compte(menu.choix) * RANG_MENU;
         let vue = menu.cadre.3 - 12.0;
         menu.defil = menu.defil.clamp((y + RANG_MENU - vue).max(0.0), y);
+        menu.soufre.couler_vers(y, y + RANG_MENU, self.apparence.mouvements);
     }
 
     fn choisir_menu(&mut self, rang: usize) -> Task<Interne<F::Message>> {
@@ -720,10 +924,14 @@ impl<F: Fenetre> Vue<F> {
             }
         }
         self.suivre_menu();
+        self.reveiller();
         Task::none()
     }
 
     fn touche(&mut self, touche: &Key, texte: Option<&str>, avec: Modifiers) -> Task<Interne<F::Message>> {
+        if F::VOILE && *touche == Key::Named(Named::Escape) {
+            return self.quitter();
+        }
         if self.menu.is_some() {
             return self.touche_menu(touche, texte);
         }
@@ -783,6 +991,9 @@ impl<F: Fenetre> Vue<F> {
                     let suite = self.app.geste(quoi, Geste::Valider);
                     return self.suivre(suite);
                 }
+            }
+            Key::Named(Named::Enter) if tenue.is_none() => {
+                return self.principal().map_or_else(Task::none, |i| self.activer(i));
             }
             Key::Named(Named::Enter) | Key::Character(" ") if !champ => {
                 return tenue.map_or_else(Task::none, |i| self.activer(i));
@@ -914,21 +1125,48 @@ impl<F: Fenetre> Vue<F> {
         }
     }
 
+    /// Un geste parti vers une autre fenêtre ne doit pas tomber sur cette question (ISO-008).
+    fn trop_tot(&self) -> bool {
+        F::VOILE && trop_tot(self.vue_depuis.map(|t| t.elapsed()))
+    }
+
     fn traiter(&mut self, message: Interne<F::Message>) -> Task<Interne<F::Message>> {
         match message {
+            Interne::Appui(..)
+            | Interne::Lache(..)
+            | Interne::Second(..)
+            | Interne::Touche(..)
+            | Interne::Acces(DuLecteur::Toucher(_))
+                if self.trop_tot() => {}
             Interne::App(message) => {
                 let suite = self.app.recevoir(message);
                 return self.suivre(suite);
             }
-            Interne::Image(t) => self.avancer(t),
-            Interne::Survol(x, _) if self.tire.is_some() => return self.tirer(x),
-            Interne::Survol(x, y) => {
-                self.survol = self.endroit(x, y);
-                if let (Some(Endroit::Menu(i)), Some(menu)) = (self.survol, &mut self.menu) {
-                    menu.choix = i;
+            Interne::Silence => {
+                // Le clavier arrive à l'instant : une touche déjà partie ne répond à rien (ISO-008).
+                self.vue_depuis = Some(Instant::now());
+                if let Some(id) = self.core.main_window_id() {
+                    return set_keyboard_interactivity(id, KeyboardInteractivity::Exclusive);
                 }
             }
-            Interne::Sortie => self.survol = None,
+            Interne::Image(t) => {
+                self.vue_depuis.get_or_insert_with(Instant::now);
+                self.avancer(t);
+            }
+            Interne::Survol(x, _) if self.tire.is_some() => return self.tirer(x),
+            Interne::Survol(x, y) => {
+                let ou = self.endroit(x, y);
+                if ou == self.survol {
+                    return Task::none();
+                }
+                self.eclairer(ou);
+                if let (Some(Endroit::Menu(i)), Some(menu)) = (self.survol, &mut self.menu) {
+                    menu.choix = i;
+                    let y = compte(i) * RANG_MENU;
+                    menu.soufre.couler_vers(y, y + RANG_MENU, self.apparence.mouvements);
+                }
+            }
+            Interne::Sortie => self.eclairer(None),
             Interne::Appui(x, y) => return self.appuyer(x, y),
             Interne::Lache(x, y) => return self.lacher(x, y),
             Interne::Second(x, y) => {
@@ -961,9 +1199,13 @@ impl<F: Fenetre> Vue<F> {
                 self.rafraichir();
             }
             Interne::Taille(..) => {}
+            Interne::Regard => {
+                self.regarde = !self.regarde;
+                self.rafraichir();
+            }
             Interne::Tenue(oui) => {
                 // Demandé avant que la fenêtre existe, le plein écran se perd chez certains compositeurs.
-                let entrer = F::PLEINE && oui && !self.active;
+                let entrer = F::PLEINE && !F::VOILE && oui && !self.active;
                 self.active = oui;
                 if let Some(id) = self.core.main_window_id().filter(|_| entrer) {
                     return window::set_mode(id, window::Mode::Fullscreen);
@@ -1059,6 +1301,10 @@ impl<F: Fenetre> Application for Vue<F> {
             survol: None,
             appui: None,
             enfonce: Mobile::pose(0.0, Ressort::Net),
+            lueurs: Vec::new(),
+            teintes: Teintes::pose(*palette(Ambiance::Jour, Contraste::Normal)),
+            regarde: false,
+            toiles: Toiles::default(),
             tire: None,
             curseur: 0,
             menu: None,
@@ -1067,17 +1313,28 @@ impl<F: Fenetre> Application for Vue<F> {
             decor: Decor::pose(0, Ambiance::Jour),
             panneau: Mobile::pose(0.0, Ressort::Souple),
             avant: None,
+            vue_depuis: None,
             lecteur: None,
         };
+        if F::VOILE {
+            vue.core.set_main_window_id(Some(window::Id::unique()));
+            let voie = vue.voie.clone();
+            std::thread::spawn(move || {
+                crate::silence::attendre();
+                let _ = voie.unbounded_send(Interne::Silence);
+            });
+        }
         vue.apparence = vue.app.apparence();
         vue.decor = Decor::pose(vue.lieu, vue.apparence.ambiance);
         vue.decor.poser_ciel(vue.app.ciel());
+        vue.teintes = Teintes::pose(*palette(vue.ambiance(), vue.apparence.contraste));
         vue.rafraichir();
         let titre = match vue.core.main_window_id() {
-            Some(id) => vue.core.set_title(Some(id), vue.nom.clone()),
-            None => Task::none(),
+            Some(id) if !F::VOILE => vue.core.set_title(Some(id), vue.nom.clone()),
+            _ => Task::none(),
         };
         let pleine = match vue.core.main_window_id() {
+            Some(id) if F::VOILE => poser_devant(id),
             Some(id) if F::PLEINE => window::set_mode(id, window::Mode::Fullscreen),
             _ => Task::none(),
         };
@@ -1086,8 +1343,16 @@ impl<F: Fenetre> Application for Vue<F> {
     }
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
+        if matches!(message, Interne::Regard) && self.regarde == crate::regarde() {
+            return Task::none();
+        }
         let voix = !matches!(message, Interne::Image(_) | Interne::Survol(..) | Interne::Sortie);
+        // Un curseur que l'on tire change la page.
+        let change = voix || self.tire.is_some();
         let suite = self.traiter(message);
+        if change {
+            self.toiles.tout_refaire();
+        }
         if voix {
             self.dire_a_voix();
         }
@@ -1110,6 +1375,10 @@ impl<F: Fenetre> Application for Vue<F> {
             }
             _ => None,
         })];
+        if SURVEILLE.load(Ordering::Relaxed) {
+            // Dix fois par seconde : la Barre laisse 250 ms avant de prendre une image.
+            tout.push(cosmic::iced::time::every(Duration::from_millis(100)).map(|_| Interne::Regard));
+        }
         if self.avant.is_some() {
             tout.push(window::frames().map(|(_, instant)| Interne::Image(instant)));
         }
@@ -1135,6 +1404,23 @@ impl<F: Fenetre> Application for Vue<F> {
     }
 }
 
+/// Par-dessus les fenêtres et la Barre. Une application isolée n'a pas accès à cette couche.
+fn poser_devant<M: Send + 'static>(id: window::Id) -> Task<M> {
+    get_layer_surface(SctkLayerSurfaceSettings {
+        id,
+        layer: Layer::Overlay,
+        // Montrée tout de suite, au clavier seulement après un silence : une phrase en cours ne perd rien (INT-S3).
+        keyboard_interactivity: KeyboardInteractivity::None,
+        anchor: Anchor::all(),
+        output: IcedOutput::Active,
+        namespace: "abib-accord".into(),
+        size: Some((None, None)),
+        exclusive_zone: -1,
+        size_limits: Limits::NONE,
+        ..Default::default()
+    })
+}
+
 /// Ouvre la fenêtre et rend la main quand elle se ferme.
 pub fn lancer<F: Fenetre>() -> cosmic::iced::Result {
     crate::rendu::choisir();
@@ -1146,6 +1432,85 @@ pub fn lancer<F: Fenetre>() -> cosmic::iced::Result {
         .client_decorations(!F::PLEINE)
         .size(taille)
         .size_limits(Limits::NONE.min_width(320.0).min_height(320.0))
+        .no_main_window(F::VOILE)
         .transparent(true);
     cosmic::app::run::<Vue<F>>(reglages, ())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "essai")]
+mod essais {
+    use super::*;
+    use crate::page::Bouton;
+
+    /// Une question du portail : un seul bouton, qui accorde.
+    struct Question(usize);
+
+    impl Fenetre for Question {
+        type Quoi = ();
+        type Message = ();
+        const ID: &'static str = "sn.abib.Essai";
+        const PLEINE: bool = true;
+        const VOILE: bool = true;
+
+        fn ouvrir(_: Dire<()>) -> Self {
+            Self(0)
+        }
+        fn nom(&self) -> String {
+            "Question".into()
+        }
+        fn page(&self, page: &mut Page<()>) {
+            page.boutons([("Accorder".to_owned(), Bouton::Principal, ())]);
+        }
+        fn geste(&mut self, (): (), _: Geste) -> Suite<()> {
+            self.0 += 1;
+            Suite::Rien
+        }
+        fn recevoir(&mut self, (): ()) -> Suite<()> {
+            Suite::Rien
+        }
+    }
+
+    #[test]
+    fn lng_007_un_menu_se_filtre_sans_accent() {
+        let menu = |filtre: &str| Menu {
+            quoi: (),
+            options: ["Économie", "Équilibre", "Français"].map(String::from).to_vec(),
+            ici: None,
+            choix: 0,
+            filtre: filtre.to_owned(),
+            cadre: (0.0, 0.0, 0.0, 0.0),
+            ouverture: Mobile::pose(0.0, Ressort::Vif),
+            defil: 0.0,
+            soufre: Coulee::pose(0.0, 0.0),
+            rubriques: false,
+        };
+        assert_eq!(menu("economie").gardees(), [0]);
+        assert_eq!(menu("FRANCAIS").gardees(), [2]);
+        assert_eq!(menu("é").gardees(), [0, 1]);
+    }
+
+    /// ISO-S4 : le second clic d'un double-clic tombe sur la question qui vient d'apparaître. Il ne compte pas.
+    #[test]
+    fn iso_s4_un_clic_vole_n_accorde_rien() {
+        let (mut vue, _) = Vue::<Question>::init(Core::default(), ());
+        let bouton = vue.pieces.iter().position(|p| p.quoi.is_some()).unwrap();
+        let noeud = (0..10_000)
+            .map(accesskit::NodeId)
+            .find(|n| acces::endroit(vue.pieces.len(), *n) == Some(Endroit::Piece(bouton)))
+            .unwrap();
+        let toucher = || Interne::Acces(DuLecteur::Toucher(noeud));
+        let _ = vue.update(toucher());
+        assert_eq!(vue.app.0, 0, "avant la première image, personne n'a rien lu");
+        let _ = vue.update(Interne::Image(Instant::now()));
+        let _ = vue.update(toucher());
+        let _ = vue.update(Interne::Touche(Key::Named(Named::Enter), None, Modifiers::empty()));
+        assert_eq!(vue.app.0, 0, "le clic volé et la touche volée se perdent");
+        vue.vue_depuis = Instant::now().checked_sub(CLIC_VOLE);
+        let _ = vue.update(toucher());
+        assert_eq!(vue.app.0, 1, "après une demi-seconde, le geste est voulu");
+        vue.tenue = None;
+        let _ = vue.update(Interne::Touche(Key::Named(Named::Enter), None, Modifiers::empty()));
+        assert_eq!(vue.app.0, 1, "Entrée sans viser n'accorde rien");
+    }
 }

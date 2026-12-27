@@ -2,18 +2,25 @@
 //! Les disques tels que `lsblk` les décrit, et ce qu'ils contiennent déjà.
 use serde::{Deserialize, Serialize};
 
-/// Sous 40 Go, l'installation est refusée.
+/// Un disque plus petit est refusé. Ceux vendus « 64 Go » passent (MAT-001).
+pub const DISQUE_MIN: u64 = 58_000_000_000;
+/// À côté d'un autre système, il faut au moins cette place libre.
 pub const PLACE_MIN: u64 = 40_000_000_000;
 /// `lsblk` compte les débuts en secteurs de 512 octets, quel que soit le disque.
 const SECTEUR: u64 = 512;
 const MIO: u64 = 1 << 20;
+/// Les tailles demandées par `kickstart.rs` : `/boot`, et le moins que prend le reste, à l'alignement près.
+const BOOT: u64 = 2048 * MIO;
+const COFFRE_MIN: u64 = 29_990 * MIO;
 /// Partition réservée de Microsoft : présente dès que Windows a préparé le disque.
 const RESERVE_MICROSOFT: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
+/// Le nom de la partition de démarrage tant que l'installation n'est pas finie. Le dernier ordre l'efface (INS-006).
+pub const INACHEVE: &str = "abib-inacheve";
 pub(crate) const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 
 /// Les colonnes à demander à `lsblk -J -b -o`.
 pub(crate) const COLONNES: &str =
-    "NAME,TYPE,SIZE,START,MODEL,SERIAL,TRAN,RM,RO,HOTPLUG,FSTYPE,LABEL,PARTTYPE,MOUNTPOINTS,PTTYPE";
+    "NAME,TYPE,SIZE,START,MODEL,SERIAL,TRAN,ROTA,RM,RO,HOTPLUG,FSTYPE,LABEL,PARTTYPE,MOUNTPOINTS,PTTYPE";
 
 #[derive(Deserialize)]
 pub(crate) struct Liste {
@@ -30,6 +37,8 @@ pub(crate) struct Brut {
     pub(crate) model: Option<String>,
     pub(crate) serial: Option<String>,
     pub(crate) tran: Option<String>,
+    #[serde(default)]
+    pub(crate) rota: bool,
     #[serde(default)]
     pub(crate) rm: bool,
     #[serde(default)]
@@ -48,6 +57,8 @@ pub(crate) struct Brut {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 pub enum Contenu {
+    /// Une installation d'ABIB coupée en route (INS-006).
+    Inacheve,
     Windows,
     /// Windows chiffré : sa clé de récupération peut être demandée après un changement de démarrage (INS-011).
     BitLocker,
@@ -69,6 +80,9 @@ pub struct Disque {
     pub externe: bool,
     /// ABIB démarre dessus en ce moment.
     pub support: bool,
+    /// Un disque qui tourne : ABIB y marche, sans ses budgets de rapidité (MAT-002).
+    #[serde(default)]
+    pub mecanique: bool,
     pub contenus: Vec<Contenu>,
     /// Place prise par des partitions.
     pub occupe: u64,
@@ -77,6 +91,17 @@ pub struct Disque {
     /// La partition de démarrage existante, à compléter sans la formater (INS-009).
     pub esp: Option<String>,
     pub gpt: bool,
+    /// Ce qu'une installation « à côté » coupée a laissé, quand on le reconnaît sans doute possible.
+    #[serde(default)]
+    pub reprise: Option<Reprise>,
+}
+
+/// Les deux partitions qu'ABIB avait créées. Elles seules se refont (INS-006).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Reprise {
+    pub boot: String,
+    pub coffre: String,
+    pub taille: u64,
 }
 
 impl Disque {
@@ -110,6 +135,9 @@ fn contenu(brut: &Brut) -> Option<Contenu> {
     if brut.parttype.as_deref() == Some(RESERVE_MICROSOFT) {
         return Some(Contenu::Windows);
     }
+    if brut.label.as_deref() == Some(INACHEVE) {
+        return Some(Contenu::Inacheve);
+    }
     match brut.fstype.as_deref()? {
         "BitLocker" => Some(Contenu::BitLocker),
         "ntfs" if brut.label.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("windows")) => {
@@ -127,7 +155,16 @@ pub(crate) fn espaces(texte: Option<&str>) -> String {
     texte.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Une mémoire soudée (eMMC) porte le même bus qu'une carte SD. Seul le noyau sait laquelle des deux il a.
+fn soudee(genre: &str) -> bool {
+    genre.trim() == "MMC"
+}
+
 pub(crate) fn est_externe(brut: &Brut) -> bool {
+    if brut.name.starts_with("mmcblk") {
+        let genre = std::fs::read_to_string(format!("/sys/block/{}/device/type", brut.name));
+        return !genre.is_ok_and(|g| soudee(&g));
+    }
     brut.rm || brut.hotplug || matches!(brut.tran.as_deref(), Some("usb" | "mmc" | "ieee1394"))
 }
 
@@ -155,9 +192,6 @@ fn trou(taille: u64, parts: &[(u64, u64)]) -> u64 {
 fn disque(brut: &Brut) -> Disque {
     let mut noeuds = Vec::new();
     tous(brut, &mut noeuds);
-    let mut contenus: Vec<Contenu> = noeuds.iter().filter_map(|n| contenu(n)).collect();
-    contenus.sort_unstable();
-    contenus.dedup();
     let parts: Vec<(u64, u64)> = brut
         .children
         .iter()
@@ -166,6 +200,16 @@ fn disque(brut: &Brut) -> Disque {
         .collect();
     // Un système de fichiers posé sans table occupe tout le disque.
     let occupe = if brut.fstype.is_some() { brut.size } else { parts.iter().map(|(_, l)| l).sum() };
+    let libre = if brut.fstype.is_some() { 0 } else { trou(brut.size, &parts) };
+    let esp = brut.children.iter().find(|p| p.parttype.as_deref() == Some(ESP)).map(|p| p.name.clone());
+    let gpt = brut.pttype.as_deref() == Some("gpt");
+    let reprise = reprise(brut, libre).filter(|_| gpt && esp.is_some());
+    // Notre coffre inachevé n'est pas un système Linux de plus.
+    let a_nous = |n: &Brut| reprise.as_ref().is_some_and(|r| r.coffre == n.name);
+    let mut contenus: Vec<Contenu> =
+        noeuds.iter().filter(|n| !a_nous(n)).filter_map(|n| contenu(n)).collect();
+    contenus.sort_unstable();
+    contenus.dedup();
     Disque {
         noyau: brut.name.clone(),
         modele: espaces(brut.model.as_deref()),
@@ -173,12 +217,44 @@ fn disque(brut: &Brut) -> Disque {
         taille: brut.size,
         externe: est_externe(brut),
         support: est_support(brut),
+        mecanique: brut.rota,
         contenus,
         occupe,
-        libre: if brut.fstype.is_some() { 0 } else { trou(brut.size, &parts) },
-        esp: brut.children.iter().find(|p| p.parttype.as_deref() == Some(ESP)).map(|p| p.name.clone()),
-        gpt: brut.pttype.as_deref() == Some("gpt"),
+        libre,
+        esp,
+        gpt,
+        reprise,
     }
+}
+
+/// Une partition assez grande pour être le coffre d'ABIB, chiffrée ou pas encore formatée.
+fn coffre_possible(p: &Brut) -> bool {
+    p.size >= COFFRE_MIN
+        && p.parttype.as_deref() != Some(RESERVE_MICROSOFT)
+        && matches!(p.fstype.as_deref(), None | Some("crypto_LUKS"))
+}
+
+/// Anaconda pose le coffre juste après `/boot`, et lui donne toute la place. Au moindre doute, `None` : une autre
+/// partition chiffrée, ou de la place encore libre, et le voisin pourrait être celui de quelqu'un d'autre.
+fn reprise(brut: &Brut, libre: u64) -> Option<Reprise> {
+    let parts = || brut.children.iter().filter(|p| p.genre == "part");
+    let boot = parts().find(|p| p.label.as_deref() == Some(INACHEVE))?;
+    let fin = boot.start?.saturating_mul(SECTEUR).saturating_add(boot.size);
+    let mut possibles = parts().filter(|p| coffre_possible(p));
+    let coffre = possibles.next()?;
+    let ecart = coffre.start?.saturating_mul(SECTEUR).checked_sub(fin)?;
+    let voisins =
+        parts().any(|p| ![&boot.name, &coffre.name].contains(&&p.name) && p.parttype.as_deref() != Some(ESP));
+    let sur = possibles.next().is_none()
+        && ecart <= 2 * MIO
+        && libre < PLACE_MIN
+        && boot.size.abs_diff(BOOT) <= 2 * MIO
+        && voisins;
+    sur.then(|| Reprise {
+        boot: boot.name.clone(),
+        coffre: coffre.name.clone(),
+        taille: boot.size.saturating_add(coffre.size),
+    })
 }
 
 /// Lit la réponse de `lsblk`. Les disques internes d'abord, le plus grand en tête.
@@ -218,7 +294,7 @@ pub(crate) mod essais {
             r#"{{"blockdevices":[
             {{"name":"sda","type":"disk","size":{cle},"start":null,"model":"Cruzer  Blade","serial":"42","tran":"usb","rm":true,"hotplug":true,"fstype":null,"mountpoints":[null],"pttype":"gpt",
               "children":[{{"name":"sda1","type":"part","size":{cle2},"start":2048,"fstype":"iso9660","mountpoints":["/run/initramfs/live"]}}]}},
-            {{"name":"sdb","type":"disk","size":{ext},"start":null,"model":"My Passport","serial":"7","tran":"usb","rm":false,"hotplug":true,"fstype":null,"mountpoints":[null],"pttype":"dos",
+            {{"name":"sdb","type":"disk","size":{ext},"start":null,"model":"My Passport","serial":"7","tran":"usb","rota":true,"rm":false,"hotplug":true,"fstype":null,"mountpoints":[null],"pttype":"dos",
               "children":[{{"name":"sdb1","type":"part","size":{ext2},"start":2048,"fstype":"ntfs","label":"Photos","mountpoints":[null]}}]}},
             {{"name":"zram0","type":"disk","size":100,"start":null,"mountpoints":["[SWAP]"]}},
             {{"name":"nvme0n1","type":"disk","size":{interne},"start":null,"model":"Samsung SSD 980 ","serial":"S1","tran":"nvme","rm":false,"hotplug":false,"fstype":null,"mountpoints":[null],"pttype":"gpt",
@@ -250,6 +326,7 @@ pub(crate) mod essais {
         );
         assert_eq!(disques[2].modele, "Cruzer Blade");
         assert_eq!(disques[1].contenus, [Contenu::Fichiers]);
+        assert!(disques[1].mecanique && !disques[0].mecanique);
     }
 
     #[test]
@@ -259,6 +336,74 @@ pub(crate) mod essais {
         assert_eq!(disque.esp.as_deref(), Some("nvme0n1p1"));
         assert!(disque.accueille_a_cote());
         assert!((63 * GIO..65 * GIO).contains(&disque.libre), "{}", disque.libre);
+    }
+
+    #[test]
+    fn ins_s3_une_memoire_soudee_est_interne_une_carte_non() {
+        assert!(soudee("MMC\n") && !soudee("SD\n") && !soudee("SDIO\n"));
+        let json = r#"{"blockdevices":[{"name":"mmcblk987","type":"disk","size":64000000000,"tran":"mmc","mountpoints":[null]}]}"#;
+        assert!(analyser(json).unwrap()[0].externe, "dans le doute, c'est une carte");
+    }
+
+    #[test]
+    fn ins_s4_une_installation_coupee_se_reconnait() {
+        let json = format!(
+            r#"{{"blockdevices":[{{"name":"vda","type":"disk","size":{t},"start":null,"mountpoints":[null],"pttype":"gpt","children":[
+            {{"name":"vda1","type":"part","size":1,"start":2048,"fstype":"ext4","label":"{INACHEVE}","mountpoints":[null]}},
+            {{"name":"vda2","type":"part","size":1,"start":4096,"fstype":"crypto_LUKS","mountpoints":[null]}}]}}]}}"#,
+            t = 60 * GIO
+        );
+        let disque = &analyser(&json).unwrap()[0];
+        assert!(disque.contient(Contenu::Inacheve));
+        // Finie, la partition s'appelle « boot » : un système comme un autre.
+        let finie = &analyser(&json.replace(INACHEVE, "boot")).unwrap()[0];
+        assert_eq!(finie.contenus, [Contenu::Linux]);
+    }
+
+    /// Windows, puis ce qu'une installation « à côté » a laissé. `apres` : d'autres partitions, en tailles de Gio.
+    fn coupee(coffre: &str, debut_coffre: u64, apres: &str) -> Option<Reprise> {
+        let s = |gio: u64| gio * GIO / 512 + 2048;
+        let json = format!(
+            r#"{{"blockdevices":[{{"name":"vda","type":"disk","size":{t},"start":null,"mountpoints":[null],"pttype":"gpt","children":[
+            {{"name":"vda1","type":"part","size":{GIO},"start":2048,"fstype":"vfat","parttype":"{ESP}","mountpoints":[null]}},
+            {{"name":"vda2","type":"part","size":{w},"start":{d2},"fstype":"ntfs","label":"Windows","mountpoints":[null]}},
+            {{"name":"vda3","type":"part","size":{BOOT},"start":{d3},"fstype":"ext4","label":"{INACHEVE}","mountpoints":[null]}}{coffre}{apres}]}}]}}"#,
+            t = 200 * GIO,
+            w = 100 * GIO,
+            d2 = s(1),
+            d3 = s(101),
+            coffre = coffre.replace("DEBUT", &s(debut_coffre).to_string()),
+        );
+        let disque = analyser(&json).unwrap().remove(0);
+        if disque.reprise.is_some() {
+            assert_eq!(disque.contenus, [Contenu::Inacheve, Contenu::Windows]);
+        }
+        disque.reprise
+    }
+
+    #[test]
+    fn ins_s4_seules_les_partitions_d_abib_se_reprennent() {
+        let part = |nom: &str, debut: &str, gio: u64, format: &str| {
+            format!(
+                r#",{{"name":"{nom}","type":"part","size":{},"start":{debut},"fstype":{format},"mountpoints":[null]}}"#,
+                gio * GIO
+            )
+        };
+        let luks = r#""crypto_LUKS""#;
+        let bon = part("vda4", "DEBUT", 96, luks);
+        let r = coupee(&bon, 103, "").unwrap();
+        assert_eq!((r.boot.as_str(), r.coffre.as_str(), r.taille), ("vda3", "vda4", 98 * GIO));
+        assert!(coupee(&part("vda4", "DEBUT", 96, "null"), 103, "").is_some(), "coupée avant le chiffrement");
+        // Un autre système chiffré : on ne sait plus à qui est le voisin.
+        let autre = part("vda5", &(GIO / 512 * 160 + 2048).to_string(), 35, luks);
+        assert_eq!(coupee(&part("vda4", "DEBUT", 50, luks), 103, &autre), None);
+        // Pas collé à notre partition de démarrage.
+        assert_eq!(coupee(&part("vda4", "DEBUT", 90, luks), 105, ""), None);
+        // Il reste la place d'ABIB : son coffre n'a jamais été créé, le voisin est à quelqu'un.
+        assert_eq!(coupee(&part("vda4", "DEBUT", 40, luks), 103, ""), None);
+        // Un volume lisible n'est jamais le nôtre.
+        assert_eq!(coupee(&part("vda4", "DEBUT", 96, r#""ext4""#), 103, ""), None);
+        assert_eq!(coupee("", 0, ""), None);
     }
 
     #[test]

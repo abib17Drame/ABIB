@@ -62,6 +62,18 @@ pub(crate) fn suivre(enfant: &mut Child, mut dire: impl FnMut(&str, u8)) -> Stri
     erreurs.and_then(|e| e.join().ok()).unwrap_or_default()
 }
 
+/// Oublie la version posée, encore jamais démarrée. ostree la range toujours en tête.
+pub(crate) fn retirer_prete() -> Result<(), String> {
+    finir(Command::new("/usr/bin/ostree").env_clear().args(["admin", "undeploy", "0"])).map(drop)
+}
+
+/// Une version épinglée survit aux mises à jour. Elle reste au menu de démarrage.
+pub(crate) fn epingler(oui: bool) -> Result<(), String> {
+    let mots: &[&str] =
+        if oui { &["admin", "pin", "booted"] } else { &["admin", "pin", "--unpin", "booted"] };
+    finir(Command::new("/usr/bin/ostree").env_clear().args(mots)).map(drop)
+}
+
 /// La précédente sera la prochaine à démarrer. Rien ne redémarre ici.
 pub(crate) fn revenir() -> Result<(), String> {
     finir(bootc().arg("rollback")).map(drop)

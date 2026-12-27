@@ -1,0 +1,9 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Interroge chaque prise vidéo, puis prévient le compositeur, qui relit la liste (AFF-009). Aucun pilote n'est rechargé.
+# Le premier argument ne sert qu'à l'essai.
+racine=${1:-/sys/class/drm}
+for prise in "$racine"/card*-*/status; do
+    [ -w "$prise" ] && echo detect > "$prise"
+done
+[ $# -gt 0 ] || exec /usr/bin/udevadm trigger --action=change --subsystem-match=drm --sysname-match='card[0-9]*'

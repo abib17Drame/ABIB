@@ -13,6 +13,10 @@ MARQUE = Path("/etc/abib-machine-jetable")
 OVMF = Path("/usr/share/OVMF")
 
 
+# La touche à enfoncer pour obtenir ce signe sur un clavier AZERTY. QEMU nomme les touches par leur place en QWERTY.
+AZERTY = {"a": "q", "q": "a", "z": "w", "w": "z", "m": "semicolon", " ": "spc", "-": "6"}
+
+
 class Echec(Exception):
     pass
 
@@ -24,11 +28,12 @@ def exiger_jetable():
 
 
 class Machine:
-    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None, usb=None):
+    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None, usb=None, reseau=True):
         exiger_jetable()
         self.disque, self.dossier, self.memoire, self.ecrans = Path(disque), Path(dossier), memoire, ecrans
         # Une clé USB à brancher au démarrage. La remettre à None la retire.
         self.cle = cle
+        self.reseau = reseau
         # Un disque externe où l'on peut écrire.
         self.usb = usb
         self.dossier.mkdir(parents=True, exist_ok=True)
@@ -52,11 +57,17 @@ class Machine:
             "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={OVMF / 'OVMF_CODE_4M.ms.fd'}",
             "-drive", f"if=pflash,format=raw,unit=1,file={self.variables}",
             "-drive", f"file={self.disque},format=raw,if=virtio,cache=none",
-            "-netdev", "user,id=r", "-device", "virtio-net-pci,netdev=r", "-device", "virtio-rng-pci",
+            *(["-netdev", "user,id=r", "-device", "virtio-net-pci,netdev=r"] if self.reseau else ["-nic", "none"]), "-device", "virtio-rng-pci",
             "-device", f"virtio-vga,xres=1366,yres=768,max_outputs={self.ecrans}", "-display", "none", "-device", "virtio-serial",
             "-chardev", f"socket,id=c,path={self.dossier / 'commande'},server=on,wait=off",
             "-device", "virtserialport,chardev=c,name=abib.essai",
             "-serial", f"file:{self.dossier / 'console.txt'}", "-qmp", f"unix:{self.dossier / 'qmp'},server=on,wait=off", *cle])
+        # QEMU crée ses prises après son départ : une touche envoyée avant n'a nulle part où aller.
+        for _ in range(100):
+            if (self.dossier / "qmp").exists():
+                return
+            time.sleep(0.1)
+        raise Echec("QEMU n'a pas ouvert sa prise de commande")
 
     def executer(self, script, delai=120):
         """Rend (code, sortie). Lève Echec si la machine ne répond pas à temps."""
@@ -137,9 +148,10 @@ class Machine:
         self.qmp("send-key", keys=[{"type": "qcode", "data": n} for n in noms], **{"hold-time": 40})
 
     def taper(self, texte):
+        """Sur un clavier AZERTY, celui que l'accueil et l'installateur choisissent en français."""
         for lettre in texte:
-            self.touches(lettre)
-            time.sleep(0.07)
+            self.touches(AZERTY.get(lettre, lettre))
+            time.sleep(0.08)
 
     def photo(self, chemin):
         self.qmp("screendump", filename=str(Path(chemin).resolve()), format="png")

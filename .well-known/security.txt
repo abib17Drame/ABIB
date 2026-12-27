@@ -1,0 +1,5 @@
+# RFC 9116. À servir sur le site du projet, à la même adresse.
+Contact: https://github.com/abib17Drame/ABIB/security/advisories/new
+Expires: 2027-12-27T00:00:00Z
+Preferred-Languages: fr, en
+Policy: https://github.com/abib17Drame/ABIB/blob/main/SECURITY.md

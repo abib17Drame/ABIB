@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Relit le disque chaque mois, et nomme un fichier abîmé (STO-004)
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/libexec/abib-econome
+ExecStart=/usr/libexec/abib-accueil verifier
+# Un grand disque lent se relit en plusieurs heures.
+TimeoutStartSec=infinity
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+MemoryHigh=80M
+NoNewPrivileges=yes
+ProtectHome=read-only
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ReadWritePaths=/var/lib/abib -/var/lib/btrfs
+PrivateTmp=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native

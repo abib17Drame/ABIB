@@ -19,7 +19,7 @@ Statut : Validée
 | `sn.abib.Fil1` | session | `Lister(portee, depuis, limite)`, `Apercu(point)`, `Restaurer(point, mode)`, `Suspendre(duree)`, `Oublier(portee)` | `PointAjoute(compte)` |
 | `sn.abib.Echeance1` | session | `Appliquer(reglages, condition)`, `Lister()`, `Prolonger(id, condition)`, `Garder(id)`, `Retablir(id)` | `Change(id, etat)` |
 | `sn.abib.Temoin1` | système | `Etat(app)`, `Historique(app, depuis)`, `Couper(app)`, `Retablir(app)` | `EtatChange(app, etat)` au seul propriétaire de la session |
-| `sn.abib.Maj1` | système | `Verifier()`, `Preparer()`, `Annuler(op)`, `ChoisirDemarrage(version)`, `Etat()` | `Progression(op, etape, valeur)` |
+| `sn.abib.Maj1` | système | `Verifier()`, `Preparer()`, `Annuler(op)`, `ChoisirDemarrage(version)`, `AccepterRetour()`, `Epingler(oui)`, `Gardes()`, `Etat()` | `Progression(op, etape, valeur)` |
 | `sn.abib.Assistant1` | session | `Diagnostiquer(sujet)`, `Interpreter(texte)`, `Arreter()` | `Proposition(demande)` |
 
 ## Modèle d'erreur

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! L'autonomie, la limite de charge, ce qui empêche la veille (ENE-005 à ENE-007).
-use std::collections::VecDeque;
+//! L'autonomie, la limite de charge, ce qui empêche la veille, et qui fait travailler la machine (ENE-005 à ENE-008).
+use std::collections::{BTreeMap, VecDeque};
 use std::process::Command;
 use std::time::Duration;
 
@@ -9,12 +9,17 @@ use abib_widgets::page::{Bouton, Controle, Ligne};
 use abib_widgets::{Dire, Geste, Page, Suite};
 use serde_json::Value;
 
+use crate::flatpak::{self, Calcul};
 use crate::reglages::Message;
 
 abib_textes::textes!("energie");
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const PILE: &str = "org.freedesktop.UPower.Device";
+
+/// En dessous d'une seconde de calcul en tout, une part ne veut rien dire.
+const CALCUL_MIN: u64 = 1_000_000;
+const MONTREES: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Quoi {
@@ -38,6 +43,8 @@ pub(crate) struct Releve {
 #[derive(Clone, Debug)]
 pub(crate) enum Reponse {
     Lu(Releve),
+    Noms(BTreeMap<String, String>),
+    Calcul(Calcul),
     Rate(&'static str),
 }
 
@@ -45,7 +52,45 @@ pub(crate) enum Reponse {
 pub(crate) struct Energie {
     releve: Releve,
     lectures: VecDeque<u64>,
+    noms: BTreeMap<String, String>,
+    calcul: Depuis,
     mot: String,
+}
+
+/// Le calcul fait depuis l'ouverture de la page. Une application fermée entre-temps garde ce qu'elle a déjà coûté.
+#[derive(Debug, Default)]
+struct Depuis {
+    dernier: Option<Calcul>,
+    machine: u64,
+    par_application: BTreeMap<String, u64>,
+}
+
+impl Depuis {
+    fn ajouter(&mut self, lu: Calcul) {
+        if let Some(avant) = self.dernier.replace(lu.clone()) {
+            self.machine += lu.machine.saturating_sub(avant.machine);
+            for (unite, (id, temps)) in lu.unites {
+                // Une unité neuve a tout calculé depuis l'ouverture.
+                let base = avant.unites.get(&unite).map_or(0, |(_, t)| *t);
+                *self.par_application.entry(id).or_default() += temps.saturating_sub(base);
+            }
+        }
+    }
+
+    /// Les plus actives, en pour cent de tout le calcul, puis ce que fait le reste. `None` : trop tôt.
+    fn parts(&self) -> Option<(Vec<(&str, u64)>, u64)> {
+        let total = self.machine.max(self.par_application.values().sum());
+        if total < CALCUL_MIN {
+            return None;
+        }
+        let mut parts: Vec<(&str, u64)> =
+            self.par_application.iter().map(|(id, t)| (id.as_str(), (t * 100 + total / 2) / total)).collect();
+        parts.retain(|(_, part)| *part > 0);
+        parts.sort_by_key(|(_, part)| std::cmp::Reverse(*part));
+        parts.truncate(MONTREES);
+        let reste = 100_u64.saturating_sub(parts.iter().map(|(_, part)| part).sum());
+        Some((parts, reste))
+    }
 }
 
 fn dire(cle: &str) -> String {
@@ -124,7 +169,10 @@ impl Energie {
     pub(crate) fn suivre(voix: &Dire<Message>) {
         let voix = voix.clone();
         std::thread::spawn(move || {
+            let anglais = abib_textes::Langue::du_systeme() == abib_textes::Langue::Anglais;
+            voix.dire(Message::Energie(Reponse::Noms(crate::machine::applications(anglais))));
             for _ in 0..30 {
+                voix.dire(Message::Energie(Reponse::Calcul(flatpak::calcul())));
                 voix.dire(Message::Energie(Reponse::Lu(relever())));
                 std::thread::sleep(Duration::from_secs(10));
             }
@@ -165,6 +213,22 @@ impl Energie {
         if !self.releve.objet.is_empty() {
             page.note(&dire("perte"));
         }
+        self.activite(page);
+    }
+
+    /// ENE-008 : une estimation, présentée comme telle, avec ce qu'elle ne compte pas.
+    fn activite(&self, page: &mut Page<Quoi>) {
+        let t = textes();
+        page.section(&dire("activite"));
+        page.note(&dire("activite-dit"));
+        let Some((parts, reste)) = self.calcul.parts() else {
+            return page.note(&dire("activite-attend"));
+        };
+        let part = |n: u64| t.dire("activite-part", &[("n", n.into())]);
+        for (id, n) in parts {
+            page.rangee(self.noms.get(id).map_or(id, String::as_str), "", &part(n), false, None);
+        }
+        page.rangee(&dire("activite-reste"), "", &part(reste), false, None);
     }
 
     pub(crate) fn geste(&mut self, quoi: Quoi, geste: &Geste, voix: &Dire<Message>) -> Suite<Quoi> {
@@ -203,6 +267,8 @@ impl Energie {
                 }
                 self.releve = releve;
             }
+            Reponse::Noms(noms) => self.noms = noms,
+            Reponse::Calcul(lu) => self.calcul.ajouter(lu),
             Reponse::Rate(cle) => self.mot = dire(cle),
         }
         Suite::Rien
@@ -218,6 +284,22 @@ mod essais {
         assert_eq!(autonomie(&VecDeque::from([9000, 9100])), None);
         assert_eq!(autonomie(&VecDeque::from([9000, 20000, 9100])), None);
         assert_eq!(autonomie(&VecDeque::from([9000, 9200, 9100])), Some(150));
+    }
+
+    #[test]
+    fn ene_008_les_parts_se_comptent_depuis_l_ouverture() {
+        let lu = |machine: u64, unites: &[(&str, &str, u64)]| Calcul {
+            machine: machine * 1000,
+            unites: unites.iter().map(|(u, id, t)| ((*u).to_owned(), ((*id).to_owned(), t * 1000))).collect(),
+        };
+        let mut calcul = Depuis::default();
+        calcul.ajouter(lu(90_000, &[("a", "Navigateur", 50_000)]));
+        assert_eq!(calcul.parts(), None, "ce qui précède l'ouverture ne compte pas");
+        calcul.ajouter(lu(92_000, &[("a", "Navigateur", 51_000), ("b", "Notes", 500)]));
+        assert_eq!(calcul.parts(), Some((vec![("Navigateur", 50), ("Notes", 25)], 25)));
+        // Une application fermée garde sa part, un compteur remis à zéro ne casse rien.
+        calcul.ajouter(lu(94_000, &[("b", "Notes", 500)]));
+        assert_eq!(calcul.parts(), Some((vec![("Navigateur", 25), ("Notes", 13)], 62)));
     }
 
     #[test]

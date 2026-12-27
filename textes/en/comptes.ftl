@@ -138,6 +138,9 @@ rate-phrase = Your disk passphrase is not right. Nothing changed.
 # Refus. 90.
 rate-phrase-neuve = The new passphrase needs at least twelve characters, and must differ from yours.
 
+# Refus. 110.
+rate-phrase-signe = This passphrase has an accent, an apostrophe or a rare sign. Startup may be unable to type it.
+
 # Refus. 90.
 rate-phrase-reste = Its disk passphrase could not be removed. The account stayed.
 

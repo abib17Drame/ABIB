@@ -5,6 +5,7 @@ use cosmic::app::Task;
 use crate::affichage::{Bureau, Message};
 use crate::barre::{Mode, Zone};
 use crate::fenetres::Fenetre;
+use crate::fin::Suite;
 use crate::textes::TEXTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +20,14 @@ pub enum Geste {
     Reglages,
     /// Un réglage pour un moment : son rang dans `MOMENTS`.
     Moment(usize),
+    /// Une image, ou un film.
+    Prendre(crate::prise::Cible, bool),
+    /// Passer des images aux films, et retour.
+    Filmer(bool),
+    /// Éteindre ou redémarrer sans attendre celles qui restent.
+    FinirQuandMeme,
+    /// Ne pas éteindre.
+    Rester,
 }
 
 impl Bureau {
@@ -33,7 +42,7 @@ impl Bureau {
         if let Some(quoi) = zone.and_then(crate::pages::provisoire) {
             return self.menu_moment(quoi);
         }
-        let t = *TEXTES;
+        let t = &*TEXTES;
         let application = match zone {
             Some(Zone::Place(i)) => Some(self.barre.places[i].application),
             Some(Zone::Ligne(i)) => match self.barre.lignes[i].quoi {
@@ -65,16 +74,23 @@ impl Bureau {
             ));
             menu.push((Geste::Reglages, t.reglages.to_owned()));
         }
-        self.barre.tiroir.menu = menu;
-        self.barre.tiroir.menu_nom =
-            application.map_or_else(|| t.barre.to_owned(), |a| self.barre.applications[a].nom.clone());
-        self.barre.mode = Mode::Applications;
-        self.barre.aller(Mode::Menu);
+        let nom = application.map_or_else(|| t.barre.to_owned(), |a| self.barre.applications[a].nom.clone());
+        self.barre.ouvrir_le_menu(menu, nom);
         self.accorder()
     }
 
     pub fn choisir_menu(&mut self, rang: usize) -> Task<Message> {
         let Some((geste, _)) = self.barre.tiroir.menu.get(rang).cloned() else { return Task::none() };
+        if let (Geste::FinirQuandMeme, Some(quoi)) = (geste, self.arret.quoi()) {
+            if self.arret.trop_tot(std::time::Instant::now()) {
+                return Task::none();
+            }
+            self.arret.abandonner();
+            return self.suivre_l_arret(Suite::Finir(quoi));
+        }
+        if let Geste::Filmer(film) = geste {
+            return self.menu_de_prise(film);
+        }
         self.barre.refermer();
         let suite = match geste {
             Geste::Montrer(i) => {
@@ -101,7 +117,10 @@ impl Bureau {
             }
             Geste::Cote => self.changer_de_cote(),
             Geste::Reglages => self.ouvrir_reglages(),
+            Geste::Prendre(cible, film) => self.prendre(cible, film),
             Geste::Moment(i) => self.choisir_moment(i),
+            // Refermer le menu a déjà oublié la demande.
+            Geste::FinirQuandMeme | Geste::Rester | Geste::Filmer(_) => Task::none(),
         };
         Task::batch([self.accorder(), suite])
     }

@@ -56,7 +56,9 @@ jobs:
           cd sortie/iso && sha256sum ./*.iso | tee SHA256SUMS && ls -l
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: abib-iso-essai, path: sortie/iso/, retention-days: 30, compression-level: 0, if-no-files-found: error}
-      - run: sudo python3 outils/epreuve_secours.py
+      # Une machine installée suffit au Secours, même si la suite de l'installation a échoué.
+      - run: sudo test -s sortie/installation/phrase && sudo python3 outils/epreuve_secours.py
+        if: ${{ !cancelled() }}
       - name: Montrer
         if: always()
         run: |

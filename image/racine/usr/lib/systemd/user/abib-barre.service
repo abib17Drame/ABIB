@@ -7,11 +7,14 @@ Wants=abib-echeance.service
 # Trois échecs en une minute : la barre de COSMIC prend la place (SES-002).
 StartLimitIntervalSec=60
 StartLimitBurst=3
-OnFailure=abib-secours-barre.service
-Conflicts=abib-secours-barre.service
+# La Barre porte aussi la Recherche et montre les avis : leurs remplaçants viennent avec elle.
+OnFailure=abib-secours-barre.service abib-secours-recherche.service abib-secours-avis.service abib-secours-dire.service
+Conflicts=abib-secours-barre.service abib-secours-recherche.service
 
 [Service]
 ExecStart=/usr/libexec/abib-barre
+# Les polices de secours, et pas toutes celles de la machine (BUR-009). Les applications lancées d'ici n'en héritent pas.
+Environment=FONTCONFIG_FILE=/usr/share/abib/polices-barre.conf
 Slice=session.slice
 Restart=on-failure
 RestartSec=200ms

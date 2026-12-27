@@ -243,6 +243,9 @@ copie-perdus = Illisibles ou incomplets : { $n }
 # Sous le titre. 120.
 copie-liste = La liste entière est à côté des documents, dans « Fichiers illisibles.txt ».
 
+# Pendant : la clé d'installation se relit en entier avant toute écriture. 60.
+support = Relecture de la clé, quelques minutes…
+
 # Pendant. 60.
 garder-avant = Empreinte de chaque fichier personnel…
 
@@ -301,10 +304,10 @@ rate-precedente = Il n'y a pas de version précédente sur ce disque.
 rate-ecriture = Le disque refuse l'écriture. Copie tes documents avant tout.
 
 # Refus. 120.
-rate-boot = La partition des versions ne se lit plus. Il faut réinstaller.
+rate-boot = Plus aucune version ne peut démarrer. Il faut réinstaller.
 
 # Refus. 120.
-rate-esp = La partition de démarrage est introuvable ou illisible.
+rate-esp = La partition de démarrage est introuvable ou illisible. Copie tes documents sur un autre disque.
 
 # Refus. 120.
 rate-reserve = Le système n'a plus ses fichiers de démarrage. Il faut réinstaller.
@@ -315,6 +318,15 @@ rate-micrologiciel = Les fichiers sont remis, mais le micrologiciel refuse l'ent
 # Refus. 90.
 refus-recopie = Ce n'est pas le nom de ce disque.
 
+# Refus : la clé d'installation ne se relit pas. 100.
+refus-support = Cette clé est abîmée : rien n'a été touché. Refais-la, puis recommence.
+
+# Refus : les deux systèmes partagent `EFI/fedora`. 160.
+refus-voisin = Un autre Fedora partage le démarrage d'ABIB et ne démarrerait plus. Rien n'a été touché. Copie tes documents, ou retire d'abord ce Fedora.
+
+# Refus : aucune partition n'est sûrement la nôtre. 160.
+refus-boot = ABIB ne reconnaît pas sa partition de démarrage. Rien n'a été touché. Copie tes documents, puis installe-le de nouveau.
+
 # Refus. 100.
 refus-cle = Démarre sur la clé d'installation : elle porte le système neuf.
 
@@ -322,7 +334,7 @@ refus-cle = Démarre sur la clé d'installation : elle porte le système neuf.
 refus-abime = Ce disque ne se lit pas en entier. Copie d'abord les documents : réinstaller maintenant les risquerait.
 
 # Refus. 180.
-rate-reinstaller = L'installation s'est arrêtée. Les documents n'ont pas été touchés. Recommence, ou copie-les d'abord.
+rate-reinstaller = L'installation s'est arrêtée. Les documents n'ont pas été touchés. L'ordinateur peut ne plus démarrer sans la clé. Recommence, ou copie-les d'abord.
 
 # Alerte. 200.
 rate-preuve = Des fichiers personnels ont changé pendant la réinstallation. L'ancien système est gardé. Copie les documents avant de continuer.

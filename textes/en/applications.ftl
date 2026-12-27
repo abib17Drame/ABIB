@@ -48,6 +48,9 @@ accepter = Accept and update
 # Réussite. 60.
 acceptee = Updated.
 
+# La demande n'est plus celle qui a été lue. 140.
+accepter-change = The app now asks for something else. Read the list again before accepting.
+
 # Refus. 90.
 accepter-rate = The update did not arrive. The old version stays.
 
@@ -238,7 +241,7 @@ etranger-deb = This package is made for Debian and Ubuntu. ABIB does not install
 etranger-rpm = This package changes the system itself. ABIB does not install it: each version is tested as a whole.
 
 # Explication. 200.
-etranger-exe = This program is made for Windows. Some work with Bottles, found in the store. None is guaranteed.
+etranger-exe = This file is not recognized. ABIB does not open it.
 
 # Explication. 200.
 etranger-apk = This application is made for Android phones. ABIB cannot open it.
@@ -263,3 +266,87 @@ avis-attend = { $nom } asks for more access
 
 # Texte d'un avis. 120.
 avis-attend-dit = The new version waits for your say in Settings, Applications.
+
+# Titre de section. 40.
+reponses = Your answers to its questions
+
+# Sous le titre. 160.
+reponses-dit = Camera, location, picture of the screen: you may have answered already. Forgetting makes each question come back.
+
+# Bouton. 24.
+reponses-oublier = Forget my answers
+
+# Après l'oubli. 80.
+reponses-oubliees = Forgotten. It will ask again.
+
+# Échec. 80.
+reponses-rate = The answers could not be forgotten.
+
+# Fiche d'une application X11 (AFF-006). 160.
+floue = This app uses an older display method. When the screen is at 125, 150 or 175%, it may look blurry.
+
+# Titre. 50.
+sans-app-titre = Nothing opens it yet
+
+# Explication. $genre : une des lignes « genre- ». 160.
+sans-app-dit = This is { $genre }. These free apps can open it. Pick the one you like.
+
+# Sous le nom d'une application. 30.
+libre = Free and open source
+
+# Après les choix. 120.
+sans-app-apres = Once it is installed, open the file again.
+
+# Un fichier dont on ne sait rien. 160.
+sans-app-inconnu = Its content is not recognised. Ask the person who sent it which program made it.
+
+# Après « This is ». 40.
+genre-image = a picture
+
+# Après « This is ». 40.
+genre-dessin = a drawing
+
+# Après « This is ». 40.
+genre-video = a video
+
+# Après « This is ». 40.
+genre-son = a sound
+
+# Après « This is ». 40.
+genre-pdf = a document to read
+
+# Après « This is ». 40.
+genre-bureautique = an office document
+
+# Après « This is ». 40.
+genre-livre = an e-book
+
+# Après « This is ». 40.
+genre-texte = text
+
+# Après « This is ». 40.
+genre-archive = a compressed archive
+
+# Après « This is ». 40.
+genre-volume = a three-dimensional object
+
+# Après « This is ». 40.
+genre-torrent = a shared download
+
+# Après « This is ». 40.
+genre-courrier = a message or a calendar
+
+# Détail dans la liste, et titre dans la fiche. 40.
+inutilisee = Not opened for a long time
+
+# Sous ce titre. $jours : un nombre, 90 au moins. 160.
+inutilisee-dit = You have not opened it for { $jours } days. It still keeps its access. You can cut it and give it back later.
+
+# Bouton. 30.
+inutilisee-couper = Cut its access
+
+# Après ce bouton. 90.
+inutilisee-coupee = Its access is cut. Each one can be given back below.
+
+# Fiche d'une application X11 (ISO-007). 160.
+ancienne = This app uses an older display method. Apps of this kind can watch each other, including what you type.

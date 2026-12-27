@@ -24,4 +24,11 @@
     <message xml:lang="fr">Revenir en arrière demande un administrateur. Les documents ne changent pas</message>
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
   </action>
+  <action id="sn.abib.maj.secourir">
+    <description>Accept the previous version offered at the login screen</description>
+    <description xml:lang="fr">Accepter la version précédente proposée à l'écran de connexion</description>
+    <message>This is offered only after two sessions failed to open</message>
+    <message xml:lang="fr">Ce retour n'est proposé qu'après deux sessions qui ne se sont pas ouvertes</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+  </action>
 </policyconfig>

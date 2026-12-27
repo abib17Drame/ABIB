@@ -76,8 +76,11 @@ def messages_fluent(texte):
 
 
 def fluent(chemin, texte):
-    francais = "fr" in chemin.parts
+    francais, vues = "fr" in chemin.parts, set()
     for n, commentaire, cle, valeur in messages_fluent(texte):
+        if cle in vues:
+            yield n, "ECR", f"{cle} : déjà plus haut, un des deux textes ne se verra jamais"
+        vues.add(cle)
         nu = re.sub(r"\{[^{}]*\}", "x", valeur)
         if "SPDX" in commentaire:
             commentaire = commentaire.split("later")[-1].strip()
@@ -105,6 +108,39 @@ def script(chemin, texte):
         yield 51, "COD", "script de plus de 50 lignes : le réécrire en Python ou en Rust"
 
 
+# Les services qui ne tiennent pas le bac d'ISO-006, et pourquoi (ADR-066). Tout nouveau service le tient, ou s'explique ici.
+FENETRE = "montre une fenêtre : la carte graphique et ses pilotes demandent trop d'appels"
+AMONT = "programme de l'amont : à lui de dire ses appels"
+LANCE = "lance d'autres programmes, qui hériteraient du bac"
+SANS_BAC = {
+    "abib-accueil@": "useradd et restorecon changent de domaine SELinux, ce que NoNewPrivileges interdit",
+    "abib-majd": "bootc change de domaine SELinux et monte des disques",
+    "abib-entree-secours": "écrit dans /boot, remonté pour lui seul",
+    "abib-applications-origine": "Flatpak enferme ses propres outils avec bwrap, qui monte",
+    "abib-installation@": "partitionne et installe", "abib-support": "lit et marque la clé d'installation",
+    "abib-secours@": "monte, répare et réinstalle", "abib-secours-terminal": "un terminal de dernier recours",
+    "abib-assistant": "enferme le modèle avec bwrap, qui monte", "abib-portail": "tient un bac plus étroit, avec une fenêtre",
+    "abib-abimes": FENETRE, "abib-accord": FENETRE, "abib-ecran": FENETRE, "abib-famille-page": FENETRE,
+    "abib-cles": LANCE, "abib-corbeille": LANCE, "abib-materiel": LANCE, "abib-versions": LANCE, "abib-barre": LANCE,
+    "abib-applications": LANCE, "abib-miniatures": LANCE, "abib-miniatures@": LANCE, "abib-saisie": LANCE,
+    "abib-bouton": AMONT, "abib-clavier-ecran": AMONT, "abib-compositeur": AMONT, "abib-espaces": AMONT, "abib-fond": AMONT,
+    "abib-osd": AMONT, "abib-perte": AMONT, "abib-reglages-cosmic": AMONT, "abib-saisie-complexe": AMONT,
+    "abib-secours-avis": AMONT, "abib-secours-barre": AMONT, "abib-secours-recherche": AMONT, "abib-veille": AMONT,
+}
+
+
+def bac(chemin, texte):
+    """ISO-006. Une session n'écrit déjà pas dans le système : là, seuls les appels et les droits se bornent (ADR-066)."""
+    if not chemin.name.startswith("abib-") or chemin.stem in SANS_BAC:
+        return
+    voulus = ["NoNewPrivileges=yes", "SystemCallFilter="]
+    if chemin.parent.name == "system":
+        voulus += ["ProtectSystem=strict", "PrivateTmp=yes"]
+    for voulu in voulus:
+        if not re.search(f"^{voulu}", texte, re.M):
+            yield 1, "ISO-006", f"{voulu} absent : l'ajouter, ou dire pourquoi dans SANS_BAC"
+
+
 def unite(chemin, texte):
     """SES-001 : mémoire bornée, durcissement et relance déclarés dans chaque unité à nous."""
     # Un nom de service pour D-Bus n'est pas une unité : il renvoie vers l'unité, qui porte les limites.
@@ -116,6 +152,7 @@ def unite(chemin, texte):
                          ("relance", r"^(Restart=|Type=oneshot)")):
         if not re.search(motif, texte, re.M):
             yield 1, "SES-001", f"{voulu} absent"
+    yield from bac(chemin, texte)
 
 
 PAR_SUFFIXE = {".service": unite, ".rs": rust, ".ftl": fluent, ".sh": script}
@@ -129,6 +166,12 @@ def controler(chemin, texte):
         yield 1, "LIC-001", "identifiant SPDX absent des trois premières lignes"
     if chemin.stem.lower() in NOMS_VAGUES:
         yield 1, "COD", f"nom vague : {chemin.name}"
+    if chemin.suffix == ".py":
+        # Une épreuve qui ne tourne que chez GitHub ne doit pas y découvrir une faute de frappe.
+        try:
+            compile(texte, str(chemin), "exec", dont_inherit=True)
+        except SyntaxError as e:
+            yield e.lineno or 1, "COD", f"ce fichier ne se lance pas : {e.msg}"
     if chemin.suffix in PAR_SUFFIXE:
         yield from PAR_SUFFIXE[chemin.suffix](chemin, texte)
 
@@ -140,6 +183,18 @@ def langues(racine):
     fr, en = cles("fr"), cles("en")
     for f, c in sorted(fr ^ en):
         yield Path("textes") / ("en" if (f, c) in fr else "fr") / f, 1, "C7", f"clé absente : {c}"
+
+
+def genere(racine):
+    """ASS-009 : la réponse d'un modèle porte la mention « généré », posée juste avant elle."""
+    page = racine / "composants/abib-reglages/src/enligne.rs"
+    if not re.search(r'page\.note\(&dire\("genere"\)\);\s*page\.texte\(&self\.reponse\);', page.read_text(encoding="utf-8")):
+        yield page.relative_to(racine), 1, "ASS-009", "une réponse s'affiche sans la mention « généré »"
+    for langue, mot in (("fr", "généré"), ("en", "generated")):
+        fichier = racine / "textes" / langue / "enligne.ftl"
+        dits = {m[2]: m[3] for m in messages_fluent(fichier.read_text(encoding="utf-8"))}
+        if mot not in dits.get("genere", "").lower():
+            yield fichier.relative_to(racine), 1, "ASS-009", f"la mention ne dit pas « {mot} »"
 
 
 def suivis():
@@ -159,6 +214,7 @@ def main(args):
             continue
         constats += [(c, *x) for x in controler(c, texte)]
     constats += langues(RACINE)
+    constats += genere(RACINE)
     for c, n, regle, message in constats:
         print(f"{c}:{n} {regle} {message}")
     print(f"{len(chemins)} fichiers, {len(constats)} constat(s)")

@@ -75,7 +75,7 @@ fn prendre(partage: &Partage) -> MutexGuard<'_, Etat> {
 }
 
 #[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
-fn journal(texte: &str) {
+pub(crate) fn journal(texte: &str) {
     eprintln!("{texte}");
 }
 
@@ -146,6 +146,7 @@ impl Service {
 
     /// Crée un dépôt neuf et rend son identifiant et sa clé, montrée cette fois seulement. `genre` : `disque` (lieu :
     /// identifiant du volume), `partage` (lieu : dossier) ou `s3` (lieu : adresse https, `acces` : clés du service).
+    /// Une sauvegarde déjà là est refusée, sauf avec `a-cote` dans `acces` : la neuve va dans un dossier voisin.
     fn ajouter(
         &self,
         genre: &str,
@@ -205,15 +206,12 @@ impl Service {
 
     /// Relit toute la sauvegarde. Long, et arrêtable.
     fn verifier(&self, id: &str, #[zbus(connection)] bus: &zbus::Connection) -> Result<u32, Erreur> {
-        lancer(&self.0, bus, id, |suivi, d| {
+        lancer(&self.0, bus, id, false, |suivi, d| {
             let abimes = travail::verifier(suivi, d)?;
             let mut etat = prendre(&suivi.partage);
             let sain = abimes.is_empty();
             if let Some(d) = etat.registre.trouver(&d.id) {
-                if sain {
-                    d.complete = maintenant();
-                }
-                d.abimes = abimes;
+                d.relue(maintenant(), abimes);
             }
             garder(&etat.registre);
             if sain { Ok(()) } else { Err("erreur-sauvegarde-abimee") }
@@ -301,10 +299,14 @@ impl Service {
             "remplacer" => (Facon::Remplacer, lieux::maison()),
             _ => return Err(refus("erreur-sauvegarde-inconnue")),
         };
+        if facon == Facon::Remplacer {
+            // Dit tout de suite, avant d'attendre une copie entière.
+            travail::epargner(&chemins, &[]).map_err(refus)?;
+        }
         let version = version.to_owned();
         let travail =
             move |suivi: &Suivi, d: &Destination| travail::restaurer(suivi, d, &version, &chemins, &facon);
-        Ok((lancer(&self.0, bus, id, travail)?, dossier.to_string_lossy().into_owned()))
+        Ok((lancer(&self.0, bus, id, false, travail)?, dossier.to_string_lossy().into_owned()))
     }
 
     /// Ce qui ne part pas : raison (`caches`, `corbeille`, `applications`, `cle`, `machine-allumee`, `autre-disque`,
@@ -360,7 +362,10 @@ impl Service {
             Genre::S3 if lieu.starts_with("https://") => (lieu.to_owned(), String::new()),
             _ => return Err(Erreur::CheminRefuse("erreur-sauvegarde-chemin".into())),
         };
-        let d = Destination::nouvelle(id.clone(), nom.to_owned(), genre, lieu, uuid, maintenant());
+        let mut d = Destination::nouvelle(id.clone(), nom.to_owned(), genre, lieu, uuid, maintenant());
+        if genre != Genre::S3 {
+            choisir_dossier(&mut d, neuf, acces.contains_key("a-cote"), &id, cle)?;
+        }
         // Le dossier du partage n'existe pas encore : on le crée, mais pas le partage lui-même.
         if neuf && genre != Genre::S3 {
             let dossier = match genre {
@@ -384,9 +389,8 @@ impl Service {
         };
         abib_etat::ecrire(&lieux::cle(&id), format!("{cle}\n").as_bytes())
             .map_err(|_| rendre("erreur-sauvegarde-place-locale"))?;
-        if !acces.is_empty() {
-            let connus: HashMap<&String, &String> =
-                acces.iter().filter(|(n, _)| n.starts_with("AWS_")).collect();
+        let connus: HashMap<&String, &String> = acces.iter().filter(|(n, _)| n.starts_with("AWS_")).collect();
+        if !connus.is_empty() {
             abib_etat::garder(&lieux::acces(&id), &connus)
                 .map_err(|_| rendre("erreur-sauvegarde-place-locale"))?;
         }
@@ -413,6 +417,38 @@ impl Service {
     }
 }
 
+/// Où ranger la sauvegarde neuve, ou laquelle ouvrir. Une clé perdue ne condamne pas le disque : la neuve va à côté,
+/// et l'ancienne reste intacte.
+fn choisir_dossier(d: &mut Destination, neuf: bool, a_cote: bool, id: &str, cle: &str) -> Result<(), Erreur> {
+    const VOISINS: u8 = 20;
+    let base = d.lieu.clone();
+    let mut pris = Vec::new();
+    for n in 1..=VOISINS {
+        d.lieu = if n == 1 { base.clone() } else { format!("{base} {n}") };
+        let depot = lieux::endroit(d).map(|p| p.join("depot/config"));
+        if depot.ok_or_else(|| refus("erreur-sauvegarde-absente"))?.is_file() {
+            pris.push(d.lieu.clone());
+        } else if neuf {
+            return if pris.is_empty() || a_cote { Ok(()) } else { Err(refus("erreur-sauvegarde-deja-la")) };
+        }
+    }
+    if pris.len() > 1 {
+        // Plusieurs sauvegardes : c'est la clé qui dit laquelle.
+        abib_etat::ecrire(&lieux::cle(id), format!("{cle}\n").as_bytes())
+            .map_err(|_| refus("erreur-sauvegarde-place-locale"))?;
+        for lieu in &pris {
+            d.lieu.clone_from(lieu);
+            if lieux::depot(d).is_some_and(|p| p.dire(&["cat", "config", "--no-lock"]).is_ok()) {
+                return Ok(());
+            }
+        }
+        let _ = std::fs::remove_file(lieux::cle(id));
+        return Err(refus("erreur-sauvegarde-cle"));
+    }
+    d.lieu = pris.pop().unwrap_or(base);
+    Ok(())
+}
+
 fn procedure(lieu: &str) -> String {
     textes().dire("sauvegarde-procedure", &[("lieu", lieu.to_owned().into())])
 }
@@ -433,6 +469,7 @@ fn lancer(
     partage: &Partage,
     bus: &zbus::Connection,
     id: &str,
+    copie: bool,
     travail: impl FnOnce(&Suivi, &Destination) -> Bilan + Send + 'static,
 ) -> Result<u32, Erreur> {
     let mut etat = prendre(partage);
@@ -463,7 +500,12 @@ fn lancer(
             if let (Err(cause), Some(d)) = (bilan, etat.registre.trouver(&d.id))
                 && cause != "annulee"
             {
-                d.echouer(maintenant(), cause);
+                if copie || cause == domaine::ABIMEE {
+                    d.echouer(maintenant(), cause);
+                } else if d.cause.is_empty() {
+                    // Relire ou restaurer a raté : la cause se dit, mais aucune sauvegarde n'a manqué.
+                    cause.clone_into(&mut d.cause);
+                }
             }
             garder(&etat.registre);
         }
@@ -484,7 +526,7 @@ fn lancer(
 }
 
 fn lancer_sauvegarde(partage: &Partage, bus: &zbus::Connection, id: &str) -> Result<u32, Erreur> {
-    lancer(partage, bus, id, |suivi, d| {
+    lancer(partage, bus, id, true, |suivi, d| {
         let (illisibles, version) = travail::sauvegarder(suivi, d, "abib")?;
         let noter = |geste: &dyn Fn(&mut Destination)| {
             let mut etat = prendre(&suivi.partage);
@@ -579,9 +621,11 @@ fn regarder(partage: &Partage, bus: &zbus::Connection) {
 pub(crate) fn servir() -> Result<(), Box<dyn std::error::Error>> {
     // Clés et registre : pour ce compte seul.
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
-    let partage = Arc::new(Mutex::new(Etat { registre: lieux::lire()?, ..Etat::default() }));
+    let (registre, perdu) = lieux::ouvrir()?;
+    let partage = Arc::new(Mutex::new(Etat { registre, ..Etat::default() }));
     let bus = zbus::block_on(
         zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(25))
             .serve_at(CHEMIN, Service(Arc::clone(&partage)))
             .name("sn.abib.Sauvegarde1")
             .build(),
@@ -589,6 +633,9 @@ pub(crate) fn servir() -> Result<(), Box<dyn std::error::Error>> {
     let montages = std::fs::File::open("/proc/self/mountinfo")?;
     // La session finit de s'ouvrir avant qu'un disque ne se mette à tourner.
     std::thread::sleep(Duration::from_mins(2));
+    if perdu {
+        avis(&bus, "sauvegarde-avis-registre", "", 1);
+    }
     loop {
         regarder(&partage, &bus);
         let mut attente = [rustix::event::PollFd::new(&montages, rustix::event::PollFlags::PRI)];

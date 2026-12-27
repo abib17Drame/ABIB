@@ -30,6 +30,9 @@ fil-raison-suspendu = paused by you
 # Raison d'une période sans état. 24.
 fil-raison-sature = too many changes
 
+# Raison d'une période sans état : des dossiers sans surveillance. 24.
+fil-raison-limite = too many folders
+
 # Raison d'une période sans état. 24.
 fil-raison-place = disk full
 
@@ -207,6 +210,9 @@ tout-coupe = Network, microphone and camera cut
 # Raccourci Super+Échap, second appui. 60.
 tout-rendu = Network, microphone and camera back
 
+# Second appui en échec. $quoi : ce qui reste coupé. 60.
+tout-tenu = Still cut: { $quoi }
+
 # Raccourci Super+Échap en échec. $quoi : ce qui n'est pas coupé. 60.
 tout-echec = Still on: { $quoi }
 
@@ -295,6 +301,9 @@ rac-capture = Screen capture
 rac-lecteur = Screen reader
 
 # Effet d'un raccourci. 40.
+rac-ecran-noir = Black screen: look for it
+
+# Effet d'un raccourci. 40.
 rac-couper = Cut network, microphone and camera
 
 # Effet d'un raccourci. 40.
@@ -349,6 +358,18 @@ page-aide = Help and diagnosis
 page-machine = This computer
 
 # Un résultat de la Recherche. 40.
+page-preter = Lend the computer
+
+# Un résultat de la Recherche. 40.
+page-ejecter = Eject a USB drive
+
+# Un résultat de la Recherche. 40.
+page-vpn = VPN
+
+# Lu par le lecteur d'écran, quand l'ordinateur est prêté. 60.
+voix-invite = ABIB Bar, Guest session
+
+# Un résultat de la Recherche. 40.
 panne-lenteur = Find out why it is slow
 
 # Un résultat de la Recherche. 40.
@@ -362,3 +383,423 @@ panne-imprimante = Find out why nothing prints
 
 # Un résultat de la Recherche. 40.
 panne-ecran = Find out why the screen is black
+
+# A row in the timed list. 24.
+ech-rappel = Reminder
+
+# Button: removes a reminder. 24.
+ech-oublier = Forget
+
+# An accepted suggestion failed. 80.
+proposition-ratee = Nothing changed. That did not work, try again.
+
+# Titre avant de connaître le clavier. 40.
+carte-titre = Your keyboard
+
+# Sous le nom du clavier. 70.
+carte-sous = Hold AltGr or Shift: the keys change
+
+# Sous le nom, clavier américain. 70.
+carte-compose = Press right Alt, then the two keys
+
+# Deux gestes de suite. $un, $deux. 24.
+carte-puis = { $un } then { $deux }
+
+# Un signe que ce clavier n'a pas. 24.
+carte-absent = Not on this keyboard
+
+# Nom d'un agencement. 30.
+clavier-azerty = French AZERTY
+
+# Nom d'un agencement. 30.
+clavier-qwerty = English QWERTY
+
+# Nom d'un agencement. 30.
+clavier-accents = QWERTY with accents
+
+### Les mots de la Barre elle-même, lus une fois dans textes.rs
+
+# Un curseur des réglages rapides. 20.
+mot-lumiere = Brightness
+
+# Un curseur des réglages rapides. 20.
+mot-son = Sound
+
+# À la place du volume, quand il vaut zéro. 12.
+mot-muet = muted
+
+# Une bascule. 16.
+mot-wifi = Wi-Fi
+
+# Une bascule : aucun avis ne se montre. 16.
+mot-silence = Quiet
+
+# Une bascule : le thème sombre. 16.
+mot-nuit = Night
+
+# Trois états de la bascule Énergie, séparés par une espace : économie, équilibre, puissance. 14 chacun.
+mot-energie = Saver Balanced Performance
+
+# Nature d'un résultat. 16.
+mot-application = Application
+
+# Nature d'un résultat. 16.
+mot-reglage = Setting
+
+# Nature d'un résultat. 16.
+mot-action = Action
+
+# Nature d'un résultat. 16.
+mot-calcul = Calculation
+
+# Menu. 30.
+mot-ouvrir = Open
+
+# Menu. 30.
+mot-nouvelle = New window
+
+# Menu. 30.
+mot-epingler = Keep in the Bar
+
+# Menu. 30.
+mot-detacher = Remove from the Bar
+
+# Menu. 30.
+mot-reduire = Minimize
+
+# Menu : ferme la seule fenêtre de l'application. 30.
+mot-fermer = Close
+
+# Menu : ferme toutes les fenêtres de l'application. 30.
+mot-fermer-tout = Close all
+
+# Titre du menu de la Barre. 20.
+mot-barre = Bar
+
+# Menu. 32.
+mot-placer-en-haut = Move the Bar to the top
+
+# Menu. 32.
+mot-placer-en-bas = Move the Bar to the bottom
+
+# Dernier résultat. 30.
+mot-web = Search the web
+
+# Nature du résultat du web. 28.
+mot-sort = Leaves this computer
+
+# Nature d'un résultat. 16.
+mot-fenetre = Window
+
+# Avant la demande, entre guillemets, quand rien ne correspond. 16.
+mot-rien = Nothing for
+
+# Dans le champ vide de la Recherche. 34.
+mot-question = What are you looking for?
+
+# Une bascule. 16.
+mot-energie-nom = Power
+
+# Une bascule : la quantité de mouvement. 16.
+mot-calme = Motion
+
+# Deux états de la bascule Mouvement, séparés par une espace. 14 chacun.
+mot-calme-etats = full reduced
+
+# État d'une bascule. 14.
+mot-active = on
+
+# État d'une bascule. 14.
+mot-coupe = off
+
+# Bouton rond et menu. 32.
+mot-reglages = All settings
+
+# Bouton et résultat. 16.
+mot-verrouiller = Lock
+
+# Bouton. 16.
+mot-eteindre = Shut down
+
+# Bouton. 16.
+mot-veille = Sleep
+
+# Bouton. 16.
+mot-redemarrer = Restart
+
+# Sous les boutons d'arrêt. 60.
+mot-enregistre = Save your documents before shutting down.
+
+# Titre dit à voix. 32.
+mot-rapides = Quick settings
+
+# Titre et résultat. 20.
+mot-agenda = Calendar
+
+# Titre et résultat. 32.
+mot-arret = Shut down or restart
+
+# Bouton dit à voix. 24.
+mot-mois-avant = Previous month
+
+# Bouton dit à voix. 24.
+mot-mois-apres = Next month
+
+# En bas des réglages rapides, sans batterie. 30.
+mot-secteur = Plugged in
+
+# Après le niveau de la batterie. 16.
+mot-charge = charging
+
+# Avant le niveau de la batterie. 16.
+mot-batterie = Battery
+
+# Sept initiales, du lundi au dimanche, séparées par une espace.
+mot-jours = M T W T F S S
+
+# Douze mois, séparés par une espace.
+mot-mois = January February March April May June July August September October November December
+
+# Dit à voix : la liste. 20.
+voix-resultats = Results
+
+# Dit à voix. 24.
+voix-aucun = No results
+
+# Dit à voix. $n résultats, $premier : le meilleur. 60.
+voix-compte = { $n ->
+    [one] One result, { $premier }
+   *[other] { $n } results, { $premier } first
+}
+
+# Dit à voix : le nom du champ. 20.
+voix-recherche = Search
+
+# Dit à voix : le Cran. 30.
+voix-ouvrir-recherche = Open Search
+
+# Dit à voix, après le nom d'une application. $n fenêtres. 24.
+voix-fenetres = { $n ->
+    [0] closed
+    [1] open
+   *[other] { $n } windows
+}
+
+# Dit à voix. $etat : le nombre de fenêtres. 40.
+voix-devant = { $etat }, in front
+
+# Dit à voix : les applications qui ne tiennent pas. $n. 40.
+voix-suite = { $n ->
+    [one] One more application
+   *[other] { $n } more applications
+}
+
+# Dit à voix. 24.
+voix-reseau-fil = wired network
+
+# Dit à voix. 24.
+voix-reseau-sans = wireless network
+
+# Dit à voix. 24.
+voix-reseau-coupe = network off
+
+### Éteindre et redémarrer (SES-007)
+
+# Titre d'une annonce, pendant que les fenêtres se ferment. 50.
+fin-attente-eteindre = Shutting down once everything is closed
+
+# Titre d'une annonce, pendant que les fenêtres se ferment. 50.
+fin-attente-redemarrer = Restarting once everything is closed
+
+# Sous le titre. La croix est à droite de l'annonce. 70.
+fin-attente-dit = The machine waits 10 seconds. The cross cancels.
+
+# Sous le titre, batterie vide. 70.
+fin-attente-urgente = The battery is empty: shutting down within 10 seconds.
+
+# Titre du menu. $nom : une application ou une fenêtre. 34.
+fin-bloque = Still open: { $nom }
+
+# Titre du menu quand la liste des fenêtres manque. 40.
+fin-inconnues = Open windows: unknown
+
+# Menu. $nom : une application ou une fenêtre. 34.
+fin-montrer = Show { $nom }
+
+# Menu. Ce geste ne se rattrape pas. 34.
+fin-force-eteindre = Shut down without saving
+
+# Menu. Ce geste ne se rattrape pas. 34.
+fin-force-redemarrer = Restart without saving
+
+# Menu. 34.
+fin-reste-eteindre = Do not shut down
+
+# Menu. 34.
+fin-reste-redemarrer = Do not restart
+
+# Après un abandon. 60.
+fin-abandon-eteindre = The machine stays on
+
+# Après un abandon. 60.
+fin-abandon-redemarrer = The machine will not restart
+
+# Bouton : efface toute l'histoire. 24.
+fil-oublier-tout = Forget this file
+
+# Sous le nom du document, avant d'effacer son histoire. 80.
+fil-oubli-sous = Erasing a history is permanent. The document itself stays.
+
+# Premier choix. 60.
+fil-garder-dit = Keep all its past states
+
+# Bouton. 24.
+fil-garder = Keep the history
+
+# Deuxième choix. 60.
+fil-oublier-dit = Erase its past states, then start afresh
+
+# Troisième choix. 60.
+fil-prive-dit = Erase its past states and never follow it again
+
+# Bouton. 24.
+fil-prive = Stop following it
+
+# Après l'effacement. 60.
+fil-oublie = Its past states are erased.
+
+# Après le marquage privé. 80.
+fil-prive-fait = Its past states are erased. It is no longer followed.
+
+### Captures (AUD-007 à AUD-010)
+
+# Titre du menu ouvert par Impr. 34.
+prise-titre = Take a picture
+
+# Titre du menu. La touche se nomme comme sur le clavier. 34.
+prise-titre-film = Record. Print Screen stops.
+
+# Menu. Suit « Prendre une image » ou « Filmer ». 34.
+prise-ecran = The whole screen
+
+# Menu, quand il y a plusieurs écrans. $nom : celui du câble, HDMI-A-1. 34.
+prise-ecran-nom = Screen { $nom }
+
+# Menu. 34.
+prise-zone = An area
+
+# Menu. $titre : le titre de la fenêtre. 60.
+prise-fenetre = Window: { $titre }
+
+# Menu : passer aux films. Rien n'est encore filmé. 34.
+prise-filmer = Record instead
+
+# Menu : revenir aux images. 34.
+prise-photo = Take a picture instead
+
+# Sous la zone. Les flèches la déplacent. 70.
+prise-zone-place = Arrows: move. Tab: resize. Enter: take.
+
+# Sous la zone. Les flèches changent sa taille. 70.
+prise-zone-taille = Arrows: resize. Tab: move. Enter: take.
+
+# Marque de la Barre, pendant un film. La toucher arrête. 20.
+prise-arreter = Stop recording
+
+# Annonce. 50.
+prise-rangee = Picture saved in Pictures
+
+# Sous l'annonce. La toucher ouvre l'image. 70.
+prise-rangee-dit = It is also in the clipboard. Touch here to open it.
+
+# Annonce. 50.
+prise-film-range = Recording saved in Pictures
+
+# Sous l'annonce. 70.
+prise-film-dit = It has no sound. Touch here to open it.
+
+# Annonce : disque plein, ou fenêtre filmée fermée. 50.
+prise-film-coupe = The recording stopped by itself
+
+# Sous l'annonce. 70.
+prise-film-coupe-dit = The beginning is in Pictures. Touch here to open it.
+
+# Annonce. 50.
+prise-ratee = The screen could not be taken
+
+# Sous l'annonce. 70.
+prise-ratee-dit = Nothing was saved. Try again with Print Screen.
+
+# Nom de fichier, sans son genre. $quand : 2026-12-26 18.30.12.
+prise-fichier = Screenshot { $quand }
+
+# Nom de fichier, sans son genre. $quand : 2026-12-26 18.30.12.
+prise-fichier-film = Recording { $quand }
+
+# Une ligne de « Ce qui sort », après le nom de l'application. 40.
+partage-ecran = is showing your screen
+
+# Bouton. 20.
+partage-arreter = Stop
+
+# Ce qui vient de se passer. 60.
+partage-fini = Your screen is no longer shown
+
+# L'arrêt a échoué. Fermer l'application y met fin. 70.
+partage-tenu = Sharing continues. Close the app to stop it.
+
+### Copies (SAI-010)
+
+# Titre du Tiroir. 34.
+copies-titre = Copies
+
+# Sous le titre. 70.
+copies-sous = Locking the screen erases them. Nothing is written to disk.
+
+# Sous le titre, historique éteint. 70.
+copies-eteint-dit = Settings turn it on, on the Keyboard page.
+
+# À la place de la liste. 60.
+copies-eteint = History is off
+
+# À la place de la liste. 60.
+copies-vide = No copies yet
+
+# Bouton : remettre dans le presse-papiers. 20.
+copies-reprendre = Copy
+
+# Bouton : retirer cette copie. 20.
+copies-oublier = Forget
+
+# Bouton : vider la liste. 20.
+copies-tout-oublier = Forget all
+
+# Ce qui vient de se passer. 60.
+copies-reprise = Copied. Ctrl+V pastes it.
+
+# Ce qui vient de se passer. 60.
+copies-ratee = The copy did not come back
+
+# Ce qui vient de se passer. 60.
+copies-oubliees = Everything is forgotten
+
+# Une ligne de la liste des raccourcis. 40.
+rac-copies = Open the copy history
+
+# Dite une seule fois, au premier état gardé. 50.
+idee-fil = The earlier version is kept.
+
+# Sous la phrase d'avant. 60.
+idee-fil-dit = Super+Z to go back to it.
+
+# Dite une seule fois, après le nom d'une application. 50.
+idee-sort = Data is going out to the internet.
+
+# Sous la phrase d'avant. 60.
+idee-sort-dit = The ↗ sign shows it. Touch it to look and cut.
+
+# Dite une seule fois, au premier réglage provisoire. 50.
+idee-provisoire = This setting is temporary.
+
+# Sous la phrase d'avant. 60.
+idee-provisoire-dit = It goes back by itself. Super+T to keep it.

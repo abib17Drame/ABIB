@@ -243,6 +243,9 @@ copie-perdus = Unreadable or incomplete: { $n }
 # Sous le titre. 120.
 copie-liste = The full list is next to the documents, in “Fichiers illisibles.txt”.
 
+# Pendant : la clé d'installation se relit en entier avant toute écriture. 60.
+support = Reading the key back, a few minutes…
+
 # Pendant. 60.
 garder-avant = Fingerprint of every personal file…
 
@@ -301,10 +304,10 @@ rate-precedente = There is no previous version on this disk.
 rate-ecriture = The disk refuses writing. Copy your documents first of all.
 
 # Refus. 120.
-rate-boot = The partition holding the versions can no longer be read. You need to reinstall.
+rate-boot = No version can start any more. You need to reinstall.
 
 # Refus. 120.
-rate-esp = The boot partition is missing or unreadable.
+rate-esp = The startup partition is missing or unreadable. Copy your documents to another disk.
 
 # Refus. 120.
 rate-reserve = The system no longer has its startup files. You need to reinstall.
@@ -315,6 +318,15 @@ rate-micrologiciel = The files are back, but the firmware refuses the entry. Cho
 # Refus. 90.
 refus-recopie = That is not this disk's name.
 
+# Refus : la clé d'installation ne se relit pas. 100.
+refus-support = This key is damaged: nothing was touched. Make it again, then start over.
+
+# Refus : les deux systèmes partagent `EFI/fedora`. 160.
+refus-voisin = Another Fedora shares ABIB's startup and would no longer start. Nothing was touched. Copy your documents, or remove that Fedora first.
+
+# Refus : aucune partition n'est sûrement la nôtre. 160.
+refus-boot = ABIB does not recognise its startup partition. Nothing was touched. Copy your documents, then install it again.
+
 # Refus. 100.
 refus-cle = Start from the installation key: it carries the new system.
 
@@ -322,7 +334,7 @@ refus-cle = Start from the installation key: it carries the new system.
 refus-abime = This disk cannot be read in full. Copy the documents first: reinstalling now would put them at risk.
 
 # Refus. 180.
-rate-reinstaller = The installation stopped. The documents were not touched. Start again, or copy them first.
+rate-reinstaller = The installation stopped. The documents were not touched. The computer may not start without the key. Start again, or copy them first.
 
 # Alerte. 200.
 rate-preuve = Personal files changed during the reinstallation. The old system is kept. Copy the documents before going on.

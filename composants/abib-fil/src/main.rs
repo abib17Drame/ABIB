@@ -9,9 +9,12 @@ mod depot;
 mod domaine;
 mod essais;
 mod guet;
+mod place;
 mod sauvegarde;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -53,6 +56,9 @@ struct Etat {
     /// Le Fil ne prend rien avant cet instant.
     suspendu: Horodatage,
 }
+
+/// Le délai entre deux regards pendant une pause.
+const PAUSE: Duration = Duration::from_secs(5);
 
 type Partage = Arc<Mutex<Etat>>;
 
@@ -170,10 +176,27 @@ impl Service {
         Ok(prendre(&self.0).depot.oublier(&chemin, prive.is_some())?)
     }
 
-    /// Octets occupés, au plus : les blocs partagés sont comptés plusieurs fois.
+    /// Octets occupés. Un bloc que deux états partagent ne compte qu'une fois. -1 : la mesure a échoué.
     #[zbus(property)]
     fn poids(&self) -> i64 {
-        prendre(&self.0).depot.poids().unwrap_or(-1)
+        let points = prendre(&self.0).depot.tous();
+        let octets = points.ok().and_then(|(p, d)| place::total(&p, &d).ok());
+        octets.and_then(|o| i64::try_from(o).ok()).unwrap_or(-1)
+    }
+
+    /// Part du disque laissée au Fil, en pour cent. Au-delà, les plus anciens états partent.
+    #[zbus(property)]
+    fn part(&self) -> u32 {
+        prendre(&self.0).depot.part().unwrap_or(domaine::PART)
+    }
+
+    #[zbus(property)]
+    fn set_part(&self, part: u32) -> zbus::Result<()> {
+        if !domaine::PARTS.contains(&part) {
+            return Err(zbus::fdo::Error::InvalidArgs(String::new()).into());
+        }
+        let etat = prendre(&self.0);
+        etat.depot.base.noter("part", &part.to_string()).map_err(|e| zbus::Error::Failure(e.to_string()))
     }
 
     /// Un nombre, jamais un nom (CTR-006).
@@ -202,22 +225,45 @@ fn dossiers() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Le temps passé sans nous depuis le dernier battement, dans le même démarrage (FIL-007).
-fn absence(depot: &Depot) -> Result<(), Echec> {
-    let demarrage = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
-    let meme = depot.base.note("demarrage")?.is_some_and(|d| d == demarrage);
+/// La dernière ligne que la session a écrite au journal pendant ce démarrage : la machine vivait encore.
+fn derniere_vie(demarrage: &str) -> Option<Horodatage> {
+    let quoi = demarrage.trim().replace('-', "");
+    let sortie = std::process::Command::new("/usr/bin/journalctl")
+        .args([
+            "--boot",
+            &quoi,
+            "--lines=1",
+            "--output=json",
+            "--output-fields=__REALTIME_TIMESTAMP",
+            "--quiet",
+        ])
+        .output()
+        .ok()?;
+    let ligne: serde_json::Value = serde_json::from_slice(&sortie.stdout).ok()?;
+    ligne.get("__REALTIME_TIMESTAMP")?.as_str()?.parse().ok()
+}
+
+/// Le temps passé sans nous depuis le dernier battement (FIL-007). Une machine éteinte n'est pas un trou : on compte
+/// jusqu'à sa dernière trace de vie. Sans trace, le doute se dit : le trou va jusqu'à maintenant.
+fn absence(depot: &Depot, demarrage: &str, vie: fn(&str) -> Option<Horodatage>) -> Result<(), Echec> {
+    let avant = depot.base.note("demarrage")?;
     let vu = depot.base.note("battement")?.and_then(|v| v.parse::<i64>().ok());
-    if let Some(debut) = vu.filter(|v| meme && depot.maintenant() - v > 90 * SECONDE) {
-        depot.base.trouer(&Trou { debut, fin: depot.maintenant(), raison: "arret".into() })?;
+    if let (Some(avant), Some(debut)) = (avant, vu) {
+        let fin = if avant == demarrage { None } else { vie(&avant) };
+        let fin = fin.unwrap_or_else(|| depot.maintenant());
+        if fin - debut > 90 * SECONDE {
+            depot.base.trouer(&Trou { debut, fin, raison: "arret".into() })?;
+        }
     }
-    depot.base.noter("demarrage", &demarrage)?;
+    depot.base.noter("demarrage", demarrage)?;
     depot.base.noter("battement", &depot.maintenant().to_string())?;
     Ok(())
 }
 
-fn capturer(partage: &Partage, chemins: &[PathBuf]) -> u32 {
+/// Prend chaque fichier, et le retire de la liste. Pendant une pause, le reste attend : à la reprise, on le lit.
+fn capturer(partage: &Partage, chemins: &mut BTreeSet<PathBuf>) -> u32 {
     let mut compte = 0;
-    for chemin in chemins {
+    while let Some(chemin) = chemins.first() {
         // Le verrou se rend entre deux fichiers : ouvrir le Tiroir n'attend pas un premier inventaire.
         let mut etat = prendre(partage);
         if etat.suspendu > horloge() {
@@ -236,12 +282,22 @@ fn capturer(partage: &Partage, chemins: &[PathBuf]) -> u32 {
                 });
             }
         }
+        chemins.pop_first();
     }
     compte
 }
 
 fn racine(commun: &Path) -> PathBuf {
     commun.join(rustix::process::getuid().as_raw().to_string())
+}
+
+/// Une mesure ratée ne fait rien partir : le seuil de place libre de la purge protège encore la machine.
+fn plafonner(partage: &Arc<Mutex<Etat>>) {
+    let a_lire = prendre(partage).depot.tous();
+    let mesure = a_lire.ok().and_then(|(points, documents)| place::relever(&points, &documents).ok());
+    let Some(mesure) = mesure else { return };
+    let depot = &mut prendre(partage).depot;
+    let _ = depot.disque().and_then(|disque| depot.plafonner(disque, &mesure));
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -253,27 +309,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var_os("ABIB_FIL").map_or_else(|| PathBuf::from("/var/lib/abib/fil"), PathBuf::from);
     let depot = Depot::ouvrir(racine(&commun), depot::cloner, horloge)
         .map_err(|e| format!("le Fil ne s'ouvre pas : {e:?}"))?;
-    absence(&depot).map_err(|e| format!("{e:?}"))?;
+    let demarrage = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
+    absence(&depot, &demarrage, derniere_vie).map_err(|e| format!("{e:?}"))?;
     let suspendu = depot.base.note("suspendu")?.and_then(|v| v.parse().ok()).unwrap_or(0);
     let partage = Arc::new(Mutex::new(Etat { depot, suspendu }));
     let bus = zbus::block_on(
         zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(25))
             .serve_at("/sn/abib/Fil1", Service(Arc::clone(&partage)))
             .name("sn.abib.Fil1")
             .build(),
     )?;
     let sortie = SignalEmitter::new(&bus, "/sn/abib/Fil1")?.into_owned();
 
-    let entretien = Arc::clone(&partage);
+    // Des dossiers sans surveillance : un trou qui dure tant que le service tourne (FIL-007).
+    let sourd = Arc::new(AtomicI64::new(0));
+    let (entretien, sourd_depuis) = (Arc::clone(&partage), Arc::clone(&sourd));
     std::thread::spawn(move || {
         let mut minute = 0_u32;
         loop {
             {
                 let mut etat = prendre(&entretien);
                 let _ = etat.depot.base.noter("battement", &horloge().to_string());
+                let _ = etat.depot.relever();
+                let depuis = sourd_depuis.load(Ordering::Relaxed);
+                if depuis > 0 {
+                    let _ = etat.depot.base.prolonger("limite", depuis, horloge());
+                }
                 if minute.is_multiple_of(60) {
                     let _ = etat.depot.purger();
                 }
+            }
+            if minute.is_multiple_of(60) {
+                plafonner(&entretien);
             }
             minute = minute.wrapping_add(1);
             std::thread::sleep(Duration::from_mins(1));
@@ -281,18 +349,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let mut guet = Guet::nouveau()?;
-    let mut a_lire: Vec<PathBuf> = dossiers().iter().flat_map(|d| guet.suivre(d)).collect();
+    let mut a_lire: BTreeSet<PathBuf> = dossiers().iter().flat_map(|d| guet.suivre(d)).collect();
     loop {
-        let compte = capturer(&partage, &a_lire);
+        if guet.sourd && sourd.load(Ordering::Relaxed) == 0 {
+            let depuis = horloge();
+            sourd.store(depuis, Ordering::Relaxed);
+            let _ = prendre(&partage).depot.base.prolonger("limite", depuis, depuis);
+        }
+        let compte = capturer(&partage, &mut a_lire);
         if compte > 0 {
             zbus::block_on(Service::point_ajoute(&sortie, compte))?;
         }
-        a_lire.clear();
+        // En pause, on regarde de temps en temps si elle est finie.
+        if !a_lire.is_empty() && !guet.pret(PAUSE)? {
+            continue;
+        }
         for nouvelle in guet.attendre()? {
             match nouvelle {
-                Nouvelle::Ecrit(chemin) => a_lire.push(chemin),
+                Nouvelle::Ecrit(chemin) => {
+                    a_lire.insert(chemin);
+                }
                 Nouvelle::Renomme(avant, apres) => {
                     let _ = prendre(&partage).depot.base.renommer(&avant, &apres);
+                }
+                Nouvelle::DossierRenomme(avant, apres) => {
+                    let _ = prendre(&partage).depot.base.renommer_dossier(&avant, &apres);
                 }
                 Nouvelle::Sature => {
                     let maintenant = horloge();

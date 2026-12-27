@@ -23,6 +23,9 @@ pub struct Fenetre {
     pub titre: String,
     pub active: bool,
     pub reduite: bool,
+    /// Le nom du protocole des captures, et les écrans où elle est.
+    pub identifiant: String,
+    pub ecrans: Vec<String>,
     poignee: Option<ZcosmicToplevelHandleV1>,
 }
 
@@ -142,6 +145,8 @@ impl Etat {
                 titre: t.title.clone(),
                 active: t.state.contains(&State::Activated),
                 reduite: t.state.contains(&State::Minimized),
+                identifiant: t.identifier.clone(),
+                ecrans: t.output.iter().filter_map(|e| self.ecrans.info(e)?.name).collect(),
                 poignee: t.cosmic_toplevel.clone(),
             })
             .collect()
@@ -161,10 +166,12 @@ pub fn suivre(mut dire: impl FnMut(Vec<Fenetre>, Gestes)) -> Result<(), Box<dyn 
         gestion: ToplevelManagerState::try_new(&registre, &poignee),
         infos,
         registre,
-        change: false,
+        // Même vide, la première liste se dit : « aucune fenêtre » n'est pas « je ne sais pas ».
+        change: true,
     };
+    file.roundtrip(&mut etat)?;
+    file.roundtrip(&mut etat)?;
     loop {
-        file.blocking_dispatch(&mut etat)?;
         if std::mem::take(&mut etat.change) {
             let gestes = Gestes {
                 connexion: connexion.clone(),
@@ -173,5 +180,6 @@ pub fn suivre(mut dire: impl FnMut(Vec<Fenetre>, Gestes)) -> Result<(), Box<dyn 
             };
             dire(etat.liste(), gestes);
         }
+        file.blocking_dispatch(&mut etat)?;
     }
 }

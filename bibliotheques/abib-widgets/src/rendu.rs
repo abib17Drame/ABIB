@@ -15,11 +15,28 @@ pub fn choisir() {
     }
 }
 
-/// Une vraie puce ouvre un nœud de rendu. Celui de `virtio_gpu` n'accélère rien sans aide de l'hôte.
+/// Une vraie puce ouvre un nœud de rendu.
 fn puce_graphique() -> bool {
     std::fs::read_dir("/sys/class/drm").into_iter().flatten().flatten().any(|e| {
         let pilote = std::fs::read_link(e.path().join("device/driver")).unwrap_or_default();
-        e.file_name().to_string_lossy().starts_with("renderD")
-            && !matches!(pilote.file_name(), Some(n) if n == "virtio_gpu" || n == "vgem")
+        let pilote = pilote.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        e.file_name().to_string_lossy().starts_with("renderD") && accelere(&pilote)
     })
+}
+
+/// La carte d'une machine virtuelle n'accélère rien sans aide de l'hôte. Son nœud désigne la carte ou, selon le noyau,
+/// le bus qui la porte.
+fn accelere(pilote: &str) -> bool {
+    !matches!(pilote, "virtio_gpu" | "virtio-pci" | "vgem" | "vkms")
+}
+
+#[cfg(test)]
+mod essais {
+    use super::accelere;
+
+    #[test]
+    fn une_carte_virtuelle_ne_compte_pas() {
+        assert!(["i915", "xe", "amdgpu", "nouveau", "nvidia", "panthor"].iter().all(|p| accelere(p)));
+        assert!(!["virtio_gpu", "virtio-pci", "vgem", "vkms"].iter().any(|p| accelere(p)));
+    }
 }

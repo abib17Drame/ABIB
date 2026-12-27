@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Voie rapide (VUL-003) : un correctif isolé sur la base figée. Une personne relit le verrou, le commite, puis l'épreuve
+# « image » prouve le démarrage et le retour arrière. Rien n'est publié d'ici : la signature reste un geste humain.
+name: corriger
+on:
+  workflow_dispatch:
+    inputs:
+      paquets:
+        description: Les paquets à corriger, séparés par une espace
+        required: true
+permissions:
+  contents: read
+  packages: read
+jobs:
+  corriger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: echo "$JETON" | sudo podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env: {JETON: "${{ github.token }}"}
+      - name: Résoudre le correctif seul
+        run: read -ra liste <<< "$PAQUETS" && sudo python3 outils/image.py corriger "${liste[@]}"
+        env: {PAQUETS: "${{ inputs.paquets }}"}
+      - run: |
+          git diff --stat; git diff image/verrous
+          echo "=== systeme"; cat image/verrous/systeme.txt; echo "=== fin"

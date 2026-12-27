@@ -49,8 +49,14 @@ struct Gardes {
     nom: String,
     langue: String,
     clavier: String,
+    #[serde(default = "pays_d_origine")]
+    pays: String,
     texte: String,
     contraste: bool,
+}
+
+fn pays_d_origine() -> String {
+    "sn".into()
 }
 
 impl Default for Gardes {
@@ -59,7 +65,8 @@ impl Default for Gardes {
             etape: Etape::Langue,
             nom: String::new(),
             langue: "fr_FR.UTF-8".into(),
-            clavier: "fr".into(),
+            clavier: "fr-oss".into(),
+            pays: pays_d_origine(),
             texte: "100".into(),
             contraste: false,
         }
@@ -72,6 +79,7 @@ impl Gardes {
         BTreeMap::from([
             ("langue", self.langue.clone()),
             ("clavier", self.clavier.clone()),
+            ("pays", self.pays.clone()),
             ("texte", self.texte.clone()),
             ("contraste", self.contraste.to_string()),
         ])
@@ -100,6 +108,7 @@ struct Demande<'a> {
     passe: &'a str,
     langue: &'a str,
     clavier: &'a str,
+    fuseau: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -111,7 +120,13 @@ enum Reponse {
 
 /// Demande le compte, puis la session. L'erreur est la clé d'un texte.
 fn creer(gardes: &Gardes, passe: &str) -> Result<(), String> {
-    let demande = Demande { nom: &gardes.nom, passe, langue: &gardes.langue, clavier: &gardes.clavier };
+    let demande = Demande {
+        nom: &gardes.nom,
+        passe,
+        langue: &gardes.langue,
+        clavier: &gardes.clavier,
+        fuseau: crate::pays::fuseau(&gardes.pays),
+    };
     let demander = || -> std::io::Result<Reponse> {
         let mut voie = UnixStream::connect(PRISE)?;
         voie.set_read_timeout(Some(Duration::from_secs(120)))?;
@@ -154,6 +169,7 @@ pub(crate) enum Quoi {
     Lecteur,
     Essai,
     Clavier,
+    Pays,
     Nom,
     Passe,
     Reseau(usize),
@@ -417,7 +433,7 @@ impl Fenetre for Accueil {
                     &self.t("francais"),
                     &self.t("francais-clavier"),
                     francais,
-                    Quoi::Langue("fr_FR.UTF-8", "fr"),
+                    Quoi::Langue("fr_FR.UTF-8", "fr-oss"),
                 );
                 page.option(
                     &self.t("anglais"),
@@ -430,6 +446,10 @@ impl Fenetre for Accueil {
             Etape::Clavier => {
                 let quoi = (Quoi::Essai, Quoi::Clavier);
                 communs::clavier(page, &self.t, &self.essai, &self.gardes.clavier, quoi);
+                let valeurs = communs::valeurs("pays");
+                let noms = valeurs.iter().map(|v| self.t(&format!("pays-{v}"))).collect();
+                let rang = valeurs.iter().position(|v| *v == self.gardes.pays);
+                page.ligne(Ligne::nouvelle(self.t("pays"), Controle::Choix(noms, rang), Quoi::Pays));
                 self.boutons(page, "clavier-suite");
             }
             Etape::Nom => self.page_nom(page),
@@ -466,6 +486,12 @@ impl Fenetre for Accueil {
                     self.essai.clear();
                     self.garder();
                     return Suite::Tenir(Quoi::Essai);
+                }
+            }
+            (Quoi::Pays, Geste::Choisir(i)) => {
+                if let Some(valeur) = communs::valeurs("pays").get(i) {
+                    (*valeur).clone_into(&mut self.gardes.pays);
+                    self.garder();
                 }
             }
             (Quoi::Taille, Geste::Choisir(i)) => {

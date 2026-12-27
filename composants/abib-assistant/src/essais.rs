@@ -193,7 +193,7 @@ impl Machine {
 type Geste = fn(&mut Machine);
 
 /// La panne, la phrase tapée, le geste qui la provoque, la règle attendue en premier, un morceau de la mesure citée.
-const PANNES: [(&str, &str, Geste, &str, &str); 23] = [
+const PANNES: [(&str, &str, Geste, &str, &str); 25] = [
     (
         "lenteur",
         "mon ordinateur est lent",
@@ -261,6 +261,26 @@ const PANNES: [(&str, &str, Geste, &str, &str); 23] = [
         },
         "passerelle",
         "muette",
+    ),
+    (
+        "sans-internet",
+        "pas de connexion",
+        |m| {
+            m.repond(Outil::Nmcli, "TYPE,STATE", "wifi:disconnected");
+            m.ecrit("/run/user/1000/abib-wifi-rate", "wifi-rate-passe");
+        },
+        "passe",
+        "refus",
+    ),
+    (
+        "sans-internet",
+        "pas de connexion",
+        |m| {
+            m.repond(Outil::Nmcli, "ACTIVE,SIGNAL,FREQ", "yes:12:5180 MHz");
+            m.repond(Outil::Nmcli, "networking connectivity", "limited");
+        },
+        "signal",
+        "12",
     ),
     (
         "portail",

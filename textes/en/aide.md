@@ -126,6 +126,7 @@ Plug the cable in again at both ends, then choose the right input on the display
 2. Press the source button of the display.
 3. Try another cable or another adapter.
 4. Turn the display on in Settings, Display.
+5. If everything is black, press Super+Ctrl+Shift+B. Press again for a simple picture.
 
 A USB-C port does not always carry a picture. Look for the DP symbol next to it.
 
@@ -197,6 +198,33 @@ Check the Caps Lock light first, then the keyboard layout.
 4. Turn sticky keys off if Shift stays down.
 
 Before typing a password, write it once in a visible field.
+
+## cle-execution : A program does not start from my USB stick
+This is on purpose. No program starts by itself from a stick or a card, and a double click does not start it.
+
+1. Copy the file to your home folder if you know where it comes from.
+2. Better, look for the application in the Store.
+3. Open photos and documents as usual.
+
+This protection lowers the risk without removing it. A program already here, such as Python, can still read a script on the stick.
+
+## limites : What ABIB cannot prevent
+Switched off, a stolen computer does not give up your documents. Two cases stay beyond our reach.
+
+1. Someone handles your computer several times without you knowing. They can change how it starts, or hide a device that reads your keys.
+2. A very powerful opponent targets you, with flaws nobody knows about yet.
+
+Keep your computer with you, and shut it down when you leave it. If you think someone opened it, stop typing your passphrase. Ask for help from another computer.
+
+## vendre : I am selling or giving away my computer
+Deleting files is not enough. ABIB destroys the disk's keys, and everything becomes unreadable at once.
+
+1. Copy your documents to an external disk, and open a few of them to check.
+2. Open Settings, Storage and Thread, then “Erase before selling”.
+3. Type your passphrase, then confirm twice.
+4. Shut the computer down. It will not start again without a new installation.
+
+The limit: the disk header holds the keys, and can be copied. If someone kept an old copy, it still works with the passphrase of that time. If in doubt, keep the disk or destroy it.
 
 ## venir : I come from Windows or macOS
 Before you install, note five things and back up your documents. Afterwards, the old disk is read without being changed.

@@ -248,6 +248,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let partage = Arc::new(Mutex::new(liste));
     let _bus = zbus::block_on(
         zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_secs(25))
             .serve_at(NORME, Norme(Arc::clone(&partage)))
             .serve_at(NOTRE, Notre(partage))
             .name("org.freedesktop.Notifications")

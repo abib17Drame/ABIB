@@ -21,6 +21,23 @@ fn sortie(mut outil: Command, arguments: &[&str]) -> Option<String> {
     issue.status.success().then(|| String::from_utf8_lossy(&issue.stdout).trim().to_owned())
 }
 
+/// `/etc/localtime` mène au fuseau. Sans lui, la machine est en temps universel.
+pub(crate) fn fuseau() -> String {
+    let lien = std::fs::read_link("/etc/localtime").unwrap_or_default();
+    let lien = lien.to_string_lossy();
+    lien.split_once("zoneinfo/").map_or("Etc/UTC", |(_, nom)| nom).to_owned()
+}
+
+pub(crate) fn poser_fuseau(nom: &str) -> Result<(), String> {
+    let issue = Command::new("/usr/bin/timedatectl").args(["set-timezone", nom]).output();
+    let issue = issue.map_err(|e| e.to_string())?;
+    if issue.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&issue.stderr).trim().to_owned())
+    }
+}
+
 /// Total et libre, en octets.
 pub(crate) fn place(chemin: &str) -> Option<(u64, u64)> {
     let texte = sortie(Command::new("/usr/bin/df"), &["-B1", "--output=size,avail", chemin])?;

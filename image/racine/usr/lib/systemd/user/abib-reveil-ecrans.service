@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Aucun écran ne répond : nouvelle détection, puis une image simple (AFF-009)
+After=abib-compositeur.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/abib-echeance reveiller-ecrans
+Slice=session.slice
+MemoryMax=30M
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native

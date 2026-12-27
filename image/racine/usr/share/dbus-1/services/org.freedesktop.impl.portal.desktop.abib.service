@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Démarré à la première demande d'une application, arrêté une minute après la dernière.
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.abib
+Exec=/usr/libexec/abib-reglages accord
+SystemdService=abib-accord.service

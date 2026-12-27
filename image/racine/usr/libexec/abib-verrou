@@ -1,0 +1,15 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Tient l'écran de verrouillage, depuis la session (ADR-073). logind ne lui dit « verrouille » que si son parent est
+# dans la session graphique. Une unité systemd n'y est pas : lancé par elle, il n'entendait jamais l'ordre.
+# L'Invité n'a pas de mot de passe : verrouillé, il ne pourrait plus revenir.
+[ "$(id -un)" = invite ] && exit 0
+actif() { systemctl --user --quiet is-active abib-compositeur.service; }
+for _ in {1..300}; do actif && break; sleep 0.2; done
+while actif; do
+  WAYLAND_DISPLAY="$(systemctl --user show-environment | sed -n 's/^WAYLAND_DISPLAY=//p')"
+  export WAYLAND_DISPLAY
+  # Tué en plein verrou, il relit sa marque et reverrouille. Le compositeur garde l'écran fermé entre-temps (CPT-003).
+  systemd-cat -t abib-verrou /usr/bin/cosmic-greeter
+  sleep 1
+done

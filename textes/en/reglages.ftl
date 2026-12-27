@@ -189,6 +189,42 @@ r-repetition = Key repeat
 # Search words, never shown.
 m-repetition = speed delay key
 
+# Nom d'un réglage. Il apparaît quand un champ attend du texte. 40.
+r-clavier-ecran = On-screen keyboard
+
+# Mots de recherche, jamais montrés.
+m-clavier-ecran = touch virtual osk tablet
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-tactile = If the screen is touch
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-toujours = Always
+
+# Valeur de « Clavier à l'écran ». 30.
+v-clavier-ecran-jamais = Never
+
+# Nom d'un réglage : composer des signes que le clavier n'a pas. Ctrl+Espace bascule. 40.
+r-saisie-complexe = Japanese or Chinese
+
+# Mots de recherche, jamais montrés.
+m-saisie-complexe = fcitx input method mozc pinyin kana ime
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-aucune = No
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-japonais = Japanese
+
+# Valeur de « Japonais ou chinois ». 30.
+v-saisie-complexe-chinois = Chinese
+
+# Nom d'un réglage. Super+V l'ouvre. Éteint d'origine. 40.
+r-copies = Clipboard history
+
+# Mots de recherche, jamais montrés.
+m-copies = copy paste copies super v password
+
 # Setting name. 40.
 r-tapoter = Tap to click
 
@@ -244,6 +280,12 @@ r-avis-verrou = Hide content when locked
 m-avis-verrou = private lock notification
 
 # Setting name. 40.
+r-explications = Explain new things once
+
+# Search words, never shown.
+m-explications = help tip hint explanation start
+
+# Setting name. 40.
 r-nuit = Dark windows
 
 # Search words, never shown.
@@ -292,7 +334,7 @@ r-trouver-pointeur = Shake to find the pointer
 m-trouver-pointeur = cursor mouse lost
 
 # Keyboard value. 24.
-v-clavier-fr = French AZERTY
+v-clavier-fr-oss = French AZERTY
 
 # Keyboard value. 24.
 v-clavier-fr-bepo = French BÉPO
@@ -301,7 +343,7 @@ v-clavier-fr-bepo = French BÉPO
 v-clavier-us = American QWERTY
 
 # Keyboard value. 24.
-v-clavier-us-intl = QWERTY with accents
+v-clavier-us-altgr-intl = QWERTY with accents
 
 # Keyboard value. 24.
 v-clavier-gb = British
@@ -483,9 +525,6 @@ texte-a = Text size: { $taille }
 # State at the top of the page. $n: how many. 50.
 coupees = Apps cut from the internet: { $n }
 
-# State at the top of the page. 30.
-assistant-absent = Not installed
-
 # State at the top of the page. $n: how many. 40.
 modifies-n = Changed settings: { $n }
 
@@ -589,7 +628,7 @@ ecran-ouvrir = Arrange displays
 son-absent = No sound output found. Plug in headphones to try.
 
 # Under the language settings. 70.
-langue-dit = The language changes at the next login.
+langue-dit = Language and country change at the next login.
 
 # Section title. 30.
 avis-applications = By app
@@ -640,7 +679,7 @@ compte-ouvrir = Password and picture
 stockage-place = { $libre } free of { $total }
 
 # Size of the history. 90.
-stockage-fil = Including { $taille } at most for past states of your files. The Thread gives it back when space runs low.
+stockage-fil = They take { $taille } at most. Beyond the share you choose, the oldest states go.
 
 # The history does not answer. 70.
 fil-arrete = History is stopped. Nothing is being kept now.
@@ -688,7 +727,7 @@ version-courante = running
 version-precedente = kept, ready
 
 # A version set aside. $nom. 100.
-version-refusee = Version { $nom } did not start here. ABIB went back to the previous one and will not offer it again.
+version-refusee = Version { $nom } did not work on this computer. You are back on the previous one. ABIB will not offer it again.
 
 # The service does not answer. 90.
 maj-absente = Updates are stopped. The running version keeps going.
@@ -738,14 +777,26 @@ erreur-maj-signature = The signature of this version is wrong. It was refused an
 # Disk too full. 60.
 erreur-maj-place = There is not enough space to prepare a version.
 
+# Trust list badly signed or missing. 100.
+erreur-maj-confiance = ABIB no longer knows which signature to trust. No version is being prepared.
+
+# Trust list too old. 120.
+erreur-maj-perimee = The list of valid signatures has expired. No version is prepared until the next one.
+
+# The version received is not the announced one. 110.
+erreur-maj-ecart = The server does not give the announced version. Nothing changed. Try again tomorrow.
+
+# 21 days without signed news, network up. 130.
+erreur-maj-retenue = No signed news about versions for three weeks, though the network works. Someone may be holding them back.
+
+# Notice title. 40.
+maj-retenue-titre = No news of updates
+
 # No network. 70.
 erreur-maj-reseau = The version server does not answer. Check the connection.
 
 # Other failure. 60.
 erreur-maj-inconnue = The update failed. The running version keeps going.
-
-# State of the Assistant. 200.
-assistant-dit = Everything works without it. If you install it one day, it runs on this computer, without network. It suggests, you confirm.
 
 # Line of the sheet. 24.
 fiche-modele = Model
@@ -800,3 +851,222 @@ m-rub-aide = problem slow stuck help why broken diagnosis
 
 # Titre d'une partie. 40.
 internet-section = Internet
+
+# Nom d'un réglage. 40.
+r-clavier-second = Second keyboard
+
+# Mots de recherche, jamais montrés.
+m-clavier-second = second layout super space switch
+
+# Valeur de Second clavier. 24.
+v-clavier-aucun = None
+
+# Section du stockage. 40.
+fil-titre = Earlier states of your files
+
+# Nom d'un réglage, dans la liste d'un import. 40.
+r-fil-part = Disk share for history
+
+# Choix. $part : nombre. 40.
+fil-part = At most { $part }% of the disk
+
+# Sous le choix. $taille : la même part en octets. 40.
+fil-part-vaut = That is { $taille }
+
+# Avant une part trop petite. $taille : la part. 200.
+fil-part-perd = Older states will go within the hour, until they fit in { $taille }. They will not come back.
+
+# Bouton irréversible. 40.
+fil-part-oui = Delete these older states
+
+# Titre plein écran, avant la connexion. 60.
+retour-titre = Your session does not open
+
+# Sous le titre. $nom : la version d'avant. 160.
+retour-dit = Two attempts failed with the latest version. Version { $nom } worked on this computer.
+
+# Bouton. $nom : la version d'avant. 50.
+retour-oui = Go back to { $nom } and restart
+
+# Bouton discret : l'écran de connexion suit. 40.
+retour-non = Try to log in again
+
+# Pendant le retour. 60.
+retour-cours = Going back, then restarting.
+
+# Le service a refusé. 120.
+retour-rate = Going back did not work. At startup, choose the second line of the menu.
+
+# La version en cours n'a encore ouvert aucune session. 120.
+erreur-maj-essai = This version has just arrived. ABIB waits until a session has held for one minute.
+
+# Réglage. 40.
+epingle = Keep this version
+
+# Sous ce réglage. 140.
+epingle-dit = Later updates will not delete it. It will stay in the startup menu.
+
+# État du réglage. 20.
+epingle-oui = kept
+
+# État du réglage. 20.
+epingle-non = no
+
+# Nom d'un réglage. 40.
+r-pays = Country
+
+# Mots de recherche, jamais montrés.
+m-pays = dates paper currency region format
+
+# Nom d'un réglage. 40.
+r-fuseau = Time zone
+
+# Mots de recherche, jamais montrés.
+m-fuseau = time clock travel city
+
+# Valeur de Pays. 24.
+v-pays-sn = Senegal
+
+# Valeur de Pays. 24.
+v-pays-ci = Côte d'Ivoire
+
+# Valeur de Pays. 24.
+v-pays-ml = Mali
+
+# Valeur de Pays. 24.
+v-pays-bf = Burkina Faso
+
+# Valeur de Pays. 24.
+v-pays-bj = Benin
+
+# Valeur de Pays. 24.
+v-pays-tg = Togo
+
+# Valeur de Pays. 24.
+v-pays-ne = Niger
+
+# Valeur de Pays. 24.
+v-pays-fr = France
+
+# Valeur de Pays. 24.
+v-pays-be = Belgium
+
+# Valeur de Pays. 24.
+v-pays-lu = Luxembourg
+
+# Valeur de Pays. 24.
+v-pays-ch = Switzerland
+
+# Valeur de Pays. 24.
+v-pays-ca = Canada
+
+# Valeur de Pays. 24.
+v-pays-gb = United Kingdom
+
+# Valeur de Pays. 24.
+v-pays-us = United States
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-dakar = Dakar
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-abidjan = Abidjan
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-bamako = Bamako
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-ouagadougou = Ouagadougou
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-lome = Lomé
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-casablanca = Casablanca
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-algiers = Algiers
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-tunis = Tunis
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-niamey = Niamey
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-porto-novo = Porto-Novo
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-lagos = Lagos
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-douala = Douala
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-kinshasa = Kinshasa
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-cairo = Cairo
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-africa-nairobi = Nairobi
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-london = London
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-paris = Paris
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-brussels = Brussels
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-luxembourg = Luxembourg
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-europe-zurich = Zurich
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-asia-dubai = Dubai
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-indian-reunion = Réunion
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-martinique = Martinique
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-toronto = Toronto
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-new-york = New York
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-chicago = Chicago
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-denver = Denver
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-america-los-angeles = Los Angeles
+
+# Valeur de Fuseau horaire. 24.
+v-fuseau-etc-utc = Universal time
+
+# Titre plein écran, avant la connexion. 40.
+affichage-perdu-titre = The display had stopped
+
+# Sous le titre. 150.
+affichage-perdu = Your session closed suddenly. Log in again: Super+Z finds the kept state of a document.
+
+# Bouton. 40.
+affichage-perdu-suite = Go to the login screen
+
+# Le retour est fait, le redémarrage refusé. 120.
+retour-eteindre = The previous version is back in place. Turn the computer off, then on again.
+
+# Titre de l'avis quand la Barre tombe trois fois. 40.
+barre-arretee-titre = The Bar has stopped
+
+# Corps de l'avis. 190.
+barre-arretee = A spare bar replaces it. The Versions page in Settings brings the previous version back. The Help page prepares a report.

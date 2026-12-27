@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Les réglages de la session, lus et changés par les outils du système. Aucun privilège (ARC-006).
+pub mod vues;
+
 use std::fs::{File, create_dir_all, read_dir, read_to_string, rename};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -13,6 +15,8 @@ pub enum Outil {
     Cupsenable,
     FirewallCmd,
     Loginctl,
+    Lpadmin,
+    Lpinfo,
     Lpstat,
     Nmcli,
     Systemctl,
@@ -38,6 +42,8 @@ impl Outil {
             Self::Cupsenable => Command::new("/usr/sbin/cupsenable"),
             Self::FirewallCmd => Command::new("/usr/bin/firewall-cmd"),
             Self::Loginctl => Command::new("/usr/bin/loginctl"),
+            Self::Lpadmin => Command::new("/usr/sbin/lpadmin"),
+            Self::Lpinfo => Command::new("/usr/sbin/lpinfo"),
             Self::Lpstat => Command::new("/usr/bin/lpstat"),
             Self::Nmcli => Command::new("/usr/bin/nmcli"),
             Self::Systemctl => Command::new("/usr/bin/systemctl"),
