@@ -1053,11 +1053,17 @@ v-fuseau-america-los-angeles = Los Angeles
 # Valeur de Fuseau horaire. 24.
 v-fuseau-etc-utc = Temps universel
 
-# Titre de l'avis à l'ouverture. 40.
+# Titre plein écran, avant la connexion. 40.
 affichage-perdu-titre = L'affichage s'était arrêté
 
-# Corps de l'avis. 150.
-affichage-perdu = La session s'est fermée d'un coup. Super+Z retrouve l'état gardé d'un document.
+# Sous le titre. 150.
+affichage-perdu = La session s'est fermée d'un coup. Reconnecte-toi : Super+Z retrouve l'état gardé d'un document.
+
+# Bouton. 40.
+affichage-perdu-suite = Aller à la connexion
+
+# Le retour est fait, le redémarrage refusé. 120.
+retour-eteindre = La version d'avant est remise. Éteins l'ordinateur, puis rallume-le.
 
 # Titre de l'avis quand la Barre tombe trois fois. 40.
 barre-arretee-titre = La Barre s'est arrêtée

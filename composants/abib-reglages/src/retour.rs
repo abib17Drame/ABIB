@@ -18,6 +18,7 @@ pub(crate) struct Retour {
     version: String,
     attend: bool,
     rate: bool,
+    a_la_main: bool,
 }
 
 /// Vrai quand le service propose de revenir. `abib-porte` ne montre cet écran que dans ce cas.
@@ -27,9 +28,12 @@ pub(crate) fn propose() -> bool {
 
 fn redemarrer() -> Result<(), String> {
     Services::ouvrir().accepter_retour()?;
-    let _ = abib_machine::Outil::Systemctl.faire(&["reboot"]);
-    Ok(())
+    // Le retour est posé. Un redémarrage refusé se dit : à la personne d'éteindre (C4).
+    abib_machine::Outil::Systemctl.faire(&["reboot"]).map_err(|e| format!("{A_LA_MAIN}{e}"))
 }
+
+/// Ce qui distingue « revenu, mais pas redémarré » d'un retour refusé.
+const A_LA_MAIN: &str = "redémarrage : ";
 
 impl Fenetre for Retour {
     type Quoi = Quoi;
@@ -39,7 +43,7 @@ impl Fenetre for Retour {
 
     fn ouvrir(dire: Dire<Self::Message>) -> Self {
         let version = Services::ouvrir().gardes().map(|g| g.precedente).unwrap_or_default();
-        Self { dire, version, attend: false, rate: false }
+        Self { dire, version, attend: false, rate: false, a_la_main: false }
     }
 
     fn nom(&self) -> String {
@@ -54,6 +58,9 @@ impl Fenetre for Retour {
         let t = textes();
         let mots = [("nom", self.version.clone().into())];
         page.titre(&t.dire("retour-titre", &[]));
+        if self.a_la_main {
+            return page.texte(&t.dire("retour-eteindre", &[]));
+        }
         page.texte(&t.dire("retour-dit", &mots));
         page.note(&t.dire("maj-revenir-dit", &[]));
         if self.attend {
@@ -69,6 +76,9 @@ impl Fenetre for Retour {
     }
 
     fn annonce(&self) -> String {
+        if self.a_la_main {
+            return textes().dire("retour-eteindre", &[]);
+        }
         if self.rate { textes().dire("retour-rate", &[]) } else { String::new() }
     }
 
@@ -89,6 +99,10 @@ impl Fenetre for Retour {
     fn recevoir(&mut self, issue: Result<(), String>) -> Suite<Quoi> {
         if let Err(e) = issue {
             eprintln!("retour : {e}");
+            self.a_la_main = e.starts_with(A_LA_MAIN);
+            if self.a_la_main {
+                return Suite::Rien;
+            }
             (self.attend, self.rate) = (false, true);
             return Suite::Tenir(Quoi::Revenir);
         }
@@ -106,8 +120,13 @@ mod essais {
 
     #[test]
     fn maj_s6_l_ecran_nomme_la_version_et_laisse_reessayer() {
-        let mut r =
-            Retour { dire: Dire::nouvelle(|_| {}), version: "2027.06.1".into(), attend: false, rate: false };
+        let mut r = Retour {
+            dire: Dire::nouvelle(|_| {}),
+            version: "2027.06.1".into(),
+            attend: false,
+            rate: false,
+            a_la_main: false,
+        };
         let lire = |r: &Retour| {
             let mut page = Page::nouvelle(700.0, |t, _| t.chars().count() as f64 * 8.0);
             r.page(&mut page);
@@ -123,5 +142,8 @@ mod essais {
         assert!(!r.fermer());
         assert_eq!(r.recevoir(Err("non".into())), Suite::Tenir(Quoi::Revenir));
         assert!(r.rate && r.fermer());
+        // Revenu, mais pas redémarré : l'écran dit d'éteindre, sans bouton trompeur.
+        r.recevoir(Err(format!("{A_LA_MAIN}refusé")));
+        assert!(r.a_la_main && lire(&r).into_iter().all(|p| p.quoi.is_none()));
     }
 }
