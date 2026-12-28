@@ -8,7 +8,7 @@ touch "$faites"
 # Avant l'installation : aucune ne s'ouvre avec ses accès d'origine. Un choix déjà fait ici reste (ISO-003).
 reductions=/var/lib/flatpak/overrides
 mkdir -p "$reductions"
-for fiche in /usr/share/abib/acces/*; do
+for fiche in /usr/share/abib/{acces,acces-communs}/*; do
   [ -e "$reductions/${fiche##*/}" ] || ln -sf "$fiche" "$reductions/"
 done
 # Les deux langues d'ABIB, quelle que soit celle du premier compte. Sans elles, une application resterait en anglais.
