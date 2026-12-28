@@ -86,7 +86,12 @@ class Session(unittest.TestCase):
         ordre = [porte.index(m) for m in ("rm -f /run/abib-perte/*", "abib-montrer perte", "exec cosmic-greeter-start")]
         self.assertEqual(ordre, sorted(ordre))
         # Un écran suivi d'un autre rend toujours la main : cosmic-comp seul pouvait rester sur un fond gris.
-        self.assertNotRegex(porte, r"(?m)^  systemd-cat .* cosmic-comp /usr/libexec/abib-reglages")
+        # Le journal de l'épreuve 52180178265 l'a montré sur « Essayer ABIB » : aucun écran n'y échappe, clé comprise.
+        cle = (UNITES.parents[5] / "image/cle/racine/usr/libexec/abib-porte-cle").read_text()
+        for texte in (porte, cle):
+            ecrans = re.findall(r"cosmic-comp (\S+)", texte)
+            self.assertGreaterEqual(len(ecrans), 3)
+            self.assertEqual(set(ecrans), {"/usr/libexec/abib-montrer"})
 
     def test_la_boucle_du_bureau_vide_se_voit(self):
         cible = self.textes["abib-session.target"]
