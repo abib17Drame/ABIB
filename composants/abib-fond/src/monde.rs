@@ -2,6 +2,8 @@
 //! Une surface par écran, tout au fond. Elle dessine quand quelque chose bouge, puis rend ses images et dort (ADR-085).
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use abib_machine::{configuration, poser};
@@ -127,6 +129,7 @@ struct Monde {
     chutes: u32,
     mouvements: Mouvements,
     etat: PathBuf,
+    garde: Garde,
     mesurer: bool,
     /// Sans image, ce programme ne sert à rien : systemd met alors celui de COSMIC à sa place.
     panne: Option<String>,
@@ -187,6 +190,7 @@ pub(crate) fn vivre() -> Result<(), Fautes> {
         chutes: 0,
         mouvements: mouvements(),
         etat,
+        garde: Garde::default(),
         mesurer: std::env::var_os("ABIB_FOND_MESURE").is_some(),
         panne: None,
         registre,
@@ -338,6 +342,8 @@ impl Monde {
         let passe =
             t.ciel.filter(|c| chez_elles && autre(c, &voulu) && self.mouvements == Mouvements::Vivants);
         let ancien = t.ciel.filter(|c| *c != voulu && t.couches.is_none());
+        // Relire les couches pour un geste ne change pas l'image gardée : elle montre peut-être une pièce posée ailleurs.
+        let tour = (t.ciel != Some(voulu)).then(|| self.garde.demander());
         let travail = move || {
             let racine = atelier::racine();
             if let Some(d_ou) = passe {
@@ -351,8 +357,10 @@ impl Monde {
                     |e| Nouvelle::Ratee(ecran, e),
                     |(avant, apres)| Nouvelle::Passage { ecran, ciel: voulu, taille, avant, apres },
                 );
-                if dire.send(nouvelle).is_ok() {
-                    retenir(&voulu, &etat, &noms);
+                if dire.send(nouvelle).is_ok()
+                    && let Some(tour) = tour
+                {
+                    tour.passer(|| retenir(&voulu, &etat, &noms));
                 }
                 return;
             }
@@ -375,8 +383,10 @@ impl Monde {
                 },
                 Err(e) => Nouvelle::Ratee(ecran, e.to_string()),
             };
-            if dire.send(nouvelle).is_ok() && ancien != Some(voulu) {
-                retenir(&voulu, &etat, &noms);
+            if dire.send(nouvelle).is_ok()
+                && let Some(tour) = tour
+            {
+                tour.passer(|| retenir(&voulu, &etat, &noms));
             }
         };
         if let Err(e) = std::thread::Builder::new().name("atelier".into()).spawn(travail) {
@@ -515,12 +525,15 @@ impl Monde {
             Some(c.figer(&posees))
         };
         t.gardees = posees;
-        std::thread::spawn(move || match plan {
-            None => retenir(&ciel, &etat, &noms),
-            Some(p) => match atelier::garder_pose(&p, &etat) {
-                Ok(image) => montrer_ailleurs(&image, &etat, &noms),
-                Err(e) => crate::journal(&format!("la pièce posée ne se garde pas : {e}")),
-            },
+        let tour = self.garde.demander();
+        std::thread::spawn(move || {
+            tour.passer(|| match plan {
+                None => retenir(&ciel, &etat, &noms),
+                Some(p) => match atelier::garder_pose(&p, &etat) {
+                    Ok(image) => montrer_ailleurs(&image, &etat, &noms),
+                    Err(e) => crate::journal(&format!("la pièce posée ne se garde pas : {e}")),
+                },
+            });
         });
     }
 
@@ -564,6 +577,30 @@ impl Monde {
                 }
                 self.reveiller(i);
             }
+        }
+    }
+}
+
+/// Une seule image se garde à la fois, et la dernière demandée gagne : deux fils se partageaient un fichier.
+#[derive(Clone, Debug, Default)]
+struct Garde(Arc<(AtomicU64, Mutex<()>)>);
+
+struct Tour(Garde, u64);
+
+impl Garde {
+    /// Pris au moment de la demande, pas quand le fil commence.
+    fn demander(&self) -> Tour {
+        Tour(self.clone(), self.0.0.fetch_add(1, Ordering::SeqCst) + 1)
+    }
+}
+
+impl Tour {
+    fn passer(self, garder: impl FnOnce()) {
+        let Self(garde, tour) = self;
+        let (dernier, un_seul) = &*garde.0;
+        let _tenu = un_seul.lock().unwrap_or_else(PoisonError::into_inner);
+        if dernier.load(Ordering::SeqCst) == tour {
+            garder();
         }
     }
 }
@@ -966,6 +1003,29 @@ mod essais {
         let i = image.display();
         assert_eq!(lu, format!("[(\"eDP-1\", Path(\"{i}\")), (\"DP-2\", Path(\"{i}\"))]"));
         std::fs::remove_dir_all(racine).unwrap();
+    }
+
+    /// GOU-027 : l'image d'une heure passée arrivait après la pièce posée, et prenait sa place.
+    #[test]
+    fn une_image_se_garde_a_la_fois_et_la_derniere_demandee_gagne() {
+        let garde = Garde::default();
+        let ecrit = Mutex::new(Vec::new());
+        let ici = std::sync::atomic::AtomicBool::new(false);
+        let [un, deux, trois] = [1, 2, 3].map(|n| (n, garde.demander()));
+        std::thread::scope(|s| {
+            for (n, tour) in [trois, un, deux] {
+                let (ecrit, ici) = (&ecrit, &ici);
+                s.spawn(move || {
+                    tour.passer(|| {
+                        assert!(!ici.swap(true, Ordering::SeqCst), "deux à la fois");
+                        std::thread::sleep(Duration::from_millis(20));
+                        ecrit.lock().unwrap().push(n);
+                        ici.store(false, Ordering::SeqCst);
+                    });
+                });
+            }
+        });
+        assert_eq!(*ecrit.lock().unwrap(), [3]);
     }
 
     /// GOU-018 : `cosmic-bg` tombé restait « là » pour toujours, et l'écran sans fond.
