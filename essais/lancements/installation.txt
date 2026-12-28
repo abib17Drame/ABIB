@@ -39,3 +39,4 @@
 41 : tout le lot Goutte, l'installation à côté d'un autre système rejouée
 42 : la dernière version du lot Goutte, le fond derrière le verrou
 43 : le verrou relayé seulement quand le neuf écoute
+44 : une épreuve du matériel imité, prises, VPN, puce et cadre d'un enfant

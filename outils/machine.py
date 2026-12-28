@@ -28,12 +28,14 @@ def exiger_jetable():
 
 
 class Machine:
-    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None, usb=None, reseau=True, debit=None, pointeur=False):
+    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None, usb=None, reseau=True, debit=None, pointeur=False, forme="raw", plus=()):
         exiger_jetable()
         self.disque, self.dossier, self.memoire, self.ecrans = Path(disque), Path(dossier), memoire, ecrans
         # Une clé USB à brancher au démarrage. La remettre à None la retire.
         self.cle = cle
         self.reseau = reseau
+        # La forme du disque, et ce qu'une épreuve ajoute à la machine.
+        self.forme, self.plus = forme, plus
         # Une tablette : le pointeur va droit au point demandé.
         self.pointeur = pointeur
         # Octets lus par seconde sur la clé. Sans limite, la mémoire du banc répond à sa place, bien plus vite qu'une vraie clé.
@@ -61,12 +63,12 @@ class Machine:
             "-global", "driver=cfi.pflash01,property=secure,value=on",
             "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={OVMF / 'OVMF_CODE_4M.ms.fd'}",
             "-drive", f"if=pflash,format=raw,unit=1,file={self.variables}",
-            "-drive", f"file={self.disque},format=raw,if=virtio,cache=none",
+            "-drive", f"file={self.disque},format={self.forme},if=virtio,cache=none",
             *(["-netdev", "user,id=r", "-device", "virtio-net-pci,netdev=r"] if self.reseau else ["-nic", "none"]), "-device", "virtio-rng-pci",
             "-device", f"virtio-vga,xres=1366,yres=768,max_outputs={self.ecrans}", *(["-device", "virtio-tablet-pci"] if self.pointeur else []), "-display", "none", "-device", "virtio-serial",
             "-chardev", f"socket,id=c,path={self.dossier / 'commande'},server=on,wait=off",
             "-device", "virtserialport,chardev=c,name=abib.essai",
-            "-serial", f"file:{self.dossier / 'console.txt'}", "-qmp", f"unix:{self.dossier / 'qmp'},server=on,wait=off", *cle])
+            "-serial", f"file:{self.dossier / 'console.txt'}", "-qmp", f"unix:{self.dossier / 'qmp'},server=on,wait=off", *cle, *self.plus])
         # QEMU crée ses prises après son départ : une touche envoyée avant n'a nulle part où aller.
         for _ in range(100):
             if (self.dossier / "qmp").exists():

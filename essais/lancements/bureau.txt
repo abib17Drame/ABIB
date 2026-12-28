@@ -34,3 +34,4 @@ bureau : le fond vivant derrière le verrou, une seule image gardée à la fois
 bureau : la vague sans écriture à côté, et le verrou aux couleurs du thème
 bureau : le verrou relayé, l'icône du câble et le mot des avis
 bureau : plus de trait jaune après une fenêtre réduite
+bureau : le verrou jugé avec une fenêtre témoin, les pannes avalées se disent

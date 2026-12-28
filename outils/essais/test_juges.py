@@ -4,6 +4,7 @@ import errno
 import os
 import sys
 import tempfile
+import ipaddress
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -128,6 +129,46 @@ class Secours(unittest.TestCase):
         self.assertTrue(juges.acces_refuse(1, "cat: a-moi: Permission denied"))
         self.assertFalse(juges.acces_refuse(1, "cat: a-moi: No such file or directory"))
         self.assertFalse(juges.acces_refuse(0, "secret"))
+
+
+MOI = bytes.fromhex("525400123456")
+
+
+def capture(*trames):
+    entete = b"\xd4\xc3\xb2\xa1" + bytes(20)
+    return entete + b"".join(bytes(8) + len(t).to_bytes(4, "little") * 2 + t for t in trames)
+
+
+def quatre(proto, vers, port, de=MOI):
+    ip = bytearray(20)
+    ip[0], ip[9], ip[16:20] = 0x45, proto, bytes(map(int, vers.split(".")))
+    return bytes(6) + de + b"\x08\x00" + bytes(ip) + bytes(2) + port.to_bytes(2, "big") + bytes(4)
+
+
+def six(proto, vers, corps):
+    return bytes(6) + MOI + b"\x86\xdd" + bytes(6) + bytes([proto, 64]) + bytes(16) + ipaddress.ip_address(vers).packed + corps
+
+
+class Reseau(unittest.TestCase):
+    """Une seule trame hors du VPN suffit à rougir. L'adresse demandée à la box et les voisins n'en sont pas."""
+    VPN = ("10.0.2.2", 51820)
+
+    def test_le_vpn_la_box_et_les_voisins_passent(self):
+        arp = bytes(6) + MOI + b"\x08\x06" + bytes(28)
+        voisins = six(58, "ff02::2", bytes([133, 0])), six(0, "ff02::16", bytes([58, 0, 5, 2, 0, 0, 1, 0, 143, 0]))
+        autre = quatre(17, "9.9.9.9", 53, de=bytes(6))
+        self.assertEqual(juges.dehors(capture(quatre(17, "10.0.2.2", 51820), quatre(17, "255.255.255.255", 67), arp, *voisins, autre), MOI, self.VPN), [])
+
+    def test_une_fuite_se_nomme(self):
+        fuites = {"udp 10.0.2.3 53": quatre(17, "10.0.2.3", 53), "tcp 10.0.2.2 51820": quatre(6, "10.0.2.2", 51820),
+                  "udp 10.0.2.2 443": quatre(17, "10.0.2.2", 443), "1 10.0.2.2 0": quatre(1, "10.0.2.2", 0),
+                  "udp fec0::3 53": six(17, "fec0::3", bytes([0, 0, 0, 53])), "58 fec0::2 0": six(58, "fec0::2", bytes([128, 0]))}
+        for nom, trame in fuites.items():
+            self.assertEqual(juges.dehors(capture(quatre(17, "10.0.2.2", 51820), trame), MOI, self.VPN), [nom])
+
+    def test_une_capture_illisible_arrete(self):
+        with self.assertRaises(ValueError):
+            juges.dehors(b"", MOI, self.VPN)
 
 
 class Ecran(unittest.TestCase):

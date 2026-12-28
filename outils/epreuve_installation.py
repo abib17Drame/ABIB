@@ -249,10 +249,8 @@ def nuit_partout(m, session, photos):
             f"{session} bash -c 'tail -n +1 ~/.config/cosmic/com.system76.CosmicBackground*/v1/all; systemctl --user status abib-fond abib-secours-fond'")[1])
 
 
-def premiere_session(m, nom="lea"):
-    """L'accueil crée le compte d'une personne, et son bureau s'ouvre. Jamais « essai » : un reste du banc s'y cacherait."""
-    session = (f"runuser -u {nom} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {nom}) "
-               f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u {nom})/bus systemctl --user")
+def creer_le_compte(m, nom, session):
+    """L'accueil, au clavier. Rend 0 quand la Barre est là."""
     touches(m, "tab", "ret")
     touches(m, "ret")
     m.taper(nom)
@@ -262,7 +260,14 @@ def premiere_session(m, nom="lea"):
     # Le réseau, puis la fin.
     touches(m, "ret")
     touches(m, "ret")
-    code, _ = m.executer(f"for i in $(seq 120); do [ \"$({session} is-active abib-barre 2> /dev/null)\" = active ] && exit 0; sleep 1; done; exit 1", 150)
+    return m.executer(f"for i in $(seq 120); do [ \"$({session} is-active abib-barre 2> /dev/null)\" = active ] && exit 0; sleep 1; done; exit 1", 150)[0]
+
+
+def premiere_session(m, nom="lea"):
+    """L'accueil crée le compte d'une personne, et son bureau s'ouvre. Jamais « essai » : un reste du banc s'y cacherait."""
+    session = (f"runuser -u {nom} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {nom}) "
+               f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u {nom})/bus systemctl --user")
+    code = creer_le_compte(m, nom, session)
     time.sleep(8)
     m.photo(ICI / "ecran-9-bureau.png")
     dit = m.executer(f"id {nom}; {session} is-active abib-compositeur abib-barre abib-avis abib-secours-barre; {session} --failed --no-legend --plain; getenforce")[1]

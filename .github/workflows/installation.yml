@@ -28,7 +28,7 @@ jobs:
           sudo touch /etc/abib-machine-jetable
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf skopeo btrfs-progs dosfstools mtools xorriso squashfs-tools
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf skopeo btrfs-progs dosfstools mtools xorriso squashfs-tools qemu-utils swtpm swtpm-tools wireguard-tools cryptsetup-bin fdisk
           df -h /
       - run: echo "$JETON" | sudo podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
         env: {JETON: "${{ github.token }}"}
@@ -53,6 +53,9 @@ jobs:
       # Comme une personne : les touches, et le bureau à l'écran. D'abord avec un bureau qui refuse de s'ouvrir.
       - run: sudo python3 outils/essai_cle.py "sortie/iso/abib-$VERSION.iso"
         if: ${{ !cancelled() }}
+      # Prises, VPN, puce et cadre d'un enfant, sur une couche posée devant le disque installé. Le disque, lui, ne change pas.
+      - run: sudo test -s sortie/installation/phrase && sudo python3 outils/epreuve_materiel.py
+        if: ${{ !cancelled() }}
       # Une machine installée suffit au Secours, même si la suite de l'installation a échoué.
       - run: sudo test -s sortie/installation/phrase && sudo python3 outils/epreuve_secours.py
         if: ${{ !cancelled() }}
@@ -69,7 +72,7 @@ jobs:
       - name: Montrer
         if: always()
         run: |
-          sudo chmod -R a+rX sortie/installation sortie/secours || true
-          cat sortie/installation/mesures.json sortie/secours/mesures.json || true
+          sudo chmod -R a+rX sortie/installation sortie/materiel sortie/secours || true
+          cat sortie/installation/mesures.json sortie/materiel/mesures.json sortie/secours/mesures.json || true
           tail -c 6000 sortie/installation/vm/console.txt || true
-          for f in sortie/installation/ecran-*.png sortie/secours/ecran-*.png; do echo "PHOTO $f"; base64 -w 4000 "$f"; done || true
+          for f in sortie/installation/ecran-*.png sortie/materiel/ecran-*.png sortie/secours/ecran-*.png; do echo "PHOTO $f"; base64 -w 4000 "$f"; done || true

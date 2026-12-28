@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Ce qui décide si une épreuve est tenue. À part des machines : chaque juge se casse exprès dans `outils/essais/test_juges.py`."""
 import hashlib
+import ipaddress
 import json
 import re
 from pathlib import Path
@@ -66,3 +67,38 @@ def points_changes(a, b, largeur, haut, bas):
     if len(a) != len(b):
         raise ValueError("deux images de tailles différentes")
     return sum(a[i:i + 3] != b[i:i + 3] for i in range(haut * largeur * 3, bas * largeur * 3, 3))
+
+
+# Ce que le noyau dit à ses voisins pour trouver la box, en IPv6 : routeurs, adresses, groupes. Aucune donnée.
+VOISINS = {133, 134, 135, 136, 143}
+
+
+def dehors(trames, carte, permis):
+    """RES-S4 : les destinations hors du VPN, dans un fichier pcap écrit par QEMU, donc hors de la machine éprouvée.
+
+    `carte` : l'adresse matérielle de la machine. `permis` : (adresse, port) du VPN. Restent permis l'adresse demandée à la box et les voisins."""
+    if trames[:4] != b"\xd4\xc3\xb2\xa1":
+        raise ValueError("ce fichier n'est pas une capture")
+    vues, ici = set(), 24
+    while ici + 16 <= len(trames):
+        taille = int.from_bytes(trames[ici + 8:ici + 12], "little")
+        t, ici = trames[ici + 16:ici + 16 + taille], ici + 16 + taille
+        genre = t[12:14]
+        if t[6:12] != carte or genre == b"\x08\x06":
+            continue
+        if genre == b"\x08\x00":
+            proto, adresse, suite = t[23], ipaddress.ip_address(t[30:34]), t[14 + (t[14] & 15) * 4:]
+        elif genre == b"\x86\xdd":
+            proto, adresse, suite = t[20], ipaddress.ip_address(t[38:54]), t[54:]
+            if proto == 0:
+                proto, suite = suite[0], suite[(suite[1] + 1) * 8:]
+            if proto == 58 and suite[0] in VOISINS:
+                continue
+        else:
+            vues.add(f"trame {genre.hex()}")
+            continue
+        port = int.from_bytes(suite[2:4], "big") if proto in (6, 17) else 0
+        if (str(adresse), port) == permis and proto == 17 or proto == 17 and port in (67, 547):
+            continue
+        vues.add(f"{ {6: 'tcp', 17: 'udp'}.get(proto, proto)} {adresse} {port}")
+    return sorted(vues)
