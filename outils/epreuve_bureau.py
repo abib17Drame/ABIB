@@ -492,7 +492,10 @@ def verrou(m):
     seuil("CPT-S2 le bureau reste fermé", mode, mode == "Applications")
     m.taper("soleil")
     m.touches("ret")
-    time.sleep(6)
+    # GOU-S13 : le logo fond et remplit la Barre.
+    for i in range(10):
+        vue(f"remplit-{i:02}")
+    time.sleep(3)
     vue("ouvert")
     seuil("le mot de passe rouvre", m.executer(marque)[1], m.executer(marque)[0] != 0)
 
