@@ -956,6 +956,7 @@ Date : 28 décembre 2026. Statut : demandé par le fondateur, sous réserve de l
 Date : 28 décembre 2026. Statut : pris par délégation, à relire par le fondateur. Mesures dans [le rapport G1](../../plans/rapport-g1.md).
 
 **Aucun patch sur le compositeur pour l'instant.** La Barre dit au compositeur où est chaque icône. Une fenêtre réduite rentre alors dans la sienne et en ressort, avec l'animation d'origine de COSMIC. L'ADR-083 n'autorise un patch que si la Barre n'y suffit pas : pour ce geste, elle suffit. Restent la naissance d'une fenêtre neuve depuis la Barre et la déformation pendant qu'on la tire. Elles demandent de reconstruire le programme qui tient l'écran et le verrou. Le fondateur tranche en connaissance du coût.
+**Tirer une fenêtre dans la Barre n'est pas fait** (GOU-013, GOU-S10). Pendant ce geste, le compositeur garde le pointeur pour lui, et aucun protocole ne laisse la Barre rendre la fenêtre à sa place d'avant. Il faut le même patch. Réduire se fait par le bouton, au clavier et par un clic dans la Barre.
 **Lumière garde deux boutons.** GOU-008 nomme Clair, Sombre et Suit l'heure. « Fenêtres sombres » et « Sombres le soir, claires le matin » donnent les trois. La première porte déjà l'échéance « jusqu'à ce soir » (ECH-001), et les anciens exports la nomment : la fondre dans un choix à trois valeurs casserait les deux.
 **Mouvement garde l'accessibilité à part.** « Moins de mouvement » reste dans Accessibilité et passe avant tout : c'est Calme. « Mouvement » offre Normal et Vivant, qui ne changent que la hauteur des vagues et l'écart des pièces.
 **La Barre se vide derrière le verrou**, seulement quand l'écran de verrouillage a posé sa marque. Elle se remplit quand la marque part, au premier passage du pointeur, ou dès qu'une surface s'ouvre. Elle répond aux gestes même vide.
@@ -971,4 +972,5 @@ Date : 28 décembre 2026. Statut : demandé par le fondateur : « on doit jamais
 **Écarté.** Reconstruire chaque application avec d'autres textes : une charge à chaque version, contre l'esprit de C5.
 **Limites connues.** Le nom reste là où un programme s'en sert comme repère : les deux jeux de couleurs du Terminal, une ligne de commande, le nom des dossiers de réglages. Il reste aussi sur les applications que d'autres publient dans la boutique. Les auteurs et leurs licences restent dans `/usr/share/licenses`.
 **Coût accepté.** `rpm -V` signale ces programmes comme modifiés. Le script qui les modifie est public, dans ce dépôt.
+**À noter.** La spec des applications dit « COSMIC Store, sans le modifier ». Cette décision l'emporte pour ses seuls textes. Son code reste celui de l'amont.
 **On change d'avis si** une version range ses textes autrement : la construction s'arrête alors et le dit.

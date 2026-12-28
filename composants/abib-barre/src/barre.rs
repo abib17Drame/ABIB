@@ -1364,9 +1364,9 @@ mod essais {
         }
     }
 
-    /// GOU-013 : une fenêtre réduite rentre dans sa propre icône, là où la souris la retrouve ensuite.
+    /// Le retour de GOU-013, sans le geste (ADR-086) : une fenêtre réduite rentre dans sa propre icône, là où la souris la retrouve ensuite.
     #[test]
-    fn gou_s10_une_fenetre_rentre_dans_son_icone() {
+    fn une_fenetre_reduite_rentre_dans_son_icone() {
         let mut b = barre();
         poser(&mut b);
         for (i, a) in b.places.iter().map(|p| p.application).collect::<Vec<_>>().into_iter().enumerate() {
