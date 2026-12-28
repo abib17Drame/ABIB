@@ -811,7 +811,7 @@ idee-fil-dit = Super+Z to go back to it.
 idee-sort = Data is going out to the internet.
 
 # Sous la phrase d'avant. 60.
-idee-sort-dit = The ↗ sign shows it. Touch it to look and cut.
+idee-sort-dit = The → sign shows it. Touch it to look and cut.
 
 # Dite une seule fois, au premier réglage provisoire. 50.
 idee-provisoire = This setting is temporary.

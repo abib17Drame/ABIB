@@ -269,13 +269,13 @@ impl Barre {
                     .map_or(id, |a| &a.nom)
                     .to_owned(),
             };
-            tout.push((format!("↗ {nom} {}", textes.taille(*octets)), Zone::Onglet(Onglet::Sort), true));
+            tout.push((format!("→ {nom} {}", textes.taille(*octets)), Zone::Onglet(Onglet::Sort), true));
         }
         if s.temoin_arrete {
             tout.push((textes.dire("sort-arrete-court", &[]), Zone::Onglet(Onglet::Sort), false));
         }
         if s.echeances > 0 {
-            tout.push((format!("╱╱ {}", s.echeances), Zone::Onglet(Onglet::Echeances), false));
+            tout.push((format!("// {}", s.echeances), Zone::Onglet(Onglet::Echeances), false));
         }
         if s.avis > 0 {
             tout.push((format!("● {}", s.avis), Zone::Onglet(Onglet::Avis), false));

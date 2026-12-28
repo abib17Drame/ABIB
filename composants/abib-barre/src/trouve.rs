@@ -300,7 +300,7 @@ pub fn nature(quoi: Trouve, tiroir: &Tiroir) -> String {
         Trouve::Application(_) => t.application.to_owned(),
         Trouve::Fenetre(_) => t.fenetre.to_owned(),
         Trouve::Fichier(_) | Trouve::Proposition => String::new(),
-        Trouve::Web => format!("{} ↗", t.sort),
+        Trouve::Web => format!("{} →", t.sort),
         Trouve::Calcul => t.calcul.to_owned(),
         Trouve::Page(_) => t.reglage.to_owned(),
         Trouve::Volet(_) | Trouve::Verrou => t.action.to_owned(),

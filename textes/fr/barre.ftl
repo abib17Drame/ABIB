@@ -811,7 +811,7 @@ idee-fil-dit = Super+Z pour y revenir.
 idee-sort = Des données partent sur internet.
 
 # Sous la phrase d'avant. 60.
-idee-sort-dit = Le signe ↗ le montre. Touche-le pour voir et couper.
+idee-sort-dit = Le signe → le montre. Touche-le pour voir et couper.
 
 # Dite une seule fois, au premier réglage provisoire. 50.
 idee-provisoire = Ce réglage est provisoire.

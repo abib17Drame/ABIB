@@ -649,10 +649,11 @@ fn en_mots(t: &Textes, condition: &str, reste: i64) -> String {
 fn raccourcis() -> Feuille {
     let t = textes();
     // Les touches se lisent sur le clavier : elles gardent leur nom.
-    let (maj, echap, impr) = if t.langue == abib_textes::Langue::Francais {
-        ("Maj", "Échap", "Impr")
+    // Mona Sans n'a de dessin ni pour les touches de page, ni pour l'espace : elles sont nommées (LNG-001).
+    let (maj, echap, impr, pages, espace) = if t.langue == abib_textes::Langue::Francais {
+        ("Maj", "Échap", "Impr", "Page préc. Page suiv.", "Espace")
     } else {
-        ("Shift", "Esc", "Print")
+        ("Shift", "Esc", "Print", "Page Up Page Down", "Space")
     };
     let liste = [
         ("Super".to_owned(), "recherche"),
@@ -665,9 +666,9 @@ fn raccourcis() -> Feuille {
         ("Super ← ↑ → ↓".to_owned(), "placer"),
         ("Super 1 … 9".to_owned(), "rang"),
         ("Super Q".to_owned(), "fermer"),
-        ("Super ⇞ ⇟".to_owned(), "espace"),
+        (format!("Super {pages}"), "espace"),
         ("Super L".to_owned(), "verrou"),
-        ("Super ␣".to_owned(), "clavier"),
+        (format!("Super {espace}"), "clavier"),
         (impr.to_owned(), "capture"),
         ("Super V".to_owned(), "copies"),
         ("Super Alt S".to_owned(), "lecteur"),
