@@ -26,7 +26,7 @@ Dans l'atelier, sans carte graphique non plus : la vague passe à 34 images par 
 
 - Le premier essai tirait le logo à travers une fenêtre ouverte. Au second, le disque se tire et reste posé.
 - COSMIC floutait tout ce qui était derrière la surface de la Barre. Corrigé, pas encore revu en machine virtuelle.
-- L'écran de verrouillage était gris depuis le fond vivant. Corrigé, pas encore revu.
+- L'écran de verrouillage était gris depuis le fond vivant. Une première correction n'a rien changé à l'écran. La cause : le verrou laisse voir le fond, mais seulement celui qui le demande au compositeur. Notre fond le demande maintenant. Pas encore revu.
 - Le fond restait gris pendant qu'il préparait ses images. Le décor s'affiche maintenant d'abord : 0,30 s au lieu de 0,87 s dans l'atelier.
 - Une encoche se voyait là où un volet rejoint la Barre devant une fenêtre. Corrigée, vue seulement par un essai de peinture.
 - Un vrai trait de carte graphique, un écran à 144 Hz et un ordinateur portable sur batterie : non vérifié.

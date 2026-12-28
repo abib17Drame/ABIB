@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use abib_machine::{configuration, poser};
 use abib_mouvement::Mouvements;
 use chrono::Timelike;
+use cosmic_client_toolkit::cosmic_protocols::session_lock_layer::v1::client::cosmic_session_lock_layer_manager_v1::CosmicSessionLockLayerManagerV1;
 use cosmic_client_toolkit::delegate_toplevel_info;
 use cosmic_client_toolkit::toplevel_info::{ToplevelInfoHandler, ToplevelInfoState};
 use sctk::compositor::{CompositorHandler, CompositorState};
@@ -34,6 +35,7 @@ use sctk::seat::{Capability, SeatHandler, SeatState};
 use sctk::shell::WaylandSurface;
 use sctk::shell::wlr_layer::{
     Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
+    SurfaceKind,
 };
 use sctk::shm::slot::SlotPool;
 use sctk::shm::{Shm, ShmHandler};
@@ -116,6 +118,8 @@ struct Monde {
     shm: Shm,
     vues: SimpleGlobal<WpViewporter, 1>,
     formes: Option<CursorShapeManager>,
+    /// Le verrou ne peint pas de fond : il laisse voir celui qui le demande.
+    sous_le_verrou: Option<CosmicSessionLockLayerManagerV1>,
     pointeur: Option<(WlPointer, Option<WpCursorShapeDeviceV1>)>,
     fenetres: Option<ToplevelInfoState>,
     vues_fenetres: Vec<(ExtForeignToplevelHandleV1, u32, Boite)>,
@@ -180,6 +184,7 @@ pub(crate) fn vivre() -> Result<(), Fautes> {
         shm: Shm::bind(&globals, &qh)?,
         vues: SimpleGlobal::bind(&globals, &qh)?,
         formes: CursorShapeManager::bind(&globals, &qh).ok(),
+        sous_le_verrou: globals.bind(&qh, 1..=1, ()).ok(),
         pointeur: None,
         fenetres: ToplevelInfoState::try_new(&registre, &qh),
         vues_fenetres: Vec::new(),
@@ -308,6 +313,9 @@ impl Monde {
         layer.set_anchor(Anchor::all());
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        if let (Some(verrou), SurfaceKind::Wlr(ici)) = (&self.sous_le_verrou, layer.kind()) {
+            verrou.set_show_on_lock(ici);
+        }
         layer.commit();
         self.toiles.push(Toile {
             ecran: info.id,
@@ -984,6 +992,7 @@ delegate_registry!(Monde);
 delegate_simple!(Monde, WpViewporter, 1);
 delegate_toplevel_info!(Monde);
 delegate_noop!(Monde: ignore WpViewport);
+delegate_noop!(Monde: ignore CosmicSessionLockLayerManagerV1);
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "essais")]

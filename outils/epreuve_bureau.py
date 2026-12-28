@@ -15,6 +15,7 @@ import time
 
 from epreuve_fond import fond_vivant
 from epreuve_goutte import matiere
+from essai_cle import voir
 from image import RACINE
 from machine import Echec, Machine, exiger_jetable
 import registre
@@ -485,6 +486,11 @@ def verrou(m):
     seuil("CPT-003 l'ordre de verrouiller est suivi", m.executer(marque)[1], m.executer(marque)[0] == 0 and vue("verrou") != bureau)
     fonds = m.executer("cat /home/essai/.local/state/cosmic/com.system76.CosmicBackground/v1/wallpapers")[1]
     seuil("GOU-027 le verrou connaît l'image de l'écran", fonds, ".local/state/abib/fond/" in fonds)
+    # La liste était bonne et l'écran gris : seul l'écran répond. Ce gris est celui du compositeur quand rien n'est peint.
+    points = voir(m, ICI / "verrou.ppm")[2]
+    nus = [points[i:i + 3] for i in range(0, len(points) - 2, 3 * 101)]
+    gris = round(sum(max(abs(a - b) for a, b in zip(p, (39, 41, 42), strict=True)) <= 1 for p in nus) / len(nus), 2)
+    seuil("GOU-027 le fond se voit derrière le verrou (part de gris nu)", gris, gris < 0.2)
     tue = m.executer("p=$(pgrep -u essai -x cosmic-greeter); kill -KILL $p && echo $p")[1]
     time.sleep(0.4)
     seuil("CPT-S2 sans son programme, l'écran reste fermé", "photo", vue("tue") != bureau)
