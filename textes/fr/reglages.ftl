@@ -297,6 +297,60 @@ r-nuit-auto = Sombres le soir, claires le matin
 # Mots de recherche, jamais montrés.
 m-nuit-auto = thème automatique soleil
 
+# Nom d'un réglage : la matière du fond et de la Barre. 40.
+r-ambiance = Ambiance
+
+# Mots de recherche, jamais montrés.
+m-ambiance = fond écran matière thème huile nacre braise mercure
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-abib = ABIB
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-huile = Huile
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-nacre = Nacre
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-braise = Braise
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-abysse = Abysse
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-mercure = Mercure
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-sahel = Sahel
+
+# Nom d'un réglage : la couleur du disque et de ce qui est choisi. 40.
+r-couleur = Ta couleur
+
+# Mots de recherche, jamais montrés.
+m-couleur = couleur accent teinte disque
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-soufre = Soufre
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-orange = Orange
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-vert = Vert
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-turquoise = Turquoise
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-rose = Rose
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-lilas = Lilas
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-zinc = Zinc
+
 # Nom d'un réglage. 40.
 r-texte = Taille du texte
 

@@ -297,6 +297,60 @@ r-nuit-auto = Dark at night, light in the morning
 # Search words, never shown.
 m-nuit-auto = automatic theme sun
 
+# Nom d'un réglage : la matière du fond et de la Barre. 40.
+r-ambiance = Mood
+
+# Mots de recherche, jamais montrés.
+m-ambiance = wallpaper background material theme oil pearl ember mercury
+
+# Valeur de “Mood”. 30.
+v-ambiance-abib = ABIB
+
+# Valeur de “Mood”. 30.
+v-ambiance-huile = Oil
+
+# Valeur de “Mood”. 30.
+v-ambiance-nacre = Pearl
+
+# Valeur de “Mood”. 30.
+v-ambiance-braise = Ember
+
+# Valeur de “Mood”. 30.
+v-ambiance-abysse = Abyss
+
+# Valeur de “Mood”. 30.
+v-ambiance-mercure = Mercury
+
+# Valeur de “Mood”. 30.
+v-ambiance-sahel = Sahel
+
+# Nom d'un réglage : la couleur du disque et de ce qui est choisi. 40.
+r-couleur = Your colour
+
+# Mots de recherche, jamais montrés.
+m-couleur = color colour accent tint disc
+
+# Valeur de “Your colour”. 30.
+v-couleur-soufre = Sulphur
+
+# Valeur de “Your colour”. 30.
+v-couleur-orange = Orange
+
+# Valeur de “Your colour”. 30.
+v-couleur-vert = Green
+
+# Valeur de “Your colour”. 30.
+v-couleur-turquoise = Turquoise
+
+# Valeur de “Your colour”. 30.
+v-couleur-rose = Pink
+
+# Valeur de “Your colour”. 30.
+v-couleur-lilas = Lilac
+
+# Valeur de “Your colour”. 30.
+v-couleur-zinc = Zinc
+
 # Setting name. 40.
 r-texte = Text size
 
