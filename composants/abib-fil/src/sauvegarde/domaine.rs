@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Les décisions de la sauvegarde : quand, quoi, et ce que l'on a le droit d'en dire. Sans entrée ni sortie.
+use std::time::Duration;
+
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -309,6 +311,8 @@ pub(crate) fn traduire(texte: &str, code: i32) -> &'static str {
         "accessdenied",
         "access denied",
         "invalidaccesskeyid",
+        "access key id you provided",
+        "request signature we calculated",
     ]) {
         "erreur-sauvegarde-refus"
     } else if dit(&["input/output error", "no such device", "transport endpoint"]) {
@@ -337,6 +341,18 @@ pub(crate) fn traduire(texte: &str, code: i32) -> &'static str {
     } else {
         "erreur-sauvegarde-inconnue"
     }
+}
+
+/// restic réessaie un quart d'heure, même un accès refusé. Un refus ne passera pas. Un réseau absent dès le départ non
+/// plus : la personne l'apprend, et la copie reprendra. Coupé en plein travail, il a le temps de revenir.
+pub(crate) fn vaine(ligne: &str, avance: bool, depuis: Duration) -> bool {
+    const PATIENCE: Duration = Duration::from_secs(8);
+    ligne.contains("returned error, retrying after")
+        && match traduire(ligne, 1) {
+            "erreur-sauvegarde-refus" => true,
+            "erreur-sauvegarde-reseau" => !avance && depuis > PATIENCE,
+            _ => false,
+        }
 }
 
 /// Le fichier dont parle une plainte de restic. `Some(None)` : une erreur, mais sans dire où.
@@ -579,11 +595,32 @@ mod essais {
             ("write /x: no space left on device", 1, "erreur-sauvegarde-place"),
             ("open /x: input/output error", 1, "erreur-sauvegarde-debranchee"),
             ("dial tcp: lookup s3: no such host", 1, "erreur-sauvegarde-reseau"),
+            (
+                "Stat: The Access Key Id you provided does not exist in our records.",
+                1,
+                "erreur-sauvegarde-refus",
+            ),
+            ("The request signature we calculated does not match", 1, "erreur-sauvegarde-refus"),
             ("autre chose", 1, "erreur-sauvegarde-inconnue"),
         ];
         for (texte, code, cle) in cas {
             assert_eq!(traduire(texte, code), cle);
         }
+    }
+
+    #[test]
+    fn sau_s4_un_refus_ne_s_attend_pas_et_une_coupure_a_le_temps_de_revenir() {
+        let dit = |quoi: &str| format!("Stat(<config/>) returned error, retrying after 1.3s: Stat: {quoi}");
+        let (refus, reseau) =
+            (dit("Access Denied."), dit("dial tcp 1.2.3.4:443: connect: connection refused"));
+        let s = Duration::from_secs;
+        assert!(vaine(&refus, false, s(0)) && vaine(&refus, true, s(0)));
+        assert!(!vaine(&reseau, false, s(2)) && vaine(&reseau, false, s(9)));
+        assert!(!vaine(&reseau, true, s(600)));
+        assert!(
+            !vaine("open /home/awa/x: permission denied", false, s(9)),
+            "un fichier refusé n'arrête rien"
+        );
     }
 
     #[test]

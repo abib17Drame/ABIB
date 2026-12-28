@@ -985,3 +985,12 @@ Date : 28 décembre 2026. Statut : adopté par délégation du fondateur.
 **Écarté.** Corriger cosmic-greeter : un fork, contre C5. Le relancer à chaque verrouillage : l'ordre arriverait trop tard.
 **Limite connue.** Pendant quelques secondes, les anciennes couleurs peuvent encore paraître. Les deux programmes ensemble prennent plus de mémoire pendant ce relais, non mesurée.
 **On change d'avis si** cosmic-greeter suit lui-même ces réglages.
+
+## ADR-089 : trois outils de plus pour les épreuves, jamais dans l'image
+
+Date : 28 décembre 2026. Statut : adopté par délégation du fondateur.
+
+**Choix.** Les épreuves emploient `rclone` (un serveur S3), `swtpm` (une puce imitée) et `wireguard-tools` (un serveur VPN). Ils ne vont que sur la machine jetable du banc. La version de `rclone` est figée par son empreinte. Les deux autres viennent d'Ubuntu.
+**Raison.** Un réglage de sécurité qui ne fait rien est pire que pas de réglage. Un faux serveur écrit par nous aurait les mêmes erreurs que notre code. `rclone` a fait voir deux défauts dès sa première épreuve : un accès refusé se disait « abîmé », et un serveur absent faisait attendre un quart d'heure.
+**Limite connue.** Une puce imitée ne prouve rien sur une vraie. Un vrai service S3 peut répondre autrement que `rclone`.
+**On change d'avis si** un outil déjà présent dans l'image suffit.

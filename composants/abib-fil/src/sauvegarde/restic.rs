@@ -5,10 +5,13 @@ use std::io::{BufRead, BufReader, Read};
 use std::mem::take;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use serde_json::Value;
 
-use super::domaine::{illisible, traduire};
+use super::domaine::{illisible, traduire, vaine};
 
 const GARDEES: [&str; 5] = ["HOME", "XDG_RUNTIME_DIR", "HTTPS_PROXY", "NO_PROXY", "LANG"];
 
@@ -39,7 +42,7 @@ impl Issue {
 
 /// Lit tout ce dont restic se plaint. Le texte gardé est borné : un dépôt très abîmé se plaint une fois par fichier. La
 /// liste des fichiers, elle, est entière, ou absente.
-fn ecouter(plainte: impl Read) -> (String, Option<Vec<String>>) {
+fn ecouter(plainte: impl Read, mut guetter: impl FnMut(&str)) -> (String, Option<Vec<String>>) {
     const GARDE: usize = 4_000_000;
     let (mut texte, mut noms, mut entiere) = (String::new(), Vec::new(), true);
     let (mut lecteur, mut ligne) = (BufReader::new(plainte), Vec::new());
@@ -54,6 +57,7 @@ fn ecouter(plainte: impl Read) -> (String, Option<Vec<String>>) {
         }
         let octets = take(&mut ligne);
         let dite = String::from_utf8_lossy(&octets);
+        guetter(&dite);
         match illisible(&dite) {
             // Un nom que le texte ne sait pas écrire ne désigne plus le fichier.
             Some(Some(nom)) if !nom.contains(char::REPLACEMENT_CHARACTER) => noms.push(nom),
@@ -65,6 +69,22 @@ fn ecouter(plainte: impl Read) -> (String, Option<Vec<String>>) {
         }
     }
     (texte, entiere.then_some(noms))
+}
+
+/// Arrête restic quand il s'entête pour rien. Son numéro peut resservir : c'est lui que l'on tient, pas le numéro.
+fn gardien(pid: u32, avance: Arc<AtomicBool>) -> impl FnMut(&str) {
+    use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
+    let depart = Instant::now();
+    let tenu = i32::try_from(pid).ok().and_then(Pid::from_raw);
+    let mut tenu = tenu.and_then(|p| pidfd_open(p, PidfdFlags::empty()).ok());
+    move |ligne| {
+        if vaine(ligne, avance.load(Ordering::Relaxed), depart.elapsed())
+            && let Some(lui) = tenu.take()
+            && let Err(e) = pidfd_send_signal(lui, Signal::INT)
+        {
+            super::journal(&format!("restic, arrêt : {e}"));
+        }
+    }
 }
 
 impl Depot {
@@ -104,12 +124,15 @@ impl Depot {
             .map_err(super::perdu("restic", "erreur-sauvegarde-outil-absent"))?;
         partir(enfant.id());
         let plainte = enfant.stderr.take();
-        let plaintes = std::thread::spawn(move || plainte.map(ecouter));
+        let avance = Arc::new(AtomicBool::new(false));
+        let guetter = gardien(enfant.id(), avance.clone());
+        let plaintes = std::thread::spawn(move || plainte.map(|p| ecouter(p, guetter)));
         let mut issue = Issue::default();
         for ligne in
             enfant.stdout.take().into_iter().flat_map(|s| BufReader::new(s).lines()).map_while(Result::ok)
         {
             let Ok(valeur) = serde_json::from_str::<Value>(&ligne) else { continue };
+            avance.store(true, Ordering::Relaxed);
             if valeur.get("message_type").and_then(Value::as_str) == Some("summary") {
                 issue.resume = valeur;
             } else {
@@ -145,14 +168,14 @@ mod essais {
         let dit = format!(
             "{bruit}{{\"message_type\":\"error\",\"error\":{{}},\"item\":\"/home/awa/these.odt\"}}\n"
         );
-        let (texte, noms) = ecouter(dit.as_bytes());
+        let (texte, noms) = ecouter(dit.as_bytes(), |_| {});
         assert!(texte.len() <= 4_000_000);
         assert_eq!(noms.unwrap(), ["/home/awa/these.odt"]);
         // Une erreur sans fichier, ou un nom perdu : la liste n'est pas sûre.
         for dit in
             [r#"{"message_type":"error","error":{}}"#, r#"{"message_type":"error","item":"/a/\ufffd"}"#]
         {
-            assert_eq!(ecouter(dit.as_bytes()).1, None, "{dit}");
+            assert_eq!(ecouter(dit.as_bytes(), |_| {}).1, None, "{dit}");
         }
     }
 }
