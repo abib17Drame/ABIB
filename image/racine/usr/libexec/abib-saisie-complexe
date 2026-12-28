@@ -14,10 +14,14 @@ if ! grep -qsx "Name=$methode" "$profil"; then
   variante="$(sed -n 's/^XKBVARIANT=//p' /etc/vconsole.conf 2> /dev/null | tr -d '"' | cut -d, -f1)"
   # Fcitx écrit « fr-oss » : sans la variante, les accents directs se perdraient (SAI-001).
   agencement="${agencement:-fr}${variante:+-$variante}"
-  mkdir -p "${profil%/*}"
-  [ ! -e "$profil" ] || cp --backup=numbered "$profil" "$profil.avant"
+  # Écrit à côté, puis à la place : un disque plein laisse le profil de la personne tel qu'il était.
+  if ! { mkdir -p "${profil%/*}" && { [ ! -e "$profil" ] || cp --backup=numbered "$profil" "$profil.avant"; } &&
   printf '%s\n' '[Groups/0]' 'Name=ABIB' "Default Layout=$agencement" "DefaultIM=$methode" \
     '[Groups/0/Items/0]' "Name=keyboard-$agencement" 'Layout=' \
-    '[Groups/0/Items/1]' "Name=$methode" 'Layout=' '[GroupOrder]' '0=ABIB' > "$profil"
+    '[Groups/0/Items/1]' "Name=$methode" 'Layout=' '[GroupOrder]' '0=ABIB' > "$profil.neuf" &&
+    sync "$profil.neuf" && mv "$profil.neuf" "$profil"; }; then
+    rm -f "$profil.neuf"
+    echo "profil de saisie non écrit, l'ancien reste" >&2
+  fi
 fi
 exec /usr/bin/fcitx5
