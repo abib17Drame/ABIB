@@ -14,6 +14,7 @@ import sys
 import time
 
 from epreuve_fond import fond_vivant
+from epreuve_goutte import matiere
 from image import RACINE
 from machine import Echec, Machine, exiger_jetable
 import registre
@@ -528,6 +529,7 @@ def main(version):
         captures(m)
         repos(m)
         fond_vivant(m, SESSION, ICI, seuil, etape)
+        matiere(m, SESSION, ICI, seuil, etape)
         ecrans(m)
         origine(m)
         solidite(m)

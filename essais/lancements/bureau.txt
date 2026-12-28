@@ -26,3 +26,4 @@ bureau : l'essai réel de l'ISO 2026.12.1, volets, thème des applications, titr
 bureau : le thème des fichiers liés, la relecture du lot 5
 bureau : le trait laissé par un volet fermé
 bureau : le trajet des touches, machine calme puis occupée
+bureau : la Barre liquide, le fond vivant, une fenêtre qui rentre dans son icône
