@@ -15,6 +15,7 @@ const DEMANDE: &[u8] = b"{\"method\":\"io.systemd.Resolve.Monitor.SubscribeQuery
 pub(crate) struct Noms {
     pub(crate) flux: Option<UnixStream>,
     recu: Vec<u8>,
+    /// Vide quand deux sites partagent l'adresse : on ne sait plus lequel, et on ne l'invente pas (C12).
     noms: HashMap<IpAddr, String>,
     ordre: VecDeque<IpAddr>,
 }
@@ -79,8 +80,13 @@ impl Noms {
                 (_, Ok(v6)) => IpAddr::from(v6),
                 _ => continue,
             };
-            if self.noms.insert(adresse, nom.to_owned()).is_none() {
-                self.ordre.push_back(adresse);
+            match self.noms.get_mut(&adresse) {
+                Some(deja) if deja != nom => deja.clear(),
+                Some(_) => {}
+                None => {
+                    self.noms.insert(adresse, nom.to_owned());
+                    self.ordre.push_back(adresse);
+                }
             }
             if self.ordre.len() > GARDES
                 && let Some(ancienne) = self.ordre.pop_front()
@@ -91,7 +97,7 @@ impl Noms {
     }
 
     pub(crate) fn de(&self, adresse: IpAddr) -> String {
-        self.noms.get(&adresse).cloned().unwrap_or_else(|| adresse.to_string())
+        self.noms.get(&adresse).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| adresse.to_string())
     }
 }
 
@@ -114,5 +120,18 @@ mod essais {
         n.decouper();
         assert_eq!(n.de(IpAddr::from([192, 0, 2, 7])), "exemple.sn");
         assert!(n.recu.is_empty());
+    }
+    #[test]
+    fn deux_sites_sur_une_adresse_ne_se_prennent_pas_l_un_pour_l_autre() {
+        let mut n = Noms::default();
+        let dire = |n: &mut Noms, nom: &str| {
+            n.retenir(&serde_json::json!({"parameters": {"question": [{"name": nom}],
+                "answer": [{"rr": {"address": [192, 0, 2, 7]}}]}}));
+            n.de(IpAddr::from([192, 0, 2, 7]))
+        };
+        assert_eq!(dire(&mut n, "exemple.sn"), "exemple.sn");
+        assert_eq!(dire(&mut n, "exemple.sn"), "exemple.sn");
+        assert_eq!(dire(&mut n, "autre.sn"), "192.0.2.7");
+        assert_eq!(dire(&mut n, "exemple.sn"), "192.0.2.7", "le doute ne s'efface pas en redemandant");
     }
 }
