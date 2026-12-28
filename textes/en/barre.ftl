@@ -264,6 +264,15 @@ avis-muet = Stop these notices
 # L'application est partie. 70.
 avis-expire = This application is closed. Open it to answer.
 
+# Dans la Barre, après un point. $n avis à lire. 16.
+marque-avis = { $n ->
+    [one] { $n } notice
+   *[other] { $n } notices
+}
+
+# Dans la Barre, après deux traits. $n réglages qui finiront seuls. 20.
+marque-echeances = { $n } temporary
+
 # Un avis en résume plusieurs. 24.
 avis-nombre = { $n } notices
 
@@ -574,6 +583,9 @@ mot-jours = M T W T F S S
 
 # Douze mois, séparés par une espace.
 mot-mois = January February March April May June July August September October November December
+
+# Dit à voix, dans l'agenda. $jour, $mois et $annee d'aujourd'hui. 40.
+voix-aujourdhui = Today, { $mois } { $jour }, { $annee }
 
 # Dit à voix : la liste. 20.
 voix-resultats = Results

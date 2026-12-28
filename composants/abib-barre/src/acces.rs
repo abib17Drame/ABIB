@@ -158,12 +158,21 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
 fn volet(barre: &Barre, racine: &mut Node, noeuds: &mut Vec<(NodeId, Node)>) -> NodeId {
     let tiroir = &barre.tiroir;
     racine.set_label(match barre.mode {
-        Mode::Agenda => format!(
-            "{}, {} {}",
-            TEXTES.agenda,
-            TEXTES.mois[usize::try_from(tiroir.mois().month0()).unwrap_or(0)],
-            tiroir.mois().year()
-        ),
+        Mode::Agenda => {
+            let mois = |d: chrono::NaiveDate| TEXTES.mois[usize::try_from(d.month0()).unwrap_or(0)];
+            // Le jour en couleur est la seule chose que cette grille montre de plus qu'un calendrier de papier.
+            let jour = tiroir.aujourdhui;
+            let ici =
+                [("jour", jour.day().into()), ("mois", mois(jour).into()), ("annee", jour.year().into())];
+            let montre = tiroir.mois();
+            format!(
+                "{}, {} {}. {}",
+                TEXTES.agenda,
+                mois(montre),
+                montre.year(),
+                dire("voix-aujourdhui", &ici)
+            )
+        }
         Mode::Menu => tiroir.menu_nom.clone(),
         Mode::Tiroir => {
             let f = &tiroir.feuille;
@@ -320,6 +329,22 @@ mod essais {
             trouver(&a, a.focus);
             b.basculer();
         }
+    }
+
+    /// A11-002 : le jour est montré par une couleur, et un nombre d'avis par un point. Les deux se disent en mots.
+    #[test]
+    fn a11_002_le_jour_et_le_nombre_d_avis_se_disent() {
+        let mut b = barre();
+        b.signes.avis = 1;
+        let marques = b.marques();
+        assert!(
+            marques.iter().any(|(mot, ..)| *mot == format!("● {}", dire("marque-avis", &[("n", 1.into())])))
+        );
+        b.mode = Mode::Agenda;
+        let a = arbre(&b, "14:02", false);
+        let dit = trouver(&a, RACINE).label().unwrap_or_default().to_owned();
+        let jour = b.tiroir.aujourdhui.day().to_string();
+        assert!(dit.split_once(". ").is_some_and(|(_, ici)| ici.contains(&jour)), "{dit}");
     }
 
     /// A11-002 : une fin demandée, un film en cours et la croix qui annule existent pour qui n'y voit pas.

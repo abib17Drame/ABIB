@@ -320,10 +320,18 @@ impl Barre {
             tout.push((textes.dire("sort-arrete-court", &[]), Zone::Onglet(Onglet::Sort), false));
         }
         if s.echeances > 0 {
-            tout.push((format!("// {}", s.echeances), Zone::Onglet(Onglet::Echeances), false));
+            tout.push((
+                format!("// {}", textes.dire("marque-echeances", &[("n", s.echeances.into())])),
+                Zone::Onglet(Onglet::Echeances),
+                false,
+            ));
         }
         if s.avis > 0 {
-            tout.push((format!("● {}", s.avis), Zone::Onglet(Onglet::Avis), false));
+            tout.push((
+                format!("● {}", textes.dire("marque-avis", &[("n", s.avis.into())])),
+                Zone::Onglet(Onglet::Avis),
+                false,
+            ));
         }
         tout
     }
