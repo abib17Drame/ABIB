@@ -56,6 +56,27 @@ esac
         self.assertEqual((code, reste, len(mises)), (0, False, 1), "le lecteur PDF, retiré, ne revient pas")
         self.assertIn("--commit=abc123 org.mozilla.firefox", mises[0])
 
+    def test_app_sans_sa_reduction_rien_ne_s_installe(self):
+        with tempfile.TemporaryDirectory() as d:
+            ici = pathlib.Path(d)
+            (ici / "abib/acces").mkdir(parents=True)
+            (ici / "abib/acces/org.mozilla.firefox").write_text("[Context]\n")
+            (ici / "liste").write_text("org.mozilla.firefox\n")
+            (ici / "flatpak").write_text(f'#!/bin/bash\necho "$*" >> {ici}/appels\n')
+            (ici / "flatpak").chmod(0o755)
+            texte = (IMAGE / "libexec/abib-applications-origine").read_text(encoding="utf-8")
+            for vrai, copie in (("/usr/bin/flatpak", ici / "flatpak"), ("/var/lib/abib", ici / "etat"), ("/var/lib/flatpak", ici / "var"),
+                                ("/run/abib-applications", ici), ("/usr/share/abib/", f"{ici}/abib/")):
+                texte = texte.replace(vrai, str(copie))
+            texte = texte.replace(f"{ici}/abib/applications-origine", f"{ici}/liste")
+            faire = lambda: subprocess.run(["bash", "-c", texte], check=False, capture_output=True, timeout=20).returncode  # noqa: E731
+            (ici / "var").write_text("pas un dossier")
+            self.assertEqual((faire(), (ici / "appels").exists()), (1, False))
+            (ici / "var").unlink()
+            self.assertEqual(faire(), 0)
+            self.assertIn("install", (ici / "appels").read_text())
+            self.assertTrue((ici / "var/overrides/org.mozilla.firefox").is_symlink())
+
     def test_un_decodeur_manque_se_retente(self):
         self.assertEqual(self.completer(echec="1")[:2], (1, True))
 
