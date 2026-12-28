@@ -159,8 +159,9 @@ lsblk -Jbo NAME,SIZE,START,MODEL,SERIAL,ROTA /dev/vda""", 180)
     vda = json.loads(dit[dit.index("{"):])["blockdevices"][0]
     fin = max(p["start"] * 512 + p["size"] for p in vda["children"])
     clef = "cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv"
+    # virtio se dit tournant sans donner de vitesse : l'installateur ne le croit pas, son écran non plus (MAT-002).
     choix = {"disque": {"noyau": "vda", "modele": (vda["model"] or "").strip(), "serie": (vda["serial"] or "").strip(), "taille": vda["size"],
-                        "externe": False, "support": False, "mecanique": vda["rota"], "contenus": ["Linux"], "occupe": sum(p["size"] for p in vda["children"]),
+                        "externe": False, "support": False, "mecanique": False, "contenus": ["Linux"], "occupe": sum(p["size"] for p in vda["children"]),
                         "libre": vda["size"] - MIO - fin, "esp": "vda1", "gpt": True, "reprise": None},
              "mode": "ACote", "recopie": "", "phrase": phrase, "cle": clef, "cle_retapee": clef,
              "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}
