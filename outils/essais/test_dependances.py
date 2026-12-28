@@ -56,6 +56,11 @@ class Vulnerabilites(unittest.TestCase):
             {"name": "curl", "versionInfo": "8.9-7.fc45"}, {"name": "nm", "versionInfo": "1:1.1-1.fc45"}, {"name": "zlib", "versionInfo": "1-1.fc45"}]})
         self.assertEqual(v.failles(v.du_spdx(spdx), AVIS), {("Important", "curl"): (("0", "8.10", "3.fc45"), "FEDORA-2", "2026-12-02 01:02:03")})
 
+    def test_vul_002_la_variante_en_retard_ne_se_cache_pas_derriere_l_autre(self):
+        vieux, neuf = {"name": "curl", "versionInfo": "8.9-7.fc45"}, {"name": "curl", "versionInfo": "8.10-3.fc45"}
+        for ordre in ([vieux, neuf], [neuf, vieux]):
+            self.assertEqual(len(v.failles(v.du_spdx(json.dumps({"packages": ordre})), AVIS)), 1)
+
     def test_vul_002_le_vrai_verrou_se_lit(self):
         paquets = v.du_verrou((v.image.VERROUS / "systeme.txt").read_text(encoding="utf-8"))
         self.assertEqual(paquets["NetworkManager-openvpn"][0], "1")

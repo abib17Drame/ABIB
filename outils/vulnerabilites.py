@@ -63,16 +63,25 @@ def evr(texte):
     return (epoque or "0", version, revision)
 
 
+def la_plus_basse(paires):
+    """Un paquet peut être là deux fois, pour deux architectures ou deux noyaux. Celui qui date le plus parle pour tous."""
+    trouves = {}
+    for nom, version in paires:
+        if nom not in trouves or plus_ancienne(version, trouves[nom]):
+            trouves[nom] = version
+    return trouves
+
+
 def du_spdx(texte):
-    return {p["name"]: evr(p["versionInfo"]) for p in json.loads(texte)["packages"]}
+    return la_plus_basse((p["name"], evr(p["versionInfo"])) for p in json.loads(texte)["packages"])
 
 
 def du_verrou(texte):
-    trouves = {}
+    trouves = []
     for nevra in image.lire_verrou(texte):
         nom, version, revision = nevra.rpartition(".")[0].rsplit("-", 2)
-        trouves[nom] = evr(f"{version}-{revision}")
-    return trouves
+        trouves.append((nom, evr(f"{version}-{revision}")))
+    return la_plus_basse(trouves)
 
 
 def failles(inventaire, xml):
@@ -124,7 +133,7 @@ def de_la_version():
     rendu = subprocess.run(
         ["podman", "run", "--rm", "--network=none", base, "rpm", "-qa", "--qf", "%{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n"],
         check=True, capture_output=True, text=True).stdout
-    trouves = {nom: evr(version) for nom, version in map(str.split, rendu.splitlines())}
+    trouves = la_plus_basse((nom, evr(version)) for nom, version in map(str.split, rendu.splitlines()))
     return trouves | du_verrou(git("show", f"{source}:image/verrous/systeme.txt"))
 
 
