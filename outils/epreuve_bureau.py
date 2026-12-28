@@ -7,11 +7,15 @@
 import json
 import os
 import re
+import shlex
 import statistics
 import subprocess
 import sys
 import time
 
+from epreuve_fond import fond_vivant
+from epreuve_goutte import matiere
+from essai_cle import voir
 from image import RACINE
 from machine import Echec, Machine, exiger_jetable
 import registre
@@ -189,6 +193,51 @@ def seuil(nom, valeur, tenu):
     etape(nom, valeur)
     if not tenu:
         FAUTES.append(f"{nom} : {valeur}")
+
+
+GUETTEUR = """import glob, os, select, struct, sys
+voies = [os.open(p, os.O_RDONLY) for p in glob.glob('/dev/input/event*')]
+while True:
+    for voie in select.select(voies, [], [])[0]:
+        s, us, genre, code, valeur = struct.unpack('llHHi', os.read(voie, 24))
+        if genre == 1 and code in (125, 33) and valeur < 2:
+            print(f'{s + us / 1e6:.4f} {"super" if code == 125 else "lettre"} {valeur}', flush=True)
+"""
+
+
+def chaine(m):
+    """Le trajet des ouvertures : Super relâchée, ordre reçu, clavier pris, lettre enfoncée. En millisecondes après Super."""
+    touches = [(float(h), n, v) for h, n, v in re.findall(r"^(\S+) (super|lettre) ([01])$", m.executer("cat /run/touches.log")[1], re.M)]
+    prises = [(float(a) - float(d) / 1000, float(a)) for d, a in re.findall(r"^clavier_ms (\S+) a (\S+)$", journal(m), re.M)]
+    trajets = []
+    for h, _, _ in (t for t in touches if t[1:] == ("super", "0")):
+        lettre = next((t[0] for t in touches if t[1:] == ("lettre", "1") and t[0] > h), None)
+        prise = next((p for p in prises if p[0] > h), None)
+        if lettre and prise:
+            trajets.append(tuple(round((x - h) * 1000) for x in (*prise, lettre)))
+    return trajets
+
+
+def ouvertures_chargees(m):
+    """Une machine occupée : deux calculs par cœur, comme une application qui s'installe ou une page lourde."""
+    m.executer("printf %s " + shlex.quote(GUETTEUR) + " > /run/guetteur.py; : > /run/touches.log; nohup python3 /run/guetteur.py > /run/touches.log 2>&1 &")
+    for charge in (False, True):
+        if charge:
+            m.executer(f"for i in $(seq $(($(nproc) * 2))); do {SESSION} systemd-run --user -q --slice=app.slice --unit=charge-$i sh -c 'while :; do :; done'; done")
+            time.sleep(2)
+        rates = []
+        m.executer(": > /run/touches.log")
+        for i in range(60 if charge else 20):
+            m.touches("meta_l")
+            time.sleep(0.12)
+            m.taper("f")
+            time.sleep(0.4)
+            if etat(m)[:2] != ("Recherche", "f"):
+                rates.append(i)
+            m.touches("esc")
+            time.sleep(0.2)
+        etape(f"trajet (ordre, clavier, lettre), {'machine occupée' if charge else 'machine calme'}", f"ratées {rates}, {chaine(m)}")
+    m.executer(f"{SESSION} systemctl --user stop 'charge-*'; pkill -f guetteur.py")
 
 
 def ouvertures(m):
@@ -401,6 +450,10 @@ def solidite(m):
                        "[ -n \"$b\" ] && [ \"$b\" != \"$a\" ] && break; sleep 1; done; echo $i; sleep 3", 100)[1]
     seuil("Barre figée relancée, en secondes", figee, figee.strip().isdigit() and int(figee) < 60)
     m.executer(f"for i in 1 2 3; do pkill -KILL -x abib-barre; sleep 1.5; done; sleep 6; {unite} is-active abib-barre")
+    # Essai 52327118481 : le compositeur s'est arrêté ici, et rien ne disait pourquoi.
+    seuil("SES-S1 le compositeur tient quand la Barre tombe", *(lambda s: (s, s.startswith("active")))(m.executer(
+        f"{unite} is-active abib-compositeur; journalctl --no-pager -b -o cat _COMM=cosmic-comp + USER_UNIT=abib-compositeur.service | cut -c1-300 | tail -25; "
+        "coredumpctl --no-pager info cosmic-comp 2> /dev/null | cut -c1-200 | tail -40")[1]))
     vues = m.executer("ps -u essai -o comm= | grep -E 'cosmic-(panel|launcher|notif)' | sort -u")[1]
     seuil("SES-S1 les remplaçants", vues, all(n in vues for n in ("cosmic-panel", "cosmic-launcher", "cosmic-notific")))
     time.sleep(3)
@@ -412,7 +465,7 @@ def solidite(m):
     seuil("ARC-S3 la touche Super ouvre la recherche de COSMIC", f"{len(avant)} puis {len(apres)} octets", avant != apres)
     m.touches("esc")
     dit = m.executer("journalctl --no-pager -b -o cat USER_UNIT=abib-secours-dire.service | tail -5")[1]
-    seuil("SES-S1 l'avis est parti", dit, "Finished" in dit)
+    seuil("SES-S1 l'avis est parti, une seule fois", dit, dit.count("Finished") == 1)
     tenu = m.executer(f"{SESSION} busctl --user status org.freedesktop.Notifications | grep ^Comm=")[1]
     seuil("SES-002 le nom des avis change de main", tenu, "cosmic-notific" in tenu)
     # Masquée, elle laisse sa place dès l'ouverture : le même relais, demandé par abib-session.
@@ -431,6 +484,18 @@ def verrou(m):
     m.touches("meta_l", "l")
     time.sleep(4)
     seuil("CPT-003 l'ordre de verrouiller est suivi", m.executer(marque)[1], m.executer(marque)[0] == 0 and vue("verrou") != bureau)
+    fonds = m.executer("cat /home/essai/.local/state/cosmic/com.system76.CosmicBackground/v1/wallpapers")[1]
+    seuil("GOU-027 le verrou connaît l'image de l'écran", fonds, ".local/state/abib/fond/" in fonds)
+    # La liste était bonne et l'écran gris : seul l'écran répond. Ce gris est celui du compositeur quand rien n'est peint.
+    points = voir(m, ICI / "verrou.ppm")[2]
+    nus = [points[i:i + 3] for i in range(0, len(points) - 2, 3 * 101)]
+    gris = round(sum(max(abs(a - b) for a, b in zip(p, (39, 41, 42), strict=True)) <= 1 for p in nus) / len(nus), 2)
+    seuil("GOU-027 le fond se voit derrière le verrou (part de gris nu)", gris, gris < 0.2)
+    # À gauche de l'heure, toujours dans la carte. Il gardait les couleurs de l'ouverture de la session.
+    sombre = "true" in m.executer("cat /home/essai/.config/cosmic/com.system76.CosmicTheme.Mode/v1/is_dark")[1]
+    l, h, points = voir(m, ICI / "verrou.ppm")
+    carte = points[(h // 2 * l + l // 4) * 3]
+    seuil("GOU-001 la carte du verrou suit le thème (sombre, clarté)", [sombre, carte], (carte < 120) == sombre)
     tue = m.executer("p=$(pgrep -u essai -x cosmic-greeter); kill -KILL $p && echo $p")[1]
     time.sleep(0.4)
     seuil("CPT-S2 sans son programme, l'écran reste fermé", "photo", vue("tue") != bureau)
@@ -444,7 +509,10 @@ def verrou(m):
     seuil("CPT-S2 le bureau reste fermé", mode, mode == "Applications")
     m.taper("soleil")
     m.touches("ret")
-    time.sleep(6)
+    # GOU-S13 : le logo fond et remplit la Barre.
+    for i in range(10):
+        vue(f"remplit-{i:02}")
+    time.sleep(3)
     vue("ouvert")
     seuil("le mot de passe rouvre", m.executer(marque)[1], m.executer(marque)[0] != 0)
 
@@ -468,7 +536,7 @@ def perte(m):
 def main(version):
     exiger_jetable()
     ICI.mkdir(parents=True, exist_ok=True)
-    m = Machine(installer(version), ICI / "vm", ecrans=2)
+    m = Machine(installer(version), ICI / "vm", ecrans=2, pointeur=True)
     try:
         m.demarrer()
         m.attendre(480)
@@ -476,9 +544,12 @@ def main(version):
         parcours(m)
         lecteur(m)
         ouvertures(m)
+        ouvertures_chargees(m)
         volets(m)
         captures(m)
         repos(m)
+        fond_vivant(m, SESSION, ICI, seuil, etape)
+        matiere(m, SESSION, ICI, seuil, etape)
         ecrans(m)
         origine(m)
         solidite(m)

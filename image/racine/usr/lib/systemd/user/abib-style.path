@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=La couleur de la personne a changé
+PartOf=graphical-session.target
+# On essaie les couleurs à la suite : la limite d'origine, cinq en dix secondes, couperait le suivi pour toute la session.
+StartLimitIntervalSec=0
+
+[Path]
+PathChanged=%h/.config/abib/couleur
+Unit=abib-style.service

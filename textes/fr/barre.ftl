@@ -264,6 +264,15 @@ avis-muet = Ne plus voir ces avis
 # L'application est partie. 70.
 avis-expire = Cette application est fermée. Ouvre-la pour répondre.
 
+# Dans la Barre, après un point. $n avis à lire. 16.
+marque-avis = { $n ->
+    [one] { $n } avis
+   *[other] { $n } avis
+}
+
+# Dans la Barre, après deux traits. $n réglages qui finiront seuls. 20.
+marque-echeances = { $n } pour un moment
+
 # Un avis en résume plusieurs. 24.
 avis-nombre = { $n } avis
 
@@ -575,6 +584,9 @@ mot-jours = L M M J V S D
 # Douze mois, séparés par une espace.
 mot-mois = Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre
 
+# Dit à voix, dans l'agenda. $jour, $mois et $annee d'aujourd'hui. 40.
+voix-aujourdhui = Aujourd'hui, { $jour } { $mois } { $annee }
+
 # Dit à voix : la liste. 20.
 voix-resultats = Résultats
 
@@ -811,7 +823,7 @@ idee-fil-dit = Super+Z pour y revenir.
 idee-sort = Des données partent sur internet.
 
 # Sous la phrase d'avant. 60.
-idee-sort-dit = Le signe ↗ le montre. Touche-le pour voir et couper.
+idee-sort-dit = Le signe → le montre. Touche-le pour voir et couper.
 
 # Dite une seule fois, au premier réglage provisoire. 50.
 idee-provisoire = Ce réglage est provisoire.

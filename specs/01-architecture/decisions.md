@@ -124,6 +124,7 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Raison.** Décision explicite du fondateur, le 26 décembre 2026. Il a refusé le premier prototype, fidèle aux specs : « c'est un système d'exploitation, pas un tableau d'administration ». Il a approuvé le second.
 **Coût accepté.** Un décor à calculer, donc dessiné seulement quand il bouge et en image fixe sur la machine Plancher. Des captures de référence à refaire. Les jetons Rust à aligner avant F2.
 **On change d'avis si** la mesure MOU-005 échoue sur la machine Plancher, ou si l'épreuve « Grammaire » descend sous son seuil.
+**Changé par** l'ADR-081 : la Barre devient une surface pleine largeur, haute de 56, posée au bord. Par l'ADR-082 : le soufre reste la couleur par défaut de « tu es ici », parmi sept. Ces deux changements s'appliquent au lot qui les livre.
 
 ## ADR-017 : la Barre parle elle-même au lecteur d'écran
 
@@ -150,6 +151,7 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Noms.** Les applications venues de COSMIC portent leur nom d'usage et une icône d'ABIB : Fichiers, Terminal, Réglages, Applications. Leur origine est dite dans les crédits. Leurs fenêtres gardent des mentions internes de COSMIC tant que l'amont ne permet pas de les changer.
 **Coût accepté.** Une bascule s'explique moins bien qu'une ligne : chacune porte donc son état en toutes lettres.
 **On change d'avis si** l'épreuve « Grammaire » échoue ou si REG-009 n'est pas tenue.
+**Changé par** l'ADR-081 : la maquette Goutte du fondateur fait référence pour les surfaces de la spec GOU. Le prototype garde le reste.
 
 ## ADR-020 : dépendances des services
 
@@ -402,6 +404,8 @@ Date : 26 décembre 2026. Statut : décidé par le fondateur pour l'unité du th
 
 **Remplace.** Dans `direction.md` : « La Barre est encre, de jour comme de nuit ». Dans l'ADR-016 : la laque toujours sombre et les couleurs du décor.
 
+**Changé par** l'ADR-082 : le ton ardoise devient l'ambiance ABIB, une parmi sept, chacune claire ou sombre.
+
 ## ADR-045 : la souris d'ABIB
 
 Date : 26 décembre 2026. Statut : décidé par le fondateur pour le principe, par délégation pour le dessin.
@@ -620,6 +624,10 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 **Écarté.** Suivre le lever du soleil : il faudrait la position. Un fond animé : énergie, et gêne pour qui réduit les mouvements.
 
 **Coût accepté.** À Dakar ou à Montréal, les heures sont les mêmes toute l'année. Le changement est franc, sans fondu. Un fond choisi par la personne n'est jamais remplacé.
+
+**Précision, 28 décembre 2026.** `cosmic-bg` 1.12 garde un fond pour le clair et un pour le sombre, et passe seul de l'un à l'autre. `abib-ciel` écrit les deux et ne s'éveille plus qu'aux heures. Il écrivait l'ancien réglage, lu une seule fois : le fond restait clair la nuit. Le choix ne change pas.
+
+**Changé par** l'ADR-082 : quatre images par ambiance, toujours fixes, toujours sans écraser un fond personnel. **Remplacé par** l'ADR-085.
 
 ## ADR-063 : la clé d'installation porte la signature
 
@@ -862,3 +870,118 @@ Date : 27 décembre 2026. Statut : accord explicite du fondateur, « Firefox et 
 **Limite dite.** Sans internet, une vidéo en H.264 ne se lit pas dans Firefox. Flathub efface ses anciennes versions : un vieux verrou peut cesser de se télécharger, et se refait alors avec `applications_cle.py verrouiller`.
 
 **On change d'avis si** la clé dépasse 8 Go, ou si des personnes sans connexion restent bloquées par l'absence de LibreOffice.
+
+## ADR-081 : une seule matière
+
+Date : 28 décembre 2026. Statut : décidé par le fondateur.
+
+**Choix.** Les surfaces du système sont les formes d'une même matière liquide, venue du projet Goutte du fondateur. Une bibliothèque, `abib-matiere`, calcule leur contour au processeur. Une puce graphique ajoute les reflets.
+
+| Mesure ADR-081 | Valeur |
+|---|---|
+| Barre | 56, au bord |
+| Rayons | 33 Recherche, 26 volet, 24 avis |
+| Écart | 8 sous une goutte posée |
+
+**Raison.** Décision du fondateur, le 28 décembre 2026 : un « truc unique », et Goutte comme « moteur complet de tout le système ». La machine virtuelle d'essai n'a pas de carte graphique : la forme ne peut pas en dépendre.
+**Écarté.** Un effet seulement graphique. Un fork du compositeur. Un flou derrière les surfaces.
+**Coût accepté.** Une bibliothèque de plus à entretenir. Ce n'est pas un composant au sens de C11 : aucun nouveau service, aucun nouveau programme.
+**On change d'avis si** BUR-009, BUD-003 ou BUD-008 ne sont pas tenus après retrait des reflets et des vagues.
+**Remplace.** ADR-016 : la Barre flottante, à 12 du bord, de rayon 22. ADR-019 : la référence pour les surfaces de la spec GOU.
+**Ne change pas.** La constitution, ADR-003, ADR-012, ADR-022, MOU-001 à MOU-012, la grammaire bleue, rouge et hachurée, BUD-002 à BUD-008.
+**Reste ouvert.** La licence du code repris de Goutte. Aucun code de Goutte n'entre dans le dépôt avant la réponse du fondateur.
+
+## ADR-082 : des ambiances et une couleur
+
+Date : 28 décembre 2026. Statut : décidé par le fondateur.
+
+**Choix.** Quatre réglages : Ambiance, Lumière, Ta couleur, Mouvement. Des choix fermés et contrôlés, pas de sélecteur libre.
+**Raison.** Demande du fondateur : personnaliser vraiment, et rester « très facile à utiliser ». Une couleur libre pourrait rendre un texte illisible ou imiter le bleu et le rouge de la grammaire.
+**Coût accepté.** 98 combinaisons à contrôler, donc par une machine.
+**On change d'avis si** GOU-019 échoue ou si l'épreuve « Grammaire » descend sous son seuil.
+**Remplace.** ADR-016 et ADR-044 : le soufre seul, et le ton ardoise unique. ADR-062 : quatre images de fond en tout. `anti-generique.md` : les signes 1 et 2, pour ces ambiances seulement, jamais par défaut.
+
+## ADR-083 : des patchs limités sur le compositeur
+
+Date : 28 décembre 2026. Statut : décidé par le fondateur. **Exception à l'article C5**, pour `cosmic-comp` seulement.
+
+**Choix.** ABIB peut porter de petits patchs sur `cosmic-comp`, pour l'animation des fenêtres et rien d'autre : naître de la Barre, y retourner, se déformer un peu quand on les tire.
+**Conditions.** Toutes sont obligatoires.
+- Seulement au lot G5, et seulement si les essais de G1 montrent que la Barre seule n'y suffit pas.
+- Des patchs séparés, dans `patchs/cosmic-comp/`, sur une version figée. Aucune copie du projet dans le dépôt.
+- Un réglage coupe l'effet. Une erreur dans l'effet rend l'animation normale. Elle ne ferme jamais la session.
+- Chaque nouvelle version de COSMIC s'essaie avec et sans les patchs.
+- Si un patch gêne une correction de sécurité, le patch part. La correction reste.
+- Les patchs se préparent pour l'équipe de COSMIC. Le fondateur donne son accord avant tout envoi.
+- Aucun patch sur Firefox, LibreOffice ou une autre application : leurs thèmes et leurs réglages seulement.
+**Raison.** Décision du fondateur, le 28 décembre 2026. Un programme ordinaire ne peut pas déformer une fenêtre qu'il ne dessine pas.
+**Écarté.** Un fork complet, qui retarderait chaque correction de sécurité.
+**Coût accepté.** Le paquet se reconstruit chez nous, et chaque version de COSMIC demande deux essais.
+**On change d'avis si** COSMIC accepte les patchs, ou si une version ne s'essaie pas dans les deux formes.
+**Remplace.** Le refus de tout patch dans ADR-003 et ADR-081, pour ce seul usage.
+
+## ADR-084 : une seule lumière, et des fonds en volume
+
+Date : 28 décembre 2026. Statut : décidé par le fondateur.
+
+**Choix.** Les fonds sont calculés à l'avance avec Blender, par un script du dépôt : sept ambiances, quatre moments. La Barre courbe le fond sur ses bords, comme une goutte d'eau. Une seule lumière éclaire le fond, la Barre, les volets et les icônes d'ABIB : sa direction et sa chaleur suivent l'heure.
+**Raison.** Demande du fondateur : une vraie matière, reconnaissable sans le logo.
+**Trois niveaux, choisis par la machine.** Complet : reflets, courbure et mouvements. Léger : sans reflets mobiles. Simple : formes et aplats éclairés, sans carte graphique. Le niveau simple doit déjà être beau.
+**Limites.** Aucune image générée par IA. Aucun calcul de fond en continu : la couleur de la personne se pose une fois, au changement. Une fenêtre derrière la Barre rend une matière pleine. Aucun flou.
+**Outil.** Blender (`bpy`, GPL) ne sert qu'à fabriquer les images. Il n'est ni dans l'image livrée, ni dans sa construction : les images et leur script sont dans le dépôt.
+**Coût accepté.** Vingt-huit images à peser et à regarder une par une. Deux calculs ne donnent pas des octets identiques d'une version de Blender à l'autre.
+**On change d'avis si** BUD-008 ou BUD-010 n'est pas tenu.
+**Change.** ADR-016 : la Barre n'est plus opaque sur ses bords, quand seul le fond est derrière. ADR-062 et ADR-082 : l'origine des images.
+
+## ADR-085 : un fond d'écran vivant
+
+Date : 28 décembre 2026. Statut : demandé par le fondateur, sous réserve de l'essai G1.
+
+**Choix.** `abib-fond` remplace `cosmic-bg` et `abib-ciel`. Il lit des couches calculées par Blender : l'image finale, le bain sans le logo, la part de chaque pièce. Au repos, l'écran montre l'image finale. Une pièce se tire, s'écarte un peu du pointeur et des fenêtres qui passent, et le logo se remonte au déverrouillage. Entre clair et sombre, une vague passe.
+**Raison.** Demande du fondateur : un fond en volume, que l'on touche. `cosmic-bg` n'affiche que des fichiers.
+**Limite de composants.** C11 en admet onze. ABIB en avait neuf, celui-ci est le dixième. `abib-ciel` part.
+**Le dessin se fait au processeur**, dans une image partagée avec le compositeur. Même résultat avec et sans carte graphique. Il n'y a d'image nouvelle que si quelque chose a changé, et une seule en attente. Douze secondes après le dernier geste, les couches quittent la mémoire.
+**Les heures** restent celles de l'ADR-062, avec un passage de quarante minutes, par pas de cinq.
+**Un fond choisi par la personne n'est jamais remplacé.** Le programme s'efface alors devant `cosmic-bg`, qu'il lance.
+**L'écran de verrouillage** lit la même image, écrite avec la couleur de la personne dans `~/.local/state/abib/fond`.
+**Bibliothèques.** `smithay-client-toolkit` et `cosmic-client-toolkit`, déjà là par la Barre. `image`, déjà là par libcosmic.
+**Essai G1, seuils fixés avant la mesure.** Dans la machine virtuelle sans carte graphique : 30 images par seconde au moins, aucun calcul en 10 s de repos, 60 Mio au plus à lui seul au repos.
+**Écarté.** Un rendu 3D en continu : énergie, et rien sans carte graphique. Un patch de `cosmic-bg` : l'ADR-083 le réserve au compositeur.
+**Coût accepté.** Un programme de plus à tenir, et environ dix mégaoctets d'images.
+**On change d'avis si** un seuil de G1 n'est pas tenu : `cosmic-bg` revient, avec les mêmes images fixes.
+**Remplace.** ADR-062.
+
+## ADR-086 : Goutte, ce que les essais ont décidé
+
+Date : 28 décembre 2026. Statut : pris par délégation, à relire par le fondateur. Mesures dans [le rapport G1](../../plans/rapport-g1.md).
+
+**Aucun patch sur le compositeur pour l'instant.** La Barre dit au compositeur où est chaque icône. Une fenêtre réduite rentre alors dans la sienne et en ressort, avec l'animation d'origine de COSMIC. L'ADR-083 n'autorise un patch que si la Barre n'y suffit pas : pour ce geste, elle suffit. Restent la naissance d'une fenêtre neuve depuis la Barre et la déformation pendant qu'on la tire. Elles demandent de reconstruire le programme qui tient l'écran et le verrou. Le fondateur tranche en connaissance du coût.
+**Tirer une fenêtre dans la Barre n'est pas fait** (GOU-013, GOU-S10). Pendant ce geste, le compositeur garde le pointeur pour lui, et aucun protocole ne laisse la Barre rendre la fenêtre à sa place d'avant. Il faut le même patch. Réduire se fait par le bouton, au clavier et par un clic dans la Barre.
+**Lumière garde deux boutons.** GOU-008 nomme Clair, Sombre et Suit l'heure. « Fenêtres sombres » et « Sombres le soir, claires le matin » donnent les trois. La première porte déjà l'échéance « jusqu'à ce soir » (ECH-001), et les anciens exports la nomment : la fondre dans un choix à trois valeurs casserait les deux.
+**Mouvement garde l'accessibilité à part.** « Moins de mouvement » reste dans Accessibilité et passe avant tout : c'est Calme. « Mouvement » offre Normal et Vivant, qui ne changent que la hauteur des vagues et l'écart des pièces.
+**La Barre se vide derrière le verrou**, seulement quand l'écran de verrouillage a posé sa marque. Elle se remplit quand la marque part, au premier passage du pointeur, ou dès qu'une surface s'ouvre. Elle répond aux gestes même vide.
+**La couleur choisie va aussi aux applications de COSMIC, la nuit.** Le jour, leur accent reste l'encre : les couleurs vives ne ressortent pas assez sur un plan clair. Un ton réglé à la main par la personne n'est pas remplacé.
+**On change d'avis si** le fondateur demande les fenêtres liquides, ou si GOU-019 montre que deux boutons gênent.
+
+## ADR-087 : le nom de COSMIC ôté des textes
+
+Date : 28 décembre 2026. Statut : demandé par le fondateur : « on doit jamais voir le mot COSMIC », sauf si c'est impossible.
+
+**Choix.** Pendant la construction de l'image, `image/etapes/marque.py` remplace les phrases qui portent ce nom dans les programmes de COSMIC. Chaque phrase garde sa longueur. Aucune instruction n'est touchée, et aucune source n'est copiée.
+**Raison.** C'est une marque de System76, et les règles d'ABIB disent déjà de ne pas la montrer. Le nom restait dans « À propos », dans les titres de fenêtre et dans la boutique.
+**Écarté.** Reconstruire chaque application avec d'autres textes : une charge à chaque version, contre l'esprit de C5.
+**Limites connues.** Le nom reste là où un programme s'en sert comme repère : les deux jeux de couleurs du Terminal, une ligne de commande, le nom des dossiers de réglages. Il reste aussi sur les applications que d'autres publient dans la boutique. Les auteurs et leurs licences restent dans `/usr/share/licenses`.
+**Coût accepté.** `rpm -V` signale ces programmes comme modifiés. Le script qui les modifie est public, dans ce dépôt.
+**À noter.** La spec des applications dit « COSMIC Store, sans le modifier ». Cette décision l'emporte pour ses seuls textes. Son code reste celui de l'amont.
+**On change d'avis si** une version range ses textes autrement : la construction s'arrête alors et le dit.
+
+## ADR-088 : l'écran de verrouillage est rafraîchi quand le clavier ou les couleurs changent
+
+Date : 28 décembre 2026. Statut : adopté par délégation du fondateur.
+
+**Constat.** Dans trois épreuves de suite, la carte du verrou restait claire sur un bureau sombre. Relancée, elle était sombre. Le code de cosmic-greeter 1.12 lit le clavier une seule fois, en naissant. Pourquoi les couleurs ne suivent pas : non trouvé.
+**Choix.** Quand un de ces réglages change, `abib-verrou` lance un second cosmic-greeter, attend que logind sache qu'il écoute, puis arrête l'ancien. S'il n'écoute pas en trente secondes, l'ancien reste. Verrouillé, il ne touche à rien avant l'ouverture.
+**Raison.** Arrêter puis relancer laisserait un instant sans verrou, où un ordre de verrouiller se perdrait.
+**Écarté.** Corriger cosmic-greeter : un fork, contre C5. Le relancer à chaque verrouillage : l'ordre arriverait trop tard.
+**Limite connue.** Pendant quelques secondes, les anciennes couleurs peuvent encore paraître. Les deux programmes ensemble prennent plus de mémoire pendant ce relais, non mesurée.
+**On change d'avis si** cosmic-greeter suit lui-même ces réglages.

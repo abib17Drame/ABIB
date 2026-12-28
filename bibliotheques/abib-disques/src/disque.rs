@@ -167,6 +167,20 @@ fn soudee(genre: &str) -> bool {
     genre.trim() == "MMC"
 }
 
+/// Ce que le système sait d'un disque, sans l'interroger de nouveau.
+fn udev(noyau: &str) -> std::io::Result<String> {
+    let numero = std::fs::read_to_string(format!("/sys/block/{noyau}/dev"))?;
+    std::fs::read_to_string(format!("/run/udev/data/b{}", numero.trim()))
+}
+
+/// Le noyau dit « mécanique » de tout disque qui ne répond pas, un disque virtuel par exemple. Un vrai donne sa vitesse
+/// en tours par minute. Un SSD répond 0.
+fn tourne(udev: &str) -> bool {
+    udev.lines()
+        .filter_map(|l| l.strip_prefix("E:ID_ATA_ROTATION_RATE_RPM="))
+        .any(|v| v.trim().parse::<u32>().is_ok_and(|tours| tours > 1))
+}
+
 pub(crate) fn est_externe(brut: &Brut) -> bool {
     if brut.name.starts_with("mmcblk") {
         let genre = std::fs::read_to_string(format!("/sys/block/{}/device/type", brut.name));
@@ -295,7 +309,11 @@ pub(crate) fn lsblk() -> std::io::Result<String> {
 }
 
 pub fn lire() -> std::io::Result<Vec<Disque>> {
-    analyser(&lsblk()?).map_err(std::io::Error::other)
+    let mut disques = analyser(&lsblk()?).map_err(std::io::Error::other)?;
+    for d in &mut disques {
+        d.mecanique &= tourne(&udev(&d.noyau).unwrap_or_default());
+    }
+    Ok(disques)
 }
 
 #[cfg(test)]
@@ -331,6 +349,14 @@ pub(crate) mod essais {
             win = 190 * GIO,
         );
         analyser(&json).unwrap()
+    }
+
+    #[test]
+    fn mat_002_seul_un_disque_qui_donne_sa_vitesse_est_dit_mecanique() {
+        assert!(tourne("S:disk/by-id/ata-ST1000\nE:ID_ATA_ROTATION_RATE_RPM=5400\n"));
+        assert!(!tourne("E:ID_ATA_ROTATION_RATE_RPM=0\nE:ID_MODEL=SSD\n"));
+        assert!(!tourne("E:ID_MODEL=QEMU_HARDDISK\n"), "un disque virtuel ne dit rien, nous non plus");
+        assert!(!tourne(""));
     }
 
     #[test]

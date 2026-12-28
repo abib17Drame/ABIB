@@ -90,17 +90,23 @@ impl Etat {
         let valeurs = CATALOGUE.iter().filter(rapide).filter_map(|d| Some((d.id, d.lire()?)));
         let mut etat = Self { valeurs: valeurs.collect(), temoin: Some(Vec::new()), ..Self::default() };
         // Le sombre compte dès la première image : un éclair blanc la nuit fait mal aux yeux.
+        etat.relire_theme();
+        etat
+    }
+
+    /// Ces deux fichiers changent aussi sans nous : par l'heure, ou depuis la Barre.
+    fn relire_theme(&mut self) {
         for (id, chemin) in [
             ("nuit", "cosmic/com.system76.CosmicTheme.Mode/v1/is_dark"),
             ("calme", "abib/moins-de-mouvement"),
         ] {
             let brute = preference(chemin).unwrap_or_else(|| "false".into());
-            etat.valeurs.insert(id, Valeur { brute, abimee: false });
+            self.valeurs.insert(id, Valeur { brute, abimee: false });
         }
-        etat
     }
 
     fn relire(&mut self, services: &Services, ici: Rubrique, tout: bool) {
+        self.relire_theme();
         for d in CATALOGUE {
             let fichier = d.echeance().is_none() && d.id != "affichage";
             if tout || fichier || d.rubrique == ici || ici == Rubrique::Modifies {

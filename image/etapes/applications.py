@@ -3,11 +3,13 @@
 """Les applications du bureau portent leur nom d'usage et l'icône d'ABIB.
 
 COSMIC est une marque de System76 : l'interface n'en porte pas le nom (specs/06-projet/licences-droit.md). Les
-licences et l'origine restent dites dans l'inventaire et la page de crédits.
+auteurs et leurs licences restent dans l'inventaire et dans /usr/share/licenses.
 """
 import re
 import sys
 from pathlib import Path
+
+import ranger
 
 DOSSIER = Path("/usr/share/applications")
 ICONE = "io.github.abib17drame.Abib."
@@ -46,22 +48,33 @@ def visibles_nommees(dossier):
     """Les applications encore montrées à la personne sous le nom de COSMIC."""
     restes = []
     for fichier in sorted(dossier.glob("*.desktop")):
-        principale = couper(fichier.read_text(encoding="utf-8"))[1]
-        if not re.search(r"(?mi)^(NoDisplay|Hidden)\s*=\s*true", principale) and re.search(r"(?mi)^Name(\[(fr|en)[^]]*\])?\s*=.*cosmic", principale):
+        _, principale, suite = couper(fichier.read_text(encoding="utf-8"))
+        if not re.search(r"(?mi)^(NoDisplay|Hidden)\s*=\s*true", principale) and re.search(r"(?mi)^(Name|GenericName|Comment)(\[(fr|en)[^]]*\])?\s*=.*cosmic", principale + suite):
             restes.append(fichier.name)
     return restes
 
 
+def presenter(texte, en, fr, dit_en, dit_fr, _icone):
+    """La fiche que montre la page des applications. L'auteur, la licence et les liens ne changent pas."""
+    texte = re.sub(r"(?s)[ \t]*<(name|summary|description)( [^>]*)?>.*?</\1>\n?", "", texte)
+    neuf = (f"  <name>{en}</name>\n  <name xml:lang=\"fr\">{fr}</name>\n  <summary>{dit_en}</summary>\n"
+            f"  <summary xml:lang=\"fr\">{dit_fr}</summary>\n")
+    return re.sub(r"(</id>\n)", lambda t: t[1] + neuf, texte, count=1)
+
+
 def main(dossier=DOSSIER):
+    fiches = dossier.parent / "metainfo"
     for nom, valeurs in APPLICATIONS.items():
         fichier = dossier / f"{nom}.desktop"
         if fichier.exists():
-            fichier.write_text(habiller(fichier.read_text(encoding="utf-8"), *valeurs), encoding="utf-8")
+            ranger.poser(fichier, habiller(fichier.read_text(encoding="utf-8"), *valeurs))
+        for fiche in fiches.glob(f"{nom}.*.xml"):
+            ranger.poser(fiche, presenter(fiche.read_text(encoding="utf-8"), *valeurs))
     for nom in CACHEES:
         fichier = dossier / f"{nom}.desktop"
         if fichier.exists():
             texte = re.sub(r"(?m)^NoDisplay\s*=.*\n", "", fichier.read_text(encoding="utf-8"))
-            fichier.write_text(texte.replace("[Desktop Entry]\n", "[Desktop Entry]\nNoDisplay=true\n", 1), encoding="utf-8")
+            ranger.poser(fichier, texte.replace("[Desktop Entry]\n", "[Desktop Entry]\nNoDisplay=true\n", 1))
     if restes := visibles_nommees(dossier):
         sys.exit(f"applications encore nommées COSMIC : {', '.join(restes)}")
 

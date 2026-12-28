@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::mpsc::Sender;
 
-use abib_jetons::{Ambiance, Contraste};
+use abib_jetons::{Ambiance, Contraste, Matiere, Teinte};
 use abib_mouvement::Mouvements;
 use abib_widgets::page::Bouton;
 use abib_widgets::{Apparence, Controle, Dire, Fenetre, Geste, Ligne, Page, Suite, sans_accents};
@@ -188,10 +188,20 @@ pub(crate) fn cle_valeur(d: &Definition, valeur: &str) -> String {
         .replace(['_', '/'], "-")
 }
 
+pub(crate) fn ambiance(sombre: bool) -> Ambiance {
+    if sombre { Ambiance::Nuit } else { Ambiance::Jour }
+}
+
+/// Ce qu'une fenêtre d'ABIB lit avant de se peindre.
+pub(crate) const APPARENCE: [&str; 6] = ["nuit", "contraste", "calme", "texte", "ambiance", "couleur"];
+
 pub(crate) fn apparence(valeurs: &BTreeMap<&'static str, Valeur>) -> Apparence {
     let vrai = |id: &str| valeurs.get(id).is_some_and(|v| v.brute == "true");
+    let nom = |id: &str| valeurs.get(id).map_or("", |v| v.brute.trim());
     Apparence {
-        ambiance: if vrai("nuit") { Ambiance::Nuit } else { Ambiance::Jour },
+        matiere: Matiere::nommee(nom("ambiance")).unwrap_or_default(),
+        teinte: Teinte::nommee(nom("couleur")).unwrap_or_default(),
+        ambiance: ambiance(vrai("nuit")),
         contraste: if vrai("contraste") { Contraste::Eleve } else { Contraste::Normal },
         mouvements: if vrai("calme") { Mouvements::Reduits } else { Mouvements::Vivants },
         echelle: valeurs.get("texte").and_then(|v| v.brute.parse().ok()).unwrap_or(100),
@@ -1068,6 +1078,11 @@ impl Fenetre for Reglages {
 
     fn apparence(&self) -> Apparence {
         apparence(&self.etat.valeurs)
+    }
+
+    fn nuit(&mut self, sombre: bool) {
+        let brute = sombre.to_string();
+        self.etat.valeurs.insert("nuit", Valeur { brute, abimee: false });
     }
 
     fn lieu(&self) -> usize {

@@ -7,6 +7,8 @@ clarté, et chaque couleur d'accent la nôtre. Les verts et les oranges qui dise
 """
 import re
 
+import ranger
+
 # Comparé à specs/03-design/jetons.md par outils/essais/test_theme.py.
 JETONS = {
     "Light": {"fond": "#CBD5DA", "plan": "#EEF2F4", "champ": "#FFFFFF", "encre": "#0D1B24", "encre-2": "#41525D", "trait": "#5C6D77",
@@ -24,6 +26,8 @@ ACCENT = {"Light": ("encre", "champ"), "Dark": ("ici", "sur-ici")}
 ETATS = ("success", "warning")
 # Une couleur pleine, et le texte posé dessus.
 PLEINS = ("accent", "accent_button", "destructive", "destructive_button")
+# Du texte nu, sans aplat dessous. Le soufre dit « tu es ici » : écrit sur chaque menu, il ne dirait plus rien.
+NUS = ("link_button", "text_button")
 COULEUR = re.compile(r'"#([0-9A-F]{6})([0-9A-F]{2})"')
 # Survolé ou pressé, un aplat va un peu vers la couleur de son texte.
 APPUIS = {"hover": 0.12, "selected": 0.12, "pressed": 0.24}
@@ -58,8 +62,15 @@ def gris(valeur, mode):
     raise ValueError(valeur)
 
 
-def traduire(texte, nom, mode):
+# « Ta couleur » (GOU-008). Les valeurs d'`abib-jetons`, comparées par outils/essais/test_theme.py.
+TEINTES = {"soufre": "#F5C400", "orange": "#FF8A3C", "vert": "#3FD08F", "turquoise": "#33CFD6", "rose": "#F58AC0", "lilas": "#C9B6FF", "zinc": "#B4C2CB"}
+DEPOLIS = ("windows", "system_interface", "panel", "applets", "maximized_apps")
+MARQUE_TEINTE = "// Écrit par ABIB. Change cette ligne pour garder ton propre ton."
+
+
+def traduire(texte, nom, mode, teinte=None):
     """Un fichier du thème de COSMIC, aux couleurs d'ABIB. La transparence de chaque couleur reste."""
+    jetons = {**JETONS[mode], "ici": teinte or TEINTES["soufre"]}
     fort, sur = ("irreversible", "champ") if nom.startswith("destructive") else ACCENT[mode]
     plein = nom in PLEINS
 
@@ -69,11 +80,13 @@ def traduire(texte, nom, mode):
         def couleur(m):
             composantes = octets(m[1])
             if plein and cle in ("on", "on_disabled", "divider"):
-                neuve = JETONS[mode][sur].lstrip("#")
+                neuve = jetons[sur].lstrip("#")
             elif max(composantes) - min(composantes) <= 8:
                 neuve = gris(composantes[1], mode)
+            elif nom in NUS and cle == "on":
+                neuve = jetons["encre"].lstrip("#")
             else:
-                neuve = melange(JETONS[mode][fort], JETONS[mode][sur], APPUIS.get(cle, 0) if plein else 0)
+                neuve = melange(jetons[fort], jetons[sur], APPUIS.get(cle, 0) if plein else 0)
             return f'"#{neuve}{m[2]}"'
 
         return COULEUR.sub(couleur, ligne)
@@ -118,6 +131,34 @@ def terminal(mode):
             f'bright_foreground: "{j["encre"]}", dim_foreground: "{j["encre-2"]}", normal: {bloc(couleurs)}, bright: {bloc(vives)}, dim: {bloc(couleurs)})}}')
 
 
+# Les noms que libadwaita rend publics. Un nom disparu laisse sa couleur d'origine, qui reste lisible (GOU-002).
+GTK = {"window": ("plan", "encre"), "headerbar": ("plan", "encre"), "sidebar": ("plan", "encre"), "secondary-sidebar": ("plan", "encre"),
+       "view": ("champ", "encre"), "card": ("champ", "encre"), "thumbnail": ("champ", "encre"), "dialog": ("plan", "encre"), "popover": ("champ", "encre"),
+       "overview": ("fond", "encre"), "accent": ("ici", "sur-ici"), "destructive": ("irreversible", "champ")}
+MARQUE = "/* Écrit par ABIB. Change cette ligne pour garder ton propre fichier. */"
+COINS_GTK = {"fenetre": 20, "travail": 13}
+
+
+def gtk():
+    """La feuille des applications GNOME. Les deux thèmes y sont : GTK passe de l'un à l'autre sans la relire."""
+    jetons = {"Light": {**JETONS["Light"], "ici": JETONS["Dark"]["ici"], "sur-ici": JETONS["Dark"]["sur-ici"]}, "Dark": JETONS["Dark"]}
+
+    def bloc(mode):
+        j = jetons[mode]
+        lignes = [f"--{nom}-{quoi}-color: {j[valeur]};" for nom, paire in GTK.items() for quoi, valeur in zip(("bg", "fg"), paire)]
+        lignes += [f"--headerbar-backdrop-color: {j['plan']};", f"--sidebar-backdrop-color: {j['plan']};", f"--secondary-sidebar-backdrop-color: {j['plan']};",
+                   f"--accent-color: {j['encre']};", f"--destructive-color: {j['irreversible']};", f"--window-radius: {COINS_GTK['fenetre']}px;"]
+        return ":root {\n  " + "\n  ".join(lignes) + "\n}"
+
+    # Un aplat de la couleur « tu es ici », et de l'encre dessus : jamais un gris pâle (style de Goutte).
+    choisi = ("row:selected, .navigation-sidebar > row:selected, listview > row:selected, columnview row:selected, gridview > child:selected {\n"
+              "  background-color: var(--accent-bg-color);\n  color: var(--accent-fg-color);\n}\n"
+              "headerbar windowtitle .title, headerbar .title { font-weight: 800; }\n"
+              "window:backdrop headerbar .title { opacity: 0.72; }\n"
+              f".card, .boxed-list {{ border-radius: {COINS_GTK['travail']}px; }}")
+    return f"{MARQUE}\n{bloc('Light')}\n@media (prefers-color-scheme: dark) {{\n{bloc('Dark')}\n}}\n{choisi}\n"
+
+
 def ecrire(cosmic):
     """Refuse de construire si COSMIC a changé de forme : un thème à moitié traduit mélangerait deux styles."""
     for mode in ("Light", "Dark"):
@@ -126,19 +167,37 @@ def ecrire(cosmic):
         if dossier.name != "v2" or not (dossier / "background").exists():
             raise SystemExit(f"thème {mode} de COSMIC : {dossier.name}, v2 attendue")
         for fichier in (f for f in sorted(dossier.iterdir()) if f.is_file()):
-            texte = traduire(fichier.read_text(encoding="utf-8"), fichier.name, mode)
+            origine = fichier.read_text(encoding="utf-8")
+            texte = traduire(origine, fichier.name, mode)
+            if mode == "Dark" and texte != traduire(origine, fichier.name, mode, TEINTES["rose"]):
+                for nom, teinte in TEINTES.items():
+                    ailleurs = cosmic.parent / "abib/couleurs" / nom / fichier.name
+                    ailleurs.parent.mkdir(parents=True, exist_ok=True)
+                    ranger.poser(ailleurs, f"{MARQUE_TEINTE}\n{traduire(origine, fichier.name, mode, teinte)}")
             if not fichier.name.startswith(ETATS) and (rates := illisibles(texte, fichier.name)):
                 raise SystemExit(f"thème {mode}, {fichier.name} : {rates}")
             # Deux fichiers identiques peuvent être liés : écrit sur place, le second serait traduit deux fois.
             fichier.unlink()
-            fichier.write_text(texte, encoding="utf-8")
+            ranger.poser(fichier, texte)
         coins = ", ".join(f"{n}: ({', '.join([f'{float(r)}'] * 4)})" for n, r in {"radius_0": 0, **COINS}.items())
         for nom, valeur in {"corner_radii": f"({coins})", "icon_theme": '"ABIB"', "font": POLICE.format("Noto Sans"),
-                            "mono_font": POLICE.format("Noto Sans Mono"), "name": f'"ABIB {mode}"'}.items():
+                            "mono_font": POLICE.format("Noto Sans Mono"), "name": f'"ABIB {mode}"',
+                            # Les menus et les boutons de l'en-tête prennent cette couleur.
+                            "accent_text": f'Some("{JETONS[mode]["encre"]}FF")',
+                            # GOU-021, GOU-024 : aucun verre dépoli. Il brouillerait tout ce que couvre la surface de la Barre.
+                            **{f"frosted_{ou}": "false" for ou in DEPOLIS}}.items():
             (dossier / nom).unlink(missing_ok=True)
-            (dossier / nom).write_text(valeur, encoding="utf-8")
+            ranger.poser(dossier / nom, valeur)
     term = cosmic / "com.system76.CosmicTerm/v1"
     term.mkdir(parents=True, exist_ok=True)
     for mode, nom in (("Light", "light"), ("Dark", "dark")):
-        (term / f"color_schemes_{nom}").write_text(terminal(mode), encoding="utf-8")
-        (term / f"syntax_theme_{nom}").write_text('"ABIB"', encoding="utf-8")
+        ranger.poser(term / f"color_schemes_{nom}", terminal(mode))
+        ranger.poser(term / f"syntax_theme_{nom}", '"ABIB"')
+    # COSMIC poserait sa feuille GTK par-dessus la nôtre. Elle ne contient qu'un des deux thèmes.
+    boite = cosmic / "com.system76.CosmicTk/v1"
+    boite.mkdir(parents=True, exist_ok=True)
+    (boite / "apply_theme_global").unlink(missing_ok=True)
+    ranger.poser(boite / "apply_theme_global", "false")
+    feuille = cosmic.parent / "abib/gtk.css"
+    feuille.parent.mkdir(parents=True, exist_ok=True)
+    ranger.poser(feuille, gtk())

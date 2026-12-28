@@ -280,6 +280,10 @@ impl Systeme {
         vrai(CALME)
     }
 
+    pub fn vivant() -> bool {
+        preference("abib/mouvement").is_some_and(|v| v.trim() == "vivant")
+    }
+
     pub fn lire() -> Self {
         let wifi = sortie(Outil::Nmcli, &["-t", "-f", "TYPE", "device"])
             .is_some_and(|t| t.lines().any(|l| l == "wifi"))
@@ -311,6 +315,23 @@ impl Systeme {
         let taille = preference("abib/taille-du-texte").and_then(|t| t.trim().parse::<f64>().ok());
         let eleve = vrai("abib/contraste-eleve");
         (taille.unwrap_or(100.0) / 100.0, if eleve { Contraste::Eleve } else { Contraste::Normal })
+    }
+
+    /// L'ambiance et la couleur, les mêmes que celles du fond d'écran (GOU-008).
+    pub fn habit() -> (abib_jetons::Matiere, abib_jetons::Teinte) {
+        let lu = |chemin| preference(chemin).unwrap_or_default();
+        (
+            abib_jetons::Matiere::nommee(lu("abib/ambiance").trim()).unwrap_or_default(),
+            abib_jetons::Teinte::nommee(lu("abib/couleur").trim()).unwrap_or_default(),
+        )
+    }
+
+    /// Le fichier que montre le fond d'écran, sous le thème du moment. Une couleur unie n'en a pas.
+    pub fn fond() -> Option<PathBuf> {
+        let theme = if Self::nuit() { "Dark" } else { "Light" };
+        let nom = format!("cosmic/com.system76.CosmicBackground.{theme}/v1/all");
+        let livre = || read_to_string(Path::new("/usr/share").join(&nom)).ok();
+        crate::matiere::source(&preference(&nom).or_else(livre)?)
     }
 
     /// Le thème choisi, sans interroger la machine.

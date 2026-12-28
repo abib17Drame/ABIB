@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::matieres::{Matiere, Teinte};
+
 /// Une couleur opaque de la table. L'opacité partielle n'existe pas (JET-003).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Couleur {
@@ -9,7 +11,7 @@ pub struct Couleur {
 }
 
 impl Couleur {
-    const fn hexa(valeur: u32) -> Self {
+    pub(crate) const fn hexa(valeur: u32) -> Self {
         let [_, r, v, b] = valeur.to_be_bytes();
         Self { r, v, b }
     }
@@ -89,6 +91,8 @@ pub struct Palette {
     pub sur_ici: Couleur,
     /// Sous ce qui flotte. Toujours presque transparente.
     pub ombre: Couleur,
+    /// La lumière sur la tranche de la matière. Jamais derrière un texte (GOU-024).
+    pub eclat: Couleur,
 }
 
 impl Palette {
@@ -113,7 +117,26 @@ impl Palette {
             barre_forme: m(|p| p.barre_forme),
             sur_ici: m(|p| p.sur_ici),
             ombre: m(|p| p.ombre),
+            eclat: m(|p| p.eclat),
         }
+    }
+
+    /// La même palette aux couleurs choisies (ADR-082). Le bleu et le rouge ne changent jamais (GOU-010). En contraste
+    /// élevé, la matière reste celle de la table.
+    #[must_use]
+    pub fn habillee(
+        &self,
+        ambiance: Ambiance,
+        contraste: Contraste,
+        matiere: Matiere,
+        teinte: Teinte,
+    ) -> Self {
+        let mut p = Self { ici: teinte.couleur(), ..*self };
+        if contraste == Contraste::Normal {
+            let r = matiere.reflets();
+            p.barre = if ambiance == Ambiance::Nuit { r.plan_nuit } else { r.plan_jour };
+        }
+        p
     }
 
     /// Les mêmes rôles sur la matière de la Barre : la colonne des fenêtres, un panneau. Claire le jour, sombre la
@@ -150,6 +173,7 @@ const JOUR: Palette = Palette {
     barre_forme: Couleur::hexa(0xFF_FF_FF),
     sur_ici: Couleur::hexa(0x14_13_0A),
     ombre: Couleur::hexa(0x06_10_18),
+    eclat: Couleur::hexa(0xFF_FF_FF),
 };
 
 const NUIT: Palette = Palette {

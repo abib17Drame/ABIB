@@ -8,12 +8,17 @@ touch "$faites"
 # Avant l'installation : aucune ne s'ouvre avec ses accès d'origine. Un choix déjà fait ici reste (ISO-003).
 reductions=/var/lib/flatpak/overrides
 mkdir -p "$reductions"
-for fiche in /usr/share/abib/acces/*; do
+for fiche in /usr/share/abib/{acces,acces-communs}/*; do
   [ -e "$reductions/${fiche##*/}" ] || ln -sf "$fiche" "$reductions/"
 done
 # Les deux langues d'ABIB, quelle que soit celle du premier compte. Sans elles, une application resterait en anglais.
 /usr/bin/flatpak config --system --set languages 'fr;en' || echo "langues des applications non réglées" >&2
 reste=0
+# Sans catalogue, la boutique le télécharge à sa première ouverture et ne montre rien pendant ce temps (APP-001).
+# « active » n'existe qu'une fois tout reçu : un essai coupé se refait. La même pause l'arrête.
+if ! compgen -G "/var/lib/flatpak/appstream/flathub/*/active" > /dev/null; then
+  /usr/bin/flatpak update --system --noninteractive --appstream flathub < /dev/null || reste=1
+fi
 while read -r id; do
   case "$id" in '' | '#'*) continue ;; esac
   grep -qxF -- "$id" "$faites" && continue

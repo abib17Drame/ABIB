@@ -33,6 +33,10 @@ pub enum Recu {
     Captures(Vec<String>, bool, bool),
     /// La session se verrouille : plus aucune copie à l'écran.
     Purge,
+    /// L'écran de verrouillage est là, puis parti.
+    Verrou(bool),
+    /// Un document vient de revenir à une version d'avant.
+    Rembobine,
     /// La phrase, puis la proposition : numéro, effet, ce que cela change.
     Comprise(String, Option<(u32, String, String)>),
     /// Une proposition acceptée ouvre quelque chose : genre et cible.
@@ -46,6 +50,7 @@ struct Services {
     ouverte: Option<Demande>,
     signes: Signes,
     temoin_vu: bool,
+    rembobine: bool,
     garde: Rc<Garde>,
     voie_copies: tokio::sync::mpsc::UnboundedSender<copies::Vue>,
 }
@@ -403,7 +408,10 @@ impl Services {
                     issue = appeler(bus, "Fil1", "Restaurer", &(&point, mode)).await;
                 }
                 return Some(match issue {
-                    Ok(_) if mode == "place" => t.dire("fil-revenu", &[("quand", date.into())]),
+                    Ok(_) if mode == "place" => {
+                        self.rembobine = true;
+                        t.dire("fil-revenu", &[("quand", date.into())])
+                    }
                     Ok(chemin) => {
                         let nom = PathBuf::from(chemin)
                             .file_name()
@@ -649,10 +657,11 @@ fn en_mots(t: &Textes, condition: &str, reste: i64) -> String {
 fn raccourcis() -> Feuille {
     let t = textes();
     // Les touches se lisent sur le clavier : elles gardent leur nom.
-    let (maj, echap, impr) = if t.langue == abib_textes::Langue::Francais {
-        ("Maj", "Échap", "Impr")
+    // Mona Sans n'a de dessin ni pour les touches de page, ni pour l'espace : elles sont nommées (LNG-001).
+    let (maj, echap, impr, pages, espace) = if t.langue == abib_textes::Langue::Francais {
+        ("Maj", "Échap", "Impr", "Page préc. Page suiv.", "Espace")
     } else {
-        ("Shift", "Esc", "Print")
+        ("Shift", "Esc", "Print", "Page Up Page Down", "Space")
     };
     let liste = [
         ("Super".to_owned(), "recherche"),
@@ -665,9 +674,9 @@ fn raccourcis() -> Feuille {
         ("Super ← ↑ → ↓".to_owned(), "placer"),
         ("Super 1 … 9".to_owned(), "rang"),
         ("Super Q".to_owned(), "fermer"),
-        ("Super ⇞ ⇟".to_owned(), "espace"),
+        (format!("Super {pages}"), "espace"),
         ("Super L".to_owned(), "verrou"),
-        ("Super ␣".to_owned(), "clavier"),
+        (format!("Super {espace}"), "clavier"),
         (impr.to_owned(), "capture"),
         ("Super V".to_owned(), "copies"),
         ("Super Alt S".to_owned(), "lecteur"),
@@ -748,6 +757,7 @@ pub async fn servir(
         ouverte: None,
         signes: Signes::default(),
         temoin_vu: false,
+        rembobine: false,
         garde: Rc::clone(&garde),
         voie_copies: voie_copies.clone(),
     };
@@ -822,6 +832,9 @@ impl Services {
                             dire(Recu::Signes(s.signes.clone()));
                             if let Some(phrase) = phrase {
                                 dire(Recu::Phrase(phrase));
+                            }
+                            if std::mem::take(&mut s.rembobine) {
+                                dire(Recu::Rembobine);
                             }
                         }
                     }

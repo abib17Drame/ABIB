@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use abib_jetons::{Ambiance, Contraste, Duree, Palette, Ressort, palette};
+use abib_jetons::{Ambiance, Contraste, Duree, Matiere, Palette, Ressort, Teinte, palette};
 use abib_mouvement::{Coulee, Mobile, Mouvements};
 use cosmic::app::{Core, Settings, Task};
 use cosmic::iced::futures::channel::mpsc;
@@ -74,6 +74,15 @@ pub struct Apparence {
     pub mouvements: Mouvements,
     /// Taille du texte, en pour cent.
     pub echelle: u16,
+    /// La matière et la couleur choisies, les mêmes que celles de la Barre (GOU-008).
+    pub matiere: Matiere,
+    pub teinte: Teinte,
+}
+
+impl Apparence {
+    fn palette(&self, ambiance: Ambiance) -> Palette {
+        palette(ambiance, self.contraste).habillee(ambiance, self.contraste, self.matiere, self.teinte)
+    }
 }
 
 impl Default for Apparence {
@@ -83,6 +92,8 @@ impl Default for Apparence {
             contraste: Contraste::Normal,
             mouvements: Mouvements::Vivants,
             echelle: 100,
+            matiere: Matiere::default(),
+            teinte: Teinte::default(),
         }
     }
 }
@@ -137,6 +148,8 @@ pub trait Fenetre: Sized + 'static {
     fn apparence(&self) -> Apparence {
         Apparence::default()
     }
+    /// Le thème du système vient de changer, fenêtre ouverte (GOU-S1).
+    fn nuit(&mut self, _sombre: bool) {}
     /// Change quand on change de page : la nouvelle entre alors en mouvement.
     fn lieu(&self) -> usize {
         0
@@ -486,7 +499,7 @@ impl<F: Fenetre> Vue<F> {
         SURVEILLE.store(false, Ordering::Relaxed);
         self.apparence = self.app.apparence();
         let ambiance = self.ambiance();
-        self.teintes.viser(*palette(ambiance, self.apparence.contraste), self.apparence.mouvements);
+        self.teintes.viser(self.apparence.palette(ambiance), self.apparence.mouvements);
         self.nom = self.app.nom();
         let rubriques = self.app.rubriques();
         let mut pieces = Vec::new();
@@ -778,8 +791,14 @@ impl<F: Fenetre> Vue<F> {
     /// En plein écran, Entrée suit le bouton principal tant que rien n'est tenu. Une question de confiance se vise :
     /// une touche partie trop tôt n'accorde rien (ISO-009).
     fn principal(&self) -> Option<usize> {
-        let plein = F::PLEINE && !F::VOILE;
-        self.pieces.iter().position(|p| plein && matches!(p.forme, Forme::Bouton(Bouton::Principal)))
+        if !F::PLEINE || F::VOILE {
+            return None;
+        }
+        let bouton = self.pieces.iter().position(|p| matches!(p.forme, Forme::Bouton(Bouton::Principal)));
+        // Sans bouton principal, Entrée garde le choix déjà montré : la langue, sur la première carte (INS-S1).
+        bouton.or_else(|| {
+            self.pieces.iter().position(|p| p.forme == Forme::Option { ici: true } && p.eteint.is_none())
+        })
     }
 
     fn suivre(&mut self, suite: Suite<F::Quoi>) -> Task<Interne<F::Message>> {
@@ -1361,6 +1380,7 @@ impl<F: Fenetre> Application for Vue<F> {
 
     fn init(mut core: Core, (): ()) -> (Self, Task<Self::Message>) {
         core.window.show_headerbar = false;
+        core.set_auto_blur(Default::default());
         core.window.content_container = false;
         core.window.show_context = false;
         let (voie, recus) = mpsc::unbounded();
@@ -1418,7 +1438,7 @@ impl<F: Fenetre> Application for Vue<F> {
         vue.apparence = vue.app.apparence();
         vue.decor = Decor::pose(vue.lieu, vue.apparence.ambiance);
         vue.decor.poser_ciel(vue.app.ciel());
-        vue.teintes = Teintes::pose(*palette(vue.ambiance(), vue.apparence.contraste));
+        vue.teintes = Teintes::pose(vue.apparence.palette(vue.ambiance()));
         vue.rafraichir();
         let titre = vue.titrer();
         let pleine = match vue.core.main_window_id() {
@@ -1446,6 +1466,17 @@ impl<F: Fenetre> Application for Vue<F> {
         }
         let titre = self.titrer();
         Task::batch([suite, titre])
+    }
+
+    fn system_theme_mode_update(
+        &mut self,
+        _: &[&'static str],
+        mode: &cosmic::cosmic_theme::ThemeMode,
+    ) -> Task<Self::Message> {
+        self.app.nuit(mode.is_dark);
+        self.rafraichir();
+        self.toiles.tout_refaire();
+        Task::none()
     }
 
     fn on_close_requested(&self, id: window::Id) -> Option<Self::Message> {
@@ -1603,9 +1634,69 @@ mod essais {
         assert_eq!(vue.app.0, 1, "Entrée sans viser n'accorde rien");
     }
 
+    /// La première carte de la clé : des langues, et aucun bouton principal.
+    struct Langues(Vec<u8>);
+
+    impl Fenetre for Langues {
+        type Quoi = u8;
+        type Message = ();
+        const ID: &'static str = "sn.abib.Essai";
+        const PLEINE: bool = true;
+
+        fn ouvrir(_: Dire<()>) -> Self {
+            Self(Vec::new())
+        }
+        fn nom(&self) -> String {
+            "Langues".into()
+        }
+        fn page(&self, page: &mut Page<u8>) {
+            page.option("English", "", false, 1);
+            page.option("Français", "", true, 2);
+            page.boutons([("Lecteur d'écran".to_owned(), Bouton::Lien, 3)]);
+        }
+        fn geste(&mut self, quoi: u8, _: Geste) -> Suite<u8> {
+            self.0.push(quoi);
+            Suite::Rien
+        }
+        fn recevoir(&mut self, (): ()) -> Suite<u8> {
+            Suite::Rien
+        }
+    }
+
+    /// GOU-008, GOU-010 : une fenêtre prend la couleur choisie, et garde le bleu et le rouge.
+    #[test]
+    fn gou_s6_une_fenetre_porte_l_ambiance_et_la_couleur_choisies() {
+        let sans = Apparence::default();
+        let avec = Apparence { matiere: Matiere::Braise, teinte: Teinte::Rose, ..sans };
+        for ambiance in [Ambiance::Jour, Ambiance::Nuit] {
+            let (avant, apres) = (sans.palette(ambiance), avec.palette(ambiance));
+            assert_eq!(apres.ici, Teinte::Rose.couleur());
+            assert_ne!(apres.barre, avant.barre);
+            assert_eq!((apres.sort, apres.irreversible), (avant.sort, avant.irreversible));
+        }
+    }
+
+    #[test]
+    fn gou_s1_une_fenetre_ouverte_suit_le_theme() {
+        let (mut vue, _) = Vue::<Mouvante>::init(Core::default(), ());
+        for (is_dark, ambiance) in [(true, Ambiance::Nuit), (false, Ambiance::Jour)] {
+            let mode = cosmic::cosmic_theme::ThemeMode { is_dark, ..Default::default() };
+            let _ = vue.system_theme_mode_update(&["is_dark"], &mode);
+            assert_eq!(vue.apparence.ambiance, ambiance);
+        }
+    }
+
+    #[test]
+    fn ins_s1_entree_garde_la_langue_deja_montree() {
+        let (mut vue, _) = Vue::<Langues>::init(Core::default(), ());
+        let _ = vue.update(Interne::Touche(Key::Named(Named::Enter), None, Modifiers::empty()));
+        assert_eq!(vue.app.0, [2]);
+    }
+
     /// Une page dont l'état change pendant un geste.
     #[derive(Default)]
     struct Mouvante {
+        sombre: bool,
         autre: bool,
         faits: Vec<Quoi>,
         champs: [String; 2],
@@ -1629,6 +1720,13 @@ mod essais {
         }
         fn nom(&self) -> String {
             "Mouvante".into()
+        }
+        fn apparence(&self) -> Apparence {
+            let ambiance = if self.sombre { Ambiance::Nuit } else { Ambiance::Jour };
+            Apparence { ambiance, ..Apparence::default() }
+        }
+        fn nuit(&mut self, sombre: bool) {
+            self.sombre = sombre;
         }
         fn page(&self, page: &mut Page<Quoi>) {
             let quoi = if self.autre { Quoi::B } else { Quoi::A };

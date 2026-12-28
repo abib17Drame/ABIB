@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
-Description=Le ciel du bureau suit l'heure
+Description=Le style d'ABIB pour les applications GNOME
 PartOf=graphical-session.target
+StartLimitIntervalSec=0
+Before=graphical-session.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/abib-ciel
+ExecStart=/usr/libexec/abib-style
 Slice=background.slice
 MemoryHigh=20M
 NoNewPrivileges=yes

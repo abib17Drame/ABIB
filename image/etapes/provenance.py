@@ -11,6 +11,8 @@ import re
 import sys
 from pathlib import Path
 
+import ranger
+
 DEPOT = "https://github.com/abib17Drame/ABIB"
 FICHES = Path("/etapes/verrous")
 SORTIE = Path("/usr/share/abib/provenance.json")
@@ -40,5 +42,5 @@ def decrire(version, revision, base, fiches):
 
 if __name__ == "__main__":
     fiche = decrire(os.environ["ABIB_VERSION"], os.environ["ABIB_REVISION"], os.environ["BASE"], FICHES)
-    SORTIE.write_text(json.dumps(fiche, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    ranger.poser(SORTIE, json.dumps(fiche, ensure_ascii=False, indent=1) + "\n")
     sys.exit(0)

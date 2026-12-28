@@ -18,7 +18,7 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
 use crate::apercu::{self, Apercu};
-use crate::reglages::apparence;
+use crate::reglages::{ambiance, apparence};
 
 abib_textes::textes!("copier");
 
@@ -450,7 +450,7 @@ impl Fenetre for Copier {
         };
         let cles = crate::cles::lieux();
         let siens = LIEUX.iter().map(|g| crate::reprise::arrivee(*g)).filter(|d| d.is_dir());
-        let lues = ["nuit", "contraste", "calme", "texte"].into_iter();
+        let lues = crate::reglages::APPARENCE.into_iter();
         let lues = lues.filter_map(|id| Some((id, crate::catalogue::definition(id)?.lire()?))).collect();
         let mut ici = Self {
             voix,
@@ -487,6 +487,10 @@ impl Fenetre for Copier {
 
     fn apparence(&self) -> Apparence {
         self.apparence
+    }
+
+    fn nuit(&mut self, sombre: bool) {
+        self.apparence.ambiance = ambiance(sombre);
     }
 
     fn lieu(&self) -> usize {

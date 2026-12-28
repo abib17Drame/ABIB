@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Construit l'image, y installe les applications d'origine, puis les photographie le jour et la nuit. Ne publie rien.
+name: applications
+# Sur demande seulement : ces épreuves sont longues. Lancer une fois par lot de changements, pas à chaque commit.
+on:
+  workflow_dispatch:
+  # Hors de la branche par défaut, GitHub ignore la demande : ce fichier en tient lieu.
+  push:
+    paths: [essais/lancements/applications.txt]
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: applications-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  applications:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      VERSION: 2026.12.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Préparer la machine jetable
+        run: |
+          sudo touch /etc/abib-machine-jetable
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf skopeo btrfs-progs dosfstools
+          df -h /
+      - run: echo "$JETON" | sudo podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env: {JETON: "${{ github.token }}"}
+      - run: sudo python3 outils/image.py telecharger
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            composants/abib-barre/target
+          key: composants-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Compiler les composants
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libwayland-dev pkg-config clang libbpf-dev
+          sudo install -d -o "$USER" sortie
+          python3 outils/composants.py
+      - run: sudo python3 outils/image.py construire "$VERSION"
+      - run: sudo python3 outils/epreuve_applications.py "$VERSION"
+      # En JPEG, les images tiennent dans le journal. Les originales sont dans l'archive.
+      - name: Montrer
+        if: always()
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends imagemagick
+          sudo chown -R "$USER" sortie/applications
+          cat sortie/applications/mesures.json || true
+          tail -c 3000 sortie/applications/vm/console.txt || true
+          mkdir -p sortie/captures && cp sortie/applications/ecran-*.png sortie/captures/
+          for f in sortie/captures/ecran-*.png; do convert "$f" -quality 82 "${f%.png}.jpg"; echo "PHOTO ${f%.png}.jpg"; base64 -w 4000 "${f%.png}.jpg"; done || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: {name: captures-applications, path: sortie/captures/*.png, retention-days: 30}

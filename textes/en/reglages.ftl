@@ -277,7 +277,7 @@ m-silence = silence quiet notification
 r-avis-verrou = Hide content when locked
 
 # Search words, never shown.
-m-avis-verrou = private lock notification
+m-avis-verrou = notice private lock notification
 
 # Setting name. 40.
 r-explications = Explain new things once
@@ -296,6 +296,72 @@ r-nuit-auto = Dark at night, light in the morning
 
 # Search words, never shown.
 m-nuit-auto = automatic theme sun
+
+# Nom d'un réglage : la matière du fond et de la Barre. 40.
+r-ambiance = Mood
+
+# Mots de recherche, jamais montrés.
+m-ambiance = wallpaper background material theme oil pearl ember mercury
+
+# Valeur de “Mood”. 30.
+v-ambiance-abib = ABIB
+
+# Valeur de “Mood”. 30.
+v-ambiance-huile = Oil
+
+# Valeur de “Mood”. 30.
+v-ambiance-nacre = Pearl
+
+# Valeur de “Mood”. 30.
+v-ambiance-braise = Ember
+
+# Valeur de “Mood”. 30.
+v-ambiance-abysse = Abyss
+
+# Valeur de “Mood”. 30.
+v-ambiance-mercure = Mercury
+
+# Valeur de “Mood”. 30.
+v-ambiance-sahel = Sahel
+
+# Nom d'un réglage : la couleur du disque et de ce qui est choisi. 40.
+r-couleur = Your colour
+
+# Mots de recherche, jamais montrés.
+m-couleur = color colour accent tint disc
+
+# Valeur de “Your colour”. 30.
+v-couleur-soufre = Sulphur
+
+# Valeur de “Your colour”. 30.
+v-couleur-orange = Orange
+
+# Valeur de “Your colour”. 30.
+v-couleur-vert = Green
+
+# Valeur de “Your colour”. 30.
+v-couleur-turquoise = Turquoise
+
+# Valeur de “Your colour”. 30.
+v-couleur-rose = Pink
+
+# Valeur de “Your colour”. 30.
+v-couleur-lilas = Lilac
+
+# Valeur de “Your colour”. 30.
+v-couleur-zinc = Zinc
+
+# Nom d'un réglage : la force des vagues et des écarts. 40.
+r-mouvement = Movement
+
+# Mots de recherche, jamais montrés.
+m-mouvement = motion animation wave bounce lively
+
+# Valeur de “Movement”. 30.
+v-mouvement-normal = Normal
+
+# Valeur de “Movement”. 30.
+v-mouvement-vivant = Lively
 
 # Setting name. 40.
 r-texte = Text size
@@ -847,7 +913,7 @@ copier-resume = Copy the summary
 resume-copie = Summary copied, without serial number.
 
 # Origin of the parts. 160.
-licences = ABIB is free software, built on Fedora and COSMIC. The licences are in /usr/share/licenses.
+licences = ABIB is free software, built on the work of many authors. Their names and licences are in /usr/share/licenses.
 
 # Rubrique. 24.
 rub-aide = Help and diagnosis

@@ -28,12 +28,14 @@ def exiger_jetable():
 
 
 class Machine:
-    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None, usb=None, reseau=True, debit=None):
+    def __init__(self, disque, dossier, memoire=3072, ecrans=1, cle=None, usb=None, reseau=True, debit=None, pointeur=False):
         exiger_jetable()
         self.disque, self.dossier, self.memoire, self.ecrans = Path(disque), Path(dossier), memoire, ecrans
         # Une clé USB à brancher au démarrage. La remettre à None la retire.
         self.cle = cle
         self.reseau = reseau
+        # Une tablette : le pointeur va droit au point demandé.
+        self.pointeur = pointeur
         # Octets lus par seconde sur la clé. Sans limite, la mémoire du banc répond à sa place, bien plus vite qu'une vraie clé.
         self.debit = debit
         # Un disque externe où l'on peut écrire.
@@ -61,7 +63,7 @@ class Machine:
             "-drive", f"if=pflash,format=raw,unit=1,file={self.variables}",
             "-drive", f"file={self.disque},format=raw,if=virtio,cache=none",
             *(["-netdev", "user,id=r", "-device", "virtio-net-pci,netdev=r"] if self.reseau else ["-nic", "none"]), "-device", "virtio-rng-pci",
-            "-device", f"virtio-vga,xres=1366,yres=768,max_outputs={self.ecrans}", "-display", "none", "-device", "virtio-serial",
+            "-device", f"virtio-vga,xres=1366,yres=768,max_outputs={self.ecrans}", *(["-device", "virtio-tablet-pci"] if self.pointeur else []), "-display", "none", "-device", "virtio-serial",
             "-chardev", f"socket,id=c,path={self.dossier / 'commande'},server=on,wait=off",
             "-device", "virtserialport,chardev=c,name=abib.essai",
             "-serial", f"file:{self.dossier / 'console.txt'}", "-qmp", f"unix:{self.dossier / 'qmp'},server=on,wait=off", *cle])
@@ -156,6 +158,13 @@ class Machine:
         for lettre in texte:
             self.touches(AZERTY.get(lettre, lettre))
             time.sleep(0.08)
+
+    def pointer(self, x, y):
+        """Amène le pointeur à ce point d'un écran de 1366 sur 768. Demande une machine avec `pointeur`."""
+        self.qmp("input-send-event", events=[{"type": "abs", "data": {"axis": a, "value": v * 32767 // n}} for a, v, n in (("x", x, 1366), ("y", y, 768))])
+
+    def bouton(self, bas):
+        self.qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": bas}}])
 
     def photo(self, chemin):
         self.qmp("screendump", filename=str(Path(chemin).resolve()), format="png")

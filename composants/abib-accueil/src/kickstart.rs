@@ -93,6 +93,8 @@ fn commun(langue: &str, clavier: &str) -> Vec<String> {
 /// Le menu d'ABIB n'est jamais régénéré. Sans ce réglage, ostree prend le `grub.cfg` d'un voisin sur la partition EFI,
 /// ou celui d'avant, pour le nôtre, et la pose s'arrête (ADR-069). Puis, d'où viendront les versions suivantes, avec
 /// leur signature exigée. Entre les deux, les applications que porte la clé : là sans internet (INS-S1, ADR-080).
+/// La racine sort du `fstab` : ostree la monte lui-même, sur une image en lecture seule que le noyau refuse de remonter.
+/// Cette ligne mettait `systemd-remount-fs` en échec à chaque démarrage. `/boot` et la partition EFI y restent.
 fn suite(avant: &str) -> String {
     format!(
         "%pre-install --erroronfail\n\
@@ -110,6 +112,7 @@ fn suite(avant: &str) -> String {
          %post --erroronfail\n\
          set -eu\n\
          bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy {DEPOT}\n\
+         sed -i -E '/^[^#[:space:]]+[[:space:]]+\\/[[:space:]]/d' /etc/fstab\n\
          restorecon /var || echo \"/var garde son étiquette\"\n\
          restorecon -R /var/lib/flatpak /var/lib/abib || echo \"les applications gardent leur étiquette\"\n\
          %end\n"

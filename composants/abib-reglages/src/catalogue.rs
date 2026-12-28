@@ -255,6 +255,29 @@ pub(crate) const CATALOGUE: &[Definition] = &[
         "false",
         Source::Fichier("cosmic/com.system76.CosmicTheme.Mode/v1/auto_switch"),
     ),
+    // Les noms viennent d'`abib-jetons` : `chaque_ambiance_et_chaque_couleur_se_choisit` les compare.
+    reglage(
+        "ambiance",
+        Rubrique::Apparence,
+        Genre::Choix(&["abib", "huile", "nacre", "braise", "abysse", "mercure", "sahel"]),
+        "abib",
+        Source::Fichier("abib/ambiance"),
+    ),
+    reglage(
+        "couleur",
+        Rubrique::Apparence,
+        Genre::Choix(&["soufre", "orange", "vert", "turquoise", "rose", "lilas", "zinc"]),
+        "soufre",
+        Source::Fichier("abib/couleur"),
+    ),
+    // « Moins de mouvement », dans Accessibilité, passe avant ce choix (GOU-011).
+    reglage(
+        "mouvement",
+        Rubrique::Apparence,
+        Genre::Choix(&["normal", "vivant"]),
+        "normal",
+        Source::Fichier("abib/mouvement"),
+    ),
     reglage(
         "texte",
         Rubrique::Apparence,
@@ -457,7 +480,7 @@ impl Definition {
 
     /// Elle porte le même texte et le même contraste que les fenêtres (A11-004, A11-005). Absente, elle les lira au départ.
     fn prevenir_la_barre(&self) {
-        if ["texte", "contraste", "calme"].contains(&self.id)
+        if ["texte", "contraste", "calme", "ambiance", "couleur", "mouvement"].contains(&self.id)
             && let Some(dossier) = std::env::var_os("XDG_RUNTIME_DIR")
         {
             let _ = UnixStream::connect(PathBuf::from(dossier).join("abib-barre.sock"))
@@ -552,5 +575,19 @@ mod essais {
         let sienne = CLAVIER_ORIGINE.replace("None", "Some(\"caps:swapescape\")");
         let sienne = poser_agencement(&sienne, 0, "us").expect("lisible");
         assert!(sienne.contains("options: Some(\"caps:swapescape,compose:ralt\")"), "{sienne}");
+    }
+
+    /// GOU-008, GOU-010 : tout ce que le moteur sait peindre se choisit, et ni le bleu ni le rouge n'y sont.
+    #[test]
+    fn gou_s6_chaque_ambiance_et_chaque_couleur_se_choisit() {
+        let valeurs = |id: &str| match definition(id).expect("présent").genre {
+            Genre::Choix(v) => v.to_vec(),
+            _ => Vec::new(),
+        };
+        let ambiances: Vec<_> = abib_jetons::Matiere::TOUTES.iter().map(|m| m.nom()).collect();
+        let couleurs: Vec<_> = abib_jetons::Teinte::TOUTES.iter().map(|t| t.nom()).collect();
+        assert_eq!((valeurs("ambiance"), valeurs("couleur")), (ambiances, couleurs));
+        assert_eq!(definition("ambiance").expect("présent").origine, abib_jetons::Matiere::default().nom());
+        assert_eq!(definition("couleur").expect("présent").origine, abib_jetons::Teinte::default().nom());
     }
 }

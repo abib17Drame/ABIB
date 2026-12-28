@@ -25,7 +25,7 @@ echelle!(Espace { E2 = 2, E4 = 4, E8 = 8, E12 = 12, E16 = 16, E24 = 24, E40 = 40
 
 echelle!(
     /// La forme dit ce qui bouge.
-    Rayon { Ancre = 0, Controle = 10, Fenetre = 18, Barre = 22 }
+    Rayon { Ancre = 0, Controle = 10, Fenetre = 18, Avis = 24, Volet = 26, Recherche = 33 }
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -96,13 +96,13 @@ pub const fn hauteur_controle(pointage: Pointage) -> u16 {
     }
 }
 
-/// Distance entre la Barre et le bord de l'écran.
-pub const MARGE_BARRE: u16 = 12;
+/// Entre la Barre et une goutte posée : on voit qu'elle s'est détachée (ADR-081).
+pub const ECART_GOUTTE: u16 = 8;
 
-/// 64 px, puis 64 × l'échelle du texte au-dessus de 100 %.
+/// 56 px, puis 56 × l'échelle du texte au-dessus de 100 %.
 #[must_use]
 pub fn hauteur_barre(echelle: EchelleTexte) -> u16 {
-    64_u16.max(echelle.appliquer(64))
+    56_u16.max(echelle.appliquer(56))
 }
 
 /// La matière d'un mouvement (ADR-015).

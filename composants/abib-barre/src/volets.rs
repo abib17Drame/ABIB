@@ -11,7 +11,7 @@ use crate::barre::{Barre, Comprise, Mode, Zone};
 use crate::clavier::Frappe;
 pub use abib_widgets::dessin::{centre, tenir};
 
-use crate::dessin::{DISCRET, Peinture, arrondi, ecrit, fondre, mesurer, px, teinte};
+use crate::dessin::{DISCRET, Peinture, arrondi, ecrit, fondre, mesurer, mobile, px, teinte};
 use crate::feuille::{Demande, Onglet};
 use crate::systeme::{Bascule, Curseur, Fin, Ordre};
 use crate::textes::TEXTES;
@@ -284,7 +284,7 @@ impl Peinture<'_> {
                 Zone::Menu(i) => {
                     let vise = tiroir.vise == Some(i) || self.barre.survol == Some(zone);
                     if vise {
-                        cadre.fill(&arrondi(x, y, l, h, 14.0), teinte(p.ici, opacite));
+                        mobile(cadre, [x, y, l, h], 14.0, teinte(p.ici, opacite));
                     }
                     let encre = teinte(if vise { p.sur_ici } else { p.barre_texte }, opacite);
                     let texte = tenir(&tiroir.menu[i].1, f64::from(l) - 36.0, Style::Texte);

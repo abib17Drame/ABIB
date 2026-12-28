@@ -91,7 +91,8 @@ def installer(m):
         ecouter(m)
         attendre_ecran(m, "Bonjour", 120)
         m.photo(ICI / "ecran-1-langue.png")
-        touches(m, "tab", "ret")
+        # La langue déjà montrée se garde d'une seule touche.
+        touches(m, "ret")
         attendre_ecran(m, "Essaie ton clavier", 10)
         touches(m, "ret")
         attendre_ecran(m, "Que veux-tu faire", 10)
@@ -133,6 +134,24 @@ def installer(m):
                          "journalctl -b --no-pager -u 'abib-installation*' | tail -80; journalctl -b --no-pager -t greetd | tail -10; "
                          "tail -n 60 /tmp/anaconda.log /tmp/storage.log; findmnt; lsblk -f", 60)[1])
         raise
+
+
+# Le temps du coffre : de la question à l'ouverture. La saisie y est, et le calcul de la clé aussi.
+DEMARRAGE = """systemd-analyze | head -1
+u=$(systemctl list-units --all --plain --no-legend 'systemd-cryptsetup@*' | awk '{print $1; exit}')
+a=$(systemctl show -P InactiveExitTimestampMonotonic "$u"); b=$(systemctl show -P ActiveEnterTimestampMonotonic "$u")
+fin=$(systemctl show -P ActiveEnterTimestampMonotonic graphical.target)
+echo "coffre $(( (b - a) / 1000 )) ms, écran de connexion à $(( (fin - b + a) / 1000 )) ms hors coffre"
+systemctl list-jobs --no-legend --no-pager; systemd-analyze blame | head -12; systemctl --failed --plain --no-legend"""
+
+
+def demarrage(m):
+    """BUD-001 hors saisie, et aucun service du système en échec."""
+    dit = m.executer(DEMARRAGE)[1]
+    etape("démarrage du disque chiffré", dit)
+    rates = m.executer("systemctl --failed --plain --no-legend")[1]
+    if rates:
+        raise Echec(f"services du système en échec : {rates}\n" + m.executer("cat /etc/fstab; findmnt /; journalctl -b --no-pager -p err | tail -30")[1])
 
 
 def premier_demarrage(m, phrase):
@@ -180,6 +199,7 @@ def premier_demarrage(m, phrase):
         m.photo(ICI / "ecran-9-demande.png")
         print(m.executer("journalctl -b --no-pager -t abib-accueil -u cosmic-greeter | tail -40")[1], flush=True)
         raise Echec("l'accueil ne s'ouvre pas après l'installation")
+    demarrage(m)
 
 
 def ouvrir_sans_reseau(m, session, nom):
@@ -194,6 +214,39 @@ def ouvrir_sans_reseau(m, session, nom):
         m.executer(f"{session} systemctl --user stop banc-{court}")
         if code:
             raise Echec(f"INS-S1 : {id_} ne s'ouvre pas sans réseau")
+
+
+PORTAIL = ("gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop "
+           "--method org.freedesktop.portal.Settings.ReadOne org.freedesktop.appearance color-scheme")
+APPLICATIONS = {"fichiers": "cosmic-files", "terminal": "cosmic-term", "firefox": "flatpak run org.mozilla.firefox", "pdf": "flatpak run org.gnome.Papers"}
+
+
+def theme(m, session, sombre):
+    """La même écriture que les Réglages : à côté, puis renommée."""
+    m.executer(f"{session} bash -c 'd=~/.config/cosmic/com.system76.CosmicTheme.Mode/v1; mkdir -p $d; "
+               f"printf {str(sombre).lower()} > $d/is_dark.neuf; mv $d/is_dark.neuf $d/is_dark'")
+    time.sleep(3)
+
+
+def nuit_partout(m, session, photos):
+    """ADR-085 : le fond suit le thème, dans les deux sens, dès la première bascule d'un compte neuf. Pour les applications,
+    l'épreuve garde les photos et ce que le portail leur répond : 1 sombre, 2 clair, 0 sans préférence."""
+    from essai_cle import clair, voir
+    vue, vus = ICI / "ecran-nuit.ppm", []
+    for sombre in (False, True, False):
+        theme(m, session, sombre)
+        vus.append((sombre, clair(voir(m, vue)[2]), m.executer(f"{session} {PORTAIL}")[1]))
+    etape("sombre demandé, écran clair, portail", vus)
+    for court, ordre in APPLICATIONS.items():
+        m.executer(f"{session} systemd-run --user --unit=nuit-{court} /usr/bin/{ordre}")
+        time.sleep(15)
+        for moment, sombre in (("jour", False), ("nuit", True), ("retour", False)):
+            theme(m, session, sombre)
+            m.photo(ICI / f"{photos}-{court}-{moment}.png")
+        m.executer(f"{session} systemctl --user stop nuit-{court}; sleep 1")
+    if [clair_ for _, clair_, _ in vus] != [True, False, True]:
+        raise Echec("ADR-085 : le fond ne suit pas le thème\n" + m.executer(
+            f"{session} bash -c 'tail -n +1 ~/.config/cosmic/com.system76.CosmicBackground*/v1/all; systemctl --user status abib-fond abib-secours-fond'")[1])
 
 
 def premiere_session(m, nom="lea"):
@@ -218,6 +271,7 @@ def premiere_session(m, nom="lea"):
         raise Echec("SES-001 : le bureau d'un compte neuf ne s'ouvre pas entier\n" + m.executer(
             "journalctl -b --no-pager -p warning | tail -60; journalctl -b --no-pager -t abib-accueil | tail -20")[1])
     ouvrir_sans_reseau(m, session.removesuffix(" systemctl --user"), "ecran-9")
+    nuit_partout(m, session.removesuffix(" systemctl --user").replace(" env ", f" env HOME=/var/home/{nom} "), "ecran-9")
     m.touches("meta_l", "l")
     time.sleep(4)
     m.photo(ICI / "ecran-9-verrou.png")

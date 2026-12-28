@@ -45,11 +45,14 @@ impl Garde {
     }
 
     /// Reprend quand la marque est venue puis repartie. Jamais vue : on ne sait pas, on reste fermé.
-    fn veiller(&self, posee: bool) {
+    fn veiller(&self, posee: bool, dire: &impl Fn(Recu)) {
         if posee {
-            self.marque.set(true);
+            if !self.marque.replace(true) {
+                dire(Recu::Verrou(true));
+            }
         } else if self.marque.replace(false) {
             self.copies.borrow_mut().rouvrir();
+            dire(Recu::Verrou(false));
         }
     }
 
@@ -78,7 +81,7 @@ impl Garde {
         // Sans prévenir du verrouillage, l'historique resterait lisible derrière lui : il ne s'allume pas.
         self.copies.borrow_mut().permettre(verrous.is_some());
         self.copies.borrow_mut().suivre_le_reglage(&voie);
-        let mut guet_du_verrou = tokio::time::interval(Duration::from_millis(500));
+        let mut guet_du_verrou = tokio::time::interval(Duration::from_millis(200));
         let mut battement = tokio::time::interval(Duration::from_secs(5));
         loop {
             let verrouille = async {
@@ -107,7 +110,7 @@ impl Garde {
                     self.copies.borrow_mut().arriver(&vue);
                     self.change.notify_one();
                 }
-                _ = guet_du_verrou.tick(), if fermees => self.veiller(pose()),
+                _ = guet_du_verrou.tick(), if fermees => self.veiller(pose(), dire),
                 _ = battement.tick(), if guette && !fermees => {
                     self.copies.borrow_mut().suivre_le_reglage(&voie);
                 }
@@ -151,11 +154,19 @@ mod essais {
     fn la_reprise_attend_que_la_marque_reparte() {
         let garde = Garde::default();
         garde.verrouiller(&|_| ());
-        garde.veiller(false);
+        let dits = RefCell::new(Vec::new());
+        let dire = |r: Recu| {
+            if let Recu::Verrou(pose) = r {
+                dits.borrow_mut().push(pose);
+            }
+        };
+        garde.veiller(false, &dire);
         assert!(garde.copies.borrow().fermees(), "la marque n'est pas encore venue");
-        garde.veiller(true);
+        garde.veiller(true, &dire);
+        garde.veiller(true, &dire);
         assert!(garde.copies.borrow().fermees());
-        garde.veiller(false);
+        garde.veiller(false, &dire);
+        assert_eq!(*dits.borrow(), [true, false], "la Barre se vide une fois, puis se remplit");
         assert!(!garde.copies.borrow().fermees());
         let ici = std::env::temp_dir().join(format!("abib-verrou-{}", std::process::id()));
         std::fs::create_dir_all(&ici).unwrap();

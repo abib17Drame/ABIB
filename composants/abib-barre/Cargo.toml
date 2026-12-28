@@ -9,7 +9,7 @@ edition = "2024"
 publish = false
 
 [workspace]
-members = ["../../bibliotheques/abib-widgets", "../abib-reglages"]
+members = ["../../bibliotheques/abib-widgets", "../abib-reglages", "../abib-fond"]
 
 [workspace.dependencies]
 # Révision utilisée par cosmic-launcher 1.12.0.
@@ -38,10 +38,15 @@ dbg_macro = "warn"
 
 [dependencies]
 abib-jetons = { path = "../../bibliotheques/abib-jetons" }
+abib-matiere = { path = "../../bibliotheques/abib-matiere" }
 abib-mouvement = { path = "../../bibliotheques/abib-mouvement" }
 abib-widgets = { path = "../../bibliotheques/abib-widgets" }
 abib-textes = { path = "../../bibliotheques/abib-textes" }
 abib-machine = { path = "../../bibliotheques/abib-machine" }
+# Déjà employée par le fond : suivre un dossier sans le relire (GOU-005).
+rustix = { version = "1", features = ["event", "fs"] }
+# Lire l'image derrière la Barre : la même que celle du fond d'écran (ADR-085).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = "1"
 serde_json = "1"
 libcosmic.workspace = true

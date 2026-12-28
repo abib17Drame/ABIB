@@ -3,11 +3,12 @@
 #![cfg(test)]
 
 use abib_jetons::{
-    Ambiance, Contraste, Couleur, Duree, EchelleTexte, Espace, Filet, Hachures, MARGE_BARRE, Palette,
-    Pointage, Rayon, Ressort, Style, hauteur_barre, hauteur_controle, palette,
+    Ambiance, Contraste, Couleur, Duree, ECART_GOUTTE, EchelleTexte, Espace, Filet, Hachures, Matiere,
+    Palette, Pointage, Rayon, Ressort, Style, Teinte, hauteur_barre, hauteur_controle, palette,
 };
 
 const SPEC: &str = include_str!("../../../specs/03-design/jetons.md");
+const GOUTTE: &str = include_str!("../../../specs/04-fonctions/goutte.md");
 const DECISIONS: &str = include_str!("../../../specs/01-architecture/decisions.md");
 
 fn jetons(p: &Palette) -> [(&'static str, Couleur); 15] {
@@ -215,16 +216,15 @@ fn mesures_identiques_a_la_spec() {
     let durees = liste(Duree::TOUTES.iter().map(|d| d.duree().as_millis().to_string()).collect());
     assert_eq!(valeur("Durées"), format!("{durees} ms"));
     let decision = |nom: &str| corrige("| Mesure ADR-016", nom).unwrap()[1].clone();
-    let [ancre, controle, fenetre, barre] =
-        [Rayon::Ancre, Rayon::Controle, Rayon::Fenetre, Rayon::Barre].map(Rayon::px);
-    assert_eq!(
-        decision("Rayons"),
-        format!("{ancre} ancré, {controle} contrôle, {fenetre} fenêtre, {barre} barre")
-    );
-    assert_eq!(
-        decision("Barre"),
-        format!("{}, à {MARGE_BARRE} du bord", hauteur_barre(EchelleTexte::NORMALE))
-    );
+    let [ancre, controle, fenetre] = [Rayon::Ancre, Rayon::Controle, Rayon::Fenetre].map(Rayon::px);
+    let debut = format!("{ancre} ancré, {controle} contrôle, {fenetre} fenêtre");
+    assert!(decision("Rayons").starts_with(&debut), "{debut}");
+    // L'ADR-081 remplace la Barre flottante de l'ADR-016.
+    let matiere = |nom: &str| corrige("| Mesure ADR-081", nom).unwrap()[1].clone();
+    assert_eq!(matiere("Barre"), format!("{}, au bord", hauteur_barre(EchelleTexte::NORMALE)));
+    assert_eq!(matiere("Écart"), format!("{ECART_GOUTTE} sous une goutte posée"));
+    let [recherche, volet, avis] = [Rayon::Recherche, Rayon::Volet, Rayon::Avis].map(Rayon::px);
+    assert_eq!(matiere("Rayons"), format!("{recherche} Recherche, {volet} volet, {avis} avis"));
     let ample = Ressort::Ample;
     assert_eq!(
         decision("ample"),
@@ -254,7 +254,7 @@ fn compact_retire_quatre_sans_passer_sous_28() {
 
 #[test]
 fn barre_suit_le_texte_au_dessus_de_cent() {
-    for (echelle, attendu) in [(0, 64), (80, 64), (100, 64), (101, 65), (125, 80), (200, 128), (900, 128)] {
+    for (echelle, attendu) in [(0, 56), (80, 56), (100, 56), (101, 57), (125, 70), (200, 112), (900, 112)] {
         assert_eq!(hauteur_barre(EchelleTexte::pour_cent(echelle)), attendu, "{echelle} %");
     }
 }
@@ -284,4 +284,63 @@ fn rvba_garde_la_teinte_et_borne_l_opacite() {
     let [r, v, b, a] = encre.rvba(2.0);
     assert_eq!([r, v, b].map(|c| (c * 255.0).round() as u8), encre.rvb());
     assert_eq!(a, 1.0);
+}
+
+#[test]
+fn gou_les_sept_ambiances_et_les_sept_couleurs_sont_celles_de_la_spec() {
+    let lignes = tableau_de(GOUTTE, "| Ambiance | c1 |");
+    assert_eq!(lignes.len(), Matiere::TOUTES.len());
+    for (l, m) in lignes.iter().zip(Matiere::TOUTES) {
+        assert_eq!(l[0].to_lowercase(), m.nom());
+        let r = m.reflets();
+        let lus = [r.c1, r.c2, r.plan_nuit, r.plan_jour, r.fond_nuit, r.fond_jour].map(hexa);
+        assert_eq!(l[1..], lus, "{}", m.nom());
+        assert_eq!(Matiere::nommee(m.nom()), Some(*m));
+    }
+    let phrase = GOUTTE.lines().find(|l| l.starts_with("Encre `#0D1B24` posée dessus")).unwrap();
+    for t in Teinte::TOUTES {
+        assert!(phrase.contains(&format!("{} `{}`", t.nom(), hexa(t.couleur()))), "{}", t.nom());
+    }
+}
+
+#[test]
+fn gou_009_l_encre_se_lit_sur_les_sept_couleurs_et_les_quatorze_plans() {
+    let (jour, nuit) =
+        (palette(Ambiance::Jour, Contraste::Normal), palette(Ambiance::Nuit, Contraste::Normal));
+    for t in Teinte::TOUTES {
+        assert!(jour.sur_ici.contraste(t.couleur()) >= 7.0, "{}", t.nom());
+    }
+    for m in Matiere::TOUTES {
+        let r = m.reflets();
+        assert!(
+            jour.encre.contraste(r.plan_jour) >= 7.0 && jour.encre_2.contraste(r.plan_jour) >= 4.5,
+            "{}",
+            m.nom()
+        );
+        assert!(
+            nuit.encre.contraste(r.plan_nuit) >= 7.0 && nuit.encre_2.contraste(r.plan_nuit) >= 4.5,
+            "{}",
+            m.nom()
+        );
+    }
+}
+
+/// GOU-S7, GOU-S8 : 98 combinaisons. Le texte de la Barre et le bleu s'y lisent, et le bleu et le rouge n'ont pas bougé.
+#[test]
+fn gou_s8_le_bleu_et_le_rouge_ne_suivent_aucun_choix() {
+    for ambiance in [Ambiance::Jour, Ambiance::Nuit] {
+        let table = palette(ambiance, Contraste::Normal);
+        for (m, t) in Matiere::TOUTES.iter().flat_map(|m| Teinte::TOUTES.iter().map(move |t| (*m, *t))) {
+            let p = table.habillee(ambiance, Contraste::Normal, m, t);
+            let nom = format!("{ambiance:?} {} {}", m.nom(), t.nom());
+            assert_eq!(
+                (p.sort, p.barre_sort, p.irreversible),
+                (table.sort, table.barre_sort, table.irreversible),
+                "{nom}"
+            );
+            assert!(p.ici != p.sort && p.ici != p.barre_sort && p.ici != p.irreversible, "{nom}");
+            assert!(p.barre_sort.contraste(p.barre) >= 4.5, "{nom} : le bleu sur la Barre");
+            assert!(p.barre_texte.contraste(p.barre) >= 7.0, "{nom} : le texte de la Barre");
+        }
+    }
 }

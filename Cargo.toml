@@ -2,7 +2,7 @@
 [workspace]
 resolver = "3"
 members = ["bibliotheques/*", "composants/*"]
-exclude = ["essais/epreuves", "composants/abib-barre", "composants/abib-reglages", "bibliotheques/abib-widgets"]
+exclude = ["essais/epreuves", "composants/abib-barre", "composants/abib-reglages", "composants/abib-fond", "bibliotheques/abib-widgets"]
 
 [workspace.package]
 version = "0.0.0"

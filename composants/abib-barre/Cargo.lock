@@ -24,6 +24,7 @@ version = "0.0.0"
 dependencies = [
  "abib-jetons",
  "abib-machine",
+ "abib-matiere",
  "abib-mouvement",
  "abib-textes",
  "abib-widgets",
@@ -31,7 +32,9 @@ dependencies = [
  "accesskit_unix 0.24.2",
  "chrono",
  "cosmic-launch",
+ "image",
  "libcosmic",
+ "rustix 1.1.7",
  "serde",
  "serde_json",
  "tokio",
@@ -57,12 +60,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "abib-fond"
+version = "0.0.0"
+dependencies = [
+ "abib-jetons",
+ "abib-machine",
+ "abib-mouvement",
+ "chrono",
+ "cosmic-client-toolkit",
+ "image",
+ "rustix 1.1.7",
+ "smithay-client-toolkit",
+ "wayland-protocols",
+]
+
+[[package]]
 name = "abib-jetons"
 version = "0.0.0"
 
 [[package]]
 name = "abib-machine"
 version = "0.0.0"
+
+[[package]]
+name = "abib-matiere"
+version = "0.0.0"
+dependencies = [
+ "abib-jetons",
+]
 
 [[package]]
 name = "abib-migration"

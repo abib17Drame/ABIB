@@ -5,10 +5,10 @@ marque="$XDG_RUNTIME_DIR/abib-secours" essai="$XDG_RUNTIME_DIR/abib-essai" langu
 rm -f "$marque" "$essai"
 # Un essai a eu lieu : l'installation reste fermée jusqu'au redémarrage, et l'installateur ne servirait à rien.
 if [ ! -e /run/abib-essai-ferme ]; then
-  while systemd-cat -t abib-installateur cosmic-comp /usr/libexec/abib-reglages installer; [ -e "$marque" ]; do
+  while systemd-cat -t abib-installateur cosmic-comp /usr/libexec/abib-montrer installer; [ -e "$marque" ]; do
     langue=$(cat "$marque")
     rm -f "$marque"
-    LANG="$langue" systemd-cat -t abib-secours cosmic-comp /usr/libexec/abib-reglages secours
+    LANG="$langue" systemd-cat -t abib-secours cosmic-comp /usr/libexec/abib-montrer secours
   done
   # Tombé en panne, l'installateur n'a rien demandé : il revient, et le bureau ne s'ouvre pas à sa place.
   [ -e "$essai" ] || { echo "l'installateur s'est fermé sans réponse" >&2; exit 1; }

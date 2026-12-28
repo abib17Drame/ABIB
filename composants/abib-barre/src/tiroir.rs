@@ -14,13 +14,13 @@ use crate::textes::TEXTES;
 
 pub const MARGE: f64 = 16.0;
 const LARGEUR: f64 = 400.0;
-const CURSEUR: f64 = 64.0;
-const TUILE: f64 = 92.0;
+const CURSEUR: f64 = 60.0;
+const TUILE: f64 = 84.0;
 const ECART: f64 = 10.0;
 const ROND: f64 = 44.0;
 const CROIX: f64 = 36.0;
 const JOUR: f64 = 42.0;
-pub const LIGNE_MENU: f64 = 40.0;
+pub const LIGNE_MENU: f64 = 38.0;
 const LARGEUR_MENU: f64 = 340.0;
 const TETE: f64 = 58.0;
 /// La grille va toujours jusqu'à six semaines : le volet ne change pas de taille d'un mois à l'autre.
@@ -283,7 +283,7 @@ mod essais {
         t.menu = (0..9).map(|i| (Geste::Montrer(i), String::new())).collect();
         for mode in [Mode::Reglages, Mode::Arret, Mode::Agenda, Mode::Menu] {
             let (l, h) = t.taille(mode);
-            assert!(h + 12.0 <= f64::from(crate::barre::HAUTEUR_SURFACE), "{mode:?} : {h}");
+            assert!(h <= crate::barre::HAUTEUR_GOUTTE, "{mode:?} : {h}");
             let tout = t.disposition(mode);
             for (i, (_, a)) in tout.iter().enumerate() {
                 assert!(a.0 >= 0.0 && a.1 >= 0.0 && a.0 + a.2 <= l && a.1 + a.3 <= h, "{mode:?} {a:?}");

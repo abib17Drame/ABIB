@@ -15,6 +15,8 @@ abib_textes::textes!("applications");
 const UNITE: &str = "abib-applications-origine.service";
 const LISTE: &str = "/usr/share/abib/applications-origine";
 const FAITES: &str = "/var/lib/abib/applications-origine";
+const A_COMPLETER: &str = "/var/lib/abib/applications-a-completer";
+const CATALOGUE: &str = "/var/lib/flatpak/appstream/flathub";
 /// Écrit par le service : l'identifiant de celle qui s'installe.
 const ICI: &str = "/run/abib-applications/ici";
 
@@ -33,6 +35,8 @@ pub(crate) struct Avancee {
     faites: usize,
     total: usize,
     marche: Marche,
+    /// Toutes sont là, mais le catalogue ou un décodeur manque encore.
+    complements: bool,
 }
 
 fn utiles(texte: &str) -> impl Iterator<Item = &str> {
@@ -40,7 +44,7 @@ fn utiles(texte: &str) -> impl Iterator<Item = &str> {
 }
 
 /// `None` : il n'y a rien à attendre.
-fn avancee(liste: &str, faites: &str, ici: &str, etat: &str) -> Option<Avancee> {
+fn avancee(liste: &str, faites: &str, ici: &str, etat: &str, complements: bool) -> Option<Avancee> {
     let marche = match etat {
         "active" | "reloading" => Marche::Avance,
         "activating" => Marche::Attend,
@@ -49,7 +53,21 @@ fn avancee(liste: &str, faites: &str, ici: &str, etat: &str) -> Option<Avancee> 
     };
     let total = utiles(liste).count();
     let faites = utiles(liste).filter(|id| utiles(faites).any(|f| f == *id)).count();
-    (faites < total).then(|| Avancee { ici: ici.trim().to_owned(), faites, total, marche })
+    let complements = complements && faites >= total;
+    (faites < total || complements).then(|| Avancee {
+        ici: ici.trim().to_owned(),
+        faites,
+        total,
+        marche,
+        complements,
+    })
+}
+
+/// Ce que le même service télécharge en plus : sa pause doit s'offrir aussi pour cela (C3).
+fn incomplet() -> bool {
+    let catalogue = std::fs::read_dir(CATALOGUE)
+        .is_ok_and(|d| d.flatten().any(|langue| langue.path().join("active").exists()));
+    !catalogue || std::path::Path::new(A_COMPLETER).exists()
 }
 
 /// Le nom d'une application livrée, avant qu'elle soit là pour le dire.
@@ -65,7 +83,7 @@ fn relever() -> Option<Avancee> {
     }
     let lire = |chemin| std::fs::read_to_string(chemin).unwrap_or_default();
     let etat = Outil::Systemctl.lire(&["show", "-P", "ActiveState", UNITE])?;
-    avancee(&lire(LISTE), &lire(FAITES), &lire(ICI), &etat)
+    avancee(&lire(LISTE), &lire(FAITES), &lire(ICI), &etat, incomplet())
 }
 
 /// La dernière page ouverte. Une page quittée ne suit plus rien.
@@ -119,6 +137,9 @@ impl Avancee {
         page.section(&t.dire("origine-titre", &[]));
         let (rang, total) = (self.faites + 1, self.total);
         let cle = match self.marche {
+            Marche::Avance if self.complements => "complements-avance",
+            Marche::Attend if self.complements => "complements-attend",
+            Marche::Pause if self.complements => "complements-pause",
             Marche::Avance if self.ici.is_empty() => "origine-prepare",
             Marche::Avance => "origine-avance",
             Marche::Attend => "origine-attend",
@@ -146,11 +167,20 @@ mod essais {
     /// ISO-001 : ce qui manque se compte, et une application d'ailleurs ne compte pas.
     #[test]
     fn l_avancee_dit_ce_qui_manque() {
-        let a = avancee(LISTE, "org.mozilla.firefox\norg.autre\n", "org.gnome.Papers\n", "active").unwrap();
+        let a = avancee(LISTE, "org.mozilla.firefox\norg.autre\n", "org.gnome.Papers\n", "active", false)
+            .unwrap();
         assert_eq!((a.ici.as_str(), a.faites, a.total, a.marche), ("org.gnome.Papers", 1, 3, Marche::Avance));
-        assert_eq!(avancee(LISTE, "", "", "activating").unwrap().marche, Marche::Attend);
-        assert_eq!(avancee(LISTE, "", "", "inactive").unwrap().marche, Marche::Pause);
-        assert_eq!(avancee(LISTE, LISTE, "", "inactive"), None);
+        assert_eq!(avancee(LISTE, "", "", "activating", false).unwrap().marche, Marche::Attend);
+        assert_eq!(avancee(LISTE, "", "", "inactive", false).unwrap().marche, Marche::Pause);
+        assert_eq!(avancee(LISTE, LISTE, "", "inactive", false), None);
+    }
+
+    /// C3 : le catalogue et les décodeurs se téléchargent aussi, donc ils s'arrêtent aussi.
+    #[test]
+    fn c3_ce_qui_se_telecharge_encore_se_met_en_pause() {
+        let a = avancee(LISTE, LISTE, "", "active", true).unwrap();
+        assert!(a.complements && a.marche == Marche::Avance);
+        assert!(!avancee(LISTE, "", "", "active", true).unwrap().complements, "les applications d'abord");
     }
 
     /// Chaque application livrée a un vrai nom, dans les deux langues, pas son identifiant.

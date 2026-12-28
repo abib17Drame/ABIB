@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use abib_jetons::MARGE_BARRE;
 use abib_mouvement::Mouvements;
 use cosmic::Element;
 use cosmic::app::{Core, Settings, Task};
@@ -19,11 +18,11 @@ use cosmic::iced::platform_specific::shell::commands::layer_surface::{
     Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface, set_anchor,
     set_exclusive_zone, set_input_zone, set_size,
 };
-use cosmic::iced::widget::canvas::Canvas;
+use cosmic::iced::widget::{canvas::Canvas, stack};
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
 
 use crate::acces::{self, DuLecteur};
-use crate::barre::{Application, Barre, HAUTEUR_SURFACE, Mode, Zone, plier};
+use crate::barre::{Application, BANDE, Barre, HAUTEUR_SURFACE, Mode, Zone, plier};
 use crate::carte::{self, Carte};
 use crate::clavier::{self, Commande, Frappe, Nouvelle};
 use crate::dessin::{Icone, Peinture, charger_polices, largeur_nom};
@@ -58,7 +57,7 @@ fn ancre(en_haut: bool) -> Anchor {
 /// La hauteur de la surface, et celle que les fenêtres laissent à la Barre.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "quelques centaines de pixels")]
 fn tailles(echelle: f64) -> (u32, i32) {
-    let reservee = 64.0 + f64::from(MARGE_BARRE) + 8.0;
+    let reservee = BANDE + 8.0;
     ((f64::from(HAUTEUR_SURFACE) * echelle).round() as u32, (reservee * echelle).round() as i32)
 }
 
@@ -67,8 +66,8 @@ const PERTE_QUI_DURE: Duration = Duration::from_millis(120);
 #[derive(Clone, Debug)]
 pub enum Message {
     Image(Instant),
-    /// La zone, et la position dans la Barre.
-    Survol(Option<Zone>, f64),
+    /// La zone, la position dans la goutte, et la position le long de la bande quand le pointeur est dessus.
+    Survol(Option<Zone>, f64, Option<f64>),
     Appui(Zone, f64),
     Clic(Option<Zone>),
     Menu(Option<Zone>),
@@ -85,6 +84,11 @@ pub enum Message {
     /// Le compositeur vient de répondre.
     Pouls,
     Largeur(window::Id, f32),
+    /// Le fond d'écran a pu changer.
+    Fond,
+    FondLu(Option<crate::matiere::Image>),
+    /// Une application a été installée ou retirée.
+    Applications(Vec<DesktopEntryData>),
     Acces(DuLecteur),
     AccesPret(mpsc::Sender<Message>),
     FocusPerdu(u32),
@@ -138,6 +142,10 @@ pub struct Bureau {
     pub fenetres: Vec<Fenetre>,
     pub gestes: Option<Gestes>,
     pub carte: Option<Carte>,
+    /// Les pixels de la matière, gardés tant que rien ne bouge.
+    toile: crate::matiere::Toile,
+    fond: Option<crate::matiere::Image>,
+    facteur: f32,
     heure: String,
     etats: Etats,
     avant: Option<Instant>,
@@ -161,13 +169,58 @@ pub fn lancer() -> cosmic::iced::Result {
     cosmic::app::run::<Bureau>(reglages, ())
 }
 
+fn relire_le_fond_apres(delai: Duration) -> Task<Message> {
+    Task::perform(tokio::time::sleep(delai), |()| cosmic::Action::App(Message::Fond))
+}
+
 fn heure() -> String {
     chrono::Local::now().format("%H:%M").to_string()
 }
 
+fn lire_les_entrees() -> Vec<DesktopEntryData> {
+    let mut entrees: Vec<_> =
+        load_applications(&fde::get_languages_from_env(), false, Some("COSMIC")).collect();
+    entrees.sort_by_key(|e| plier(&e.name));
+    entrees
+}
+
+fn application(e: &DesktopEntryData) -> Application {
+    Application {
+        id: e.id.clone(),
+        nom: e.name.clone(),
+        cherche: plier(&format!(
+            "{} {} {}",
+            e.id,
+            e.categories.join(" "),
+            crate::trouve::noms_d_ailleurs(&e.id)
+        )),
+    }
+}
+
+/// Où Flatpak pose les applications : pour tous, et pour cette personne.
+fn depots() -> Vec<std::path::PathBuf> {
+    let maison = std::env::var_os("HOME").map(|m| std::path::Path::new(&m).join(".local/share/flatpak"));
+    std::iter::once("/var/lib/flatpak".into()).chain(maison).collect()
+}
+
+/// La bibliothèque ne regarde que les dossiers d'icônes présents à son départ : celui de Flatpak naît avec la première
+/// application.
+fn icone_de_flatpak(nom: &str) -> Option<std::path::PathBuf> {
+    let tailles = ["scalable", "512x512", "256x256", "128x128", "64x64", "48x48"];
+    depots().into_iter().find_map(|d| {
+        tailles.iter().find_map(|t| {
+            let base = d.join("exports/share/icons/hicolor").join(t).join("apps");
+            ["svg", "png"].map(|e| base.join(format!("{nom}.{e}"))).into_iter().find(|c| c.exists())
+        })
+    })
+}
+
 fn icone(entree: &DesktopEntryData) -> Option<Icone> {
     let chemin = match &entree.icon {
-        fde::IconSource::Name(nom) => cosmic::widget::icon::from_name(nom.as_str()).size(64).path()?,
+        fde::IconSource::Name(nom) => cosmic::widget::icon::from_name(nom.as_str())
+            .size(64)
+            .path()
+            .or_else(|| icone_de_flatpak(nom.as_str()))?,
         fde::IconSource::Path(chemin) => chemin.clone(),
     };
     Some(Icone::lire(chemin))
@@ -196,6 +249,30 @@ impl Bureau {
         self.entrees.iter().position(|e| {
             e.id.to_lowercase() == voulue || e.wm_class.as_ref().is_some_and(|c| c.to_lowercase() == voulue)
         })
+    }
+
+    /// Une application vient d'arriver ou de partir.
+    fn relire_les_applications(&mut self, neuves: Vec<DesktopEntryData>) {
+        let choisies = systeme::preference(PLACES);
+        let voulues: Vec<&str> =
+            choisies.as_ref().map_or_else(|| EPINGLEES.to_vec(), |t| t.lines().collect());
+        self.barre.relire(neuves.iter().map(application).collect(), &voulues);
+        for neuve in neuves {
+            let image = icone(&neuve);
+            // Les mêmes rangs que dans la Barre.
+            match self.entrees.iter().position(|e| e.id == neuve.id) {
+                Some(i) => {
+                    self.entrees[i] = neuve;
+                    self.icones[i] = image;
+                }
+                None => {
+                    self.entrees.push(neuve);
+                    self.icones.push(image);
+                }
+            }
+        }
+        self.barre.web = self.barre.applications.iter().any(|a| a.id.to_lowercase().contains("firefox"));
+        eprintln!("applications relues : {}", self.entrees.len());
     }
 
     pub fn commander(&self, ordre: Ordre) {
@@ -260,7 +337,42 @@ impl Bureau {
         let (taille, contraste) = Systeme::apparence();
         self.barre.apparaitre(taille, contraste);
         self.barre.mouvements = if Systeme::calme() { Mouvements::Reduits } else { Mouvements::Vivants };
-        Task::batch([self.dimensionner(), self.accorder()])
+        self.habiller();
+        // Le fond d'écran prépare d'abord sa nouvelle image.
+        Task::batch([self.dimensionner(), self.accorder(), relire_le_fond_apres(Duration::from_secs(2))])
+    }
+
+    /// L'ambiance, la couleur et la lumière du moment.
+    fn habiller(&mut self) {
+        use chrono::Timelike;
+        (self.barre.matiere, self.barre.teinte) = Systeme::habit();
+        self.barre.vivant = Systeme::vivant();
+        let maintenant = chrono::Local::now();
+        self.barre.minutes = maintenant.hour() * 60 + maintenant.minute();
+    }
+
+    /// L'image que le bord de la Barre courbe. Lue à part : la décoder prend plus qu'une image d'animation.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "des pixels d'écran")]
+    fn relire_le_fond(&mut self) -> Task<Message> {
+        let Some(((l, h), facteur)) = self.sous_la_barre() else { return Task::none() };
+        self.facteur = facteur as f32;
+        let vrais = |n: f64| (n * facteur).round() as u32;
+        let voulu = Systeme::fond().map(|source| crate::matiere::Derriere {
+            source,
+            ecran: (vrais(l), vrais(h)),
+            hauteur: vrais(f64::from(tailles(self.barre.echelle()).0)),
+            en_haut: self.barre.en_haut,
+        });
+        if voulu.as_ref() == self.fond.as_ref().map(|f| &f.0) {
+            return Task::none();
+        }
+        let Some(voulu) = voulu.filter(|v| v.ecran.0 > 0 && v.ecran.1 > 0) else {
+            return Task::done(cosmic::Action::App(Message::FondLu(None)));
+        };
+        Task::perform(
+            async move { tokio::task::spawn_blocking(move || voulu.lire()).await.ok().flatten() },
+            |lu| cosmic::Action::App(Message::FondLu(lu)),
+        )
     }
 
     pub fn reveiller(&mut self) {
@@ -272,10 +384,16 @@ impl Bureau {
         if !self.barre.au_repos() {
             self.avant.get_or_insert_with(Instant::now);
         }
-        let (x, y, l, h) = self.barre.sensible();
         #[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran")]
-        let zone = Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 }
-            * self.barre.echelle() as f32;
+        let zones = self
+            .barre
+            .sensible()
+            .into_iter()
+            .map(|(x, y, l, h)| {
+                Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 }
+                    * self.barre.echelle() as f32
+            })
+            .collect();
         let ouverte = self.barre.mode != Mode::Applications || self.zone_ouverte();
         // Seulement au changement : rendre deux fois lâcherait un clavier que le fil vient de prendre.
         if std::mem::replace(&mut self.ouverte, ouverte) != ouverte
@@ -296,7 +414,7 @@ impl Bureau {
         if std::mem::replace(&mut self.suivi, suivi) != suivi {
             self.commander(Ordre::Suivre(suivi));
         }
-        let forme = set_input_zone(self.id, Some(vec![zone]));
+        let forme = set_input_zone(self.id, Some(zones));
         if self.arret.au_choix() && self.barre.mode != Mode::Menu {
             // Le menu s'est refermé sans choix : la demande est oubliée.
             return Task::batch([forme, voiles, self.renoncer()]);
@@ -371,6 +489,9 @@ impl Bureau {
                 }
                 self.images += 1;
                 let ecoule = self.avant.map_or(Duration::ZERO, |a| maintenant.saturating_duration_since(a));
+                if self.barre.allure.compter(ecoule) {
+                    eprintln!("matiere : la machine perd des images, l'effet s'allège");
+                }
                 self.barre.avancer(ecoule.min(Duration::from_millis(100)));
                 self.avant = (!self.barre.au_repos()).then_some(maintenant);
                 if self.avant.is_none() {
@@ -380,12 +501,13 @@ impl Bureau {
             Message::Survol(..) if self.barre.cachee => return self.chercher_la_barre(true),
             Message::Sortie => {
                 self.barre.survoler(None);
+                self.barre.soulever(None);
                 self.reveiller();
                 return self.chercher_la_barre(false);
             }
             Message::Ecran(evenement, ecran) => {
                 self.suivre_les_ecrans(evenement, ecran);
-                return Task::batch([self.dimensionner(), self.accorder()]);
+                return Task::batch([self.dimensionner(), self.accorder(), self.relire_le_fond()]);
             }
             Message::Zone(geste) => return self.regler_la_zone(Err(geste)),
             Message::Dehors if self.barre.mode != Mode::Applications => {
@@ -399,9 +521,10 @@ impl Bureau {
             Message::Clavier(Nouvelle::Frappe(frappe)) if self.zone_ouverte() => {
                 return self.regler_la_zone(Ok(&frappe));
             }
-            Message::Survol(_, x) if self.tenu.is_some() => self.tirer(x),
-            Message::Survol(zone, _) => {
+            Message::Survol(_, x, _) if self.tenu.is_some() => self.tirer(x),
+            Message::Survol(zone, _, bande) => {
                 self.barre.survoler(zone);
+                self.barre.soulever(bande);
                 if !self.barre.au_repos() {
                     self.avant.get_or_insert_with(Instant::now);
                 }
@@ -544,7 +667,12 @@ impl Bureau {
                 self.fenetres.clear();
                 self.gestes = None;
             }
-            Message::Fenetres(fenetres, gestes) => {
+            Message::Fenetres(mut fenetres, gestes) => {
+                for f in &mut fenetres {
+                    if let Some(entree) = self.trouver(&f.application).and_then(|i| self.entrees.get(i)) {
+                        f.titre = crate::fenetres::titre_d_ici(&f.titre, &entree.name);
+                    }
+                }
                 let mut compte: HashMap<usize, usize> = HashMap::new();
                 for i in fenetres.iter().filter_map(|f| self.trouver(&f.application)) {
                     *compte.entry(i).or_default() += 1;
@@ -558,7 +686,22 @@ impl Bureau {
                 self.barre.titres =
                     fenetres.iter().map(|f| (self.trouver(&f.application), f.titre.clone())).collect();
                 self.barre.fenetres(&compte, active);
+                let h = self.sous_la_barre().map_or(0.0, |((_, h), _)| h);
+                let haut =
+                    if self.barre.en_haut { 0.0 } else { h - f64::from(tailles(self.barre.echelle()).0) };
+                let e = self.barre.echelle();
+                self.barre.derriere = fenetres
+                    .iter()
+                    .filter(|f| !f.reduite)
+                    .flat_map(|f| &f.places)
+                    .map(|p| (p.0 / e, (p.1 - haut) / e, p.2 / e, p.3 / e))
+                    .collect();
                 self.fenetres = fenetres;
+                let bord = if self.barre.en_haut { 0.0 } else { h - BANDE * e };
+                gestes.cadrer(self.fenetres.iter().filter_map(|f| {
+                    let (x, y, l, h) = self.barre.icone_de(self.trouver(&f.application)?)?;
+                    Some((f, (x * e, bord + y * e, l * e, h * e)))
+                }));
                 self.gestes = Some(gestes);
                 // Fermée puis rouverte, une application a une autre unité.
                 self.devant = self.devant.filter(|a| compte.iter().any(|(b, _)| a == b));
@@ -577,13 +720,21 @@ impl Bureau {
                 self.heure = heure();
                 self.etats = Etats::lire();
                 self.barre.tiroir.aujourdhui = chrono::Local::now().date_naive();
+                self.habiller();
+                return self.relire_le_fond();
+            }
+            Message::Fond => return self.relire_le_fond(),
+            Message::FondLu(lu) => self.fond = lu,
+            Message::Applications(neuves) => {
+                self.relire_les_applications(neuves);
+                return self.accorder();
             }
             // Le compositeur répète la taille à chaque réglage de la surface : y répondre ferait une boucle.
             Message::Largeur(id, _) if id != self.id => {}
             Message::Largeur(_, largeur) if !self.barre.autre_largeur(largeur.into()) => {}
             Message::Largeur(_, largeur) => {
                 self.barre.mesurer_ecran(largeur.into());
-                return Task::batch([self.dimensionner(), self.accorder()]);
+                return Task::batch([self.dimensionner(), self.accorder(), self.relire_le_fond()]);
             }
             Message::AccesPret(mut sortie) => {
                 self.lecteur = Some(acces::brancher(move |demande| {
@@ -667,6 +818,68 @@ fn flux_heure() -> impl Stream<Item = Message> {
     })
 }
 
+/// Dit quand un fichier de ces dossiers change. Le fil dort entre deux changements.
+fn guetter(dossiers: &[std::path::PathBuf], mut dire: impl FnMut(&str)) -> std::io::Result<()> {
+    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+    let fil = inotify::init(CreateFlags::CLOEXEC)?;
+    let quoi = WatchFlags::MOVED_TO
+        | WatchFlags::CLOSE_WRITE
+        | WatchFlags::CREATE
+        | WatchFlags::DELETE
+        | WatchFlags::ATTRIB;
+    for dossier in dossiers {
+        inotify::add_watch(&fil, dossier, quoi)?;
+    }
+    let mut tampon = [std::mem::MaybeUninit::uninit(); 4096];
+    let mut lecteur = inotify::Reader::new(&fil, &mut tampon);
+    loop {
+        let nom = lecteur.next()?.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        dire(&nom);
+    }
+}
+
+/// Le fond d'écran nomme son image dans les réglages : elle change avec l'heure, le thème, ou une pièce déplacée.
+fn flux_fond() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        let dossiers = ["Light", "Dark"].map(|theme| {
+            abib_machine::configuration().join(format!("cosmic/com.system76.CosmicBackground.{theme}/v1"))
+        });
+        let suivi = dossiers.iter().try_for_each(std::fs::create_dir_all).and_then(|()| {
+            guetter(&dossiers, |nom| {
+                if nom == "all" {
+                    dire(&mut sortie, Message::Fond);
+                }
+            })
+        });
+        if let Err(e) = suivi {
+            eprintln!("le fond d'écran n'est plus suivi : {e}");
+        }
+    })
+}
+
+/// Flatpak touche `.changed` quand une application arrive ou part.
+fn flux_applications() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        let presents: Vec<_> = depots().into_iter().filter(|d| d.is_dir()).collect();
+        let (signaler, signes) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let suivi = guetter(&presents, |nom| {
+                if nom == ".changed" {
+                    let _ = signaler.send(());
+                }
+            });
+            if let Err(e) = suivi {
+                eprintln!("les applications installées ne sont plus suivies : {e}");
+            }
+        });
+        while signes.recv().is_ok() {
+            // Plusieurs arrivent souvent à la suite : une seule lecture.
+            while signes.recv_timeout(Duration::from_secs(2)).is_ok() {}
+            dire(&mut sortie, Message::Applications(lire_les_entrees()));
+        }
+    })
+}
+
 fn flux_pouls() -> impl Stream<Item = Message> {
     depuis_un_fil(|mut sortie| {
         crate::pouls::tenir(|| {
@@ -740,23 +953,11 @@ impl cosmic::Application for Bureau {
         &mut self.core
     }
 
-    fn init(core: Core, (): ()) -> (Self, Task<Message>) {
-        let langues = fde::get_languages_from_env();
-        let mut entrees: Vec<_> = load_applications(&langues, false, Some("COSMIC")).collect();
-        entrees.sort_by_key(|e| plier(&e.name));
-        let applications = entrees
-            .iter()
-            .map(|e| Application {
-                id: e.id.clone(),
-                nom: e.name.clone(),
-                cherche: plier(&format!(
-                    "{} {} {}",
-                    e.id,
-                    e.categories.join(" "),
-                    crate::trouve::noms_d_ailleurs(&e.id)
-                )),
-            })
-            .collect::<Vec<_>>();
+    fn init(mut core: Core, (): ()) -> (Self, Task<Message>) {
+        // Sa surface dépasse de loin ce qu'elle peint : un flou derrière elle couvrirait la moitié de l'écran (GOU-021).
+        core.set_auto_blur(Default::default());
+        let entrees = lire_les_entrees();
+        let applications: Vec<_> = entrees.iter().map(application).collect();
         let choisies = systeme::preference(PLACES);
         let voulues: Vec<&str> =
             choisies.as_ref().map_or_else(|| EPINGLEES.to_vec(), |t| t.lines().collect());
@@ -775,8 +976,9 @@ impl cosmic::Application for Bureau {
         }
         let (taille, contraste) = Systeme::apparence();
         barre.apparaitre(taille, contraste);
+        barre.vider();
         let (haut, reservee) = tailles(barre.echelle());
-        let bureau = Self {
+        let mut bureau = Self {
             core,
             id,
             voie: None,
@@ -801,6 +1003,9 @@ impl cosmic::Application for Bureau {
             fenetres: Vec::new(),
             gestes: None,
             carte: None,
+            toile: crate::matiere::Toile::default(),
+            fond: None,
+            facteur: 1.0,
             heure: heure(),
             etats: Etats::lire(),
             avant: None,
@@ -823,6 +1028,7 @@ impl cosmic::Application for Bureau {
             size_limits: Limits::NONE,
             ..Default::default()
         });
+        bureau.habiller();
         (bureau, surface)
     }
 
@@ -851,6 +1057,8 @@ impl cosmic::Application for Bureau {
             Subscription::run(flux_clavier),
             Subscription::run(flux_fenetres),
             Subscription::run(flux_heure),
+            Subscription::run(flux_fond),
+            Subscription::run(flux_applications),
             Subscription::run(flux_pouls),
             Subscription::run(flux_acces),
             Subscription::run(flux_systeme),
@@ -870,7 +1078,7 @@ impl cosmic::Application for Bureau {
         mode: &cosmic::cosmic_theme::ThemeMode,
     ) -> Task<Message> {
         self.barre.nuit(mode.is_dark, false);
-        self.accorder()
+        Task::batch([self.accorder(), relire_le_fond_apres(Duration::from_millis(1200))])
     }
 
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
@@ -902,14 +1110,23 @@ impl cosmic::Application for Bureau {
         if id != self.id {
             return cosmic::iced::widget::Space::new().into();
         }
-        Canvas::new(Peinture {
+        let matiere = Canvas::new(crate::matiere::Matiere {
+            barre: &self.barre,
+            toile: &self.toile,
+            fond: self.fond.as_ref().map(|f| &f.1),
+            facteur: self.facteur,
+        });
+        let dessus = Canvas::new(Peinture {
             barre: &self.barre,
             icones: &self.icones,
             heure: &self.heure,
             etats: &self.etats,
-        })
-        .width(Length::Fill)
-        .height(Length::Fill)
+        });
+        // Deux couches : au processeur, une image passe toujours sur les formes de sa propre couche.
+        stack![
+            matiere.width(Length::Fill).height(Length::Fill),
+            dessus.width(Length::Fill).height(Length::Fill)
+        ]
         .into()
     }
 }

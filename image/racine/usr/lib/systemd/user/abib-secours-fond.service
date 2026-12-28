@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Fond d'écran de secours
+PartOf=graphical-session.target
+Requisite=abib-compositeur.service
+After=abib-compositeur.service
+Conflicts=abib-fond.service
+
+[Service]
+ExecStart=/usr/bin/cosmic-bg
+Slice=session.slice
+Restart=on-failure
+RestartSec=1
+MemoryHigh=200M
+NoNewPrivileges=yes
+LockPersonality=yes
+SystemCallArchitectures=native

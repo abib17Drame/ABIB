@@ -6,8 +6,8 @@ set -euo pipefail
 systemctl set-default graphical.target
 systemctl preset-all
 systemctl --global preset-all
-# Une mise à jour se décide avec l'utilisateur, pas par un minuteur (MAJ-005).
-systemctl mask bootc-fetch-apply-updates.timer
+# Une mise à jour se décide avec l'utilisateur (MAJ-005). Une seule source d'applications : chaque dépôt ralentit la boutique.
+systemctl mask bootc-fetch-apply-updates.timer flatpak-add-fedora-repos.service
 # systemd croit /boot libre et le démonte après 120 s sans usage : la mise à jour ne peut plus s'y poser à l'arrêt.
 # ostree monte déjà /boot par boot.mount. Le générateur de systemd écrit après /usr, ce lien l'emporte.
 ln -s /dev/null /usr/lib/systemd/system/boot.automount

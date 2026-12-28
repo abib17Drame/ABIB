@@ -127,6 +127,8 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Mémoire de 60 pages (MIG-S3) | Le même `.docx` garde ses pages et ses coupures dans Word et dans LibreOffice | Un ordinateur avec le vrai Word |
 | Essai depuis la clé (INS-007) | Un disque interne ext4, Btrfs ou NTFS s'ouvre en lecture seule, son journal n'est pas rejoué, et son empreinte ne change pas | Machine virtuelle avec un second disque |
 | Installation coupée (INS-006) | Débranchée en pleine copie, la machine redémarre sur la clé et l'installateur nomme le disque inachevé | Machine virtuelle, puis vrai ordinateur |
+| « Essayer ABIB » sur une clé lente (SES-003) | Le bureau s'affiche sans toucher à rien, en moins de 15 s. Cause trouvée du gris vu aux épreuves 35, 37 et 39 : l'écran de l'installateur ne se fermait qu'à la prochaine touche. `abib-montrer` le ferme lui-même ; la lenteur n'y était pour rien | Épreuve installation 40, puis vraie clé USB 2 |
+| Touche Super au tout début | Pressée dans les trois secondes avant la Barre, elle est perdue | Vraie clé USB 2 |
 | Clé abîmée (INS-008) | Un octet changé sur la clé : l'écran s'arrête avant le choix du disque | Machine virtuelle |
 | Mémoire soudée (eMMC) | Elle est rangée avec les disques internes, une carte SD avec les externes | Petit portable |
 | Miniatures (I1) | Fichiers prend nos miniatures et les unités surveillent les dossiers. Limite connue : Fichiers décode lui-même une image de moins de 1 Mo sur une clé | Session réelle |
@@ -184,6 +186,12 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Réseau revenu après une longue attente (ISO-001) | Les applications d'origine reprennent tout de suite, sauf si une pause a été demandée | Machine virtuelle installée sans réseau |
 | Bureau d'essai qui tombe en route (INS-007) | L'écran dit « L'essai s'est arrêté », pas qu'il n'a pas pu s'ouvrir | Clé en machine virtuelle |
 | Décodeurs ajoutés à la première connexion (ADR-080) | Installée sans réseau, puis reliée : `flatpak list` montre `codecs-extra` et `openh264`, et `/var/lib/abib/applications-a-completer` a disparu | Machine virtuelle installée sans réseau |
+| Fond personnel choisi avant le fond vivant (GOU-018) | Sur un compte d'une ancienne version, la photo de la personne reste après la mise à jour | Machine virtuelle mise à jour |
+| Première application installée pour une seule personne (BUR-001) | La Barre ne suit que les dossiers Flatpak présents à son départ : celle-ci n'y entre qu'à la session suivante | Machine virtuelle |
+| Deux écrans et une pièce posée (GOU-027) | Chaque écran garde son fond, le verrou montre une image sur les deux | Machine réelle à deux écrans |
 | Firefox retiré avant la première connexion (APP) | Il ne revient pas quand internet arrive | Machine virtuelle installée sans réseau |
+| Lettres tapées juste après Super, machine très chargée (GOU-006) | Deux calculs par cœur : 4 lettres sur 60 sont parties dans la fenêtre d'avant dans l'épreuve 52355084067, 0 dans la précédente. Cause non trouvée | Épreuve `bureau`, ligne « machine occupée » |
+| Relais du verrou (ADR-088) | Changer la disposition du clavier, attendre 15 s, verrouiller : la nouvelle disposition ouvre. Mesurer la mémoire des deux programmes pendant le relais | Machine virtuelle |
+| Captures en 1920 × 1080 et en anglais (C7) | Les épreuves ne photographient qu'en 1366 × 768 et en français | Épreuve `bureau` |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.

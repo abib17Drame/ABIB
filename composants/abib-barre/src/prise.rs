@@ -47,6 +47,8 @@ pub struct Ecran {
     sortie: cosmic::cctk::wayland_client::protocol::wl_output::WlOutput,
     nom: String,
     taille: (f64, f64),
+    /// Vrais pixels par pixel d'écran.
+    facteur: f64,
     /// Ce qui redresse l'image d'un écran tourné, dans les mots de GStreamer.
     redresse: Option<&'static str>,
 }
@@ -459,6 +461,13 @@ impl Bureau {
         }
     }
 
+    /// La taille de l'écran qui porte la Barre, et ses vrais pixels par pixel.
+    pub fn sous_la_barre(&self) -> Option<((f64, f64), f64)> {
+        let (largeur, _) = self.barre.surface();
+        let mien = self.prise.ecrans.iter().find(|e| (e.taille.0 - largeur).abs() < 1.0);
+        mien.or(self.prise.ecrans.first()).map(|e| (e.taille, e.facteur))
+    }
+
     pub fn sorties(&self) -> Vec<IcedOutput> {
         self.prise.ecrans.iter().map(|e| IcedOutput::Output(e.sortie.clone())).collect()
     }
@@ -686,18 +695,26 @@ const fn redresser(sens: Transform) -> Option<&'static str> {
 }
 
 /// Ce que la connexion qui dessine dit d'un écran.
+/// L'échelle d'un écran, au 120e près comme dans le protocole. Un écran tourné échange ses deux côtés.
+fn facteur((vl, vh): (i32, i32), (l, h): (i32, i32)) -> f64 {
+    let part = f64::from(vl.max(vh)) / f64::from(l.max(h).max(1));
+    ((part * 120.0).round() / 120.0).clamp(0.5, 8.0)
+}
+
 pub fn ecran(
     evenement: &OutputEvent,
     sortie: cosmic::cctk::wayland_client::protocol::wl_output::WlOutput,
 ) -> Option<Ecran> {
-    let vide = Ecran { sortie, nom: String::new(), taille: (0.0, 0.0), redresse: None };
+    let vide = Ecran { sortie, nom: String::new(), taille: (0.0, 0.0), facteur: 1.0, redresse: None };
     let info = match evenement {
         OutputEvent::Created(info) => info.as_ref()?,
         OutputEvent::InfoUpdate(info) => info,
         OutputEvent::Removed => return Some(vide),
     };
     let (l, h) = info.logical_size?;
+    let vrais = info.modes.iter().find(|m| m.current).map_or((l, h), |m| m.dimensions);
     Some(Ecran {
+        facteur: facteur(vrais, (l, h)),
         nom: info.name.clone()?,
         taille: (l.into(), h.into()),
         redresse: redresser(info.transform),
@@ -708,6 +725,19 @@ pub fn ecran(
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn l_echelle_d_un_ecran_vient_de_ses_vrais_pixels() {
+        for (vrais, points, attendu) in [
+            ((1920, 1080), (1920, 1080), 1.0),
+            ((2560, 1440), (2048, 1152), 1.25),
+            ((1366, 768), (1093, 614), 1.25),
+            ((3840, 2160), (2560, 1440), 1.5),
+            ((1920, 1080), (720, 1280), 1.5),
+        ] {
+            assert!((facteur(vrais, points) - attendu).abs() < 0.001, "{vrais:?} {points:?}");
+        }
+    }
 
     #[test]
     fn le_dossier_images_suit_la_langue_de_la_personne() {

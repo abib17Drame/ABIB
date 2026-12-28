@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Demande à l'écran de verrouillage de relire le clavier et les couleurs
+StartLimitIntervalSec=0
+
+[Service]
+Slice=session.slice
+Type=oneshot
+# Le plus ancien : ceux qu'il a lancés portent le même nom. Une session Invité n'en a pas.
+ExecStart=-/usr/bin/pkill -USR1 -o -u %U -x abib-verrou
+MemoryHigh=40M
+NoNewPrivileges=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native

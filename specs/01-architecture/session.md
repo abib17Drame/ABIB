@@ -11,15 +11,16 @@ Statut : Validée
 ```text
 abib-session.target
 ├── cosmic-comp.service
-├── cosmic-settings-daemon.service, cosmic-osd, cosmic-bg, cosmic-idle
+├── cosmic-settings-daemon.service, cosmic-osd, cosmic-idle
 ├── trousseau (org.freedesktop.secrets), agent polkit, verrouillage
 ├── xdg-desktop-portal-cosmic
 ├── abib-barre.service          Restart=on-failure
 ├── abib-avis.service           Restart=on-failure
+├── abib-fond.service           Restart=on-failure
 ├── abib-recherche.service      préchargée
 ├── abib-fil.service            basse priorité
 ├── abib-echeance.service       avant abib-barre
-└── abib-secours-{barre,avis,recherche}.service   par OnFailure=
+└── abib-secours-{barre,avis,recherche,fond}.service   par OnFailure=
 ```
 
 ## Accès aux protocoles du compositeur

@@ -277,7 +277,7 @@ m-silence = silence calme notification
 r-avis-verrou = Cacher le contenu au verrou
 
 # Mots de recherche, jamais montrés.
-m-avis-verrou = privé verrouillage notification
+m-avis-verrou = avis privé verrouillage notification
 
 # Nom d'un réglage. 40.
 r-explications = Expliquer une fois ce qui est nouveau
@@ -296,6 +296,72 @@ r-nuit-auto = Sombres le soir, claires le matin
 
 # Mots de recherche, jamais montrés.
 m-nuit-auto = thème automatique soleil
+
+# Nom d'un réglage : la matière du fond et de la Barre. 40.
+r-ambiance = Ambiance
+
+# Mots de recherche, jamais montrés.
+m-ambiance = fond écran matière thème huile nacre braise mercure
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-abib = ABIB
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-huile = Huile
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-nacre = Nacre
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-braise = Braise
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-abysse = Abysse
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-mercure = Mercure
+
+# Valeur de « Ambiance ». 30.
+v-ambiance-sahel = Sahel
+
+# Nom d'un réglage : la couleur du disque et de ce qui est choisi. 40.
+r-couleur = Ta couleur
+
+# Mots de recherche, jamais montrés.
+m-couleur = couleur accent teinte disque
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-soufre = Soufre
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-orange = Orange
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-vert = Vert
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-turquoise = Turquoise
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-rose = Rose
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-lilas = Lilas
+
+# Valeur de « Ta couleur ». 30.
+v-couleur-zinc = Zinc
+
+# Nom d'un réglage : la force des vagues et des écarts. 40.
+r-mouvement = Mouvement
+
+# Mots de recherche, jamais montrés.
+m-mouvement = animation vague rebond vivant
+
+# Valeur de « Mouvement ». 30.
+v-mouvement-normal = Normal
+
+# Valeur de « Mouvement ». 30.
+v-mouvement-vivant = Vivant
 
 # Nom d'un réglage. 40.
 r-texte = Taille du texte
@@ -847,7 +913,7 @@ copier-resume = Copier le résumé
 resume-copie = Résumé copié, sans numéro de série.
 
 # Origine des composants. 160.
-licences = ABIB est un logiciel libre, bâti sur Fedora et COSMIC. Les licences sont dans /usr/share/licenses.
+licences = ABIB est un logiciel libre, bâti sur le travail de nombreux auteurs. Leurs noms et licences sont dans /usr/share/licenses.
 
 # Rubrique. 24.
 rub-aide = Aide et diagnostic

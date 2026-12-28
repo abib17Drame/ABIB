@@ -372,6 +372,15 @@ origine-attend = En attente d'internet ou de place, { $rang } sur { $total }. AB
 # Arrêtées par la personne. $rang et $total : des nombres. 120.
 origine-pause = En pause, { $rang } sur { $total }. Elles reprennent au prochain démarrage.
 
+# Tout est installé, il manque le catalogue de la boutique ou un décodeur. 60.
+complements-avance = Le catalogue et les décodeurs vidéo arrivent
+
+# Même moment, sans réseau ou sans place. 70.
+complements-attend = En attente d'internet ou de place. ABIB réessaie seul.
+
+# Même moment, arrêté par la personne. 80.
+complements-pause = En pause. Le catalogue et les décodeurs reprennent au prochain démarrage.
+
 # Bouton. 24.
 origine-arreter = Mettre en pause
 
