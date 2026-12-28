@@ -78,7 +78,7 @@ Chaque engagement a des limites, écrites dans sa spec et dites à l'utilisateur
 | FIC | [Fichiers](specs/04-fonctions/fichiers.md) | MIG | [Venir d'un autre système](specs/04-fonctions/migration.md) |
 | SAU | [Sauvegarde](specs/04-fonctions/sauvegarde.md) | APP | [Applications](specs/04-fonctions/applications.md) |
 | MAJ | [Mises à jour](specs/04-fonctions/mises-a-jour.md) | RES | [Réseau](specs/04-fonctions/reseau.md) |
-| SEC | [Secours](specs/04-fonctions/secours.md) | | |
+| SEC | [Secours](specs/04-fonctions/secours.md) | GOU | [Goutte](specs/04-fonctions/goutte.md) |
 
 ### Qualité, projet, agents
 - [Budgets](specs/05-qualite/budgets.md), [tests](specs/05-qualite/tests.md), [publication d'une version](specs/05-qualite/versions.md)

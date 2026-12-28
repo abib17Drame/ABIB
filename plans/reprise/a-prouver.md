@@ -127,7 +127,7 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Mémoire de 60 pages (MIG-S3) | Le même `.docx` garde ses pages et ses coupures dans Word et dans LibreOffice | Un ordinateur avec le vrai Word |
 | Essai depuis la clé (INS-007) | Un disque interne ext4, Btrfs ou NTFS s'ouvre en lecture seule, son journal n'est pas rejoué, et son empreinte ne change pas | Machine virtuelle avec un second disque |
 | Installation coupée (INS-006) | Débranchée en pleine copie, la machine redémarre sur la clé et l'installateur nomme le disque inachevé | Machine virtuelle, puis vrai ordinateur |
-| « Essayer ABIB » sur une clé lente (SES-003) | Le bureau reste gris moins de 15 s. Vu gris plus d'une minute à la fin des épreuves 35 et 37, jamais depuis que l'essai arrête la relecture. À 3 Mo par seconde, 13 s : la lenteur est la cause probable, pas prouvée | Vraie clé USB 2 |
+| « Essayer ABIB » sur une clé lente (SES-003) | Le bureau s'affiche sans toucher à rien, en moins de 15 s. Cause trouvée du gris vu aux épreuves 35, 37 et 39 : l'écran de l'installateur ne se fermait qu'à la prochaine touche. `abib-montrer` le ferme lui-même ; la lenteur n'y était pour rien | Épreuve installation 40, puis vraie clé USB 2 |
 | Touche Super au tout début | Pressée dans les trois secondes avant la Barre, elle est perdue | Vraie clé USB 2 |
 | Clé abîmée (INS-008) | Un octet changé sur la clé : l'écran s'arrête avant le choix du disque | Machine virtuelle |
 | Mémoire soudée (eMMC) | Elle est rangée avec les disques internes, une carte SD avec les externes | Petit portable |
