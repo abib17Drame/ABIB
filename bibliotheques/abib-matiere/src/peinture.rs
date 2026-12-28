@@ -53,6 +53,8 @@ pub struct Habit {
     pub contraste: Contraste,
     pub matiere: Matiere,
     pub lumiere: Lumiere,
+    /// Faux quand la machine peine : le bord garde sa forme, sa courbure et son filet (GOU-004, GOU-017).
+    pub reflets: bool,
 }
 
 /// Le morceau à peindre, en vrais pixels.
@@ -113,13 +115,15 @@ impl Peintre<'_> {
             let vu = fond.lire((x - nx * loin) * self.echelle, (y - ny * loin) * self.echelle);
             c = meler(meler(vu, self.plan, 0.22), self.plan, calme);
         }
-        let (irisation, metal) = caractere(self.habit.matiere);
-        let onde = 0.5 + 0.5 * (x * 0.011 + nx * 1.6 + t * 0.12).sin();
-        c = meler(c, meler(self.reflets.0, self.reflets.1, onde), irisation * creux);
         let l = self.habit.lumiere;
         let face = nx * l.x + ny * l.y;
-        let bandes = (t * 0.62 + nx * 2.0 + x * 0.004).sin().max(0.0).powi(3);
-        c = meler(c, self.eclat, metal * 0.42 * bandes * creux * (0.35 + 0.65 * face.max(0.0)));
+        if self.habit.reflets {
+            let (irisation, metal) = caractere(self.habit.matiere);
+            let onde = 0.5 + 0.5 * (x * 0.011 + nx * 1.6 + t * 0.12).sin();
+            c = meler(c, meler(self.reflets.0, self.reflets.1, onde), irisation * creux);
+            let bandes = (t * 0.62 + nx * 2.0 + x * 0.004).sin().max(0.0).powi(3);
+            c = meler(c, self.eclat, metal * 0.42 * bandes * creux * (0.35 + 0.65 * face.max(0.0)));
+        }
         // La tranche : un filet net face à la lumière, un rappel très pâle en face.
         let filet = (-(t - 1.4).powi(2) / 1.8).exp();
         let large = (-t / 4.5).exp();

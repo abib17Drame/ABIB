@@ -166,6 +166,7 @@ impl Matiere<'_> {
             contraste: self.barre.contraste,
             matiere: self.barre.matiere,
             lumiere: Lumiere::a(self.barre.minutes),
+            reflets: self.barre.allure.reflets(),
         };
         // Une fenêtre derrière : le bord reste plein (GOU-021).
         let [bande, goutte] =
@@ -257,6 +258,7 @@ mod essais {
             contraste: barre.contraste,
             matiere: barre.matiere,
             lumiere: Lumiere::a(600),
+            reflets: true,
         };
         let scene = scene(&barre);
         let carreaux: Vec<_> = Matiere::zones(&scene, 1.0, (500, 480))
@@ -282,6 +284,7 @@ mod essais {
             contraste: barre.contraste,
             matiere: barre.matiere,
             lumiere: Lumiere::a(600),
+            reflets: true,
         };
         let goutte = Goutte { x: 300.0, y: 300.0, l: 400.0, h: 120.0, rayon: 26.0, levee: 0.4 };
         for scene in

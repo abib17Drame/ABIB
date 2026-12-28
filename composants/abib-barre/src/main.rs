@@ -5,6 +5,7 @@
 //!     abib-barre basculer    ouvre ou ferme la Recherche de la Barre en marche
 mod acces;
 mod affichage;
+mod allure;
 mod barre;
 mod calcul;
 mod captures;

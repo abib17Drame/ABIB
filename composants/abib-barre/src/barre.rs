@@ -6,6 +6,7 @@ use abib_jetons::{Contraste, ECART_GOUTTE, Matiere, Ressort, Teinte};
 use abib_mouvement::{Coulee, Mobile, Mouvements, cascade};
 pub use abib_widgets::sans_accents as plier;
 
+use crate::allure::Allure;
 use crate::feuille::{Annonce, Onglet, Signes};
 use crate::fichiers::Index;
 use crate::systeme::{Bascule, Curseur, Fin};
@@ -148,6 +149,7 @@ pub struct Barre {
     source: f64,
     /// Où la surface se soulève, et de combien.
     pub vague: (Mobile, Mobile),
+    pub allure: Allure,
     pub matiere: Matiere,
     pub teinte: Teinte,
     /// L'heure, pour la lumière.
@@ -242,6 +244,7 @@ impl Barre {
             levee: Mobile::pose(0.0, Ressort::Vif),
             source: DEBUT / 2.0,
             vague: (Mobile::pose(0.0, Ressort::Net), Mobile::pose(0.0, Ressort::Vif)),
+            allure: Allure::default(),
             matiere: Matiere::default(),
             teinte: Teinte::default(),
             minutes: 12 * 60,
@@ -876,7 +879,9 @@ impl Barre {
             }
             self.vague.0.viser(x, self.mouvements);
         }
-        let calme = self.mouvements == Mouvements::Reduits || self.contraste == Contraste::Eleve;
+        let calme = self.mouvements == Mouvements::Reduits
+            || self.contraste == Contraste::Eleve
+            || !self.allure.vagues();
         self.vague.1.viser(if x.is_some() && !calme { VAGUE } else { 0.0 }, self.mouvements);
     }
 

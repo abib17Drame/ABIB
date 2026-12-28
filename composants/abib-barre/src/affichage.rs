@@ -421,6 +421,9 @@ impl Bureau {
                 }
                 self.images += 1;
                 let ecoule = self.avant.map_or(Duration::ZERO, |a| maintenant.saturating_duration_since(a));
+                if self.barre.allure.compter(ecoule) {
+                    eprintln!("matiere : la machine perd des images, l'effet s'allège");
+                }
                 self.barre.avancer(ecoule.min(Duration::from_millis(100)));
                 self.avant = (!self.barre.au_repos()).then_some(maintenant);
                 if self.avant.is_none() {

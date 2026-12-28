@@ -21,7 +21,7 @@ fn scene(levee: Option<f32>) -> Scene {
 fn habit(matiere: Matiere, contraste: Contraste) -> Habit {
     let nuit = palette(Ambiance::Nuit, contraste);
     let palette = nuit.habillee(Ambiance::Nuit, contraste, matiere, Teinte::default());
-    Habit { palette, contraste, matiere, lumiere: Lumiere::a(12 * 60) }
+    Habit { palette, contraste, matiere, lumiere: Lumiere::a(12 * 60), reflets: true }
 }
 
 fn image(scene: &Scene, habit: &Habit, fond: Option<&Fond>) -> Vec<[u8; 4]> {
@@ -82,6 +82,16 @@ fn gou_012_le_contraste_eleve_n_a_ni_ombre_ni_reflet() {
     for p in image(&scene(Some(1.0)), &h, Some(&rose())) {
         assert!(p[3] == 0 || permises.contains(&[p[0], p[1], p[2]]), "{p:?}");
     }
+}
+
+/// Sans ses reflets, la matière garde exactement sa forme : la même opacité partout (GOU-004, GOU-017).
+#[test]
+fn gou_s3_sans_reflets_la_forme_ne_change_pas() {
+    let (s, complet) = (scene(Some(0.6)), habit(Matiere::Mercure, Contraste::Normal));
+    let leger = Habit { reflets: false, ..complet };
+    let (a, b) = (image(&s, &complet, Some(&rose())), image(&s, &leger, Some(&rose())));
+    assert!(a.iter().zip(&b).all(|(a, b)| a[3] == b[3]));
+    assert_ne!(a, b);
 }
 
 /// Une seule lumière : le matin elle vient de gauche, le soir de droite, et la nuit elle ne bouge pas (GOU-022).
