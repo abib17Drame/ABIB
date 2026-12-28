@@ -107,6 +107,8 @@ struct Toile {
     image_attendue: bool,
     derniere: Option<Instant>,
     mesure: Vec<(Duration, Duration)>,
+    /// L'image du nouveau moment, à garder pour le verrou quand la vague est passée.
+    a_retenir: Option<(Tour, Ciel)>,
 }
 
 struct Monde {
@@ -335,6 +337,7 @@ impl Monde {
             image_attendue: false,
             derniere: None,
             mesure: Vec::new(),
+            a_retenir: None,
         });
     }
 
@@ -351,7 +354,9 @@ impl Monde {
             t.ciel.filter(|c| chez_elles && autre(c, &voulu) && self.mouvements == Mouvements::Vivants);
         let ancien = t.ciel.filter(|c| *c != voulu && t.couches.is_none());
         // Relire les couches pour un geste ne change pas l'image gardée : elle montre peut-être une pièce posée ailleurs.
-        let tour = (t.ciel != Some(voulu)).then(|| self.garde.demander());
+        let mut tour = (t.ciel != Some(voulu)).then(|| self.garde.demander());
+        // Écrire l'image prendrait le processeur à la vague : elle attend sa fin.
+        t.a_retenir = if passe.is_some() { tour.take().map(|tour| (tour, voulu)) } else { None };
         let travail = move || {
             let racine = atelier::racine();
             if let Some(d_ou) = passe {
@@ -365,10 +370,8 @@ impl Monde {
                     |e| Nouvelle::Ratee(ecran, e),
                     |(avant, apres)| Nouvelle::Passage { ecran, ciel: voulu, taille, avant, apres },
                 );
-                if dire.send(nouvelle).is_ok()
-                    && let Some(tour) = tour
-                {
-                    tour.passer(|| retenir(&voulu, &etat, &noms));
+                if dire.send(nouvelle).is_err() {
+                    crate::journal("le passage n'a plus d'écran");
                 }
                 return;
             }
@@ -492,6 +495,11 @@ impl Monde {
             return;
         }
         t.raconter();
+        if let Some((tour, ciel)) = t.a_retenir.take_if(|(_, c)| t.ciel == Some(*c)) {
+            let (etat, noms) = (self.etat.clone(), self.noms());
+            std::thread::spawn(move || tour.passer(|| retenir(&ciel, &etat, &noms)));
+        }
+        let Some(t) = self.toiles.get_mut(i) else { return };
         // La vague est passée sans les couches, et une pièce a bougé pendant ce temps.
         if t.couches.is_none() && t.scene.as_ref().is_some_and(|s| !s.au_repos()) {
             self.demander(i);
