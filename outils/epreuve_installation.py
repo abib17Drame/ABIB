@@ -196,6 +196,39 @@ def ouvrir_sans_reseau(m, session, nom):
             raise Echec(f"INS-S1 : {id_} ne s'ouvre pas sans réseau")
 
 
+PORTAIL = ("gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop "
+           "--method org.freedesktop.portal.Settings.ReadOne org.freedesktop.appearance color-scheme")
+APPLICATIONS = {"fichiers": "cosmic-files", "terminal": "cosmic-term", "firefox": "flatpak run org.mozilla.firefox", "pdf": "flatpak run org.gnome.Papers"}
+
+
+def theme(m, session, sombre):
+    """La même écriture que les Réglages : à côté, puis renommée."""
+    m.executer(f"{session} bash -c 'd=~/.config/cosmic/com.system76.CosmicTheme.Mode/v1; mkdir -p $d; "
+               f"printf {str(sombre).lower()} > $d/is_dark.neuf; mv $d/is_dark.neuf $d/is_dark'")
+    time.sleep(3)
+
+
+def nuit_partout(m, session, photos):
+    """ADR-062 : le fond suit le thème, dans les deux sens, dès la première bascule d'un compte neuf. Pour les applications,
+    l'épreuve garde les photos et ce que le portail leur répond : 1 sombre, 2 clair, 0 sans préférence."""
+    from essai_cle import clair, voir
+    vue, vus = ICI / "ecran-nuit.ppm", []
+    for sombre in (False, True, False):
+        theme(m, session, sombre)
+        vus.append((sombre, clair(voir(m, vue)[2]), m.executer(f"{session} {PORTAIL}")[1]))
+    etape("sombre demandé, écran clair, portail", vus)
+    for court, ordre in APPLICATIONS.items():
+        m.executer(f"{session} systemd-run --user --unit=nuit-{court} /usr/bin/{ordre}")
+        time.sleep(15)
+        for moment, sombre in (("jour", False), ("nuit", True), ("retour", False)):
+            theme(m, session, sombre)
+            m.photo(ICI / f"{photos}-{court}-{moment}.png")
+        m.executer(f"{session} systemctl --user stop nuit-{court}; sleep 1")
+    if [clair_ for _, clair_, _ in vus] != [True, False, True]:
+        raise Echec("ADR-062 : le fond ne suit pas le thème\n" + m.executer(
+            f"{session} bash -c 'tail -n +1 ~/.config/cosmic/com.system76.CosmicBackground*/v1/all; systemctl --user status abib-ciel abib-fond'")[1])
+
+
 def premiere_session(m, nom="lea"):
     """L'accueil crée le compte d'une personne, et son bureau s'ouvre. Jamais « essai » : un reste du banc s'y cacherait."""
     session = (f"runuser -u {nom} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {nom}) "
@@ -218,6 +251,7 @@ def premiere_session(m, nom="lea"):
         raise Echec("SES-001 : le bureau d'un compte neuf ne s'ouvre pas entier\n" + m.executer(
             "journalctl -b --no-pager -p warning | tail -60; journalctl -b --no-pager -t abib-accueil | tail -20")[1])
     ouvrir_sans_reseau(m, session.removesuffix(" systemctl --user"), "ecran-9")
+    nuit_partout(m, session.removesuffix(" systemctl --user").replace(" env ", f" env HOME=/var/home/{nom} "), "ecran-9")
     m.touches("meta_l", "l")
     time.sleep(4)
     m.photo(ICI / "ecran-9-verrou.png")
