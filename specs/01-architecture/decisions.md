@@ -621,6 +621,8 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 
 **Coût accepté.** À Dakar ou à Montréal, les heures sont les mêmes toute l'année. Le changement est franc, sans fondu. Un fond choisi par la personne n'est jamais remplacé.
 
+**Précision, 28 décembre 2026.** `cosmic-bg` 1.12 garde un fond pour le clair et un pour le sombre, et passe seul de l'un à l'autre. `abib-ciel` écrit les deux et ne s'éveille plus qu'aux heures. Il écrivait l'ancien réglage, lu une seule fois : le fond restait clair la nuit. Le choix ne change pas.
+
 ## ADR-063 : la clé d'installation porte la signature
 
 **Date.** 26 décembre 2026. Décidé par délégation.

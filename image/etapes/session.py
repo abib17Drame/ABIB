@@ -19,9 +19,11 @@ ORIGINE = {
     "com.system76.CosmicTheme.Mode/v1/auto_switch": "false",
     # L'heure sur 24 h, comme la Barre, dans les applications de COSMIC.
     "com.system76.CosmicAppletTime/v1/military_time": "true",
-    "com.system76.CosmicBackground/v1/same-on-all": "true",
-    "com.system76.CosmicBackground/v1/all": '(output: "all", source: Path("/usr/share/backgrounds/abib/jour.jpg"), filter_by_theme: false, '
-        "rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)",
+    # cosmic-bg garde un fond par thème. Les heures viennent ensuite d'abib-ciel (ADR-062).
+    **{f"com.system76.CosmicBackground.{theme}/v1/{cle}": valeur for theme, ciel in (("Light", "jour"), ("Dark", "nuit")) for cle, valeur in (
+        ("same-on-all", "true"),
+        ("all", f'(output: "all", source: Path("/usr/share/backgrounds/abib/{ciel}.jpg"), filter_by_theme: false, '
+            "rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)"))},
     # Au-dessus de 1 Mo, Fichiers confie l'image au bac d'ABIB au lieu de la décoder lui-même (MEN-002, ADR-057).
     "com.system76.CosmicFiles/v1/thumb_cfg": "(jobs: 4, max_mem_mb: 2000, max_size_mb: 1)",
 }
