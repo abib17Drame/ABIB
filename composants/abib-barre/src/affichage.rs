@@ -854,6 +854,7 @@ impl cosmic::Application for Bureau {
         }
         let (taille, contraste) = Systeme::apparence();
         barre.apparaitre(taille, contraste);
+        barre.vider();
         let (haut, reservee) = tailles(barre.echelle());
         let mut bureau = Self {
             core,

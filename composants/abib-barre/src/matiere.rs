@@ -12,7 +12,7 @@ use cosmic::iced::widget::canvas::{self, Frame, Geometry};
 use cosmic::iced::{Point, Rectangle, Size, mouse};
 
 use crate::affichage::Message;
-use crate::barre::{Barre, ELAN, HAUTEUR_SURFACE};
+use crate::barre::{BANDE, Barre, ELAN, HAUTEUR_SURFACE};
 use crate::dessin::px;
 
 /// L'image derrière la surface, et ce qui l'a fait naître : la relire coûte, donc on ne le fait qu'au changement.
@@ -121,7 +121,7 @@ pub fn scene(barre: &Barre) -> Scene {
         largeur: px(barre.ecran),
         hauteur: HAUTEUR_SURFACE,
         en_haut: barre.en_haut,
-        bande: px(crate::barre::BANDE),
+        bande: px(BANDE) * barre.niveau(),
         vague: (px(barre.vague.0.valeur()), px(barre.vague.1.valeur())),
         goutte,
     }
@@ -136,7 +136,7 @@ pub fn scene(barre: &Barre) -> Scene {
 impl Matiere<'_> {
     /// La bande et son élan, en carreaux, puis la goutte, marquée. Les images se touchent sans se recouvrir.
     fn zones(scene: &Scene, e: f32, (l, h): (usize, usize)) -> Vec<(Scene, Zone, bool)> {
-        let epaisseur = (((scene.bande + px(ELAN) + OMBRE) * e).ceil() as usize).min(h);
+        let epaisseur = (((px(BANDE) + px(ELAN) + OMBRE) * e).ceil() as usize).min(h);
         let (haut, coupe) = if scene.en_haut { (0, epaisseur) } else { (h - epaisseur, h - epaisseur) };
         // Loin de ce qui bouge, un carreau se peint comme au repos : son image d'avant sert encore.
         let calme = Scene { goutte: None, vague: (0.0, 0.0), ..*scene };

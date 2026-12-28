@@ -360,7 +360,12 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         );
         let mut c = self.cadre(rendu, bande);
         c.translate(Vector::new(0.0, bande.y));
-        let noms = self.applications(&mut c, rendu, bande, p, 1.0);
+        // Au déverrouillage, tout monte avec la matière.
+        let niveau = self.barre.niveau().min(1.0);
+        let cache = if self.barre.en_haut { 0.0 } else { (1.0 - niveau) * bande.height };
+        c.translate(Vector::new(0.0, cache));
+        let montee = Rectangle { y: bande.y + cache, ..bande };
+        let noms = self.applications(&mut c, rendu, montee, p, niveau);
         // Dans la marge, sous rien d'écrit : chez l'Invité, tout est provisoire (CPT-006).
         if *INVITE {
             let marge = Rectangle::new(Point::new(5.0, 4.0), Size::new(8.0, bande.height - 8.0));

@@ -515,7 +515,9 @@ impl Toile {
         if !self.sale || self.scene.is_none() || self.couches.is_none() {
             return Ok(());
         }
-        let (Some(mut scene), Some(couches)) = (self.scene.take(), self.couches.take()) else { return Ok(()) };
+        let (Some(mut scene), Some(couches)) = (self.scene.take(), self.couches.take()) else {
+            return Ok(());
+        };
         let debut = Instant::now();
         let ecoule = self.derniere.map_or(Duration::from_millis(16), |d| debut - d);
         self.derniere = Some(debut);

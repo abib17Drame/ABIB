@@ -149,6 +149,8 @@ pub struct Barre {
     source: f64,
     /// Où la surface se soulève, et de combien.
     pub vague: (Mobile, Mobile),
+    /// De 0, vidée derrière le verrou, à 100.
+    niveau: Mobile,
     pub allure: Allure,
     pub matiere: Matiere,
     pub teinte: Teinte,
@@ -244,6 +246,7 @@ impl Barre {
             levee: Mobile::pose(0.0, Ressort::Vif),
             source: DEBUT / 2.0,
             vague: (Mobile::pose(0.0, Ressort::Net), Mobile::pose(0.0, Ressort::Vif)),
+            niveau: Mobile::pose(100.0, Ressort::Vif),
             allure: Allure::default(),
             matiere: Matiere::default(),
             teinte: Teinte::default(),
@@ -367,6 +370,8 @@ impl Barre {
     pub fn mesurer_ecran(&mut self, largeur: f64) {
         self.surface.0 = largeur;
         self.ecran = (largeur / self.echelle()).max(320.0);
+        // La première fois, à l'ouverture de la session.
+        self.remplir();
         self.viser();
     }
 
@@ -775,6 +780,7 @@ impl Barre {
             &mut self.levee,
             &mut self.vague.0,
             &mut self.vague.1,
+            &mut self.niveau,
         ]
         .into_iter()
         .chain(&mut self.volets)
@@ -803,6 +809,7 @@ impl Barre {
             && self.levee.au_repos()
             && self.vague.0.au_repos()
             && self.vague.1.au_repos()
+            && self.niveau.au_repos()
             && self.vue_annonce.au_repos()
             && self.volets.iter().all(Mobile::au_repos)
             && self.tiroir.au_repos()
@@ -870,18 +877,44 @@ impl Barre {
         self.derriere.iter().any(|f| f.0 < x + l && f.0 + f.2 > x && f.1 < y + h && f.1 + f.3 > y)
     }
 
+    fn calme(&self) -> bool {
+        self.mouvements == Mouvements::Reduits || self.contraste == Contraste::Eleve || !self.allure.vagues()
+    }
+
+    /// Derrière l'écran de verrouillage, la matière s'en va. Personne ne la voit partir.
+    pub fn vider(&mut self) {
+        if !self.calme() {
+            self.niveau = Mobile::pose(0.0, Ressort::Vif);
+        }
+    }
+
+    /// Au déverrouillage, le logo fond et remplit le bord de l'écran, depuis le milieu (GOU-023).
+    pub fn remplir(&mut self) {
+        if self.niveau.cible() > 0.0 {
+            return;
+        }
+        self.niveau.viser(100.0, self.mouvements);
+        self.vague = (Mobile::pose(self.ecran / 2.0, Ressort::Net), Mobile::pose(ELAN, Ressort::Souple));
+        self.vague.1.viser(0.0, self.mouvements);
+    }
+
+    /// La part de matière au bord de l'écran, de 0 à 1. Une surface ouverte n'attend pas le remplissage.
+    pub fn niveau(&self) -> f32 {
+        if self.ouverte() { 1.0 } else { crate::dessin::px(self.niveau.valeur() / 100.0).max(0.0) }
+    }
+
     /// La surface se soulève sous le pointeur, dans la bande seulement.
     pub fn soulever(&mut self, x: Option<f64>) {
         if let Some(x) = x {
+            // Un pointeur sur la Barre : la session est ouverte, même si le signal du verrou manque.
+            self.remplir();
             // Une vague à plat ne traverse pas l'écran : elle naît sous le pointeur.
             if self.vague.1.valeur() < 0.5 {
                 self.vague.0 = Mobile::pose(x, Ressort::Net);
             }
             self.vague.0.viser(x, self.mouvements);
         }
-        let calme = self.mouvements == Mouvements::Reduits
-            || self.contraste == Contraste::Eleve
-            || !self.allure.vagues();
+        let calme = self.calme();
         self.vague.1.viser(if x.is_some() && !calme { VAGUE } else { 0.0 }, self.mouvements);
     }
 
@@ -1322,6 +1355,29 @@ mod essais {
             let (x, y, l, h) = b.icone_de(a).unwrap();
             assert_eq!(b.zone(x + l / 2.0, b.bande() + y + h / 2.0), Some(Zone::Place(i)));
         }
+    }
+
+    /// GOU-023 : la Barre se vide derrière le verrou, se remplit une fois, et une touche n'attend rien.
+    #[test]
+    fn gou_s13_le_deverrouillage_remplit_la_barre_sans_faire_attendre() {
+        let mut b = barre();
+        b.vider();
+        assert!(b.niveau() < 0.01);
+        assert!(b.zone(10.0, b.bande() + 20.0).is_some(), "vide, elle répond déjà");
+        b.remplir();
+        b.avancer(Duration::from_millis(100));
+        let en_route = b.niveau();
+        assert!((0.05..0.95).contains(&en_route), "{en_route}");
+        b.remplir();
+        b.avancer(Duration::from_secs(5));
+        assert!(b.au_repos() && (b.niveau() - 1.0).abs() < 0.01);
+        b.vider();
+        b.soulever(Some(20.0));
+        b.avancer(Duration::from_secs(5));
+        assert!((b.niveau() - 1.0).abs() < 0.01, "sans signal du verrou, le pointeur la remplit");
+        b.mouvements = Mouvements::Reduits;
+        b.vider();
+        assert!((b.niveau() - 1.0).abs() < 0.01, "sans mouvement, elle ne part pas");
     }
 
     /// GOU-021 : une fenêtre derrière la bande la rend pleine, une fenêtre plus haut non.

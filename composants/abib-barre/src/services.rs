@@ -33,6 +33,8 @@ pub enum Recu {
     Captures(Vec<String>, bool, bool),
     /// La session se verrouille : plus aucune copie à l'écran.
     Purge,
+    /// L'écran de verrouillage est là, puis parti.
+    Verrou(bool),
     /// La phrase, puis la proposition : numéro, effet, ce que cela change.
     Comprise(String, Option<(u32, String, String)>),
     /// Une proposition acceptée ouvre quelque chose : genre et cible.
