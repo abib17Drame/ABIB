@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Plusieurs feuilles, un seul PDF (IMP-008). `scanimage` lit la vitre, ce fichier écrit le PDF.
+use std::io::{ErrorKind, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -202,13 +203,30 @@ pub(crate) fn enregistrer(pages: &[PathBuf], dossier: &Path, base: &str) -> Resu
         return Err(format!("page {} coupée", n + 1));
     }
     let contenu = pdf(&lues).ok_or("page illisible")?;
-    let libre = (1..1000)
-        .map(|n| dossier.join(if n == 1 { format!("{base}.pdf") } else { format!("{base} ({n}).pdf") }))
-        .find(|c| !c.exists())
-        .ok_or("aucun nom libre")?;
-    abib_etat::ecrire(&libre, &contenu).map_err(|e| e.to_string())?;
-    oublier(pages);
-    Ok(libre)
+    for n in 1..1000 {
+        let nom = if n == 1 { format!("{base}.pdf") } else { format!("{base} ({n}).pdf") };
+        let chemin = dossier.join(nom);
+        match poser_neuf(&chemin, &contenu) {
+            Ok(()) => {
+                oublier(pages);
+                return Ok(chemin);
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("aucun nom libre".into())
+}
+
+/// Le nom se prend en créant le fichier : deux fenêtres ne peuvent pas choisir le même.
+fn poser_neuf(chemin: &Path, contenu: &[u8]) -> std::io::Result<()> {
+    let mut fichier = std::fs::File::create_new(chemin)?;
+    let ecrit = fichier.write_all(contenu).and_then(|()| fichier.sync_all());
+    if ecrit.is_err() {
+        // Créé à l'instant : c'est le nôtre, à moitié écrit. Les pages restent pour un autre essai.
+        abib_etat::oter(chemin);
+    }
+    ecrit
 }
 
 pub(crate) fn oublier(pages: &[PathBuf]) {
@@ -251,7 +269,12 @@ mod essais {
         assert!(pages.len() == 1 && arretee);
         let toutes = [ici.join("page-001.jpg"), ici.join("page-002.jpg")];
         assert!(enregistrer(&toutes, &session, "x").is_err() && toutes.iter().all(|p| p.exists()));
-        assert!(enregistrer(&pages, &session, "x").is_ok() && !pages[0].exists());
+        // Un nom pris, même par un lien qui ne mène nulle part, reste à son maître.
+        std::fs::write(session.join("x.pdf"), "autre").unwrap();
+        std::os::unix::fs::symlink(session.join("nulle-part"), session.join("x (2).pdf")).unwrap();
+        assert_eq!(enregistrer(&pages, &session, "x"), Ok(session.join("x (3).pdf")));
+        assert!(!pages[0].exists() && !session.join("nulle-part").exists());
+        assert_eq!(std::fs::read(session.join("x.pdf")).unwrap(), b"autre");
         std::fs::remove_dir_all(session).unwrap();
     }
 
