@@ -57,7 +57,18 @@ type Fautes = Box<dyn std::error::Error>;
 /// Ce que les fils de travail rapportent.
 enum Nouvelle {
     Signe(Signe),
-    Pretes { ecran: u32, ciel: Ciel, taille: (u32, u32), avant: Option<Box<Couches>>, couches: Box<Couches> },
+    /// Le premier décor d'un écran encore vide.
+    Decor {
+        ecran: u32,
+        plan: Plan,
+    },
+    Pretes {
+        ecran: u32,
+        ciel: Ciel,
+        taille: (u32, u32),
+        avant: Option<Box<Couches>>,
+        couches: Box<Couches>,
+    },
     Ratee(u32, String),
 }
 
@@ -281,13 +292,19 @@ impl Monde {
         t.demandee = true;
         let (ecran, taille, dire, etat) = (t.ecran, t.points, self.dire.clone(), self.etat.clone());
         // Il faut l'image d'avant pour en partir, si elle a déjà été rendue.
+        let vide = t.pool.is_none();
         let ancien = t.ciel.filter(|c| *c != voulu && t.couches.is_none());
         let travail = move || {
             let racine = atelier::racine();
+            let montrer = |decor: &image::RgbImage| {
+                if vide && dire.send(Nouvelle::Decor { ecran, plan: Plan::de(decor) }).is_err() {
+                    crate::journal("le décor n'a plus d'écran");
+                }
+            };
             let lu = ancien
-                .map(|c| atelier::couches(&c, &racine, taille))
+                .map(|c| atelier::couches(&c, &racine, taille, |_| ()))
                 .transpose()
-                .and_then(|a| Ok((a, atelier::couches(&voulu, &racine, taille)?)));
+                .and_then(|a| Ok((a, atelier::couches(&voulu, &racine, taille, montrer)?)));
             let nouvelle = match lu {
                 Ok((avant, couches)) => Nouvelle::Pretes {
                     ecran,
@@ -320,12 +337,21 @@ impl Monde {
             }
             Nouvelle::Ratee(ecran, e) => {
                 match self.toiles.iter_mut().find(|t| t.ecran == ecran) {
-                    // Une image est déjà à l'écran : elle reste.
-                    Some(t) if t.pool.is_some() => {
+                    // Une image entière est déjà à l'écran : elle reste. Un décor sans logo ne suffit pas.
+                    Some(t) if t.scene.is_some() => {
                         t.demandee = false;
                         crate::journal(&format!("les images du fond ne se lisent pas : {e}"));
                     }
                     _ => self.panne = Some(e),
+                }
+            }
+            Nouvelle::Decor { ecran, plan } => {
+                let taille = |p: &Plan| (u32::try_from(p.largeur), u32::try_from(p.hauteur));
+                let vide = self.toiles.iter_mut().find(|t| t.ecran == ecran && t.pool.is_none());
+                if let Some(t) = vide.filter(|t| taille(&plan) == (Ok(t.points.0), Ok(t.points.1)))
+                    && let Err(e) = t.montrer(&self.shm, &self.qh, |toile| recopier(toile, &plan))
+                {
+                    crate::journal(&format!("le décor manque : {e}"));
                 }
             }
             Nouvelle::Pretes { ecran, ciel: lu, taille, avant, couches } => {
@@ -486,14 +512,36 @@ impl Toile {
 
     /// Dessine l'instant présent, s'il a changé.
     fn peindre(&mut self, shm: &Shm, qh: &QueueHandle<Monde>, mesurer: bool) -> Result<(), Fautes> {
-        let (true, Some(scene), Some(couches)) = (self.sale, self.scene.as_mut(), self.couches.as_ref())
-        else {
+        if !self.sale || self.scene.is_none() || self.couches.is_none() {
             return Ok(());
-        };
+        }
+        let (Some(mut scene), Some(couches)) = (self.scene.take(), self.couches.take()) else { return Ok(()) };
         let debut = Instant::now();
         let ecoule = self.derniere.map_or(Duration::from_millis(16), |d| debut - d);
         self.derniere = Some(debut);
         scene.avancer(ecoule);
+        let houle = self.houle.take().filter(|_| scene.vague().is_some());
+        let montre = self.montrer(shm, qh, |toile| match (scene.vague(), houle.as_ref()) {
+            #[allow(clippy::cast_possible_truncation, reason = "entre 0 et 1")]
+            (Some(front), Some((avant, apres))) => vague(toile, avant, apres, front as f32),
+            _ if scene.chez_elles() => recopier(toile, &couches.finale),
+            _ => couches.peindre(toile, &scene.places()),
+        });
+        self.sale = !scene.au_repos();
+        (self.scene, self.couches, self.houle) = (Some(scene), Some(couches), houle);
+        if mesurer {
+            self.mesure.push((ecoule, debut.elapsed()));
+        }
+        montre
+    }
+
+    /// Donne une image à l'écran, à sa taille en points.
+    fn montrer(
+        &mut self,
+        shm: &Shm,
+        qh: &QueueHandle<Monde>,
+        remplir: impl FnOnce(&mut [u8]),
+    ) -> Result<(), Fautes> {
         let (l, h) = (i32::try_from(self.points.0)?, i32::try_from(self.points.1)?);
         let taille = usize::try_from(l)? * usize::try_from(h)? * 4;
         if self.pool.is_none() {
@@ -501,16 +549,7 @@ impl Toile {
         }
         let Some(pool) = self.pool.as_mut() else { return Ok(()) };
         let (tampon, toile) = pool.create_buffer(l, h, l * 4, Format::Xrgb8888)?;
-        match (scene.vague(), self.houle.as_ref()) {
-            #[allow(clippy::cast_possible_truncation, reason = "entre 0 et 1")]
-            (Some(front), Some((avant, apres))) => vague(toile, avant, apres, front as f32),
-            _ if scene.chez_elles() => recopier(toile, &couches.finale),
-            _ => couches.peindre(toile, &scene.places()),
-        }
-        if scene.vague().is_none() {
-            self.houle = None;
-        }
-        self.sale = !scene.au_repos();
+        remplir(toile);
         let surface = self.layer.wl_surface();
         if let Some(v) = &self.fenetre {
             v.set_destination(i32::try_from(self.logique.0)?, i32::try_from(self.logique.1)?);
@@ -520,9 +559,6 @@ impl Toile {
         surface.damage_buffer(0, 0, l, h);
         tampon.attach_to(surface)?;
         self.layer.commit();
-        if mesurer {
-            self.mesure.push((ecoule, debut.elapsed()));
-        }
         Ok(())
     }
 

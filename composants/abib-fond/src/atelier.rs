@@ -32,11 +32,23 @@ fn du_moment(
     Ok(meler(ici, &lire(avant)?, part))
 }
 
-pub(crate) fn couches(ciel: &Ciel, racine: &Path, (l, h): (u32, u32)) -> Result<Couches, ImageError> {
-    let f = cadrer(&du_moment(ciel, |m| finale(ciel, racine, m))?, l, h);
-    let d = cadrer(&du_moment(ciel, |m| ouvrir(&ciel.image(racine, m, "-decor")))?, l, h);
+/// Décode tout en même temps. Le décor, seul dessous, n'attend pas les autres : `premier` le montre dès qu'il est là.
+pub(crate) fn couches(
+    ciel: &Ciel,
+    racine: &Path,
+    (l, h): (u32, u32),
+    premier: impl FnOnce(&RgbImage),
+) -> Result<Couches, ImageError> {
     let commune = |nom: &str| ouvrir(&racine.join(nom)).map(|i| cadrer(&i, l, h));
-    Ok(Couches::assembler(&f, &d, &commune("pieces.png")?, &commune("ombres.png")?))
+    let perdu = |_| ImageError::IoError(std::io::Error::other("un décodage s'est arrêté"));
+    std::thread::scope(|s| {
+        let finale = s.spawn(|| du_moment(ciel, |m| finale(ciel, racine, m)).map(|i| cadrer(&i, l, h)));
+        let (pieces, ombres) = (s.spawn(|| commune("pieces.png")), s.spawn(|| commune("ombres.png")));
+        let decor = cadrer(&du_moment(ciel, |m| ouvrir(&ciel.image(racine, m, "-decor")))?, l, h);
+        premier(&decor);
+        let [finale, pieces, ombres] = [finale, pieces, ombres].map(|f| f.join().map_err(perdu));
+        Ok(Couches::assembler(&finale??, &decor, &pieces??, &ombres??))
+    })
 }
 
 /// L'écran de verrouillage et cosmic-bg lisent un fichier. Il porte la couleur de la personne, et ne s'écrit que quand elle
@@ -96,7 +108,9 @@ mod essais {
             moment: "jour",
             reste: Some(("aube", 50)),
         };
-        let p = couches(&ciel, &d, (32, 18)).unwrap().finale;
+        let mut decor = None;
+        let p = couches(&ciel, &d, (32, 18), |i| decor = Some(i.dimensions())).unwrap().finale;
+        assert_eq!(decor, Some((32, 18)), "le décor se montre avant le logo");
         let [_, r, ..] = p.points.first().unwrap().to_be_bytes();
         assert!((48..=54).contains(&r), "{r}");
         ciel.reste = None;
