@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """JET-001, A11-004 : les applications de COSMIC portent les couleurs d'ABIB, et tout s'y lit."""
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -48,6 +49,28 @@ class Theme(unittest.TestCase):
                 # Le noir d'une nuit sert de fond aux programmes, jamais de texte courant.
                 if nom != "background" and not (mode == "Dark" and couleur == theme.JETONS["Dark"]["fond"]):
                     self.assertGreaterEqual(theme.contraste(couleur, fond), theme.CONTRASTE, f"{mode} {nom} {couleur}")
+
+    def test_gou_s2_la_feuille_gtk_se_lit_le_jour_et_la_nuit(self):
+        jour, nuit = theme.gtk().split("@media (prefers-color-scheme: dark)")
+        for bloc in (jour, nuit):
+            for nom in theme.GTK:
+                fond, encre = (re.search(rf"--{nom}-{q}-color: (#\w{{6}});", bloc)[1] for q in ("bg", "fg"))
+                self.assertGreaterEqual(theme.contraste(encre, fond), theme.CONTRASTE, nom)
+        self.assertEqual(theme.gtk().count("{"), theme.gtk().count("}"))
+
+    def test_gou_s2_la_feuille_d_une_personne_n_est_pas_remplacee(self):
+        script = RACINE / "image/racine/usr/libexec/abib-style"
+        with tempfile.TemporaryDirectory() as d:
+            modele, feuille = Path(d) / "modele.css", Path(d) / "gtk-4.0/gtk.css"
+
+            def poser(texte):
+                modele.write_text(texte, encoding="utf-8")
+                subprocess.run(["bash", script, modele], check=True, timeout=10, env={"XDG_CONFIG_HOME": d, "HOME": d, "PATH": "/usr/bin:/bin"})
+                return feuille.read_text(encoding="utf-8")
+            self.assertEqual(poser(f"{theme.MARQUE}\nun"), f"{theme.MARQUE}\nun")
+            self.assertEqual(poser(f"{theme.MARQUE}\ndeux"), f"{theme.MARQUE}\ndeux", "une version neuve remplace la nôtre")
+            feuille.write_text("window { color: red }", encoding="utf-8")
+            self.assertEqual(poser(f"{theme.MARQUE}\ntrois"), "window { color: red }")
 
     def test_deux_fichiers_lies_ne_se_traduisent_qu_une_fois(self):
         """La construction lie les fichiers identiques : écrire dans l'un changerait l'autre avant son tour."""

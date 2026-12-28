@@ -118,6 +118,34 @@ def terminal(mode):
             f'bright_foreground: "{j["encre"]}", dim_foreground: "{j["encre-2"]}", normal: {bloc(couleurs)}, bright: {bloc(vives)}, dim: {bloc(couleurs)})}}')
 
 
+# Les noms que libadwaita rend publics. Un nom disparu laisse sa couleur d'origine, qui reste lisible (GOU-002).
+GTK = {"window": ("plan", "encre"), "headerbar": ("plan", "encre"), "sidebar": ("plan", "encre"), "secondary-sidebar": ("plan", "encre"),
+       "view": ("champ", "encre"), "card": ("champ", "encre"), "thumbnail": ("champ", "encre"), "dialog": ("plan", "encre"), "popover": ("champ", "encre"),
+       "overview": ("fond", "encre"), "accent": ("ici", "sur-ici"), "destructive": ("irreversible", "champ")}
+MARQUE = "/* Écrit par ABIB. Change cette ligne pour garder ton propre fichier. */"
+COINS_GTK = {"fenetre": 20, "travail": 13}
+
+
+def gtk():
+    """La feuille des applications GNOME. Les deux thèmes y sont : GTK passe de l'un à l'autre sans la relire."""
+    jetons = {"Light": {**JETONS["Light"], "ici": JETONS["Dark"]["ici"], "sur-ici": JETONS["Dark"]["sur-ici"]}, "Dark": JETONS["Dark"]}
+
+    def bloc(mode):
+        j = jetons[mode]
+        lignes = [f"--{nom}-{quoi}-color: {j[valeur]};" for nom, paire in GTK.items() for quoi, valeur in zip(("bg", "fg"), paire)]
+        lignes += [f"--headerbar-backdrop-color: {j['plan']};", f"--sidebar-backdrop-color: {j['plan']};", f"--secondary-sidebar-backdrop-color: {j['plan']};",
+                   f"--accent-color: {j['encre']};", f"--destructive-color: {j['irreversible']};", f"--window-radius: {COINS_GTK['fenetre']}px;"]
+        return ":root {\n  " + "\n  ".join(lignes) + "\n}"
+
+    # Un aplat de la couleur « tu es ici », et de l'encre dessus : jamais un gris pâle (style de Goutte).
+    choisi = ("row:selected, .navigation-sidebar > row:selected, listview > row:selected, columnview row:selected, gridview > child:selected {\n"
+              "  background-color: var(--accent-bg-color);\n  color: var(--accent-fg-color);\n}\n"
+              "headerbar windowtitle .title, headerbar .title { font-weight: 800; }\n"
+              "window:backdrop headerbar .title { opacity: 0.72; }\n"
+              f".card, .boxed-list {{ border-radius: {COINS_GTK['travail']}px; }}")
+    return f"{MARQUE}\n{bloc('Light')}\n@media (prefers-color-scheme: dark) {{\n{bloc('Dark')}\n}}\n{choisi}\n"
+
+
 def ecrire(cosmic):
     """Refuse de construire si COSMIC a changé de forme : un thème à moitié traduit mélangerait deux styles."""
     for mode in ("Light", "Dark"):
@@ -142,3 +170,6 @@ def ecrire(cosmic):
     for mode, nom in (("Light", "light"), ("Dark", "dark")):
         (term / f"color_schemes_{nom}").write_text(terminal(mode), encoding="utf-8")
         (term / f"syntax_theme_{nom}").write_text('"ABIB"', encoding="utf-8")
+    feuille = cosmic.parent / "abib/gtk.css"
+    feuille.parent.mkdir(parents=True, exist_ok=True)
+    feuille.write_text(gtk(), encoding="utf-8")

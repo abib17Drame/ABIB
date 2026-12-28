@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Toute application lit la feuille de style d'ABIB, et ne peut pas la changer (GOU-002).
+[Context]
+filesystems=xdg-config/gtk-4.0:ro;
