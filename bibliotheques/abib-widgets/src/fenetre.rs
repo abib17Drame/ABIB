@@ -778,8 +778,14 @@ impl<F: Fenetre> Vue<F> {
     /// En plein écran, Entrée suit le bouton principal tant que rien n'est tenu. Une question de confiance se vise :
     /// une touche partie trop tôt n'accorde rien (ISO-009).
     fn principal(&self) -> Option<usize> {
-        let plein = F::PLEINE && !F::VOILE;
-        self.pieces.iter().position(|p| plein && matches!(p.forme, Forme::Bouton(Bouton::Principal)))
+        if !F::PLEINE || F::VOILE {
+            return None;
+        }
+        let bouton = self.pieces.iter().position(|p| matches!(p.forme, Forme::Bouton(Bouton::Principal)));
+        // Sans bouton principal, Entrée garde le choix déjà montré : la langue, sur la première carte (INS-S1).
+        bouton.or_else(|| {
+            self.pieces.iter().position(|p| p.forme == Forme::Option { ici: true } && p.eteint.is_none())
+        })
     }
 
     fn suivre(&mut self, suite: Suite<F::Quoi>) -> Task<Interne<F::Message>> {
@@ -1601,6 +1607,42 @@ mod essais {
         vue.tenue = None;
         let _ = vue.update(Interne::Touche(Key::Named(Named::Enter), None, Modifiers::empty()));
         assert_eq!(vue.app.0, 1, "Entrée sans viser n'accorde rien");
+    }
+
+    /// La première carte de la clé : des langues, et aucun bouton principal.
+    struct Langues(Vec<u8>);
+
+    impl Fenetre for Langues {
+        type Quoi = u8;
+        type Message = ();
+        const ID: &'static str = "sn.abib.Essai";
+        const PLEINE: bool = true;
+
+        fn ouvrir(_: Dire<()>) -> Self {
+            Self(Vec::new())
+        }
+        fn nom(&self) -> String {
+            "Langues".into()
+        }
+        fn page(&self, page: &mut Page<u8>) {
+            page.option("English", "", false, 1);
+            page.option("Français", "", true, 2);
+            page.boutons([("Lecteur d'écran".to_owned(), Bouton::Lien, 3)]);
+        }
+        fn geste(&mut self, quoi: u8, _: Geste) -> Suite<u8> {
+            self.0.push(quoi);
+            Suite::Rien
+        }
+        fn recevoir(&mut self, (): ()) -> Suite<u8> {
+            Suite::Rien
+        }
+    }
+
+    #[test]
+    fn ins_s1_entree_garde_la_langue_deja_montree() {
+        let (mut vue, _) = Vue::<Langues>::init(Core::default(), ());
+        let _ = vue.update(Interne::Touche(Key::Named(Named::Enter), None, Modifiers::empty()));
+        assert_eq!(vue.app.0, [2]);
     }
 
     /// Une page dont l'état change pendant un geste.
