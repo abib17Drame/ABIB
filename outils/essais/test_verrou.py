@@ -58,6 +58,22 @@ class Verrou(unittest.TestCase):
         self.assertTrue(attendre(lambda: len(self.ecoutent()) == 1))
         time.sleep(0.2)
 
+    def test_une_ouverture_lente_garde_son_verrou(self):
+        with tempfile.TemporaryDirectory() as d:
+            for nom in ("systemctl", "faux", "busctl", "systemd-cat"):
+                (Path(d) / nom).write_text((self.d / nom).read_text())
+                (Path(d) / nom).chmod(0o755)
+            # Le temps de cent essais d'autrefois passe en une seconde.
+            texte = (self.d / "verrou").read_text().replace("sleep 0.2", "sleep 0.001").replace(str(self.d), d)
+            p = subprocess.Popen(["/usr/bin/bash", "-c", texte], start_new_session=True, env={"PATH": f"{d}:/usr/bin:/bin", "XDG_RUNTIME_DIR": d})
+            time.sleep(3)
+            self.assertIsNone(p.poll(), "il a cessé d'attendre")
+            (Path(d) / "actif").touch()
+            ne = attendre((Path(d) / "nes").exists)
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+            self.assertTrue(ne)
+
     def ecoutent(self):
         dit = self.d / "ecoutent"
         dits = dit.read_text() if dit.exists() else ""

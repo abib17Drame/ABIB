@@ -26,7 +26,8 @@ ecoute() { for _ in {1..30}; do
 done; false; }
 # Celui qui tient d'abord : sinon il relancerait le programme aussitôt.
 lacher() { for n in "$@"; do mapfile -t dedans < <(pgrep -P "$n"); kill "$n" "${dedans[@]}" 2> /dev/null; done; }
-for _ in {1..300}; do actif && break; sleep 0.2; done
+# Une ouverture lente reste une ouverture. Seule la fin de la session, son parent, arrête l'attente.
+until actif; do kill -0 "$PPID" 2> /dev/null || exit 0; sleep 0.2; done
 tenir & tenus=($!)
 while actif; do
   [ -n "$relire" ] || wait
