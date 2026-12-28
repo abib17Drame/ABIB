@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! La matière, vue de dehors : ses pixels.
+#![allow(clippy::indexing_slicing, reason = "un essai qui sort de l'image doit échouer")]
 use abib_jetons::{Ambiance, Contraste, Matiere, Teinte, palette};
 use abib_matiere::{Fond, Goutte, Habit, LISERE, Lumiere, Scene, Zone, peindre};
 
@@ -25,7 +26,7 @@ fn habit(matiere: Matiere, contraste: Contraste) -> Habit {
 
 fn image(scene: &Scene, habit: &Habit, fond: Option<&Fond>) -> Vec<[u8; 4]> {
     let zone = Zone { x: 0, y: 0, l: L, h: H };
-    peindre(scene, habit, fond, zone, 1.0).chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]).collect()
+    peindre(scene, habit, fond, zone, 1.0).as_chunks::<4>().0.to_vec()
 }
 
 fn rose() -> Fond {
