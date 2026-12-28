@@ -458,7 +458,7 @@ def solidite(m):
     seuil("ARC-S3 la touche Super ouvre la recherche de COSMIC", f"{len(avant)} puis {len(apres)} octets", avant != apres)
     m.touches("esc")
     dit = m.executer("journalctl --no-pager -b -o cat USER_UNIT=abib-secours-dire.service | tail -5")[1]
-    seuil("SES-S1 l'avis est parti", dit, "Finished" in dit)
+    seuil("SES-S1 l'avis est parti, une seule fois", dit, dit.count("Finished") == 1)
     tenu = m.executer(f"{SESSION} busctl --user status org.freedesktop.Notifications | grep ^Comm=")[1]
     seuil("SES-002 le nom des avis change de main", tenu, "cosmic-notific" in tenu)
     # Masquée, elle laisse sa place dès l'ouverture : le même relais, demandé par abib-session.

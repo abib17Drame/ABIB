@@ -40,6 +40,8 @@ def essai_rate(m):
     ecouter(m)
     attendre_ecran(m, "Bonjour", 120)
     etape("installateur, en secondes", round(time.monotonic() - debut))
+    if barres := m.executer("ps -eo args= | grep -E '[c]osmic-(panel|launcher|notif)|[a]bib-barre'")[1]:
+        raise Echec(f"SES-002 : une barre tourne par-dessus l'installateur\n{barres}")
     m.executer("d=/run/user/$(id -u abib)/systemd/user/abib-compositeur.service.d; runuser -u abib -- mkdir -p $d; "
                "printf '[Service]\\nExecStart=\\nExecStart=/usr/bin/false\\n' > $d/panne.conf; " + f"{SYSTEMD} daemon-reload")
     choisir_l_essai(m)

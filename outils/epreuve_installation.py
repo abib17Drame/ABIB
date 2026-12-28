@@ -91,7 +91,8 @@ def installer(m):
         ecouter(m)
         attendre_ecran(m, "Bonjour", 120)
         m.photo(ICI / "ecran-1-langue.png")
-        touches(m, "tab", "ret")
+        # La langue déjà montrée se garde d'une seule touche.
+        touches(m, "ret")
         attendre_ecran(m, "Essaie ton clavier", 10)
         touches(m, "ret")
         attendre_ecran(m, "Que veux-tu faire", 10)
@@ -133,6 +134,24 @@ def installer(m):
                          "journalctl -b --no-pager -u 'abib-installation*' | tail -80; journalctl -b --no-pager -t greetd | tail -10; "
                          "tail -n 60 /tmp/anaconda.log /tmp/storage.log; findmnt; lsblk -f", 60)[1])
         raise
+
+
+# Le temps du coffre : de la question à l'ouverture. La saisie y est, et le calcul de la clé aussi.
+DEMARRAGE = """systemd-analyze | head -1
+u=$(systemctl list-units --all --plain --no-legend 'systemd-cryptsetup@*' | awk '{print $1; exit}')
+a=$(systemctl show -P InactiveExitTimestampMonotonic "$u"); b=$(systemctl show -P ActiveEnterTimestampMonotonic "$u")
+fin=$(systemctl show -P ActiveEnterTimestampMonotonic graphical.target)
+echo "coffre $(( (b - a) / 1000 )) ms, écran de connexion à $(( (fin - b + a) / 1000 )) ms hors coffre"
+systemd-analyze blame | head -12; systemctl --failed --plain --no-legend"""
+
+
+def demarrage(m):
+    """BUD-001 hors saisie, et aucun service du système en échec."""
+    dit = m.executer(DEMARRAGE)[1]
+    etape("démarrage du disque chiffré", dit)
+    rates = m.executer("systemctl --failed --plain --no-legend")[1]
+    if rates:
+        raise Echec(f"services du système en échec : {rates}\n" + m.executer("cat /etc/fstab; findmnt /; journalctl -b --no-pager -p err | tail -30")[1])
 
 
 def premier_demarrage(m, phrase):
@@ -180,6 +199,7 @@ def premier_demarrage(m, phrase):
         m.photo(ICI / "ecran-9-demande.png")
         print(m.executer("journalctl -b --no-pager -t abib-accueil -u cosmic-greeter | tail -40")[1], flush=True)
         raise Echec("l'accueil ne s'ouvre pas après l'installation")
+    demarrage(m)
 
 
 def ouvrir_sans_reseau(m, session, nom):
