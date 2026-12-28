@@ -820,7 +820,9 @@ impl cosmic::Application for Bureau {
         &mut self.core
     }
 
-    fn init(core: Core, (): ()) -> (Self, Task<Message>) {
+    fn init(mut core: Core, (): ()) -> (Self, Task<Message>) {
+        // Sa surface dépasse de loin ce qu'elle peint : un flou derrière elle couvrirait la moitié de l'écran (GOU-021).
+        core.set_auto_blur(Default::default());
         let langues = fde::get_languages_from_env();
         let mut entrees: Vec<_> = load_applications(&langues, false, Some("COSMIC")).collect();
         entrees.sort_by_key(|e| plier(&e.name));

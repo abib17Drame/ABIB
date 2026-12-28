@@ -173,6 +173,19 @@ class Theme(unittest.TestCase):
             theme.ecrire(Path(d))
             self.assertEqual((dossier / "secondary").read_text(encoding="utf-8"), theme.traduire(FOND, "secondary", "Dark"))
 
+    def test_gou_s11_aucune_surface_ne_floute_ce_qui_est_derriere(self):
+        """La surface de la Barre dépasse ce qu'elle peint : le verre dépoli de COSMIC brouillait la moitié de l'écran."""
+        with tempfile.TemporaryDirectory() as d:
+            for mode in ("Light", "Dark"):
+                dossier = Path(d) / f"com.system76.CosmicTheme.{mode}/v2"
+                dossier.mkdir(parents=True)
+                (dossier / "background").write_text('"#FFFFFFFF"', encoding="utf-8")
+                (dossier / "frosted_system_interface").write_text("true", encoding="utf-8")
+            theme.ecrire(Path(d))
+            for lu in Path(d).glob("com.system76.CosmicTheme.*/v2/frosted_*"):
+                self.assertEqual(lu.read_text(encoding="utf-8"), "false", lu)
+            self.assertEqual(len(list(Path(d).glob("com.system76.CosmicTheme.*/v2/frosted_*"))), 10)
+
     def test_une_forme_inconnue_arrete_la_construction(self):
         with tempfile.TemporaryDirectory() as d:
             for mode in ("Light", "Dark"):

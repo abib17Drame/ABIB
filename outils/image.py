@@ -301,7 +301,7 @@ def construire(version):
             "--build-arg", f"ABIB_REVISION={revision}",
             "--label", f"org.opencontainers.image.version={version}", "--label", f"org.opencontainers.image.revision={revision}",
             "-v", f"{rpms}:/run/rpms:ro", "-v", f"{IDENTITE}:/run/identite:ro",
-            "-v", f"{composants}:/run/composants:ro",
+            "-v", f"{composants}:/run/composants:ro", "-v", f"{RACINE / 'image/racine'}:/run/racine:ro",
             "-t", f"localhost/abib:{version}", "-f", str(IMAGE / "Containerfile"), str(RACINE))
 
 

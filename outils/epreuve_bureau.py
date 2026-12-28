@@ -449,6 +449,10 @@ def solidite(m):
                        "[ -n \"$b\" ] && [ \"$b\" != \"$a\" ] && break; sleep 1; done; echo $i; sleep 3", 100)[1]
     seuil("Barre figée relancée, en secondes", figee, figee.strip().isdigit() and int(figee) < 60)
     m.executer(f"for i in 1 2 3; do pkill -KILL -x abib-barre; sleep 1.5; done; sleep 6; {unite} is-active abib-barre")
+    # Essai 52327118481 : le compositeur s'est arrêté ici, et rien ne disait pourquoi.
+    seuil("SES-S1 le compositeur tient quand la Barre tombe", *(lambda s: (s, s.startswith("active")))(m.executer(
+        f"{unite} is-active abib-compositeur; journalctl --no-pager -b -o cat _COMM=cosmic-comp + USER_UNIT=abib-compositeur.service | cut -c1-300 | tail -25; "
+        "coredumpctl --no-pager info cosmic-comp 2> /dev/null | cut -c1-200 | tail -40")[1]))
     vues = m.executer("ps -u essai -o comm= | grep -E 'cosmic-(panel|launcher|notif)' | sort -u")[1]
     seuil("SES-S1 les remplaçants", vues, all(n in vues for n in ("cosmic-panel", "cosmic-launcher", "cosmic-notific")))
     time.sleep(3)

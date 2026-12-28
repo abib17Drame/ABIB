@@ -45,6 +45,15 @@ def part_claire(m):
     return round(sum(p > 170 for p in points) / len(points), 2)
 
 
+def nettete(m):
+    """Le plus grand écart entre deux points voisins, entre le haut de la surface de la Barre et la bande. Mesuré le 28 décembre
+    2026 : 10 derrière un verre dépoli, 65 au moins sans lui."""
+    largeur, hauteur, points = voir(m, ICI / "vue.ppm")
+    ecarts = sorted(abs(points[y * largeur + x] - points[y * largeur + x + 2])
+                    for y in range(hauteur * 2 // 5, hauteur * 9 // 10, 3) for x in range(0, largeur - 2, 2))
+    return ecarts[-20]
+
+
 def arriver(m):
     """APP : tout ce que la personne attend finit par arriver. L'ordre et l'heure de chacune sont gardés."""
     fin, vues = time.monotonic() + 1800, []
@@ -56,6 +65,9 @@ def arriver(m):
                 vues.append((id_, round(time.monotonic() - debut)))
         time.sleep(10)
     etape("arrivée de chaque application, en secondes", vues)
+    # Un paquet avait écrasé notre fichier : la question de l'appareil photo se posait en anglais (ISO-008).
+    seuil("ISO-008 ABIB pose les questions d'accès", *(lambda s: (s, s.startswith("org.freedesktop.impl.portal.Access=abib")))(
+        m.executer("grep Access /usr/share/xdg-desktop-portal/cosmic-portals.conf")[1]))
     # V14 : sans catalogue prêt, la boutique tournait sans rien montrer. Un dépôt de plus la ralentit d'autant.
     depots = m.executer("flatpak remotes --system --columns=name")[1].split()
     seuil("APP dépôts d'applications", depots, depots == ["flathub"])
@@ -122,6 +134,7 @@ def main(version):
             dites.append((sombre, part_claire(m), *re.findall(r"uint32 (\d)", m.executer(f"{SESSION} {PORTAIL}")[1])))
         seuil("sombre demandé, part claire, portail (1 sombre, 2 clair)", dites,
               [d[2:] for d in dites] == [("2",), ("1",), ("2",)] and dites[1][1] < CLAIR_LA_NUIT < dites[2][1])
+        seuil("GOU-S11 aucun flou au-dessus de la Barre", *(lambda n: (n, n >= 30))(nettete(m)))
         presentes = arriver(m)
         documents(m)
         theme(m, True)

@@ -1380,6 +1380,7 @@ impl<F: Fenetre> Application for Vue<F> {
 
     fn init(mut core: Core, (): ()) -> (Self, Task<Self::Message>) {
         core.window.show_headerbar = false;
+        core.set_auto_blur(Default::default());
         core.window.content_container = false;
         core.window.show_context = false;
         let (voie, recus) = mpsc::unbounded();

@@ -64,6 +64,7 @@ def gris(valeur, mode):
 
 # « Ta couleur » (GOU-008). Les valeurs d'`abib-jetons`, comparées par outils/essais/test_theme.py.
 TEINTES = {"soufre": "#F5C400", "orange": "#FF8A3C", "vert": "#3FD08F", "turquoise": "#33CFD6", "rose": "#F58AC0", "lilas": "#C9B6FF", "zinc": "#B4C2CB"}
+DEPOLIS = ("windows", "system_interface", "panel", "applets", "maximized_apps")
 MARQUE_TEINTE = "// Écrit par ABIB. Change cette ligne pour garder ton propre ton."
 
 
@@ -182,7 +183,9 @@ def ecrire(cosmic):
         for nom, valeur in {"corner_radii": f"({coins})", "icon_theme": '"ABIB"', "font": POLICE.format("Noto Sans"),
                             "mono_font": POLICE.format("Noto Sans Mono"), "name": f'"ABIB {mode}"',
                             # Les menus et les boutons de l'en-tête prennent cette couleur.
-                            "accent_text": f'Some("{JETONS[mode]["encre"]}FF")'}.items():
+                            "accent_text": f'Some("{JETONS[mode]["encre"]}FF")',
+                            # GOU-021, GOU-024 : aucun verre dépoli. Il brouillerait tout ce que couvre la surface de la Barre.
+                            **{f"frosted_{ou}": "false" for ou in DEPOLIS}}.items():
             (dossier / nom).unlink(missing_ok=True)
             ranger.poser(dossier / nom, valeur)
     term = cosmic / "com.system76.CosmicTerm/v1"
