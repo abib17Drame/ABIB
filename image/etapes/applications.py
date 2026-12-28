@@ -9,6 +9,8 @@ import re
 import sys
 from pathlib import Path
 
+import ranger
+
 DOSSIER = Path("/usr/share/applications")
 ICONE = "io.github.abib17drame.Abib."
 # Fichier : anglais, français, ce que cela fait dans les deux langues, icône.
@@ -65,14 +67,14 @@ def main(dossier=DOSSIER):
     for nom, valeurs in APPLICATIONS.items():
         fichier = dossier / f"{nom}.desktop"
         if fichier.exists():
-            fichier.write_text(habiller(fichier.read_text(encoding="utf-8"), *valeurs), encoding="utf-8")
+            ranger.poser(fichier, habiller(fichier.read_text(encoding="utf-8"), *valeurs))
         for fiche in fiches.glob(f"{nom}.*.xml"):
-            fiche.write_text(presenter(fiche.read_text(encoding="utf-8"), *valeurs), encoding="utf-8")
+            ranger.poser(fiche, presenter(fiche.read_text(encoding="utf-8"), *valeurs))
     for nom in CACHEES:
         fichier = dossier / f"{nom}.desktop"
         if fichier.exists():
             texte = re.sub(r"(?m)^NoDisplay\s*=.*\n", "", fichier.read_text(encoding="utf-8"))
-            fichier.write_text(texte.replace("[Desktop Entry]\n", "[Desktop Entry]\nNoDisplay=true\n", 1), encoding="utf-8")
+            ranger.poser(fichier, texte.replace("[Desktop Entry]\n", "[Desktop Entry]\nNoDisplay=true\n", 1))
     if restes := visibles_nommees(dossier):
         sys.exit(f"applications encore nommées COSMIC : {', '.join(restes)}")
 

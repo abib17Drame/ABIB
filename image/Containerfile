@@ -11,7 +11,7 @@ COPY image/racine/ /
 COPY image/verrous/flathub.flatpakrepo /usr/share/flatpak/remotes.d/flathub.flatpakrepo
 COPY textes/fr/portail.ftl /usr/share/abib/textes/fr/
 COPY textes/en/portail.ftl /usr/share/abib/textes/en/
-COPY image/etapes/finir.sh image/etapes/demarrage.sh image/etapes/var.sh image/etapes/selinux.sh image/etapes/polices.sh image/etapes/applications.py image/etapes/session.py image/etapes/icones.py image/etapes/theme.py image/etapes/provenance.py image/etapes/raccourcis.ron /etapes/
+COPY image/etapes/finir.sh image/etapes/demarrage.sh image/etapes/var.sh image/etapes/selinux.sh image/etapes/polices.sh image/etapes/applications.py image/etapes/ranger.py image/etapes/session.py image/etapes/icones.py image/etapes/theme.py image/etapes/provenance.py image/etapes/raccourcis.ron /etapes/
 COPY design/icones/ /etapes/icones/
 COPY image/verrous/*.txt Cargo.lock /etapes/verrous/
 RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowerasing /run/rpms/*.rpm /run/identite/*.rpm \

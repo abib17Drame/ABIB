@@ -7,6 +7,8 @@ clarté, et chaque couleur d'accent la nôtre. Les verts et les oranges qui dise
 """
 import re
 
+import ranger
+
 # Comparé à specs/03-design/jetons.md par outils/essais/test_theme.py.
 JETONS = {
     "Light": {"fond": "#CBD5DA", "plan": "#EEF2F4", "champ": "#FFFFFF", "encre": "#0D1B24", "encre-2": "#41525D", "trait": "#5C6D77",
@@ -159,22 +161,22 @@ def ecrire(cosmic):
                 raise SystemExit(f"thème {mode}, {fichier.name} : {rates}")
             # Deux fichiers identiques peuvent être liés : écrit sur place, le second serait traduit deux fois.
             fichier.unlink()
-            fichier.write_text(texte, encoding="utf-8")
+            ranger.poser(fichier, texte)
         coins = ", ".join(f"{n}: ({', '.join([f'{float(r)}'] * 4)})" for n, r in {"radius_0": 0, **COINS}.items())
         for nom, valeur in {"corner_radii": f"({coins})", "icon_theme": '"ABIB"', "font": POLICE.format("Noto Sans"),
                             "mono_font": POLICE.format("Noto Sans Mono"), "name": f'"ABIB {mode}"'}.items():
             (dossier / nom).unlink(missing_ok=True)
-            (dossier / nom).write_text(valeur, encoding="utf-8")
+            ranger.poser(dossier / nom, valeur)
     term = cosmic / "com.system76.CosmicTerm/v1"
     term.mkdir(parents=True, exist_ok=True)
     for mode, nom in (("Light", "light"), ("Dark", "dark")):
-        (term / f"color_schemes_{nom}").write_text(terminal(mode), encoding="utf-8")
-        (term / f"syntax_theme_{nom}").write_text('"ABIB"', encoding="utf-8")
+        ranger.poser(term / f"color_schemes_{nom}", terminal(mode))
+        ranger.poser(term / f"syntax_theme_{nom}", '"ABIB"')
     # COSMIC poserait sa feuille GTK par-dessus la nôtre. Elle ne contient qu'un des deux thèmes.
     boite = cosmic / "com.system76.CosmicTk/v1"
     boite.mkdir(parents=True, exist_ok=True)
     (boite / "apply_theme_global").unlink(missing_ok=True)
-    (boite / "apply_theme_global").write_text("false", encoding="utf-8")
+    ranger.poser(boite / "apply_theme_global", "false")
     feuille = cosmic.parent / "abib/gtk.css"
     feuille.parent.mkdir(parents=True, exist_ok=True)
-    feuille.write_text(gtk(), encoding="utf-8")
+    ranger.poser(feuille, gtk())

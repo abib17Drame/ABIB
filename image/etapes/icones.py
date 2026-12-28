@@ -7,6 +7,8 @@ juste que la nôtre fausse.
 """
 from pathlib import Path
 
+import ranger
+
 THEME = Path("/usr/share/icons/ABIB")
 DESSINS = Path("/etapes/icones")
 # Notre dessin : les noms qu'il porte ailleurs, sans leur fin « -symbolic ».
@@ -83,12 +85,12 @@ def ecrire(theme=THEME, dessins=DESSINS):
     for dessin, nom in MIROIRS.items():
         texte = (dessins / f"{dessin}.svg").read_text(encoding="utf-8")
         fichier = ici / f"{nom}-symbolic.svg"
-        fichier.write_text(texte.replace("<g ", '<g transform="matrix(-1 0 0 1 16 0)" ', 1), encoding="utf-8")
+        ranger.poser(fichier, texte.replace("<g ", '<g transform="matrix(-1 0 0 1 16 0)" ', 1))
         fichier.chmod(0o644)
     for dessin, noms in NOMS.items():
         texte = (dessins / f"{dessin}.svg").read_text(encoding="utf-8")
         premier, *autres = (f"{nom}-symbolic.svg" for nom in noms.split())
-        (ici / premier).write_text(texte, encoding="utf-8")
+        ranger.poser(ici / premier, texte)
         (ici / premier).chmod(0o644)
         for autre in autres:
             (ici / autre).unlink(missing_ok=True)
