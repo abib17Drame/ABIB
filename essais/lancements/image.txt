@@ -12,3 +12,4 @@ image : le thème des fichiers liés, la relecture du lot 5
 image : l'ouverture des applications d'origine après celles de la clé
 image : les décodeurs s'ajoutent sans changer la version des applications
 image : un ciel par thème
+image : écrire dans un fichier ne change plus ceux qui lui sont liés

@@ -35,3 +35,4 @@
 37 : la même, avec l'écran de l'ISO livrée lu sans décalage
 38 : l'essai arrête la relecture, un écran gris laisse des preuves
 39 : un écran fermé rend la main, le fond et les applications passent au sombre et en reviennent
+40 : le fond vivant remplace celui d'origine, le thème sombre se dit sombre
