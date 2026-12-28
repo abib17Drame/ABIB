@@ -351,6 +351,18 @@ v-couleur-lilas = Lilas
 # Valeur de « Ta couleur ». 30.
 v-couleur-zinc = Zinc
 
+# Nom d'un réglage : la force des vagues et des écarts. 40.
+r-mouvement = Mouvement
+
+# Mots de recherche, jamais montrés.
+m-mouvement = animation vague rebond vivant
+
+# Valeur de « Mouvement ». 30.
+v-mouvement-normal = Normal
+
+# Valeur de « Mouvement ». 30.
+v-mouvement-vivant = Vivant
+
 # Nom d'un réglage. 40.
 r-texte = Taille du texte
 

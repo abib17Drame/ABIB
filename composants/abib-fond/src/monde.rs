@@ -46,7 +46,7 @@ use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
 use crate::atelier;
 use crate::couches::{Couches, LARGEUR_MAX, Plan, recopier, vague};
 use crate::guet::{Signe, guetter};
-use crate::reglages::{Ciel, PAS, dossiers, mouvements, personnel, sombre};
+use crate::reglages::{Ciel, PAS, dossiers, mouvements, personnel, sombre, vivant};
 use crate::scene::{Boite, Scene};
 
 /// Les images restent prêtes un moment après le dernier geste, puis la mémoire se rend.
@@ -214,6 +214,7 @@ impl Monde {
         for t in &mut self.toiles {
             if let Some(s) = t.scene.as_mut() {
                 s.mouvements = self.mouvements;
+                s.vivant = vivant();
             }
         }
         if personnel(sombre(), &self.etat) {
@@ -497,6 +498,7 @@ impl Toile {
         });
         if self.scene.is_none() {
             let mut s = Scene::nouvelle(couches.boites, f64::from(self.points.1), mouvements);
+            s.vivant = vivant();
             s.monter();
             self.scene = Some(s);
         } else if autre

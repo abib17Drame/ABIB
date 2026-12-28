@@ -9,7 +9,9 @@ use crate::couches::PIECES;
 
 /// Portée du pointeur et de la fenêtre qui passe, puis écart le plus grand. En parts de la hauteur de l'écran.
 const PORTEE: f64 = 0.30;
+/// Normal, puis vivant (GOU-008).
 const ECART: f64 = 0.028;
+const ECART_VIVANT: f64 = 0.048;
 /// Une fenêtre pousse tant qu'elle bouge. Posée, elle cache : rien à écarter.
 const PASSAGE: Duration = Duration::from_millis(260);
 /// D'où viennent les pièces quand le logo se monte, en parts de la hauteur.
@@ -45,6 +47,7 @@ pub(crate) struct Scene {
     /// De l'image d'avant à celle d'après, quand le thème, l'heure ou l'ambiance change.
     vague: Option<Mobile>,
     pub mouvements: Mouvements,
+    pub vivant: bool,
 }
 
 const fn posee(valeur: f64, ressort: Ressort) -> Mobile {
@@ -67,6 +70,7 @@ impl Scene {
             passage: None,
             vague: None,
             mouvements,
+            vivant: false,
         }
     }
 
@@ -146,7 +150,8 @@ impl Scene {
 
     /// Chaque pièce rejoint sa place, un peu poussée par ce qui passe.
     fn viser(&mut self) {
-        let (portee, ecart) = (PORTEE * self.hauteur, ECART * self.hauteur);
+        let (portee, ecart) =
+            (PORTEE * self.hauteur, if self.vivant { ECART_VIVANT } else { ECART } * self.hauteur);
         for (k, p) in self.pieces.iter_mut().enumerate() {
             let (mut x, mut y) = p.posee;
             if let Some(prise) = self.prise.as_ref().filter(|q| q.piece == k) {

@@ -270,6 +270,14 @@ pub(crate) const CATALOGUE: &[Definition] = &[
         "soufre",
         Source::Fichier("abib/couleur"),
     ),
+    // « Moins de mouvement », dans Accessibilité, passe avant ce choix (GOU-011).
+    reglage(
+        "mouvement",
+        Rubrique::Apparence,
+        Genre::Choix(&["normal", "vivant"]),
+        "normal",
+        Source::Fichier("abib/mouvement"),
+    ),
     reglage(
         "texte",
         Rubrique::Apparence,
@@ -472,7 +480,7 @@ impl Definition {
 
     /// Elle porte le même texte et le même contraste que les fenêtres (A11-004, A11-005). Absente, elle les lira au départ.
     fn prevenir_la_barre(&self) {
-        if ["texte", "contraste", "calme", "ambiance", "couleur"].contains(&self.id)
+        if ["texte", "contraste", "calme", "ambiance", "couleur", "mouvement"].contains(&self.id)
             && let Some(dossier) = std::env::var_os("XDG_RUNTIME_DIR")
         {
             let _ = UnixStream::connect(PathBuf::from(dossier).join("abib-barre.sock"))

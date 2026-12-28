@@ -279,6 +279,7 @@ impl Bureau {
     fn habiller(&mut self) {
         use chrono::Timelike;
         (self.barre.matiere, self.barre.teinte) = Systeme::habit();
+        self.barre.vivant = Systeme::vivant();
         let maintenant = chrono::Local::now();
         self.barre.minutes = maintenant.hour() * 60 + maintenant.minute();
     }

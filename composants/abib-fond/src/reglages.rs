@@ -42,6 +42,11 @@ pub(crate) fn mouvements() -> Mouvements {
     if preference(CALME).is_some_and(|v| v == "true") { Mouvements::Reduits } else { Mouvements::Vivants }
 }
 
+/// Des écarts plus grands, pour qui aime que ça bouge.
+pub(crate) fn vivant() -> bool {
+    preference("abib/mouvement").is_some_and(|v| v == "vivant")
+}
+
 impl Ciel {
     pub(crate) fn maintenant(sombre: bool, minutes: u32) -> Self {
         let matiere = preference("abib/ambiance").and_then(|n| Matiere::nommee(&n)).unwrap_or_default();

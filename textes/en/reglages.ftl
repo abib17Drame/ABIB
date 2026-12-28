@@ -351,6 +351,18 @@ v-couleur-lilas = Lilac
 # Valeur de “Your colour”. 30.
 v-couleur-zinc = Zinc
 
+# Nom d'un réglage : la force des vagues et des écarts. 40.
+r-mouvement = Movement
+
+# Mots de recherche, jamais montrés.
+m-mouvement = motion animation wave bounce lively
+
+# Valeur de “Movement”. 30.
+v-mouvement-normal = Normal
+
+# Valeur de “Movement”. 30.
+v-mouvement-vivant = Lively
+
 # Setting name. 40.
 r-texte = Text size
 

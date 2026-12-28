@@ -27,7 +27,8 @@ pub const HAUTEUR_GOUTTE: f64 = 480.0 - BANDE - 2.0 * MARGE;
 /// De combien la surface monte au plus, sous le pointeur ou contre un bord.
 pub const ELAN: f64 = 16.0;
 /// La surface se soulève sous le pointeur.
-const VAGUE: f64 = 7.0;
+/// Normal, puis vivant (GOU-008). La plus haute tient sous [`ELAN`].
+const VAGUES: [f64; 2] = [7.0, 12.0];
 /// La goutte avant de sortir : plus petite que la bande, donc cachée dedans.
 const PERLE: (f64, f64) = (64.0, 40.0);
 pub const TUILE: f64 = 40.0;
@@ -151,6 +152,8 @@ pub struct Barre {
     pub vague: (Mobile, Mobile),
     /// De 0, vidée derrière le verrou, à 100.
     niveau: Mobile,
+    /// La personne veut des vagues plus hautes.
+    pub vivant: bool,
     pub allure: Allure,
     pub matiere: Matiere,
     pub teinte: Teinte,
@@ -247,6 +250,7 @@ impl Barre {
             source: DEBUT / 2.0,
             vague: (Mobile::pose(0.0, Ressort::Net), Mobile::pose(0.0, Ressort::Vif)),
             niveau: Mobile::pose(100.0, Ressort::Vif),
+            vivant: false,
             allure: Allure::default(),
             matiere: Matiere::default(),
             teinte: Teinte::default(),
@@ -926,7 +930,10 @@ impl Barre {
             self.vague.0.viser(x, self.mouvements);
         }
         let calme = self.calme();
-        self.vague.1.viser(if x.is_some() && !calme { VAGUE } else { 0.0 }, self.mouvements);
+        self.vague.1.viser(
+            if x.is_some() && !calme { VAGUES[usize::from(self.vivant)] } else { 0.0 },
+            self.mouvements,
+        );
     }
 
     fn sommet(&self, h: f64, levee: f64) -> f64 {
@@ -1386,6 +1393,14 @@ mod essais {
         b.soulever(Some(20.0));
         b.avancer(Duration::from_secs(5));
         assert!((b.niveau() - 1.0).abs() < 0.01, "sans signal du verrou, le pointeur la remplit");
+        let normale = b.vague.1.valeur();
+        b.vivant = true;
+        b.soulever(Some(20.0));
+        b.avancer(Duration::from_secs(5));
+        assert!(
+            b.vague.1.valeur() > normale && b.vague.1.valeur() < ELAN,
+            "vivant : plus haut, jamais coupé"
+        );
         b.mouvements = Mouvements::Reduits;
         b.vider();
         assert!((b.niveau() - 1.0).abs() < 0.01, "sans mouvement, elle ne part pas");

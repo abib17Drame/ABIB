@@ -280,6 +280,10 @@ impl Systeme {
         vrai(CALME)
     }
 
+    pub fn vivant() -> bool {
+        preference("abib/mouvement").is_some_and(|v| v.trim() == "vivant")
+    }
+
     pub fn lire() -> Self {
         let wifi = sortie(Outil::Nmcli, &["-t", "-f", "TYPE", "device"])
             .is_some_and(|t| t.lines().any(|l| l == "wifi"))
