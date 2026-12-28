@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 
+import juges
 from image import RACINE
 from machine import Echec, Machine, exiger_jetable
 import registre
@@ -115,11 +116,33 @@ def mettre_a_jour(m, attendue, oubli=0):
     etape(f"mise à jour vers {attendue}", f"{time.monotonic() - debut:.0f} s")
 
 
+def deposer(m, attendus, nom, taille):
+    """Écrit un document, attend qu'il soit sur le disque, et note son empreinte ici, hors de la machine coupée."""
+    code, sortie = m.executer(f"set -e; mkdir -p /home/temoins; cd /home/temoins; head -c {taille} /dev/urandom > {nom}; sync {nom} .; sha256sum {nom}")
+    if code:
+        raise Echec(f"document {nom} non écrit : {sortie}")
+    attendus.update(juges.sommes(sortie))
+
+
+def documents(m, attendus):
+    """Relit tous les documents confirmés. Rend ce qui manque, a changé ou est en trop."""
+    code, sortie = m.executer("cd /home/temoins && find . -type f -printf '%P\\0' | xargs -0 sha256sum", 120)
+    if code:
+        return [f"illisibles : {sortie[-300:]}"]
+    try:
+        return juges.ecarts(attendus, juges.sommes(sortie))
+    except ValueError as e:
+        return [str(e)]
+
+
 def refus(m, nom):
+    etat = "bootc status --format=json"
+    avant = juges.prete(m.executer(etat)[1])
     code, sortie = m.executer("bootc upgrade 2>&1 | tail -3; exit ${PIPESTATUS[0]}", 600)
-    if code == 0:
-        raise Echec(f"{nom} : l'image a été acceptée")
     etape(f"refus, {nom}", sortie[-300:])
+    faute = juges.refuse(nom, code, sortie, avant, juges.prete(m.executer(etat)[1]))
+    if faute:
+        raise Echec(f"{nom} : {faute}")
 
 
 def attente_perimee(m):
@@ -234,13 +257,11 @@ def coupures(m, version, nombre, graine):
     debut = time.monotonic()
     mettre_a_jour(m, "n0")
     duree = time.monotonic() - debut
-    m.executer("mkdir -p /home/temoins")
-    courante, gardees, fautes = "n0", 0, []
+    courante, gardees, fautes, attendus = "n0", 0, [], {}
     for i in range(nombre):
         suivante = f"n{i + 1}"
         nouvelle(suivante)
-        m.executer(f"head -c 200000 /dev/urandom > /home/temoins/{i}; sync /home/temoins/{i}; "
-                   f"cd /home/temoins; sha256sum {i} >> liste; sync liste /home/temoins")
+        deposer(m, attendus, str(i), 200_000)
         m.executer("systemd-run --collect sh -c 'bootc upgrade && systemctl reboot'")
         attente = hasard.uniform(0, duree)
         time.sleep(attente)
@@ -248,9 +269,9 @@ def coupures(m, version, nombre, graine):
         m.demarrer()
         m.attendre(420)
         trouvee = marque(m)
-        code, perdus = m.executer("cd /home/temoins && sha256sum --quiet -c liste 2>&1 | tail -5; exit ${PIPESTATUS[0]}")
+        perdus = documents(m, attendus)
         nouvelles = sain(m) - base
-        if trouvee not in (courante, suivante) or code or nouvelles:
+        if trouvee not in (courante, suivante) or perdus or nouvelles:
             fautes.append({"coupure": i, "à": round(attente, 1), "avant": courante, "version": trouvee, "documents": perdus, "unités": sorted(nouvelles)})
             print("FAUTE", fautes[-1], flush=True)
         print(f"coupure {i} à {attente:.1f} s : {'ancienne' if trouvee == courante else 'nouvelle'} ({trouvee})", flush=True)
@@ -276,12 +297,13 @@ def allers(m, version, nombre, graine):
     base = sain(m)
     publier("B")
     mettre_a_jour(m, "B")
-    m.executer("mkdir -p /home/temoins /var/lib/abib/banc")
-    courante, fautes, durees = "B", [], []
+    m.executer("mkdir -p /var/lib/abib/banc")
+    courante, fautes, durees, attendus = "B", [], [], {}
     for i in range(nombre):
         taille = hasard.choice((300, 60_000, 5_000_000))
-        script = (f"head -c {taille} /dev/urandom > /home/temoins/{i}; echo '{courante} {i}' >> /var/lib/abib/banc/registre; "
-                  f"cd /home/temoins; sha256sum {i} >> liste; useradd -M essai{i}; echo 'essai{i}:passe{i}' | chpasswd; ")
+        deposer(m, attendus, str(i), taille)
+        script = (f"set -e; echo '{courante} {i}' >> /var/lib/abib/banc/registre; "
+                  f"useradd -M essai{i}; echo 'essai{i}:passe{i}' | chpasswd; ")
         if i:
             script += f"userdel essai{i - 1}; "
         code, sortie = m.executer(script + "sync; sleep 3; bootc rollback 2>&1", 180)
@@ -293,7 +315,7 @@ def allers(m, version, nombre, graine):
         durees.append(time.monotonic() - debut)
         autre = "A" if courante == "B" else "B"
         courante = marque(m)
-        perdus = m.executer("cd /home/temoins && sha256sum --quiet -c liste 2>&1 | tail -5")[1]
+        perdus = documents(m, attendus)
         lignes = m.executer("wc -l < /var/lib/abib/banc/registre")[1]
         comptes = m.executer("grep -c '^essai' /etc/passwd")[1]
         garde = bool(attendu) and m.executer(f"grep '^essai{i}:' /etc/shadow")[1] == attendu

@@ -15,6 +15,7 @@ import time
 
 from epreuve_fond import fond_vivant
 from epreuve_goutte import matiere
+import juges
 from essai_cle import voir
 from image import RACINE
 from machine import Echec, Machine, exiger_jetable
@@ -25,6 +26,7 @@ ICI = RACINE / "sortie" / "f2"
 JOURNAL = "/home/essai/barre.log"
 SESSION = "runuser -u essai -- env HOME=/home/essai USER=essai XDG_RUNTIME_DIR=/run/user/$(id -u essai) WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=COSMIC LANG=fr_FR.UTF-8 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u essai)/bus"
 OUVERTURES, BRANCHEMENTS = 200, 50
+BARRE = 56
 MESURES = {}
 
 
@@ -345,25 +347,31 @@ def captures(m):
         time.sleep(1)
         return m.executer(f"/usr/bin/python3 -c \"import struct; print(*struct.unpack('>II', open('/tmp/{nom}.png','rb').read(24)[16:]))\"")[1]
 
-    def ecart(a, b, rogne=""):
-        """La part des octets qui diffèrent entre deux images décodées, en pour cent."""
+    def ecart(a, b, rogne="", rogne_b=""):
+        """Le nombre exact d'octets différents entre deux images décodées."""
         lire = "gst-launch-1.0 -q filesrc location=/tmp/{}.png ! pngdec ! videoconvert ! {} video/x-raw,format=RGB ! filesink location=/tmp/{}.rgb"
-        return m.executer(f"{lire.format(a, rogne, a)} && {lire.format(b, '', b)} && "
+        return m.executer(f"{lire.format(a, rogne, a)} && {lire.format(b, rogne_b, b)} && "
                           f"n=$(stat -c %s /tmp/{b}.rgb) && [ $n = $(stat -c %s /tmp/{a}.rgb) ] && "
-                          f"echo $(( $(cmp -l /tmp/{a}.rgb /tmp/{b}.rgb | wc -l) * 100 / n ))", 60)
+                          f"cmp -l /tmp/{a}.rgb /tmp/{b}.rgb | wc -l", 60)
 
     entiere = prendre("entiere", "ret")
     seuil("capture de l'écran", entiere, entiere == "1366 768")
-    m.executer(f"{SESSION} gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications "
+    largeur, haut, vide = voir(m, ICI / "avis.ppm")
+    envoi = m.executer(f"{SESSION} gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications "
                "--method org.freedesktop.Notifications.Notify essai 0 '' 'Un avis privé' 'Il ne doit pas être dans l image' '[]' '{}' 20000")
     time.sleep(1.5)
     m.photo(ICI / "ecran-8-avis.png")
     prendre("sans-avis", "ret")
-    vu = ecart("entiere", "sans-avis")
-    seuil("capture sans l'avis (écart en %)", vu[1], vu == (0, "0"))
+    # La Barre compte les avis et dit l'heure : elle change sans rien livrer. Au-dessus d'elle, pas un point ne bouge.
+    sans_barre = f"videocrop bottom={BARRE} !"
+    vu = ecart("entiere", "sans-avis", sans_barre, sans_barre)
+    seuil("AUD-S3 capture sans l'avis (octets différents)", vu[1], vu == (0, "0"))
+    # Un avis jamais montré, ou déjà parti, rendrait la capture propre pour rien.
+    seuil("AUD-S3 l'avis est encore à l'écran", *(lambda n: (n, envoi[0] == 0 and n > 5000))(
+        juges.points_changes(vide, voir(m, ICI / "avis.ppm")[2], largeur, 0, haut - BARRE)))
     zone = prendre("zone", "down", "ret", "ret")
     vu = ecart("sans-avis", "zone", "videocrop left=342 right=341 top=192 bottom=192 !")
-    seuil("zone au clavier, exacte (taille, écart en %)", f"{zone}, {vu[1]}", zone == "683 384" and vu == (0, "0"))
+    seuil("AUD-S3 zone au clavier, exacte (taille, octets différents)", f"{zone}, {vu[1]}", zone == "683 384" and vu == (0, "0"))
 
 
 def repos(m):
@@ -474,12 +482,31 @@ def solidite(m):
         m.executer("ps -u essai -o comm= | grep -E 'cosmic-panel|abib-barre' | sort -u")[1]))
 
 
+def temoin(m, lues):
+    """Une fenêtre d'une couleur unique, qui note chaque ligne tapée. Elle prouve d'abord qu'elle se voit et qu'elle entend."""
+    m.executer("""printf '%s\\n' 'printf "\\033[48;2;255;0;255m\\033[2J"' 'cat > /home/essai/frappes' > /home/essai/temoin""")
+    m.executer(f"{SESSION} setsid cosmic-term > /dev/null 2>&1 &")
+    time.sleep(5)
+    m.taper("bash temoin")
+    m.touches("ret")
+    time.sleep(1.5)
+    m.taper("vu")
+    m.touches("ret")
+    time.sleep(1)
+    part = juges.part_temoin(voir(m, ICI / "verrou.ppm")[2])
+    m.photo(ICI / "ecran-10-temoin.png")
+    if part < 0.1 or m.executer(lues)[1] != "vu":
+        raise Echec(f"la fenêtre témoin ne sert à rien : {part:.2f} de l'écran, {m.executer(lues)}")
+
+
 def verrou(m):
     """CPT-S2 : Super+L verrouille. Le programme du verrou est tué : rien du bureau ne se montre, et il revient."""
     def vue(nom):
         m.photo(ICI / f"ecran-10-{nom}.png")
         return (ICI / f"ecran-10-{nom}.png").read_bytes()
     marque = "ls /run/user/$(id -u essai)/cosmic-greeter-*.lock"
+    lues = "cat /home/essai/frappes"
+    temoin(m, lues)
     bureau = vue("bureau")
     m.touches("meta_l", "l")
     time.sleep(4)
@@ -497,9 +524,17 @@ def verrou(m):
     carte = points[(h // 2 * l + l // 4) * 3]
     seuil("GOU-001 la carte du verrou suit le thème (sombre, clarté)", [sombre, carte], (carte < 120) == sombre)
     tue = m.executer("p=$(pgrep -u essai -x cosmic-greeter); kill -KILL $p && echo $p")[1]
-    time.sleep(0.4)
-    seuil("CPT-S2 sans son programme, l'écran reste fermé", "photo", vue("tue") != bureau)
-    time.sleep(6)
+    # Pendant toute la panne : la fenêtre témoin ne paraît jamais, et ne reçoit aucune lettre.
+    montre, trous, dernier, debut = 0, 0, time.monotonic(), time.monotonic()
+    m.touches("a")
+    m.touches("ret")
+    while time.monotonic() - debut < 6:
+        montre = max(montre, juges.part_temoin(voir(m, ICI / "verrou.ppm")[2]))
+        trous, dernier = max(trous, time.monotonic() - dernier), time.monotonic()
+    vue("tue")
+    seuil("CPT-S2 sans son programme, rien du bureau (part de l'écran)", montre, montre == 0)
+    seuil("CPT-S2 le plus long moment sans regarder, en secondes", round(trous, 3), trous < 0.5)
+    seuil("CPT-S2 aucune lettre n'arrive au bureau", *(lambda s: (s, s == "vu"))(m.executer(lues)[1]))
     neuf = m.executer("pgrep -u essai -x cosmic-greeter")[1]
     seuil("CPT-S2 le verrou revient", f"{tue} puis {neuf}", neuf not in ("", tue) and vue("revenu") != bureau)
     # Verrouillé, le compositeur garde le clavier : la Barre ne s'ouvre pas.
@@ -507,6 +542,10 @@ def verrou(m):
     time.sleep(1)
     mode = etat(m)[0]
     seuil("CPT-S2 le bureau reste fermé", mode, mode == "Applications")
+    m.executer("pkill -n -u essai -x cosmic-term")
+    # Une lettre tapée pendant la panne a pu entrer dans le champ.
+    for _ in range(12):
+        m.touches("backspace")
     m.taper("soleil")
     m.touches("ret")
     # GOU-S13 : le logo fond et remplit la Barre.

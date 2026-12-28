@@ -4,6 +4,7 @@
 
     epreuve_secours.py   sur une machine jetable, après epreuve_installation.py : elle reprend son disque
 """
+import errno
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import time
 
+import juges
 from epreuve_installation import ICI as INSTALLATION
 from epreuve_installation import attendre_ecran, ecouter
 from image import RACINE
@@ -58,7 +60,20 @@ def empreinte(disque):
         while True:
             try:
                 debut = os.lseek(f.fileno(), position * MIO, os.SEEK_DATA) // MIO
-            except OSError:
+            except OSError as e:
+                if e.errno == errno.ENXIO:
+                    return vus
+                if e.errno not in (errno.EINVAL, errno.EOPNOTSUPP):
+                    raise
+                # Ce système de fichiers ne montre pas ses trous : tout se lit.
+                debut, fin = position, -(-os.fstat(f.fileno()).st_size // MIO)
+                if debut >= fin:
+                    return vus
+                f.seek(debut * MIO)
+                for n in range(debut, fin):
+                    bloc = f.read(MIO)
+                    if bloc.strip(b"\0"):
+                        vus[n] = hashlib.sha256(bloc).digest()
                 return vus
             position = max(os.lseek(f.fileno(), max(debut, position) * MIO, os.SEEK_HOLE) // MIO + 1, debut + 1)
             f.seek(debut * MIO)
@@ -112,20 +127,54 @@ def allumer(m, phrase=None, menu=False):
 
 
 def peupler(m):
-    """Deux comptes et leurs fichiers, avec un droit et un attribut à retrouver, puis une coupure en pleine écriture."""
-    m.executer(r"""set -e
+    """Deux comptes et leurs fichiers, avec un droit et un attribut à retrouver, puis une coupure en pleine écriture.
+
+    Rend les documents attendus et leur empreinte, notés avant que le Secours ne tourne."""
+    code, sortie = m.executer(r"""set -e
 for i in $(seq 60); do grep -q abib-secours /boot/grub2/custom.cfg && break; sleep 2; done
-useradd -m -G wheel -c Awa awa; useradd -m -c Moussa moussa
-echo awa:motdepasse | chpasswd
+useradd -m -G wheel -c Awa awa > /dev/null; useradd -m -c Moussa moussa > /dev/null
+echo awa:motdepasse | chpasswd > /dev/null
 for c in awa moussa; do install -d -o $c -g $c /var/home/$c/Documents; done
 cd /var/home/awa/Documents
 for i in $(seq 400); do head -c $((i * 37)) /dev/urandom > "note $i.txt"; done
 ln "note 1.txt" lien-dur; ln -s "note 2.txt" lien; setfacl -m u:moussa:r "note 3.txt"
 chown -Rh awa:awa .; echo secret > /var/home/moussa/Documents/a-moi; chown moussa:moussa /var/home/moussa/Documents/a-moi
-sync""", 200)
+getfacl -p "note 3.txt" | grep -q '^user:moussa:r--$'
+sync; cd /var/home; sha256sum awa/Documents/note*.txt awa/Documents/lien-dur moussa/Documents/a-moi""", 200)
+    if code:
+        raise Echec(f"documents non préparés : {sortie[-600:]}")
+    attendus = juges.sommes(sortie)
+    exiger("les documents d'essai sont tous là", len(attendus) == 402, len(attendus))
     etape("menu", m.executer("cat /boot/grub2/custom.cfg; ls -l /sysroot/ostree/abib-secours*")[1])
     m.executer("systemd-run --quiet bash -c 'while :; do head -c 9000 /dev/urandom > /var/home/awa/brouillon; sync /var/home/awa/brouillon; done'")
     time.sleep(3)
+    return attendus
+
+
+def copies(usb, attendus):
+    """SEC-S2 : la clé USB est rouverte ici, machine éteinte. Seuls les fichiers qu'elle porte comptent."""
+    vue = ICI / "usb"
+    vue.mkdir(exist_ok=True)
+    lancer("mount", "-o", "ro,loop", usb, vue)
+    try:
+        rangees = [d for d in vue.iterdir() if d.is_dir() and d.name.startswith("ABIB")]
+        if len(rangees) != 1:
+            return [f"un seul dossier attendu : {[d.name for d in rangees]}"]
+        # Le reste du dossier personnel vient aussi. Il change pendant l'essai : seuls les documents se comparent.
+        trouves = {n: e for n, e in juges.dossier(rangees[0]).items() if "/Documents/" in n}
+        return juges.ecarts(attendus, trouves)
+    finally:
+        lancer("umount", vue)
+
+
+def preuve(m):
+    """Les fichiers, leurs droits et leurs noms, dans un ordre qui ne change pas."""
+    code, sortie = m.executer(
+        "set -eo pipefail; cd /var/home && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum; find . | wc -l; "
+        "stat -c '%n %u %g %a %C' awa awa/Documents 'awa/Documents/note 3.txt' moussa moussa/Documents/a-moi; getfacl -p 'awa/Documents/note 3.txt'")
+    if code or "user:moussa:r--" not in sortie:
+        raise Echec(f"la preuve ne se lit pas : {sortie[-600:]}")
+    return sortie
 
 
 def poser(m, choix):
@@ -165,29 +214,38 @@ lsblk -Jbo NAME,SIZE,START,MODEL,SERIAL,ROTA /dev/vda""", 180)
                         "libre": vda["size"] - MIO - fin, "esp": "vda1", "gpt": True, "reprise": None},
              "mode": "ACote", "recopie": "", "phrase": phrase, "cle": clef, "cle_retapee": clef,
              "langue": "fr_FR.UTF-8", "clavier": "fr-oss"}
-    voisin = "sha256sum /dev/vda2; head -c 64M /dev/vda3 | sha256sum"
+
+    def voisin():
+        """Chaque octet de ses deux partitions, et leur place dans la table."""
+        code, lu = m.executer("set -eo pipefail; sha256sum /dev/vda2 /dev/vda3; sfdisk -d /dev/vda | grep -E '^/dev/vda[123] '", 600)
+        if code or lu.count("\n") != 4:
+            raise Echec(f"le voisin ne se lit pas : {lu}")
+        return lu
+
     # L'installateur refuse tant que la clé n'est pas relue en entier (INS-008).
     if m.executer("for i in $(seq 240); do [ -e /run/abib-support-sain ] && exit 0; sleep 5; done; exit 1", 1250)[0]:
         raise Echec("la clé ne se dit pas saine")
-    avant = m.executer(voisin, 120)[1]
+    avant = voisin()
     etape("le voisin", avant)
     lu = poser(m, choix)
-    exiger("INS-009 un Fedora voisin fait refuser", "refus-voisin" in lu and m.executer(voisin, 120)[1] == avant, lu)
+    exiger("INS-009 un Fedora voisin fait refuser", "refus-voisin" in lu and voisin() == avant, lu)
     # Le même disque, avec Ubuntu : son menu est ailleurs, mais ostree le voit (ADR-069).
-    m.executer("mount /dev/vda1 /mnt/e; mv /mnt/e/EFI/fedora /mnt/e/EFI/ubuntu; umount /mnt/e; sync")
+    code, son_menu = m.executer("set -e; mount /dev/vda1 /mnt/e; mv /mnt/e/EFI/fedora /mnt/e/EFI/ubuntu; cat /mnt/e/EFI/ubuntu/grub.cfg; umount /mnt/e; sync")
+    if code or "search" not in son_menu:
+        raise Echec(f"menu du voisin : {son_menu}")
     lu = poser(m, choix)
     if "fini" not in lu:
         print(m.executer(PANNE, 60)[1])
     exiger("INS-S7 installé à côté", "fini" in lu, lu)
-    exiger("INS-009 le voisin n'a pas changé", m.executer(voisin, 120)[1] == avant, "ses partitions ont changé")
+    exiger("INS-009 le voisin n'a pas changé", voisin() == avant, "ses partitions ont changé")
 
     def demarrer(nom):
         m.couper()
         m.cle = None
         allumer(m, phrase)
-        ubuntu = m.executer("cat /boot/efi/EFI/ubuntu/grub.cfg; lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS")
-        etape(nom, ubuntu[1])
-        exiger(f"{nom} : le menu d'Ubuntu reste", ubuntu[0] == 0 and "search" in ubuntu[1], ubuntu)
+        etape(nom, m.executer("lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS")[1])
+        ubuntu = m.executer("cat /boot/efi/EFI/ubuntu/grub.cfg")
+        exiger(f"{nom} : le menu d'Ubuntu reste", ubuntu == (0, son_menu), ubuntu)
 
     demarrer("INS-S7 ABIB démarre à côté")
     m.executer("useradd -m -c Awa awa; echo garde > /var/home/awa/note; chown awa:awa /var/home/awa/note; sync")
@@ -253,7 +311,7 @@ for i in $(seq 1200); do [ "$(blkid -p -s LABEL -o value {boot})" = abib-refaite
     if vu[1] != "Fait":
         print(m.executer(PANNE, 60)[1])
     exiger("C1 réinstallé à côté", vu[1] == "Fait", vu)
-    exiger("C1 le voisin n'a toujours pas changé", m.executer(voisin, 120)[1] == avant, "ses partitions ont changé")
+    exiger("C1 le voisin n'a toujours pas changé", voisin() == avant, "ses partitions ont changé")
     demarrer("C1 ABIB démarre encore")
     exiger("C1 le document est là", m.executer("cat /var/home/awa/note")[1] == "garde", "note absente")
     return m
@@ -270,7 +328,7 @@ def main():
     m = Machine(disque, INSTALLATION / "vm", memoire=6144)
     try:
         allumer(m, phrase)
-        peupler(m)
+        attendus = peupler(m)
         m.couper()
 
         avant = empreinte(disque)
@@ -288,6 +346,8 @@ def main():
         etape("ce que le noyau a refusé", m.executer("journalctl -k -b --no-pager | grep -iE 'read-only|write' | tail -5")[1])
         ecritures(m)
         m.couper()
+        fautes = copies(usb, attendus)
+        exiger("SEC-S2 chaque document est sur la clé, entier et chez son propriétaire", not fautes, fautes[:20])
         avant = intact("SEC-S1 aucun octet changé, depuis la clé", disque, avant)
 
         # Le même Secours, choisi au menu de démarrage du disque.
@@ -323,10 +383,7 @@ def main():
         exiger("SEC-S3 ABIB redémarre, Windows est intact",
                m.executer("cat /boot/efi/EFI/Microsoft/Boot/bootmgfw.efi")[1] == "w", "fichier de Windows absent")
 
-        preuve = ("cd /var/home && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum; find . | wc -l; "
-                  "stat -c '%n %u %g %a %C' awa awa/Documents 'awa/Documents/note 3.txt' moussa moussa/Documents/a-moi; "
-                  "getfacl -p 'awa/Documents/note 3.txt'")
-        temoin = m.executer(preuve)[1]
+        temoin = preuve(m)
         m.executer("sync")
         m.couper()
         m.cle = cle
@@ -338,9 +395,11 @@ def main():
         m.couper()
         m.cle = None
         allumer(m, phrase)
-        apres = m.executer(preuve)[1]
+        apres = preuve(m)
         exiger("SEC-S4 les fichiers sont les mêmes", apres == temoin, f"{temoin}\n---\n{apres}")
-        exiger("SEC-S4 chacun chez soi", m.executer("runuser -u awa -- cat /var/home/moussa/Documents/a-moi")[0] != 0, "awa lit moussa")
+        exiger("SEC-S4 le fichier privé est là", m.executer("cat /var/home/moussa/Documents/a-moi") == (0, "secret"), "a-moi absent ou changé")
+        lu = m.executer("LC_ALL=C runuser -u awa -- cat /var/home/moussa/Documents/a-moi 2>&1")
+        exiger("SEC-S4 chacun chez soi", juges.acces_refuse(*lu), lu)
         etape("comptes", m.executer("getent passwd awa moussa; id awa; passwd -S awa")[1])
         m.executer("sync")
         m.couper()
