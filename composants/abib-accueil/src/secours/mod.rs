@@ -14,7 +14,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use abib_disques::secours::{
-    Constat, Demande, Ouvert, Reponse, Volume, Vue, cle_tapee, nom_pareil, regarder,
+    Bilan, Constat, Demande, Ouvert, Reponse, Volume, Vue, cle_tapee, nom_pareil, regarder,
 };
 use serde_json::Value;
 
@@ -59,6 +59,19 @@ impl Montage {
     }
 }
 
+impl Montage {
+    /// Tout est écrit et le disque est rendu. Une panne ici se dit : « fait » serait faux (C12).
+    fn finir(self) -> Issue<()> {
+        let point = self.0.to_str().ok_or("rate")?;
+        faire(Command::new("/usr/bin/sync"), &["--file-system", point])
+            .map_err(deja_dit("rate-pas-ecrit"))?;
+        faire(Command::new("/usr/bin/umount"), &["--recursive", point])
+            .map_err(deja_dit("rate-pas-rendu"))?;
+        std::mem::forget(self);
+        Ok(())
+    }
+}
+
 impl Drop for Montage {
     fn drop(&mut self) {
         tenter(Command::new("/usr/bin/sync"), &[]);
@@ -78,6 +91,14 @@ impl Ecriture {
             verrouiller(n, false)?;
         }
         Ok(ici)
+    }
+}
+
+impl Ecriture {
+    /// Reverrouille, et le dit si le noyau refuse. Les autres sont reverrouillées quand même.
+    fn finir(mut self) -> Issue<()> {
+        let noyaux = std::mem::take(&mut self.0);
+        noyaux.iter().rev().map(|n| verrouiller(n, true)).fold(Ok(()), Result::and)
     }
 }
 
@@ -337,6 +358,14 @@ fn monter(clair: &str) -> (Option<Montage>, bool) {
     (None, true)
 }
 
+/// Le disque d'arrivée refuse-t-il encore un peu de données ?
+fn sans_place(dossier: &Path) -> bool {
+    let Ok((essai, mut fichier)) = abib_etat::a_cote(dossier, "place") else { return false };
+    let issue = fichier.write_all(&vec![1; 1 << 20]).and_then(|()| fichier.sync_all());
+    abib_etat::oter(essai);
+    issue.is_err_and(|e| copie::plein(&e))
+}
+
 impl Secours {
     fn malade(&self) -> Issue<&Malade> {
         self.malade.as_ref().ok_or("rate-ferme")
@@ -466,7 +495,7 @@ impl Secours {
         if comptes.is_empty() && !presents.is_empty() {
             return Err("copier-personne");
         }
-        let (_ecriture, montage, date) = Self::sortie(vers, &m.volume.disque)?;
+        let (ecriture, montage, date) = Self::sortie(vers, &m.volume.disque)?;
         let nom = format!("ABIB, documents du {date}");
         let arrivee = montage.0.join(&nom);
         DirBuilder::new().create(&arrivee).map_err(|e| {
@@ -499,24 +528,28 @@ impl Secours {
         } else {
             copie.bilan.etendue_inconnue = true;
             drop(copie);
-            return Self::fouiller(m, comptes, &arrivee, nom);
+            let bilan = Self::fouiller(m, comptes, &arrivee, nom)?;
+            montage.finir().and(ecriture.finir())?;
+            return Ok(Reponse::Copie(bilan));
         }
         let mut bilan = copie.bilan;
         if bilan.illisibles == 0 && bilan.incomplets == 0 {
             abib_etat::oter(arrivee.join("Fichiers illisibles.txt"));
         }
         bilan.dossier = nom;
+        montage.finir().and(ecriture.finir())?;
         Ok(Reponse::Copie(bilan))
     }
 
     /// L'arborescence ne se monte plus : `btrfs restore` suit les restes d'arbre et sort ce qu'il retrouve.
-    fn fouiller(m: &Malade, comptes: &[String], arrivee: &Path, nom: String) -> Issue<Reponse> {
+    fn fouiller(m: &Malade, comptes: &[String], arrivee: &Path, nom: String) -> Issue<Bilan> {
         dire(&Reponse::Etape("copie-fouille".into(), None));
         let (source, vers) = (format!("/dev/mapper/{}", m.clair), arrivee.to_str().ok_or("rate")?);
         let arguments = ["restore", "--ignore-errors", "--path-regex", &fouille(comptes)?, &source, vers];
         tenter(Command::new("/usr/sbin/btrfs"), &arguments);
-        let mut bilan =
-            abib_disques::secours::Bilan { dossier: nom, etendue_inconnue: true, ..Default::default() };
+        // Le programme peut continuer après une écriture refusée, et finir sans se plaindre : le disque le dit mieux.
+        let plein = sans_place(arrivee);
+        let mut bilan = Bilan { dossier: nom, etendue_inconnue: true, plein, ..Bilan::default() };
         let mut reste = vec![arrivee.join("home")];
         while let Some(ici) = reste.pop() {
             for e in read_dir(ici).into_iter().flatten().flatten() {
@@ -530,16 +563,17 @@ impl Secours {
                 }
             }
         }
-        if bilan.fichiers == 0 { Err("rate-rien") } else { Ok(Reponse::Copie(bilan)) }
+        if bilan.fichiers == 0 { Err("rate-rien") } else { Ok(bilan) }
     }
 
     fn precedente(&self) -> Issue<()> {
         let m = self.malade()?;
         let boot = m.boot()?;
-        let _ecriture = Ecriture::ouvrir(&[&m.volume.disque, &boot.noyau])?;
+        let ecriture = Ecriture::ouvrir(&[&m.volume.disque, &boot.noyau])?;
         let montage = Montage::nouveau(&dev(&boot.noyau).ok_or("rate")?, "boot", "rw,nosuid,nodev,noexec")
             .ok_or("rate-boot")?;
-        demarrage::precedente(&montage.0)
+        demarrage::precedente(&montage.0)?;
+        montage.finir().and(ecriture.finir())
     }
 
     fn reparer(&self) -> Issue<()> {
@@ -551,14 +585,17 @@ impl Secours {
             return Err("rate-boot");
         }
         let libre = m.libre()?;
-        let _ecriture = Ecriture::ouvrir(&[&m.volume.disque, &esp.noyau])?;
+        let ecriture = Ecriture::ouvrir(&[&m.volume.disque, &esp.noyau])?;
         let programme = {
             let montage = Montage::nouveau(&dev(&esp.noyau).ok_or("rate")?, "esp", "rw,nosuid,nodev,noexec")
                 .ok_or("rate-esp")?;
-            demarrage::esp(&systeme, &montage.0, &boot.uuid, &libre)?
+            let programme = demarrage::esp(&systeme, &montage.0, &boot.uuid, &libre)?;
+            montage.finir()?;
+            programme
         };
         let disque = dev(&m.volume.disque).ok_or("rate")?;
-        demarrage::micrologiciel(&disque, esp.numero, &esp.partuuid, &programme)
+        demarrage::micrologiciel(&disque, esp.numero, &esp.partuuid, &programme)?;
+        ecriture.finir()
     }
 
     /// Efface les clés : sans elles, le contenu chiffré n'est plus que du bruit. Une seconde, tout le disque.
@@ -585,9 +622,9 @@ impl Secours {
         Ok(())
     }
 
-    fn rapport(&self, vers: &str, constats: &[Constat]) -> Issue<()> {
+    fn rapport(&self, vers: &str, constats: Option<&[Constat]>) -> Issue<()> {
         let m = self.malade()?;
-        let (_ecriture, montage, date) = Self::sortie(vers, &m.volume.disque)?;
+        let (ecriture, montage, date) = Self::sortie(vers, &m.volume.disque)?;
         // Ni nom, ni compte, ni numéro de série, ni chemin de fichier (SEC-007).
         let boot = m.lire_boot().map(|b| demarrage::versions(&b.0)).unwrap_or_default();
         let versions: Vec<String> = boot.iter().map(|e| demarrage::numero(&e.titre)).collect();
@@ -596,8 +633,10 @@ impl Secours {
             faire(Command::new("/usr/bin/dmesg"), &["--level", "err,crit,alert,emerg"]).unwrap_or_default();
         let erreurs: Vec<&str> =
             noyau.lines().filter(|l| l.contains("I/O error, dev") || l.contains("critical medium")).collect();
+        // Jamais examiné, il n'est ni sain ni malade.
+        let constats = constats.map_or_else(|| "pas d'examen".to_owned(), |c| format!("{c:?}"));
         let texte = format!(
-            "ABIB {date}\nDisque : {} ({} octets)\nVersions : {}\nConstats : {constats:?}\n{}\n\n{}\n",
+            "ABIB {date}\nDisque : {} ({} octets)\nVersions : {}\nConstats : {constats}\n{}\n\n{}\n",
             m.volume.nom,
             m.volume.taille,
             versions.join(", "),
@@ -605,7 +644,8 @@ impl Secours {
             erreurs.join("\n")
         );
         demarrage::poser(&montage.0.join(format!("ABIB, rapport du {date}.txt")), texte.as_bytes())
-            .map_err(crate::perdu("rapport", "rate-sortie"))
+            .map_err(crate::perdu("rapport", "rate-sortie"))?;
+        montage.finir().and(ecriture.finir())
     }
 
     /// Un système neuf autour des mêmes documents. Les anciens sous-volumes partent en dernier.
@@ -936,7 +976,7 @@ fn rendre_le_demarrage(lieu: &Path, coffre: &Coffre) -> Issue<()> {
         faire(Command::new("/usr/sbin/mkfs.ext4"), &refaire).map_err(deja_dit("rate-retour"))?;
         let montage = Montage::nouveau(&part, "boot", "rw,nosuid,nodev,noexec").ok_or("rate-retour")?;
         recopier(&copie, &montage.0).map_err(ecriture)?;
-        drop(montage);
+        montage.finir()?;
         if !bonne() {
             return Err("rate-retour");
         }
@@ -945,6 +985,7 @@ fn rendre_le_demarrage(lieu: &Path, coffre: &Coffre) -> Issue<()> {
     let esp = Montage::nouveau(&dev(&coffre.esp).ok_or("rate")?, "esp", "rw,nosuid,nodev,noexec")
         .ok_or("rate-esp")?;
     demarrage::esp(&systeme, &esp.0, uuid, &coffre.libre)?;
+    esp.finir()?;
     // Elle prend la place de la personne, et le démarrage est revenu.
     abib_etat::oter(lieu.join(DEMARRAGE));
     Ok(())
@@ -1068,7 +1109,8 @@ pub(crate) fn repondre() {
         return journal(&format!("{LIEU} : {e}"));
     }
     let mut secours = Secours::default();
-    let mut constats = Vec::new();
+    // Ceux du disque ouvert, et d'aucun autre.
+    let mut constats = None;
     let mut entree = BufReader::new(std::io::stdin());
     loop {
         let mut ligne = String::new();
@@ -1085,9 +1127,12 @@ pub(crate) fn repondre() {
         let fait = |i: Issue<()>| i.map(|()| Reponse::Fait);
         let issue = match demande {
             Demande::Regarder => Secours::regarder().map(Reponse::Vue),
-            Demande::Ouvrir { volume, secret } => secours.ouvrir(&volume, &secret).map(Reponse::Ouvert),
+            Demande::Ouvrir { volume, secret } => {
+                constats = None;
+                secours.ouvrir(&volume, &secret).map(Reponse::Ouvert)
+            }
             Demande::Verifier => secours.verifier().map(|c| {
-                constats.clone_from(&c);
+                constats = Some(c.clone());
                 Reponse::Constats(c)
             }),
             Demande::Copier { comptes, vers } => secours.copier(&comptes, &vers),
@@ -1097,7 +1142,7 @@ pub(crate) fn repondre() {
                 fait(secours.reinstaller(&secret, &langue, &clavier))
             }
             Demande::Effacer { secret, recopie } => fait(secours.effacer(&secret, &recopie)),
-            Demande::Rapport { vers } => fait(secours.rapport(&vers, &constats)),
+            Demande::Rapport { vers } => fait(secours.rapport(&vers, constats.as_deref())),
             // Un terminal d'administration, sur l'écran texte : seulement après la phrase du disque (SEC-008).
             Demande::Terminal => fait(secours.malade().and_then(|_| {
                 let ordre = ["start", "--no-block", "abib-secours-terminal.service"];

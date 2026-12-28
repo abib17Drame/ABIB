@@ -295,6 +295,12 @@ rate-ferme = Ouvre d'abord le disque.
 rate-sortie = Ce disque externe ne s'ouvre pas en écriture. Essaies-en un autre.
 
 # Refus. 120.
+rate-pas-ecrit = La copie n'est pas sûre : le disque externe ne l'a pas toute écrite. Recommence sur un autre.
+
+# Refus. 120.
+rate-pas-rendu = C'est fait, mais le disque n'est pas rendu. Éteins la machine avant de le débrancher.
+
+# Refus. 120.
 rate-arrete = La copie est arrêtée. Ce qui est déjà copié reste sur l'autre disque.
 
 # Refus. 120.

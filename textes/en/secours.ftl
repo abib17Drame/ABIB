@@ -295,6 +295,12 @@ rate-ferme = Open the disk first.
 rate-sortie = This external disk does not open for writing. Try another one.
 
 # Refus. 120.
+rate-pas-ecrit = The copy is not safe: the external disk did not write all of it. Start again on another one.
+
+# Refus. 120.
+rate-pas-rendu = It is done, but the disk was not released. Turn the computer off before you unplug it.
+
+# Refus. 120.
 rate-arrete = The copy is stopped. What was already copied stays on the other disk.
 
 # Refus. 120.

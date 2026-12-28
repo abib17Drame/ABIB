@@ -50,7 +50,7 @@ fn libre(dossier: &Path, nom: &str) -> PathBuf {
     essai
 }
 
-fn plein(e: &std::io::Error) -> bool {
+pub(super) fn plein(e: &std::io::Error) -> bool {
     matches!(e.kind(), ErrorKind::StorageFull | ErrorKind::QuotaExceeded)
 }
 
@@ -208,7 +208,10 @@ impl<'a> Copie<'a> {
             }
             let arrivee = nom_sur(&brut.to_string_lossy());
             match entree.file_type() {
-                Ok(genre) if genre.is_dir() => self.dossier(&entree.path(), &ici, &cible.join(arrivee))?,
+                Ok(genre) if genre.is_dir() => {
+                    // Deux noms différents ici peuvent n'en faire qu'un là-bas : chacun garde son dossier.
+                    self.dossier(&entree.path(), &ici, &libre(cible, &arrivee))?;
+                }
                 Ok(genre) if genre.is_file() => {
                     self.fichier(&entree.path(), &ici, &libre(cible, &arrivee))?;
                 }
@@ -223,7 +226,7 @@ impl<'a> Copie<'a> {
 
     /// `compte` : son dossier personnel.
     pub(super) fn compte(&mut self, source: &Path, compte: &str) -> Result<(), Arret> {
-        self.dossier(source, Path::new(compte), &self.arrivee.join(nom_sur(compte)))
+        self.dossier(source, Path::new(compte), &libre(self.arrivee, &nom_sur(compte)))
     }
 }
 
@@ -264,6 +267,26 @@ mod essais {
         assert_eq!(fs::read_to_string(cle.join("awa/Documents/lettre.txt")).unwrap(), "bonjour");
         assert!(cle.join("awa/Documents/a_b_.txt").exists());
         assert!(!cle.join("awa/.cache").exists());
+        fs::remove_dir_all(lieu).unwrap();
+    }
+
+    #[test]
+    fn deux_dossiers_au_nom_voisin_ne_se_melangent_pas() {
+        let lieu = lieu("voisins");
+        let source = lieu.join("source/awa");
+        for nom in ["Projet?", "Projet*", "Projet_"] {
+            fs::create_dir(source.join(nom)).unwrap();
+            fs::write(source.join(nom).join("plan.txt"), nom).unwrap();
+        }
+        let cle = lieu.join("cle");
+        let mut suivi = |_, _| true;
+        let mut copie = Copie::nouvelle(&cle, &mut suivi).unwrap();
+        copie.compte(&source, "awa").unwrap();
+        let mut lus: Vec<_> = ["Projet_", "Projet_ (2)", "Projet_ (3)"]
+            .map(|d| fs::read_to_string(cle.join("awa").join(d).join("plan.txt")).unwrap())
+            .into();
+        lus.sort();
+        assert_eq!(lus, ["Projet*", "Projet?", "Projet_"]);
         fs::remove_dir_all(lieu).unwrap();
     }
 

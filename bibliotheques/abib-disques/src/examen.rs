@@ -2,6 +2,8 @@
 //! Ce que seul un programme privilégié peut lire d'un disque : sa santé, et la place que ses fichiers prennent.
 use std::fs::File;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +12,8 @@ use crate::ntfs;
 
 /// Bit 3 du code de fin de smartctl : le disque annonce lui-même sa panne.
 const PANNE: i32 = 8;
+/// smartctl a quinze secondes. Au-delà, le disque ne répond plus.
+const DELAI: Duration = Duration::from_secs(25);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Examen {
@@ -61,17 +65,45 @@ fn examiner_un(brut: &Brut) -> Examen {
 /// Lit seulement : aucun montage, aucune écriture (INS-002, INS-007).
 pub fn examiner() -> std::io::Result<Vec<Examen>> {
     let liste: Liste = serde_json::from_str(&lsblk()?).map_err(std::io::Error::other)?;
-    let vrais = liste.blockdevices.iter().filter(|b| b.genre == "disk" && !b.name.starts_with("zram"));
-    // Un disque lent ne retarde pas les autres.
-    Ok(std::thread::scope(|s| {
-        let lances: Vec<_> = vrais.map(|b| s.spawn(|| examiner_un(b))).collect();
-        lances.into_iter().filter_map(|l| l.join().ok()).collect()
-    }))
+    let vrais = liste.blockdevices.into_iter().filter(|b| b.genre == "disk" && !b.name.starts_with("zram"));
+    let vrais: Vec<Brut> = vrais.collect();
+    Ok(recueillir(vrais, DELAI, examiner_un))
+}
+
+/// Chacun de son côté, et tous rendus à temps : un disque qui ne répond plus manque à la liste, et ne retient personne.
+fn recueillir<T: Send + 'static, R: Send + 'static>(
+    tous: Vec<T>,
+    delai: Duration,
+    un: fn(&T) -> R,
+) -> Vec<R> {
+    let (dire, entendre) = channel();
+    for ici in tous {
+        let dire = dire.clone();
+        #[expect(clippy::let_underscore_must_use, reason = "trop tard, plus personne n'écoute")]
+        let lance = std::thread::Builder::new().spawn(move || {
+            let _ = dire.send(un(&ici));
+        });
+        drop(lance);
+    }
+    drop(dire);
+    let fin = Instant::now() + delai;
+    std::iter::from_fn(|| entendre.recv_timeout(fin.saturating_duration_since(Instant::now())).ok()).collect()
 }
 
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn un_disque_muet_ne_retient_pas_les_autres() {
+        let debut = Instant::now();
+        let vus = recueillir(vec![0_u64, 60, 0], Duration::from_millis(300), |s| {
+            std::thread::sleep(Duration::from_secs(*s));
+            *s
+        });
+        assert_eq!(vus, [0, 0]);
+        assert!(debut.elapsed() < Duration::from_secs(5));
+    }
 
     /// Les bits sont ceux de smartctl(8) : 1 et 2, le disque ne s'ouvre pas ou refuse, 3, il annonce sa panne.
     #[test]
