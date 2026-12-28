@@ -1,6 +1,6 @@
 # GOU : Goutte, une seule matière
 
-Statut : Validée le 28 décembre 2026 par le fondateur · Dépend de : BUR, REG, ADR-015, ADR-016, ADR-022, ADR-044, ADR-062, ADR-079
+Statut : Validée le 28 décembre 2026 par le fondateur · Dépend de : BUR, REG, ADR-015, ADR-016, ADR-022, ADR-044, ADR-062, ADR-079, ADR-083, ADR-084
 
 ## But
 Reconnaître ABIB sans voir son logo, le rendre à soi en trois gestes, et comprendre d'où vient et où va chaque surface.
@@ -16,7 +16,7 @@ Le logo est fait d'une matière liquide. La Barre est la surface de cette matiè
 | Avis | la droite de la Barre | la droite de la Barre | un seul à la fois |
 | Le Fil | le nom du document | le nom du document | le niveau est le temps |
 | Témoin | la Barre | la Barre | le bleu se diffuse comme une encre |
-| Fenêtre | son nom dans la Barre | son nom | selon le résultat de l'essai G1 |
+| Fenêtre | son nom dans la Barre | son nom | au lot G5, dans les limites de l'ADR-083 |
 | Action sans retour | rien : elle est là | rien : elle disparaît | angles droits, aucun mouvement |
 
 ## Réglages, dans Apparence
@@ -112,6 +112,13 @@ Pour chaque application d'origine : une capture en clair, une en sombre, une apr
 - **GOU-017** : au-delà de 5 % d'images perdues, la matière DOIT retirer d'abord ses reflets, puis ses vagues, sans demander. → mesure
 - **GOU-018** : un fond choisi par la personne NE DOIT jamais être remplacé par une ambiance. → S6
 - **GOU-019** : cinq personnes sur six DOIVENT changer d'ambiance, de couleur et de lumière sans aide, en moins d'une minute. → revue
+- **GOU-020** : les fonds DOIVENT venir d'un script du dépôt, sans image générée par IA, et le disque DOIT prendre la couleur de la personne. → revue
+- **GOU-021** : la Barre DOIT courber le fond sur ses bords, sans flou, et redevenir pleine dès qu'une fenêtre est derrière elle. → S11
+- **GOU-022** : une seule lumière DOIT éclairer le fond, la Barre, les volets et les icônes d'ABIB ; sa direction et sa chaleur suivent l'heure. → S12
+- **GOU-023** : trois moments forts DOIVENT exister : le logo fond et remplit le bas de l'écran au déverrouillage, une vague passe entre clair et sombre, la matière reflue dans Le Fil. → S13
+- **GOU-024** : derrière un texte, la matière NE DOIT ni bouger ni briller. → S7
+- **GOU-025** : ABIB DOIT choisir seul entre complet, léger et simple, sans jamais le demander. → S3
+- **GOU-026** : un patch du compositeur DOIT pouvoir se couper par un réglage, et son échec DOIT rendre l'animation normale sans fermer la session. → S14
 
 ## Scénarios
 ### GOU-S1 : la nuit tombe partout
@@ -134,3 +141,11 @@ Pour chaque application d'origine : une capture en clair, une en sombre, une apr
 Étant donné le mouvement Calme, quand on ouvre et ferme chaque surface, alors aucune position intermédiaire n'est affichée.
 ### GOU-S10 : avalée, rendue
 Étant donné une fenêtre à une place connue, quand on la tire dans la Barre puis clique sur son nom, alors elle revient à cette place. La même réduction se fait au clavier et par le bouton.
+### GOU-S11 : la goutte d'eau
+Étant donné un bureau vide, quand on compare le fond et le bord de la Barre, alors l'image y est déplacée et reste nette. Une fenêtre agrandie rend aussitôt la Barre pleine.
+### GOU-S12 : la même lampe
+Étant donné 9 h puis 18 h, quand on compare le fond, la Barre et un volet, alors leur côté clair est le même, et il a changé avec l'heure.
+### GOU-S13 : trois moments
+Étant donné le mouvement Normal, quand on déverrouille, passe au sombre, puis rembobine Le Fil, alors chaque moment se voit une fois et une touche frappée pendant l'animation agit. Avec Calme, le résultat arrive sans mouvement.
+### GOU-S14 : l'effet tombe, pas la session
+Étant donné une erreur provoquée dans l'animation des fenêtres, quand on ouvre et réduit une fenêtre, alors l'animation normale prend le relais et aucun programme ne se ferme.

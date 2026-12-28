@@ -893,3 +893,35 @@ Date : 28 décembre 2026. Statut : décidé par le fondateur.
 **Coût accepté.** 98 combinaisons à contrôler, donc par une machine.
 **On change d'avis si** GOU-019 échoue ou si l'épreuve « Grammaire » descend sous son seuil.
 **Remplace.** ADR-016 et ADR-044 : le soufre seul, et le ton ardoise unique. ADR-062 : quatre images de fond en tout. `anti-generique.md` : les signes 1 et 2, pour ces ambiances seulement, jamais par défaut.
+
+## ADR-083 : des patchs limités sur le compositeur
+
+Date : 28 décembre 2026. Statut : décidé par le fondateur. **Exception à l'article C5**, pour `cosmic-comp` seulement.
+
+**Choix.** ABIB peut porter de petits patchs sur `cosmic-comp`, pour l'animation des fenêtres et rien d'autre : naître de la Barre, y retourner, se déformer un peu quand on les tire.
+**Conditions.** Toutes sont obligatoires.
+- Seulement au lot G5, et seulement si les essais de G1 montrent que la Barre seule n'y suffit pas.
+- Des patchs séparés, dans `patchs/cosmic-comp/`, sur une version figée. Aucune copie du projet dans le dépôt.
+- Un réglage coupe l'effet. Une erreur dans l'effet rend l'animation normale. Elle ne ferme jamais la session.
+- Chaque nouvelle version de COSMIC s'essaie avec et sans les patchs.
+- Si un patch gêne une correction de sécurité, le patch part. La correction reste.
+- Les patchs se préparent pour l'équipe de COSMIC. Le fondateur donne son accord avant tout envoi.
+- Aucun patch sur Firefox, LibreOffice ou une autre application : leurs thèmes et leurs réglages seulement.
+**Raison.** Décision du fondateur, le 28 décembre 2026. Un programme ordinaire ne peut pas déformer une fenêtre qu'il ne dessine pas.
+**Écarté.** Un fork complet, qui retarderait chaque correction de sécurité.
+**Coût accepté.** Le paquet se reconstruit chez nous, et chaque version de COSMIC demande deux essais.
+**On change d'avis si** COSMIC accepte les patchs, ou si une version ne s'essaie pas dans les deux formes.
+**Remplace.** Le refus de tout patch dans ADR-003 et ADR-081, pour ce seul usage.
+
+## ADR-084 : une seule lumière, et des fonds en volume
+
+Date : 28 décembre 2026. Statut : décidé par le fondateur.
+
+**Choix.** Les fonds sont calculés à l'avance avec Blender, par un script du dépôt : sept ambiances, quatre moments. La Barre courbe le fond sur ses bords, comme une goutte d'eau. Une seule lumière éclaire le fond, la Barre, les volets et les icônes d'ABIB : sa direction et sa chaleur suivent l'heure.
+**Raison.** Demande du fondateur : une vraie matière, reconnaissable sans le logo.
+**Trois niveaux, choisis par la machine.** Complet : reflets, courbure et mouvements. Léger : sans reflets mobiles. Simple : formes et aplats éclairés, sans carte graphique. Le niveau simple doit déjà être beau.
+**Limites.** Aucune image générée par IA. Aucun calcul de fond en continu : la couleur de la personne se pose une fois, au changement. Une fenêtre derrière la Barre rend une matière pleine. Aucun flou.
+**Outil.** Blender (`bpy`, GPL) ne sert qu'à fabriquer les images. Il n'est ni dans l'image livrée, ni dans sa construction : les images et leur script sont dans le dépôt.
+**Coût accepté.** Vingt-huit images à peser et à regarder une par une. Deux calculs ne donnent pas des octets identiques d'une version de Blender à l'autre.
+**On change d'avis si** BUD-008 ou BUD-010 n'est pas tenu.
+**Change.** ADR-016 : la Barre n'est plus opaque sur ses bords, quand seul le fond est derrière. ADR-062 et ADR-082 : l'origine des images.
