@@ -847,7 +847,7 @@ copier-resume = Copy the summary
 resume-copie = Summary copied, without serial number.
 
 # Origin of the parts. 160.
-licences = ABIB is free software, built on Fedora and COSMIC. The licences are in /usr/share/licenses.
+licences = ABIB is free software, built on the work of many authors. Their names and licences are in /usr/share/licenses.
 
 # Rubrique. 24.
 rub-aide = Help and diagnosis

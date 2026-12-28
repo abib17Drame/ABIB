@@ -39,9 +39,16 @@ class Applications(unittest.TestCase):
 
     def test_une_application_oubliee_arrete_la_construction(self):
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "x.desktop").write_text("[Desktop Entry]\nName=COSMIC Player\nExec=x\n", encoding="utf-8")
-            with self.assertRaises(SystemExit):
-                applications.main(Path(d))
+            for texte in ("Name=COSMIC Player\nExec=x\n", "Name=Lecteur\nComment[fr]=Pour le bureau COSMIC\n",
+                          "Name=Lecteur\n\n[Desktop Action Neuf]\nName=New COSMIC window\n"):
+                (Path(d) / "x.desktop").write_text(f"[Desktop Entry]\n{texte}", encoding="utf-8")
+                with self.assertRaises(SystemExit, msg=texte):
+                    applications.main(Path(d))
+
+    def test_aucune_phrase_d_abib_ne_porte_la_marque(self):
+        for fichier in sorted((RACINE / "textes").rglob("*.ftl")):
+            dites = [ligne for ligne in fichier.read_text(encoding="utf-8").splitlines() if not ligne.startswith("#")]
+            self.assertNotIn("cosmic", "\n".join(dites).lower(), fichier.name)
 
     def test_chaque_icone_existe(self):
         dossier = RACINE / "image/racine/usr/share/icons/hicolor/scalable/apps"

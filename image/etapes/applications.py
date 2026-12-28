@@ -3,7 +3,7 @@
 """Les applications du bureau portent leur nom d'usage et l'icône d'ABIB.
 
 COSMIC est une marque de System76 : l'interface n'en porte pas le nom (specs/06-projet/licences-droit.md). Les
-licences et l'origine restent dites dans l'inventaire et la page de crédits.
+auteurs et leurs licences restent dans l'inventaire et dans /usr/share/licenses.
 """
 import re
 import sys
@@ -46,8 +46,8 @@ def visibles_nommees(dossier):
     """Les applications encore montrées à la personne sous le nom de COSMIC."""
     restes = []
     for fichier in sorted(dossier.glob("*.desktop")):
-        principale = couper(fichier.read_text(encoding="utf-8"))[1]
-        if not re.search(r"(?mi)^(NoDisplay|Hidden)\s*=\s*true", principale) and re.search(r"(?mi)^Name(\[(fr|en)[^]]*\])?\s*=.*cosmic", principale):
+        _, principale, suite = couper(fichier.read_text(encoding="utf-8"))
+        if not re.search(r"(?mi)^(NoDisplay|Hidden)\s*=\s*true", principale) and re.search(r"(?mi)^(Name|GenericName|Comment)(\[(fr|en)[^]]*\])?\s*=.*cosmic", principale + suite):
             restes.append(fichier.name)
     return restes
 

@@ -544,7 +544,12 @@ impl Bureau {
                 self.fenetres.clear();
                 self.gestes = None;
             }
-            Message::Fenetres(fenetres, gestes) => {
+            Message::Fenetres(mut fenetres, gestes) => {
+                for f in &mut fenetres {
+                    if let Some(entree) = self.trouver(&f.application).and_then(|i| self.entrees.get(i)) {
+                        f.titre = crate::fenetres::titre_d_ici(&f.titre, &entree.name);
+                    }
+                }
                 let mut compte: HashMap<usize, usize> = HashMap::new();
                 for i in fenetres.iter().filter_map(|f| self.trouver(&f.application)) {
                     *compte.entry(i).or_default() += 1;

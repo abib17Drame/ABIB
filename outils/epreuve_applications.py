@@ -119,6 +119,11 @@ def main(version):
               [d[2:] for d in dites] == [("2",), ("1",), ("2",)] and dites[1][1] < CLAIR_LA_NUIT < dites[2][1])
         presentes = arriver(m)
         documents(m)
+        theme(m, True)
+        # Le corps du Terminal reste clair la nuit, et l'essai hors machine ne le montre pas : ces fichiers décident.
+        etape("ce que lit le Terminal la nuit", m.executer(
+            "cd /usr/share/cosmic; for f in com.system76.CosmicTheme.{Dark,Light}/v2/is_dark com.system76.CosmicTerm/v1/*; do echo \"$f : $(head -c 110 $f)\"; done; "
+            "find /home/essai/.config/cosmic/com.system76.CosmicT* -type f | while read -r f; do echo \"$f : $(head -c 110 \"$f\")\"; done")[1])
         for court, ordre in LIVREES.items():
             passer(m, court, ordre)
         for id_ in presentes:

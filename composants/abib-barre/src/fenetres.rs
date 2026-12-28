@@ -29,6 +29,17 @@ pub struct Fenetre {
     poignee: Option<ZcosmicToplevelHandleV1>,
 }
 
+/// Le titre d'une fenêtre, avec le nom qu'ABIB donne à l'application. Celles du bureau y écrivent la marque de leur auteur.
+pub fn titre_d_ici(titre: &str, nom: &str) -> String {
+    const MARQUE: &str = "COSMIC";
+    let (debut, fin) = titre.rsplit_once(" — ").map_or((None, titre), |(d, f)| (Some(d), f));
+    match debut {
+        _ if !fin.contains(MARQUE) => titre.to_owned(),
+        Some(debut) if !debut.trim().is_empty() => debut.to_owned(),
+        _ => nom.to_owned(),
+    }
+}
+
 /// De quoi agir sur une fenêtre depuis un autre fil.
 #[derive(Clone, Debug)]
 pub struct Gestes {
@@ -181,5 +192,24 @@ pub fn suivre(mut dire: impl FnMut(Vec<Fenetre>, Gestes)) -> Result<(), Box<dyn 
             dire(etat.liste(), gestes);
         }
         file.blocking_dispatch(&mut etat)?;
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::titre_d_ici;
+
+    #[test]
+    fn un_titre_ne_montre_pas_la_marque_du_bureau() {
+        for (titre, attendu) in [
+            ("essai@abib:~ — Terminal COSMIC", "essai@abib:~"),
+            ("COSMIC Terminal", "Terminal"),
+            (" — Terminal COSMIC", "Terminal"),
+            ("Budget — LibreOffice Calc", "Budget — LibreOffice Calc"),
+            // Un document garde son nom, même s'il parle de COSMIC.
+            ("COSMIC, essai.odt — LibreOffice Writer", "COSMIC, essai.odt — LibreOffice Writer"),
+        ] {
+            assert_eq!(titre_d_ici(titre, "Terminal"), attendu);
+        }
     }
 }
