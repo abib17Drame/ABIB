@@ -186,6 +186,7 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Réseau revenu après une longue attente (ISO-001) | Les applications d'origine reprennent tout de suite, sauf si une pause a été demandée | Machine virtuelle installée sans réseau |
 | Bureau d'essai qui tombe en route (INS-007) | L'écran dit « L'essai s'est arrêté », pas qu'il n'a pas pu s'ouvrir | Clé en machine virtuelle |
 | Décodeurs ajoutés à la première connexion (ADR-080) | Installée sans réseau, puis reliée : `flatpak list` montre `codecs-extra` et `openh264`, et `/var/lib/abib/applications-a-completer` a disparu | Machine virtuelle installée sans réseau |
+| Fond personnel choisi avant le fond vivant (GOU-018) | Sur un compte d'une ancienne version, la photo de la personne reste après la mise à jour | Machine virtuelle mise à jour |
 | Firefox retiré avant la première connexion (APP) | Il ne revient pas quand internet arrive | Machine virtuelle installée sans réseau |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.
