@@ -55,6 +55,7 @@ cp /var/lib/abib/applications-origine /var/lib/abib/applications-a-completer /mn
 %post --erroronfail
 set -eu
 bootc switch --mutate-in-place --transport registry --enforce-container-sigpolicy ghcr.io/abib17drame/abib:stable
+sed -i -E '/^[^#[:space:]]+[[:space:]]+\/[[:space:]]/d' /etc/fstab
 restorecon /var || echo "/var garde son étiquette"
 restorecon -R /var/lib/flatpak /var/lib/abib || echo "les applications gardent leur étiquette"
 %end
