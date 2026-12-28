@@ -3,7 +3,7 @@
 //!
 //! `famille` répond à une demande autorisée par polkit. `famille-garde` tient les règles et ne tourne que s'il y en a.
 //! Les règles et le temps restant se lisent par tous : l'enfant voit ce qui le concerne (FAM-001).
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::Command;
@@ -60,8 +60,14 @@ struct Compte {
     passees: Table<i64>,
 }
 
-fn lire<T: Default + for<'a> Deserialize<'a>>(chemin: &str) -> T {
-    abib_etat::lire(Path::new(chemin)).ok().flatten().unwrap_or_default()
+/// Absent, il n'y a pas de règle. Illisible, on ne sait pas : rien ne se décide là-dessus.
+fn lire<T: Default + for<'a> Deserialize<'a>>(chemin: &str) -> Issue<T> {
+    abib_etat::lire(Path::new(chemin)).map(Option::unwrap_or_default).map_err(rate("famille"))
+}
+
+/// Ce que dit le fichier, ou la dernière valeur lue s'il ne se lit plus : un cadre ne tombe pas sur une panne.
+fn suivre<T: Default + for<'a> Deserialize<'a>>(chemin: &str, connu: &mut T) -> Issue<()> {
+    lire(chemin).map(|neuf| *connu = neuf)
 }
 
 fn garder<T: Serialize>(chemin: &str, valeur: &T) -> Issue<()> {
@@ -140,8 +146,8 @@ fn connu(compte: &str) -> Issue<()> {
 
 fn agir(ligne: &str) -> Issue<Value> {
     let demande: Demande = serde_json::from_str(ligne).map_err(rate("demande"))?;
-    let mut regles: Table<Regles> = lire(REGLES);
-    let mut accords: Table<i64> = lire(ACCORDS);
+    let mut regles: Table<Regles> = lire(REGLES)?;
+    let mut accords: Table<i64> = lire(ACCORDS)?;
     match demande {
         Demande::Regler { compte, regles: r } => {
             connu(&compte)?;
@@ -163,7 +169,7 @@ fn agir(ligne: &str) -> Issue<Value> {
             if !regles.contains_key(&compte) || !(1..=240).contains(&minutes) {
                 return Err("rate");
             }
-            let vu: Compte = lire(COMPTE);
+            let vu: Compte = lire(COMPTE)?;
             let maintenant = chrono::Utc::now().timestamp().max(vu.vu);
             accords.insert(compte, maintenant + i64::from(minutes) * 60);
         }
@@ -174,8 +180,8 @@ fn agir(ligne: &str) -> Issue<Value> {
 
 /// Un compte supprimé emporte ses règles : le prochain du même prénom n'en hérite pas.
 pub(crate) fn oublier(compte: &str) -> Issue<()> {
-    let mut regles: Table<Regles> = lire(REGLES);
-    let mut accords: Table<i64> = lire(ACCORDS);
+    let mut regles: Table<Regles> = lire(REGLES)?;
+    let mut accords: Table<i64> = lire(ACCORDS)?;
     let ici = (regles.remove(compte).is_some(), accords.remove(compte).is_some());
     if ici == (false, false) { Ok(()) } else { ranger(&regles, &accords) }
 }
@@ -236,6 +242,13 @@ fn sessions() -> Vec<Session> {
         .filter(|(_, t)| t.lines().any(|l| l == "Class=user"))
         .map(|(id, t)| session(id, &t))
         .collect()
+}
+
+/// Une console n'a pas d'écran de verrouillage. Ses programmes s'arrêtent sur place, avec ce qu'ils ont en mémoire, et
+/// repartent quand le temps revient : rien n'est fermé (FAM-003).
+fn geler(id: &str, oui: bool) {
+    let signal = if oui { "--signal=SIGSTOP" } else { "--signal=SIGCONT" };
+    tenter(Command::new("/usr/bin/loginctl"), &["kill-session", signal, id]);
 }
 
 /// L'avis et la page parlent la langue de l'enfant : ils partent de sa session.
@@ -301,7 +314,10 @@ fn a_l_heure_du_reseau() -> bool {
 }
 
 pub(crate) fn tenir() {
-    let mut compte: Compte = lire(COMPTE);
+    // Le compteur du jour, lui, se refait : perdu, il repart de zéro et cela se dit au journal.
+    let mut compte: Compte = lire(COMPTE).unwrap_or_default();
+    let (mut regles, mut accords) = (Table::<Regles>::new(), Table::<i64>::new());
+    let mut geles: HashSet<String> = HashSet::new();
     let mut suivis: HashMap<String, Suivi> = HashMap::new();
     let (mut avant, mut ecrit) = (boottime(), 0);
     if compte.vu == 0 {
@@ -311,18 +327,20 @@ pub(crate) fn tenir() {
     let mut premier = true;
     let mut refermee = 0;
     loop {
-        let regles: Table<Regles> = lire(REGLES);
-        if regles.is_empty() {
+        let lues = suivre(REGLES, &mut regles).is_ok();
+        if regles.is_empty() && lues {
             abib_etat::oter(RESTES);
+            geles.iter().for_each(|id| geler(id, false));
             return;
         }
-        let accords: Table<i64> = lire(ACCORDS);
+        // Raté, la dernière table connue sert encore. La panne est au journal.
+        let _connus = suivre(ACCORDS, &mut accords);
         let passe = (boottime() - avant).max(0);
         avant += passe;
         let horloge = chrono::Utc::now().timestamp();
         let sure = premier || (horloge > compte.vu + passe + SAUT && a_l_heure_du_reseau());
         compte.vu = heure(compte.vu, passe, horloge, sure);
-        premier = false;
+        let depart = std::mem::take(&mut premier);
         let Some(ici) = Local.timestamp_opt(compte.vu, 0).single() else { return };
         let jour = ici.format("%F").to_string();
         if jour != compte.jour {
@@ -350,6 +368,10 @@ pub(crate) fn tenir() {
                 journal(&format!("temps restant : {e}"));
             }
             serre |= reste.is_some_and(|n| n < 2 * PREVENIR);
+            // Au premier tour, on ne sait plus qui le garde d'avant avait gelé.
+            if s.texte && reste != Some(0) && (geles.remove(&s.id) || depart) {
+                geler(&s.id, false);
+            }
             if refermer && s.fermee && s.devant && !s.texte {
                 tenter(Command::new("/usr/bin/loginctl"), &["lock-session", &s.id]);
             }
@@ -362,8 +384,12 @@ pub(crate) fn tenir() {
                 Acte::Proposer => montrer(&s, "abib-famille-page.service"),
                 Acte::Fermer => {
                     // Rien n'est fermé : les documents attendent derrière l'écran (FAM-003).
-                    let ordre = if s.texte { "terminate-session" } else { "lock-session" };
-                    tenter(Command::new("/usr/bin/loginctl"), &[ordre, &s.id]);
+                    if s.texte {
+                        geler(&s.id, true);
+                        geles.insert(s.id.clone());
+                    } else {
+                        tenter(Command::new("/usr/bin/loginctl"), &["lock-session", &s.id]);
+                    }
                 }
             }
         }
@@ -390,6 +416,19 @@ mod essais {
         assert_eq!(heure(1000, 15, 90_000, false), 1015, "avancée d'un jour pour vider le compteur");
         assert_eq!(heure(1000, 15, 90_000, true), 90_000, "l'heure du réseau est crue");
         assert_eq!(heure(1000, 15, 1016, false), 1016);
+    }
+
+    #[test]
+    fn des_regles_illisibles_restent_celles_d_avant() {
+        let f = std::env::temp_dir().join(format!("abib-famille-{}", std::process::id()));
+        let (chemin, mut t) = (f.to_str().unwrap(), Table::<i64>::new());
+        std::fs::write(&f, r#"{"awa":5}"#).unwrap();
+        assert!(suivre(chemin, &mut t).is_ok());
+        std::fs::write(&f, r#"{"awa":"#).unwrap();
+        assert!(suivre(chemin, &mut t).is_err());
+        assert_eq!(t.get("awa"), Some(&5));
+        std::fs::remove_file(&f).unwrap();
+        assert!(suivre(chemin, &mut t).is_ok() && t.is_empty(), "retirées pour de vrai");
     }
 
     #[test]
