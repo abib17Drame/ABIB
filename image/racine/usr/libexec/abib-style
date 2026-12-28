@@ -16,8 +16,16 @@ esac
 if [ -e "$feuille" ] || [ -L "$feuille" ]; then
   if [ "$(head -n1 "$feuille" 2> /dev/null)" != "$(head -n1 "$modele")" ]; then exit 0; fi
 fi
-if ! cmp -s "$modele" "$feuille"; then
-  mkdir -p "${feuille%/*}"
-  cp "$modele" "$feuille.abib"
-  mv "$feuille.abib" "$feuille"
-fi
+# « Ta couleur » (GOU-008) : les mêmes valeurs que `abib-jetons`, comparées par `test_theme.py`.
+case "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/abib/couleur" 2> /dev/null || true)" in
+  orange) ici=FF8A3C ;;
+  vert) ici=3FD08F ;;
+  turquoise) ici=33CFD6 ;;
+  rose) ici=F58AC0 ;;
+  lilas) ici=C9B6FF ;;
+  zinc) ici=B4C2CB ;;
+  *) ici=F5C400 ;;
+esac
+mkdir -p "${feuille%/*}"
+sed "s/#F5C400/#$ici/g" "$modele" > "$feuille.abib"
+if cmp -s "$feuille.abib" "$feuille"; then rm "$feuille.abib"; else mv "$feuille.abib" "$feuille"; fi

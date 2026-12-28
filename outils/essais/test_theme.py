@@ -81,6 +81,22 @@ class Theme(unittest.TestCase):
             feuille.write_text("window { color: red }", encoding="utf-8")
             self.assertEqual(poser(f"{theme.MARQUE}\ntrois"), "window { color: red }")
 
+    def test_gou_s6_les_applications_prennent_la_couleur_de_la_personne(self):
+        """GOU-008 : les sept couleurs, avec les valeurs d'`abib-jetons`, et le retour à celle d'origine."""
+        source = (RACINE / "bibliotheques/abib-jetons/src/matieres.rs").read_text(encoding="utf-8")
+        couleurs = {nom.lower(): v.replace("_", "") for nom, v in re.findall(r"Self::(\w+) => Couleur::hexa\(0x([0-9A-F_]+)\)", source)}
+        self.assertEqual(len(couleurs), 7)
+        with tempfile.TemporaryDirectory() as d:
+            modele, choix = Path(d) / "modele.css", Path(d) / "config/abib/couleur"
+            modele.write_text(theme.gtk(), encoding="utf-8")
+            choix.parent.mkdir(parents=True)
+            for nom, hexa in [*couleurs.items(), ("soufre", "F5C400")]:
+                choix.write_text(nom, encoding="utf-8")
+                subprocess.run(["bash", RACINE / "image/racine/usr/libexec/abib-style", modele], check=True, timeout=10,
+                               env={"PATH": "/usr/bin:/bin", "HOME": d, "XDG_CONFIG_HOME": f"{d}/config"})
+                feuille = (Path(d) / "config/gtk-4.0/gtk.css").read_text(encoding="utf-8")
+                self.assertIn(f"--accent-bg-color: #{hexa};", feuille, nom)
+
     def test_gou_s2_la_feuille_generee_par_cosmic_laisse_la_place(self):
         with tempfile.TemporaryDirectory() as d:
             modele, dossier = Path(d) / "modele.css", Path(d) / "gtk-4.0"
