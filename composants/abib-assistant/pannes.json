@@ -389,7 +389,7 @@
       ["adresse", "absent"]
      ],
      "action": "relancer",
-     "cible": "reseau",
+     "cible": "reseau=$reseau-connexion",
      "annulable": false
     },
     {
@@ -398,7 +398,7 @@
       ["passerelle", "=", "muette"]
      ],
      "action": "relancer",
-     "cible": "reseau",
+     "cible": "reseau=$reseau-connexion",
      "annulable": false
     },
     {
@@ -621,7 +621,7 @@
     {
      "id": "encre",
      "si": [
-      ["imprimante-alerte", "contient", "empty"]
+      ["imprimante-alerte", "contient", "supply-empty|toner-empty|ink-empty"]
      ],
      "action": "aide",
      "cible": "imprimante",

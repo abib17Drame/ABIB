@@ -479,6 +479,8 @@ impl Aide {
                     "aide-changee"
                 } else if e.contains("reste-ouverte") {
                     "aide-reste-ouverte"
+                } else if e.contains("change-depuis") {
+                    "aide-change-depuis"
                 } else {
                     "aide-ratee"
                 };

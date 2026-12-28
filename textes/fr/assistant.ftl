@@ -788,6 +788,8 @@ aide-changee = La situation a changé. Rien n'a été fait : relance le contrô
 
 # Avis sous le titre. Une application ne s'est pas fermée. 100.
 aide-reste-ouverte = L'application est encore ouverte. Elle attend peut-être que tu enregistres.
+# Avis sous le titre. Annuler n'a rien fait : la personne a changé ce réglage entre-temps. 100.
+aide-change-depuis = Tu as changé ce réglage depuis. Ton choix est gardé.
 
 # Échec. 80.
 aide-ratee = Ce geste n'a pas marché. Rien n'a changé.

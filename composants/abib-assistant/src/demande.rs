@@ -3,7 +3,7 @@
 //! l'on ne sait pas (ASS-007). Ni horloge, ni disque, ni D-Bus ici : tout vient du `Contexte`.
 use abib_machine::Reglage;
 use abib_textes::Textes;
-use chrono::{DateTime, Local, NaiveDateTime, NaiveTime, TimeDelta};
+use chrono::{DateTime, Local, NaiveDateTime, NaiveTime, TimeDelta, TimeZone};
 use serde::{Deserialize, Serialize};
 
 use crate::domaine::{Savoir, plier};
@@ -561,10 +561,13 @@ fn trouver(mots: &[Mot], applications: &[Application]) -> Option<String> {
 fn ouvrir(mots: &[Mot], contexte: &Contexte<'_>) -> Option<Demande> {
     let verbes = ["ouvre", "ouvrir", "lance", "lancer", "demarre", "open", "launch", "start"];
     let suite = sans_articles(apres(mots, premiere(mots, &verbes)?));
-    if let Some(cle) = trouver(suite, contexte.applications) {
-        return Some(Demande::Ouvrir { quoi: cle });
-    }
-    // « les réglages du son », « sound settings ».
+    // Nos pages d'abord : une application qui s'appellerait « Réglages du son » ne prend pas leur place.
+    let quoi = page(suite).map(|p| format!("page:{p}")).or_else(|| trouver(suite, contexte.applications))?;
+    Some(Demande::Ouvrir { quoi })
+}
+
+/// « les réglages du son », « sound settings ».
+fn page(suite: &[Mot]) -> Option<&'static str> {
     let reglages = ["reglages", "parametres", "settings"];
     let sujet = match suite {
         [sujet, mot] if reglages.contains(&mot.plat.as_str()) => &sujet.plat,
@@ -574,8 +577,7 @@ fn ouvrir(mots: &[Mot], contexte: &Contexte<'_>) -> Option<Demande> {
         },
         _ => return None,
     };
-    let (_, page) = PAGES.iter().find(|(m, _)| m == sujet)?;
-    Some(Demande::Ouvrir { quoi: format!("page:{page}") })
+    PAGES.iter().find(|(m, _)| m == sujet).map(|(_, page)| *page)
 }
 
 /// La demande que porte la phrase, contrôlée. `None` : on ne sait pas.
@@ -670,18 +672,30 @@ fn diagnostiquer(texte: &str, mots: &[Mot], contexte: &Contexte<'_>) -> Option<D
     Some(Demande::Diagnostiquer { sujet: panne.id.clone() })
 }
 
+/// Les secondes qui séparent deux heures d'ici. Une nuit de changement d'heure n'en compte pas autant que les autres.
+fn ecart(de: NaiveDateTime, a: NaiveDateTime) -> Option<i64> {
+    let ici = |n: NaiveDateTime| {
+        let heure = |n| Local.from_local_datetime(&n).earliest();
+        // Une heure sautée au printemps : l'horloge montre déjà la suivante.
+        heure(n).or_else(|| heure(n + TimeDelta::hours(1)))
+    };
+    Some((ici(a)? - ici(de)?).num_seconds())
+}
+
+/// La prochaine fois qu'il sera cette heure-là.
+fn prochaine(heure: &str, maintenant: NaiveDateTime) -> Option<NaiveDateTime> {
+    let jour = maintenant.date().and_time(NaiveTime::parse_from_str(heure, "%H:%M").ok()?);
+    Some(if jour > maintenant { jour } else { jour + TimeDelta::days(1) })
+}
+
 fn seconde(condition: &str, maintenant: NaiveDateTime) -> Option<i64> {
     let (genre, valeur) = condition.split_once(':')?;
     match genre {
         "duree" => valeur.parse().ok().filter(|s| (1..=DUREE_MAX).contains(s)),
-        "heure" => {
-            let jour = maintenant.date().and_time(NaiveTime::parse_from_str(valeur, "%H:%M").ok()?);
-            let jour = if jour > maintenant { jour } else { jour + TimeDelta::days(1) };
-            Some((jour - maintenant).num_seconds())
-        }
+        "heure" => ecart(maintenant, prochaine(valeur, maintenant)?),
         "date" => {
             let quand = NaiveDateTime::parse_from_str(valeur, "%Y-%m-%dT%H:%M").ok()?;
-            Some((quand - maintenant).num_seconds()).filter(|s| (1..=DUREE_MAX).contains(s))
+            ecart(maintenant, quand).filter(|s| (1..=DUREE_MAX).contains(s))
         }
         _ => None,
     }
@@ -689,11 +703,9 @@ fn seconde(condition: &str, maintenant: NaiveDateTime) -> Option<i64> {
 
 /// « À 18 h » devient un moment daté dès la proposition. Acceptée trop tard, elle est refusée au lieu de viser demain.
 pub(crate) fn dater(demande: Demande, maintenant: NaiveDateTime) -> Demande {
-    let date = |condition: String| match seconde(&condition, maintenant) {
-        Some(dans) if condition.starts_with("heure:") => {
-            format!("date:{}", (maintenant + TimeDelta::seconds(dans)).format("%Y-%m-%dT%H:%M"))
-        }
-        _ => condition,
+    let date = |condition: String| {
+        let quand = condition.strip_prefix("heure:").and_then(|h| prochaine(h, maintenant));
+        quand.map_or(condition, |q| format!("date:{}", q.format("%Y-%m-%dT%H:%M")))
     };
     match demande {
         Demande::Regler { cle, valeur, fin } => Demande::Regler { cle, valeur, fin: fin.map(date) },
@@ -783,9 +795,45 @@ pub(crate) fn valide(demande: &Demande, contexte: &Contexte<'_>) -> bool {
     }
 }
 
-/// Les secondes d'une coupure. Zéro : jusqu'à nouvel ordre.
-pub(crate) fn secondes(fin: Option<&str>, maintenant: NaiveDateTime) -> u32 {
-    fin.and_then(|f| seconde(f, maintenant)).and_then(|s| u32::try_from(s).ok()).unwrap_or(0)
+/// Les secondes d'une coupure. Zéro : jusqu'à nouvel ordre, et seulement si la personne n'a dit aucune fin.
+pub(crate) fn secondes(fin: Option<&str>, maintenant: NaiveDateTime) -> Option<u32> {
+    fin.map_or(Some(0), |f| u32::try_from(seconde(f, maintenant)?).ok().filter(|s| *s > 0))
+}
+
+/// La proposition du modèle est-elle celle de la phrase ? Il lit mieux que nous des mots libres, mais il se trompe
+/// aussi d'action : ce que la phrase nomme, et ce que nos règles y lisent, l'emportent toujours (ASS-004).
+pub(crate) fn concorde(phrase: &str, demande: &Demande, contexte: &Contexte<'_>) -> bool {
+    if let Some(lue) = comprendre(phrase, contexte) {
+        return match (&lue, demande) {
+            (Demande::Regler { cle, valeur, .. }, Demande::Regler { cle: c, valeur: v, .. }) => {
+                (cle, valeur) == (c, v)
+            }
+            (Demande::Couper { application, .. }, Demande::Couper { application: a, .. }) => application == a,
+            (Demande::Ouvrir { quoi }, Demande::Ouvrir { quoi: q }) => quoi == q,
+            (lue, _) => std::mem::discriminant(lue) == std::mem::discriminant(demande),
+        };
+    }
+    let mots = decouper(phrase);
+    let dit = |p: &[&str]| (0..mots.len()).any(|i| premiere(apres(&mots, i), p).is_some());
+    match demande {
+        // Couper le réseau demande de la nommer.
+        Demande::Couper { application, .. } => {
+            let nom = contexte.applications.iter().find(|a| a.cle == *application).map(|a| plier(&a.nom));
+            nom.is_some_and(|n| n.split_whitespace().any(|n| n.len() > 2 && mots.iter().any(|m| m.plat == n)))
+        }
+        Demande::Regler { cle, valeur, .. } => {
+            let Some(voulu) = Reglage::trouver(cle) else { return false };
+            let sien = if voulu == Reglage::Muet { Reglage::Volume } else { voulu };
+            let nommes: Vec<Reglage> = OBJETS.iter().filter(|(_, p)| dit(p)).map(|(r, _)| *r).collect();
+            let avant =
+                (contexte.lire)(voulu).and_then(|v| v.parse::<i32>().ok()).zip(valeur.parse::<i32>().ok());
+            let sens = |verbe: Verbe| VERBES.iter().any(|(v, p)| *v == verbe && dit(p));
+            let contraire =
+                avant.is_some_and(|(a, v)| (sens(Verbe::Baisser) && v > a) || (sens(Verbe::Monter) && v < a));
+            (nommes.is_empty() || nommes.contains(&sien)) && !contraire
+        }
+        _ => true,
+    }
 }
 
 /// Ce qui va se passer, écrit par le système depuis la demande contrôlée, jamais depuis la phrase (ASS-004).

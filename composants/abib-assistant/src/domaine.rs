@@ -8,6 +8,8 @@ use serde::Deserialize;
 pub(crate) enum Valeur {
     Nombre(f64),
     Mot(String),
+    /// La question a échoué. « Je n'ai pas pu lire » n'est pas « il n'y en a pas » (DIA-002).
+    Inconnue,
 }
 
 impl Valeur {
@@ -39,9 +41,13 @@ impl Condition {
         m
     }
 
-    /// Une mesure absente ne prouve rien : seule `absent` s'en contente (DIA-002).
+    /// Une mesure absente ne prouve rien : seule `absent` s'en contente, et une question ratée ne prouve même pas
+    /// l'absence (DIA-002).
     fn tient(&self, mesures: &Mesures) -> bool {
         let lue = mesures.get(self.mesure());
+        if lue == Some(&Valeur::Inconnue) {
+            return false;
+        }
         match self {
             Self::Seule(_, c) if c == "absent" => lue.is_none(),
             Self::Seule(..) => lue.is_some(),
@@ -55,7 +61,8 @@ impl Condition {
                 (Some(Valeur::Mot(v)), Borne::Mot(b)) => match c.as_str() {
                     "=" => v == b,
                     "!=" => v != b,
-                    "contient" => v.contains(b.as_str()),
+                    // « a|b » : l'un ou l'autre.
+                    "contient" => b.split('|').any(|b| v.contains(b)),
                     _ => false,
                 },
                 _ => false,

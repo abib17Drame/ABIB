@@ -13,6 +13,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+abib-droits.workspace = true
 abib-machine.workspace = true
 abib-textes.workspace = true
 chrono.workspace = true

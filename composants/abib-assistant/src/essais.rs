@@ -121,6 +121,7 @@ impl Machine {
             (Outil::Busctl, "SmartGetAttributes", "a{sv} 2 \"avail_spare\" y 100 \"percent_used\" y 4"),
             (Outil::Nmcli, "TYPE,STATE", "wifi:connected\nloopback:connected (externally)"),
             (Outil::Nmcli, "--active", "802-11-wireless:Maison"),
+            (Outil::Nmcli, "UUID,TYPE,DEVICE", "bbbb:802-11-wireless:wlan0\ndddd:loopback:lo"),
             (Outil::Nmcli, "radio wifi", "enabled"),
             (Outil::Nmcli, "ACTIVE,SIGNAL,FREQ", "yes:74:5180 MHz\nno:40:2437 MHz"),
             (Outil::Nmcli, "networking connectivity", "full"),
@@ -492,6 +493,141 @@ fn le_rapport_ne_nomme_personne() {
         }
         assert!(texte.lines().count() > 6);
     }
+}
+
+/// Ce qu'une machine dit en mots peut nommer quelqu'un : rien ne passe sans être sur la liste (VIE-003).
+#[test]
+fn le_rapport_retire_tout_mot_inconnu() {
+    let s = savoir().unwrap();
+    for textes in langues() {
+        for (panne, _, geste, ..) in PANNES {
+            let mut m = Machine::saine();
+            geste(&mut m);
+            let mut o = mesurer(&m, panne);
+            for (nom, v) in &mut o.lues {
+                if matches!(v, crate::Valeur::Mot(_)) && !crate::PUBLIQUES.contains(&nom.as_str()) {
+                    *v = crate::Valeur::Mot("/home/awa/journal-intime".into());
+                }
+            }
+            let texte = rapport(&textes, &s, &o);
+            assert!(!texte.contains("awa"), "{panne} : {texte}");
+        }
+    }
+    for nom in ["veille-appareil", "camera-occupee", "arret-nom", "veille-empechee", "maj-erreur", "fuseau"] {
+        assert!(!crate::PUBLIQUES.contains(&nom), "{nom}");
+    }
+}
+
+/// « Je n'ai pas pu lire » n'est pas « il n'y en a pas » : aucune action ne part d'une question ratée.
+#[test]
+fn une_mesure_ratee_n_accuse_personne() {
+    let rate = |panne: &str, bouts: &[&'static str]| {
+        let mut m = Machine::saine();
+        bouts.iter().for_each(|b| m.muet(b));
+        mesurer(&m, panne)
+    };
+    for (panne, bouts, mesure) in [
+        ("sans-internet", &["IP4.ADDRESS", "device show"][..], "adresse"),
+        ("imprimante", &["-p"][..], "imprimante"),
+        ("casque-instable", &["tree org.bluez"][..], "casque"),
+        ("micro-muet", &["get-volume @DEFAULT_AUDIO_SOURCE@", "status"][..], "micro"),
+        ("pas-de-son", &["inspect @DEFAULT_AUDIO_SINK@"][..], "son-sortie"),
+    ] {
+        let o = rate(panne, bouts);
+        assert_eq!(o.lues.get(mesure), Some(&crate::Valeur::Inconnue), "{panne}");
+        assert!(o.causes.is_empty(), "{panne} : {:?}", o.causes);
+    }
+}
+
+/// Le câble marche, la passerelle du Wi-Fi se tait : seul le Wi-Fi est relancé.
+#[test]
+fn la_connexion_relancee_est_celle_du_diagnostic() {
+    let mut m = Machine::saine();
+    m.repond(
+        Outil::Nmcli,
+        "UUID,TYPE,DEVICE",
+        "aaaa:802-3-ethernet:enp1s0\nbbbb:802-11-wireless:wlan0\ncccc:vpn:enp1s0",
+    );
+    m.repond(Outil::Nmcli, "IP4.ADDRESS,IP6.ADDRESS device show enp1s0", "10.0.0.2/24\nfd00::2/64");
+    m.repond(Outil::Nmcli, "IP4.GATEWAY device show enp1s0", "10.0.0.1");
+    m.ecrit(
+        "/proc/net/arp",
+        "IP address HW type Flags\n10.0.0.1 0x1 0x2 a * enp1s0\n192.168.1.1 0x1 0x0 b * wlan0",
+    );
+    let s = savoir().unwrap();
+    let panne = s.panne("sans-internet").unwrap();
+    let causes = mesurer(&m, "sans-internet").causes;
+    let vues: Vec<_> =
+        causes.iter().map(|c| (c.regle.as_str(), c.action.as_str(), c.cible.as_str())).collect();
+    assert_eq!(vues, [("passerelle", "relancer", "reseau=bbbb")]);
+    assert!(crate::tient_encore(&m, panne, &causes[0]));
+}
+
+/// Plus de papier n'est pas plus d'encre.
+#[test]
+fn une_alerte_de_papier_ne_parle_pas_d_encre() {
+    let regles = |alerte: &str| {
+        let mut m = Machine::saine();
+        m.repond(Outil::Lpstat, "-p", &format!("printer Salon is idle.  enabled since Mon\n\tAlerts: {alerte}\nsystem default destination: Salon"));
+        mesurer(&m, "imprimante").causes.into_iter().map(|c| c.regle).collect::<Vec<_>>()
+    };
+    assert_eq!(regles("media-empty-error"), ["papier"]);
+    assert_eq!(regles("toner-empty-error"), ["encre"]);
+    assert_eq!(regles("marker-supply-empty-error"), ["encre"]);
+}
+
+/// Deux accords pour une opération : une seule action, et huit diagnostics de plus n'effacent pas son annulation.
+#[test]
+fn une_action_a_la_fois_et_son_annulation_reste() {
+    let partage = crate::Partage::default();
+    let op = crate::prendre(&partage).ouvrir("lenteur");
+    crate::prendre(&partage).operations.get_mut(&op).unwrap().finie = true;
+    let (reservee, ()) = crate::Reservee::prendre(&partage, op, |_| ()).unwrap();
+    assert!(matches!(crate::Reservee::prendre(&partage, op, |_| ()), Err(crate::Erreur::EnCours(_))));
+    for _ in 0..12 {
+        crate::prendre(&partage).ouvrir("chaleur");
+    }
+    let faite = crate::Faite {
+        cible: crate::Cible::Reglage(abib_machine::Reglage::Volume),
+        avant: "5".into(),
+        apres: "40".into(),
+    };
+    assert!(crate::defaisable(&faite, Some("40")));
+    assert!(!crate::defaisable(&faite, Some("70")), "la personne a choisi 70 depuis");
+    assert!(!crate::defaisable(&faite, None));
+    reservee.noter(Some(faite.clone()));
+    drop(reservee);
+    let (_, gardee) = crate::Reservee::prendre(&partage, op, |o| o.faite.clone()).unwrap();
+    assert_eq!(gardee, Some(faite));
+}
+
+#[test]
+fn le_micro_garde_son_numero_et_son_nom() {
+    let fiche = "id 52, type PipeWire:Interface:Node\n  * node.name = \"alsa_input.usb\"\n";
+    let voulu = crate::Cible::Micro("52".into(), "alsa_input.usb".into());
+    assert_eq!(crate::Cible::du_micro(fiche), Some(voulu));
+    assert_eq!(crate::Cible::du_micro("id 52, type\n"), None);
+}
+
+/// Cent demandes ne font pas cent fils.
+#[test]
+fn les_travaux_sont_comptes() {
+    let places = crate::Places::default();
+    let (ouvrir, attendre) = std::sync::mpsc::channel::<()>();
+    let attendre = std::sync::Arc::new(std::sync::Mutex::new(attendre));
+    let mut pris = 0;
+    for _ in 0..100 {
+        let attendre = std::sync::Arc::clone(&attendre);
+        let parti = places.occuper(move || assert!(attendre.lock().unwrap().recv().is_err()));
+        pris += u32::from(parti.is_ok());
+    }
+    assert_eq!(pris, 8);
+    drop(ouvrir);
+    let libre = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        places.occuper(|| {}).is_ok()
+    });
+    assert!(libre, "une place rendue sert de nouveau");
 }
 
 /// Un document non enregistré ne se perd pas pour une charge qui vient d'ailleurs.

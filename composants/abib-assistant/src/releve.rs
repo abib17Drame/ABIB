@@ -83,6 +83,11 @@ impl<'a, M: Monde> Releve<'a, M> {
         }
     }
 
+    /// La question a échoué : ni présent, ni absent.
+    fn douter(&mut self, nom: &str) {
+        self.lues.insert(nom.into(), Valeur::Inconnue);
+    }
+
     fn bus(&self, args: &[&str]) -> Option<String> {
         let mut tout = vec!["--timeout=3", "get-property"];
         tout.extend(args);
@@ -103,8 +108,10 @@ impl<'a, M: Monde> Releve<'a, M> {
             "profil" => ("profil", Self::profil),
             "lumiere" => ("lumiere", Self::lumiere),
             "capot" => ("capot", Self::capot),
+            "adresse" | "passerelle" | "noms" | "connectivite" | "reseau-connexion" => {
+                ("internet", Self::internet)
+            }
             n if n.starts_with("wifi-") || n.starts_with("reseau-") => ("wifi", Self::wifi),
-            "adresse" | "passerelle" | "noms" | "connectivite" => ("internet", Self::internet),
             n if n.starts_with("son-") || n == "volume" || n.starts_with("micro") => ("son", Self::son),
             "tout-coupe" | "coupures" => ("coupures", Self::coupures),
             n if n.starts_with("casque") || n == "bluetooth-allume" => ("bluetooth", Self::bluetooth),
@@ -229,11 +236,19 @@ impl<'a, M: Monde> Releve<'a, M> {
         ];
         for (nom, lieu) in lieux {
             let lu = self.monde.poids(lieu);
+            if self.lues.get(nom) == Some(&Valeur::Inconnue) {
+                continue;
+            }
             // Un seul des deux dossiers de téléchargement existe, selon la langue.
             let deja = match self.lues.get(nom) {
                 Some(Valeur::Nombre(v)) => Some(*v),
                 _ => None,
             };
+            // L'un vide et l'autre illisible ne font pas « vide ».
+            if lu.is_none() && deja.is_none_or(|d| d <= 0.0) {
+                self.douter(nom);
+                continue;
+            }
             self.noter(nom, plus_grand(deja, lu));
         }
         let points = self.bus(&["--user", "sn.abib.Fil1", "/sn/abib/Fil1", "sn.abib.Fil1", "Poids"]);
@@ -344,7 +359,7 @@ impl<'a, M: Monde> Releve<'a, M> {
 
     fn wifi(&mut self) {
         let materiel = self.monde.outil(Outil::Nmcli, &["-t", "-f", "TYPE,STATE", "device"]);
-        let Some(materiel) = materiel else { return };
+        let Some(materiel) = materiel else { return self.douter("reseau-nom") };
         let carte = materiel.lines().any(|l| l.starts_with("wifi:"));
         self.oui("wifi-carte", Some(carte));
         // Laissé par les Réglages au dernier essai raté, retiré dès qu'une connexion réussit.
@@ -358,6 +373,9 @@ impl<'a, M: Monde> Releve<'a, M> {
             t.lines().find_map(|l| l.split_once("-wireless:").or_else(|| l.split_once("-ethernet:")))
         });
         self.dire("reseau-nom", actif.map(|(_, nom)| nom.replace("\\:", ":")));
+        if actives.is_none() {
+            self.douter("reseau-nom");
+        }
         if !carte {
             return;
         }
@@ -389,37 +407,77 @@ impl<'a, M: Monde> Releve<'a, M> {
         }
     }
 
+    /// L'identifiant et la carte de chaque connexion filaire ou sans fil. Aucune ne se lit : toutes les cartes ensemble.
+    fn liens(&self) -> Vec<(String, String)> {
+        let actives = self
+            .monde
+            .outil(Outil::Nmcli, &["-t", "-f", "UUID,TYPE,DEVICE", "connection", "show", "--active"]);
+        let lien = |l: &str| {
+            let mut mots = l.split(':');
+            let (uuid, genre, carte) = (mots.next()?, mots.next()?, mots.next()?);
+            let vrai = genre.ends_with("-wireless") || genre.ends_with("-ethernet");
+            (vrai && !carte.is_empty()).then(|| (uuid.to_owned(), carte.to_owned()))
+        };
+        let liens: Vec<_> = actives.as_deref().unwrap_or_default().lines().filter_map(lien).collect();
+        if liens.is_empty() { vec![Default::default()] } else { liens }
+    }
+
     /// Adresse, passerelle, noms, internet : la première étape qui manque explique les suivantes (RES-005).
     fn internet(&mut self) {
         let nm = "org.freedesktop.NetworkManager";
         let etat = self.monde.outil(Outil::Nmcli, &["networking", "connectivity", "check"]);
         self.dire("connectivite", etat);
-        let adresses =
-            self.monde.outil(Outil::Nmcli, &["-t", "-g", "IP4.ADDRESS,IP6.ADDRESS", "device", "show"]);
-        // 169.254 : la machine s'est donné une adresse seule, faute de réponse.
-        let bonnes = |a: &&str| {
-            !a.is_empty() && !["127.", "169.254.", "::1", "fe80", "fe80\\"].iter().any(|p| a.starts_with(p))
-        };
-        self.dire(
-            "adresse",
-            adresses.as_deref().and_then(|t| t.lines().map(str::trim).find(bonnes)).map(str::to_owned),
-        );
-        let routes = self.monde.outil(Outil::Nmcli, &["-t", "-g", "IP4.GATEWAY", "device", "show"]);
-        let passerelle = routes
-            .as_deref()
-            .and_then(|t| t.lines().map(str::trim).find(|l| l.contains('.')))
-            .map(str::to_owned);
-        if let Some(p) = &passerelle {
-            let voisins = self.monde.fichier("/proc/net/arp").unwrap_or_default();
-            let ligne = voisins.lines().find(|l| l.split_whitespace().next() == Some(p));
-            // 0x0 : la passerelle n'a pas répondu à la question « qui es-tu ».
-            let muette = ligne.is_some_and(|l| l.split_whitespace().nth(2) == Some("0x0"));
+        let mut passerelle = false;
+        // Celle qui n'a pas d'adresse, et celle dont la passerelle se tait.
+        let (mut nue, mut sourde) = (None, None);
+        let mut adresse = None;
+        let liens = self.liens();
+        for (connexion, carte) in &liens {
+            let lire = |champ: &str| {
+                let mots = ["-t", "-g", champ, "device", "show", carte];
+                // Sans carte connue, la question porte sur toutes.
+                self.monde.outil(Outil::Nmcli, mots.get(..if carte.is_empty() { 5 } else { 6 })?)
+            };
+            let Some(adresses) = lire("IP4.ADDRESS,IP6.ADDRESS") else {
+                self.douter("adresse");
+                continue;
+            };
+            // 169.254 : la machine s'est donné une adresse seule, faute de réponse.
+            let bonnes = |a: &&str| {
+                let seules = ["127.", "169.254.", "::1", "fe80", "fe80\\"];
+                !a.is_empty() && !seules.iter().any(|p| a.starts_with(p))
+            };
+            let bonne = adresses.lines().map(str::trim).find(bonnes).map(str::to_owned);
+            let routes = lire("IP4.GATEWAY").unwrap_or_default();
+            let voisine = routes.lines().map(str::trim).find(|l| l.contains('.'));
+            let tue = voisine.is_some_and(|p| {
+                let voisins = self.monde.fichier("/proc/net/arp").unwrap_or_default();
+                let ligne = voisins.lines().find(|l| l.split_whitespace().next() == Some(p));
+                // 0x0 : la passerelle n'a pas répondu à la question « qui es-tu ».
+                ligne.is_some_and(|l| l.split_whitespace().nth(2) == Some("0x0"))
+            });
+            passerelle |= voisine.is_some();
+            if tue {
+                sourde.get_or_insert_with(|| connexion.clone());
+            } else if bonne.is_none() {
+                nue.get_or_insert_with(|| connexion.clone());
+            }
+            adresse = adresse.or(bonne);
+        }
+        if adresse.is_some() {
+            self.lues.remove("adresse");
+            self.dire("adresse", adresse);
+        }
+        let muette = sourde.is_some();
+        // C'est elle que l'on relancera, et aucune autre.
+        self.dire("reseau-connexion", sourde.or(nue));
+        if passerelle {
             self.dire("passerelle", Some(if muette { "muette" } else { "répond" }.into()));
         }
         // Le nom que NetworkManager demande déjà pour savoir s'il y a internet : aucune destination de plus.
         let page = self.bus(&[nm, "/org/freedesktop/NetworkManager", nm, "ConnectivityCheckUri"]);
         let hote = page.as_deref().and_then(|u| u.split("//").nth(1)?.split(['/', ':']).next());
-        if let Some(hote) = hote.filter(|_| passerelle.is_some()) {
+        if let Some(hote) = hote.filter(|_| passerelle) {
             let r = "org.freedesktop.resolve1";
             let demande = [
                 "--timeout=5",
@@ -448,13 +506,22 @@ impl<'a, M: Monde> Releve<'a, M> {
             ("@DEFAULT_AUDIO_SOURCE@", "micro", "micro-muet", "micro-volume"),
         ] {
             // « Volume: 0.40 [MUTED] »
-            let Some(lu) = self.monde.outil(Outil::Wpctl, &["get-volume", noeud]) else { continue };
+            let Some(lu) = self.monde.outil(Outil::Wpctl, &["get-volume", noeud]) else {
+                // L'outil répond à autre chose : c'est bien l'appareil qui manque.
+                if self.monde.outil(Outil::Wpctl, &["status"]).is_none() {
+                    self.douter(nom);
+                }
+                continue;
+            };
             self.oui(muet, Some(lu.contains("[MUTED]")));
             self.noter(
                 volume,
                 lu.split_whitespace().nth(1).and_then(|v| v.parse::<f64>().ok()).map(|v| (v * 100.0).round()),
             );
-            let fiche = self.monde.outil(Outil::Wpctl, &["inspect", noeud]).unwrap_or_default();
+            let Some(fiche) = self.monde.outil(Outil::Wpctl, &["inspect", noeud]) else {
+                self.douter(nom);
+                continue;
+            };
             let montre = fiche.lines().find_map(|l| l.split_once("node.description = "));
             // PipeWire crée une fausse sortie quand il n'y en a pas de vraie.
             let vrai = montre.map(|(_, n)| n.trim_matches('"').to_owned()).filter(|n| n != "Dummy Output");
@@ -487,10 +554,13 @@ impl<'a, M: Monde> Releve<'a, M> {
         self.oui("bluetooth-allume", allume);
         self.demander("wifi-bande");
         if allume != Some(true) {
+            if allume.is_none() {
+                self.douter("casque");
+            }
             return;
         }
-        let arbre =
-            self.monde.outil(Outil::Busctl, &["--timeout=3", "--list", "tree", service]).unwrap_or_default();
+        let arbre = self.monde.outil(Outil::Busctl, &["--timeout=3", "--list", "tree", service]);
+        let Some(arbre) = arbre else { return self.douter("casque") };
         for appareil in
             arbre.lines().map(str::trim).filter(|l| l.contains("/dev_") && l.matches('/').count() == 4)
         {
@@ -506,7 +576,14 @@ impl<'a, M: Monde> Releve<'a, M> {
     }
 
     fn impression(&mut self) {
-        let Some(liste) = self.monde.outil(Outil::Lpstat, &["-l", "-p", "-d"]) else { return };
+        let Some(liste) = self.monde.outil(Outil::Lpstat, &["-l", "-p", "-d"]) else {
+            // Sans imprimante, l'outil peut rendre un échec. Le service qui répond fait la différence.
+            let service = self.monde.outil(Outil::Lpstat, &["-r"]).unwrap_or_default();
+            if !service.contains("is running") {
+                self.douter("imprimante");
+            }
+            return;
+        };
         let voulue =
             liste.lines().find_map(|l| l.split_once("destination: ")).map(|(_, n)| n.trim().to_owned());
         let premiere =

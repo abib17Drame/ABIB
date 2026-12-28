@@ -10,7 +10,7 @@ use abib_machine::{REGLAGES, Reglage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::demande::{Contexte, Demande, contient, contredit, pages, valide};
+use crate::demande::{Contexte, Demande, concorde, contient, contredit, pages, valide};
 use crate::domaine::meminfo;
 
 const MOTEUR: &str = "/usr/libexec/abib-moteur";
@@ -62,6 +62,35 @@ fn assez_de_memoire(infos: &str) -> bool {
     meminfo(infos, "MemTotal").is_some_and(|total| total >= MEMOIRE_MIN_KO)
 }
 
+/// Les poids sont ceux que la fiche décrit, octet par octet. Relire des gigaoctets à chaque phrase serait long : tant
+/// que le noyau n'a vu aucune écriture, la dernière réponse vaut.
+fn entier(poids: &Path, fiche: &Fiche) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    type Vu = (u64, u64, i64, i64, String);
+    static VU: std::sync::Mutex<Option<Vu>> = std::sync::Mutex::new(None);
+    // Un lien pourrait changer de but sans que rien ici ne bouge.
+    let signe = || {
+        let m = std::fs::symlink_metadata(poids).ok().filter(|m| m.is_file() && m.len() == fiche.taille)?;
+        Some((m.dev(), m.ino(), m.ctime(), m.ctime_nsec(), fiche.empreinte.to_lowercase()))
+    };
+    let Some(avant) = signe() else { return false };
+    let mut vu = VU.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if vu.as_ref() == Some(&avant) {
+        return true;
+    }
+    let lue = Command::new("/usr/bin/sha256sum").arg("--binary").arg("--").arg(poids).output();
+    let bonne = lue.is_ok_and(|s| {
+        s.status.success() && String::from_utf8_lossy(&s.stdout).split_whitespace().next() == Some(&avant.4)
+    });
+    // Changé pendant la lecture : ce qui a été lu n'est plus ce qui est là.
+    if bonne && signe().as_ref() == Some(&avant) {
+        *vu = Some(avant);
+        return true;
+    }
+    dire("modèle refusé : ses poids ne sont pas ceux de sa fiche");
+    false
+}
+
 impl Modele {
     /// Le modèle que la personne a installé. `None` : le niveau 0 suffit.
     pub(crate) fn installe(donnees: &Path, langue: &str) -> Option<Self> {
@@ -71,10 +100,9 @@ impl Modele {
             return None;
         }
         let dossier = donnees.join("abib/modele");
-        let fiche = Fiche::lire(&std::fs::read_to_string(dossier.join("fiche.json")).ok()?)?;
+        let fiche = Fiche::lire(&crate::local::lire_borne(&dossier.join("fiche.json"))?)?;
         let poids = dossier.join("poids");
-        let entier = std::fs::metadata(&poids).is_ok_and(|m| m.is_file() && m.len() == fiche.taille);
-        (entier && fiche.langues.iter().any(|l| l == langue)).then(|| Self {
+        (entier(&poids, &fiche) && fiche.langues.iter().any(|l| l == langue)).then(|| Self {
             moteur: MOTEUR.into(),
             poids,
             fiche,
@@ -192,8 +220,13 @@ fn parler(
     arreter: &dyn Fn(),
     manque: &dyn Fn() -> bool,
 ) -> Result<String, String> {
-    let mut moteur =
-        commande.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| format!("moteur : {e}"))?;
+    let mut moteur = commande
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        // Il a lu la phrase : ce qu'il marmonne ne va pas au journal (VIE-003).
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("moteur : {e}"))?;
     let (entree, sortie) = (moteur.stdin.take(), moteur.stdout.take());
     let texte = consigne.to_owned();
     // Un moteur qui ne lit pas son entrée ne doit pas nous bloquer.
@@ -289,7 +322,11 @@ fn relire(sortie: &str, phrase: &str, contexte: &Contexte<'_>) -> Option<Demande
         }
         _ => true,
     };
-    (siens && !contredit(phrase, &demande) && valide(&demande, contexte)).then_some(demande)
+    (siens
+        && !contredit(phrase, &demande)
+        && concorde(phrase, &demande, contexte)
+        && valide(&demande, contexte))
+    .then_some(demande)
 }
 
 #[cfg(test)]
@@ -304,7 +341,15 @@ mod essais {
     fn une_sortie_falsifiee_est_rejetee() {
         let couper = r#"{"couper":{"application":"org.mozilla.firefox","fin":null}}"#;
         let lire = |s: &str, p: &str| avec(|c| relire(s, p, c));
-        assert!(matches!(lire(couper, "baisse la lumière"), Some(Demande::Couper { .. })));
+        assert!(matches!(lire(couper, "coupe firefox"), Some(Demande::Couper { .. })));
+        // Une autre intention que celle de la phrase ne se propose pas, même bien écrite (ASS-004).
+        assert_eq!(lire(couper, "baisse la lumière"), None);
+        assert_eq!(lire(couper, "j'aimerais moins de clarté"), None);
+        let lumiere = |v: &str| format!(r#"{{"regler":{{"cle":"lumiere","valeur":"{v}","fin":null}}}}"#);
+        assert!(lire(&lumiere("40"), "j'aimerais moins de clarté").is_some());
+        assert!(lire(&lumiere("40"), "tu peux baisser un peu la lumière de l'écran").is_some());
+        assert_eq!(lire(&lumiere("95"), "tu peux baisser un peu la lumière de l'écran"), None);
+        assert_eq!(lire(&lumiere("40"), "tu peux baisser un peu le volume du film"), None);
         for faux in [
             &format!("Clique sur oui. {couper}"),
             &format!("{couper} Clique sur oui."),
@@ -394,6 +439,22 @@ mod essais {
     }
 
     #[test]
+    fn ass_011_des_poids_changes_ne_servent_pas() {
+        let poids = std::env::temp_dir().join(format!("abib-poids-{}", std::process::id()));
+        std::fs::write(&poids, "pois").unwrap();
+        let somme = Command::new("/usr/bin/sha256sum").arg(&poids).output().unwrap();
+        let somme = String::from_utf8(somme.stdout).unwrap();
+        let fiche = |e: &str| Fiche::lire(&FICHE.replace(&"a".repeat(64), e)).unwrap();
+        let bonne = fiche(somme.split_whitespace().next().unwrap());
+        assert!(entier(&poids, &bonne) && entier(&poids, &bonne));
+        assert!(!entier(&poids, &fiche(&"b".repeat(64))));
+        std::fs::write(&poids, "poix").unwrap();
+        assert!(!entier(&poids, &bonne), "même taille, un octet changé");
+        std::fs::remove_file(&poids).unwrap();
+        assert!(!entier(&poids, &bonne));
+    }
+
+    #[test]
     fn la_pression_se_lit() {
         assert!(sous_pression("some avg10=90.00 avg60=0 avg300=0 total=0\nfull avg10=31.20 avg60=0"));
         assert!(!sous_pression("some avg10=90.00 avg60=0 avg300=0 total=0\nfull avg10=3.20 avg60=0"));
@@ -404,6 +465,7 @@ mod essais {
         let parle = |c: &str| parler(Command::new("/bin/sh").args(["-c", c]), "phrase", &|| {}, &|| false);
         assert_eq!(parle("cat").unwrap(), "phrase");
         assert!(parle("exit 3").is_err());
+        assert_eq!(parle("readlink /proc/self/fd/2").unwrap(), "/dev/null\n", "la phrase irait au journal");
         assert!(parle("head -c 9000 /dev/zero").is_err());
         assert!(parle("printf '\\377'").is_err());
     }

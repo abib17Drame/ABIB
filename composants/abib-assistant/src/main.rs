@@ -24,6 +24,7 @@ use abib_textes::{Langue, Textes};
 use domaine::{Cause, Mesures, Panne, Savoir, Valeur};
 use local::Local;
 use releve::Releve;
+use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 
 abib_textes::textes!("assistant");
@@ -50,6 +51,40 @@ enum Erreur {
     PageInconnue(String),
     /// Le numéro n'existe plus, ou l'action a échoué.
     PropositionRefusee(String),
+    /// L'appelant n'est pas l'interface d'ABIB (ADR-091).
+    NonAutorisee(String),
+    /// Trop de demandes à la fois.
+    Sature(String),
+}
+
+/// Agir et proposer sont réservés à l'interface : elle seule montre l'effet avant l'accord (ASS-004).
+/// Rend le nom de l'appelant sur le bus.
+async fn interface(bus: &zbus::Connection, entete: &Header<'_>) -> Result<String, Erreur> {
+    if abib_droits::d_une_application(bus, entete).await? {
+        return Err(Erreur::NonAutorisee(String::new()));
+    }
+    Ok(entete.sender().map(ToString::to_string).unwrap_or_default())
+}
+
+/// Les travaux longs en cours. Chacun tient un fil du système : leur nombre est borné.
+#[derive(Clone, Debug, Default)]
+struct Places(Arc<()>);
+
+impl Places {
+    /// `faire` part sur son fil, ou l'appelant apprend tout de suite que c'est non.
+    fn occuper(&self, faire: impl FnOnce() + Send + 'static) -> Result<(), Erreur> {
+        let place = Arc::clone(&self.0);
+        // La nôtre, celle que l'on vient de prendre, et les autres.
+        if Arc::strong_count(&place) > GARDEES + 1 {
+            return Err(Erreur::Sature("demandes".into()));
+        }
+        let tenir = move || {
+            faire();
+            drop(place);
+        };
+        let fil = std::thread::Builder::new().name("travail".into()).spawn(tenir);
+        fil.map(drop).map_err(|e| Erreur::Sature(e.to_string()))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -60,7 +95,66 @@ struct Operation {
     lues: Mesures,
     causes: Vec<Cause>,
     /// De quoi défaire la dernière action.
-    avant: Option<(String, String)>,
+    faite: Option<Faite>,
+    /// Une action est en cours : une seconde attendrait son tour pour rien, et l'éviction la perdrait.
+    occupee: bool,
+}
+
+/// Ce qu'une action a changé.
+#[derive(Clone, Debug, PartialEq)]
+struct Faite {
+    cible: Cible,
+    avant: String,
+    /// Relue après l'écriture : la machine arrondit parfois.
+    apres: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Cible {
+    Reglage(Reglage),
+    /// Le numéro et le nom de ce micro-là : celui par défaut peut changer d'ici l'annulation.
+    Micro(String, String),
+}
+
+impl Cible {
+    /// Le micro par défaut, là, maintenant.
+    fn micro() -> Option<Self> {
+        Self::du_micro(&Outil::Wpctl.lire(&["inspect", "@DEFAULT_AUDIO_SOURCE@"])?)
+    }
+
+    fn du_micro(fiche: &str) -> Option<Self> {
+        let numero: String =
+            fiche.trim_start().strip_prefix("id ")?.chars().take_while(char::is_ascii_digit).collect();
+        let nom = fiche.lines().find_map(|l| l.split_once("node.name = "))?.1.trim().trim_matches('"');
+        (!numero.is_empty()).then(|| Self::Micro(numero, nom.to_owned()))
+    }
+
+    fn lire(&self) -> Option<String> {
+        match self {
+            Self::Reglage(r) => r.lire(),
+            Self::Micro(numero, _) => {
+                // Un numéro resservi désigne un autre appareil.
+                let encore = Self::du_micro(&Outil::Wpctl.lire(&["inspect", numero])?);
+                encore.filter(|e| e == self)?;
+                let lu = Outil::Wpctl.lire(&["get-volume", numero])?;
+                Some(if lu.contains("MUTED") { "1" } else { "0" }.to_owned())
+            }
+        }
+    }
+
+    fn ecrire(&self, valeur: &str) -> Result<(), String> {
+        match self {
+            Self::Reglage(r) => r.ecrire(valeur),
+            Self::Micro(numero, _) => Outil::Wpctl.faire(&["set-mute", numero, valeur]),
+        }
+    }
+
+    fn changer(self, valeur: &str) -> Result<Option<Faite>, String> {
+        let avant = self.lire().ok_or("réglage absent")?;
+        self.ecrire(valeur)?;
+        let apres = self.lire().unwrap_or_else(|| valeur.to_owned());
+        Ok(Some(Faite { cible: self, avant, apres }))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -75,6 +169,62 @@ fn prendre(partage: &Partage) -> MutexGuard<'_, Etat> {
     partage.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+impl Etat {
+    fn numero(&mut self) -> u32 {
+        self.derniere = self.derniere.wrapping_add(1);
+        self.derniere
+    }
+
+    /// Une opération neuve. Les plus vieilles partent, sauf celle qui agit en ce moment.
+    fn ouvrir(&mut self, panne: &str) -> u32 {
+        let numero = self.numero();
+        self.operations.insert(numero, Operation { panne: panne.to_owned(), ..Operation::default() });
+        while self.operations.len() > GARDEES {
+            let vieille = self.operations.iter().find(|(n, o)| !o.occupee && **n != numero).map(|(n, _)| *n);
+            let Some(vieille) = vieille else { break };
+            self.operations.remove(&vieille);
+        }
+        numero
+    }
+}
+
+/// Une opération réservée le temps d'une action. La lâcher la rend, quoi qu'il arrive.
+struct Reservee {
+    partage: Partage,
+    op: u32,
+}
+
+impl Reservee {
+    fn prendre<T>(
+        partage: &Partage,
+        op: u32,
+        lire: impl FnOnce(&Operation) -> T,
+    ) -> Result<(Self, T), Erreur> {
+        let mut etat = prendre(partage);
+        let o = etat.operations.get_mut(&op).ok_or_else(|| Erreur::OperationInconnue(op.to_string()))?;
+        if !o.finie || o.occupee {
+            return Err(Erreur::EnCours(op.to_string()));
+        }
+        o.occupee = true;
+        let lu = lire(o);
+        Ok((Self { partage: Arc::clone(partage), op }, lu))
+    }
+
+    fn noter(&self, faite: Option<Faite>) {
+        if let Some(o) = prendre(&self.partage).operations.get_mut(&self.op) {
+            o.faite = faite;
+        }
+    }
+}
+
+impl Drop for Reservee {
+    fn drop(&mut self) {
+        if let Some(o) = prendre(&self.partage).operations.get_mut(&self.op) {
+            o.occupee = false;
+        }
+    }
+}
+
 /// Une valeur telle qu'on la lit dans une phrase : « 8 % », « 2,9 Go », « 91 °C ».
 fn montrer(textes: &Textes, savoir: &Savoir, nom: &str, valeur: &Valeur) -> String {
     let v = match valeur {
@@ -84,6 +234,7 @@ fn montrer(textes: &Textes, savoir: &Savoir, nom: &str, valeur: &Valeur) -> Stri
             return if dit == cle { mot.clone() } else { dit };
         }
         Valeur::Nombre(v) => *v,
+        Valeur::Inconnue => return textes.dire("assistant-non-mesuree", &[]),
     };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "une mesure positive")]
     let entier = v.round().max(0.0) as u64;
@@ -143,12 +294,45 @@ fn conclure(textes: &Textes, savoir: &Savoir, o: &Operation) -> Conclusion {
     (o.panne.clone(), causes, controles.collect())
 }
 
-/// Le rapport à partager : tout ce qui partirait, en texte, sans nom de réseau ni d'appareil (VIE-003).
+/// Les mesures en mots que l'on peut montrer à n'importe qui : leurs valeurs viennent d'une courte liste connue.
+/// Toutes les autres sont retirées, y compris celles que l'on ajoutera (VIE-003).
+const PUBLIQUES: [&str; 29] = [
+    "batterie-charge",
+    "bluetooth-allume",
+    "capot",
+    "clavier-attendu",
+    "clavier-disposition",
+    "connectivite",
+    "disque-alerte",
+    "heure-accordee",
+    "heure-auto",
+    "horloge-annee",
+    "imprimante-etat",
+    "lumiere",
+    "maj-etape",
+    "maj-manuelle",
+    "majuscules",
+    "micro-muet",
+    "noms",
+    "passerelle",
+    "profil",
+    "reseau-etat",
+    "secteur",
+    "son-muet",
+    "son-service",
+    "touches-collantes",
+    "tout-coupe",
+    "wifi-allume",
+    "wifi-bloque",
+    "wifi-carte",
+    "wifi-refus",
+];
+
+/// Le rapport à partager : tout ce qui partirait, en texte, sans nom de réseau, d'appareil ni d'application (VIE-003).
 fn rapport(textes: &Textes, savoir: &Savoir, o: &Operation) -> String {
-    const PERSONNELLES: [&str; 6] = ["reseau-nom", "adresse", "casque", "imprimante", "micro", "son-sortie"];
     let mut sures = o.lues.clone();
-    for nom in PERSONNELLES {
-        if let Some(v) = sures.get_mut(nom) {
+    for (nom, v) in &mut sures {
+        if matches!(v, Valeur::Mot(_)) && !PUBLIQUES.contains(&nom.as_str()) {
             *v = Valeur::Mot(textes.dire("assistant-masque", &[]));
         }
     }
@@ -164,7 +348,8 @@ fn rapport(textes: &Textes, savoir: &Savoir, o: &Operation) -> String {
         lignes.push(textes.dire("assistant-rien", &[]));
     }
     lignes.push(String::new());
-    lignes.extend(sures.iter().filter(|(n, _)| !n.ends_with("-unite")).map(|(n, v)| {
+    let interne = |n: &str| n.ends_with("-unite") || n == "reseau-connexion";
+    lignes.extend(sures.iter().filter(|(n, _)| !interne(n)).map(|(n, v)| {
         format!("{} = {}", textes.dire(&format!("mesure-{n}"), &[]), montrer(textes, savoir, n, v))
     }));
     lignes.join("\n")
@@ -202,14 +387,11 @@ fn ouverte(unite: &str) -> bool {
 }
 
 /// Fait ce que la règle propose. La liste est fermée : aucune commande libre (C6).
-fn agir(action: &str, cible: &str) -> Result<Option<(String, String)>, String> {
+fn agir(action: &str, cible: &str) -> Result<Option<Faite>, String> {
     match action {
         "regler" => {
             let (nom, valeur) = cible.split_once('=').ok_or("réglage mal écrit")?;
-            let reglage = Reglage::trouver(nom).ok_or("réglage inconnu")?;
-            let avant = reglage.lire().ok_or("réglage absent")?;
-            reglage.ecrire(valeur)?;
-            Ok(Some((nom.to_owned(), avant)))
+            Cible::Reglage(Reglage::trouver(nom).ok_or("réglage inconnu")?).changer(valeur)
         }
         "fermer" => fermer(cible).map(|()| None),
         "relancer" => match cible {
@@ -217,19 +399,12 @@ fn agir(action: &str, cible: &str) -> Result<Option<(String, String)>, String> {
                 let unites = ["pipewire.service", "pipewire-pulse.service", "wireplumber.service"];
                 Outil::Systemctl.faire(&[&["--user", "restart"][..], &unites].concat()).map(|()| None)
             }
-            "micro" => {
-                Outil::Wpctl.faire(&["set-mute", "@DEFAULT_AUDIO_SOURCE@", "0"])?;
-                Ok(Some(("micro".into(), "1".into())))
-            }
-            "reseau" => {
-                let active =
-                    Outil::Nmcli.lire(&["-g", "UUID", "connection", "show", "--active"]).unwrap_or_default();
-                let uuid =
-                    active.lines().next().filter(|u| !u.is_empty()).ok_or("aucune connexion à relancer")?;
-                Outil::Nmcli.faire(&["connection", "up", "uuid", uuid]).map(|()| None)
-            }
-            // La file diagnostiquée, et aucune autre : une autre imprimerait peut-être ailleurs.
+            "micro" => Cible::micro().ok_or("aucun micro")?.changer("0"),
+            // La connexion et la file diagnostiquées, et aucune autre : une autre couperait ce qui marche.
             _ => {
+                if let Some(uuid) = cible.strip_prefix("reseau=") {
+                    return Outil::Nmcli.faire(&["connection", "up", "uuid", uuid]).map(|()| None);
+                }
                 let file = cible.strip_prefix("imprimante=").ok_or("action inconnue")?;
                 Outil::Cupsenable.faire(&["--", file]).map(|()| None)
             }
@@ -238,10 +413,15 @@ fn agir(action: &str, cible: &str) -> Result<Option<(String, String)>, String> {
     }
 }
 
+fn defaisable(faite: &Faite, actuelle: Option<&str>) -> bool {
+    actuelle == Some(faite.apres.as_str())
+}
+
 struct Service {
     partage: Partage,
     propositions: Arc<proposition::Propositions>,
     savoir: Arc<Savoir>,
+    places: Places,
 }
 
 #[zbus::interface(name = "sn.abib.Assistant1")]
@@ -281,8 +461,15 @@ impl Service {
     }
 
     /// Fait l'action d'une cause. La personne vient de la demander. Rend vrai si `Defaire` peut l'annuler.
-    fn agir(&self, op: u32, rang: u32) -> Result<bool, Erreur> {
-        let (id, cause) = self.finie(op, |o| {
+    async fn agir(
+        &self,
+        op: u32,
+        rang: u32,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] entete: Header<'_>,
+    ) -> Result<bool, Erreur> {
+        interface(bus, &entete).await?;
+        let (reservee, (id, cause)) = Reservee::prendre(&self.partage, op, |o| {
             (o.panne.clone(), usize::try_from(rang).ok().and_then(|r| o.causes.get(r)).cloned())
         })?;
         let inconnue = || Erreur::OperationInconnue(format!("{op}/{rang}"));
@@ -293,25 +480,27 @@ impl Service {
         if !tient_encore(&Local, panne, &cause) {
             return Err(Erreur::ActionRefusee("cause-partie".into()));
         }
-        let avant = agir(&cause.action, &cause.cible).map_err(Erreur::ActionRefusee)?;
-        let annulable = avant.is_some();
-        if let Some(o) = prendre(&self.partage).operations.get_mut(&op) {
-            o.avant = avant;
-        }
+        let faite = agir(&cause.action, &cause.cible).map_err(Erreur::ActionRefusee)?;
+        let annulable = faite.is_some();
+        reservee.noter(faite);
         Ok(annulable)
     }
 
-    fn defaire(&self, op: u32) -> Result<(), Erreur> {
-        let avant = self.finie(op, |o| o.avant.clone())?;
-        let (nom, valeur) = avant.ok_or_else(|| Erreur::ActionRefusee("rien à défaire".into()))?;
-        let issue = match Reglage::trouver(&nom) {
-            Some(reglage) => reglage.ecrire(&valeur),
-            None => Outil::Wpctl.faire(&["set-mute", "@DEFAULT_AUDIO_SOURCE@", &valeur]),
-        };
-        issue.map_err(Erreur::ActionRefusee)?;
-        if let Some(o) = prendre(&self.partage).operations.get_mut(&op) {
-            o.avant = None;
+    async fn defaire(
+        &self,
+        op: u32,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] entete: Header<'_>,
+    ) -> Result<(), Erreur> {
+        interface(bus, &entete).await?;
+        let (reservee, faite) = Reservee::prendre(&self.partage, op, |o| o.faite.clone())?;
+        let faite = faite.ok_or_else(|| Erreur::ActionRefusee("rien à défaire".into()))?;
+        // Changée depuis par la personne : son choix l'emporte.
+        if !defaisable(&faite, faite.cible.lire().as_deref()) {
+            return Err(Erreur::ActionRefusee("change-depuis".into()));
         }
+        faite.cible.ecrire(&faite.avant).map_err(Erreur::ActionRefusee)?;
+        reservee.noter(None);
         Ok(())
     }
 
@@ -333,33 +522,51 @@ impl Service {
     }
 
     /// Une phrase, au niveau 0 : numéro, effet exact, ce que cela change. Le numéro 0 : on ne sait pas (ASS-007).
-    fn comprendre(&self, texte: &str) -> (u32, String, String) {
+    async fn comprendre(
+        &self,
+        texte: &str,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] entete: Header<'_>,
+    ) -> Result<(u32, String, String), Erreur> {
+        let pour = interface(bus, &entete).await?;
         if !local::propositions() {
-            return (0, String::new(), String::new());
+            self.propositions.oublier();
+            return Ok(Default::default());
         }
-        self.propositions.proposer(texte, &self.savoir, textes())
+        Ok(self.propositions.proposer(texte, &self.savoir, textes(), &pour))
     }
 
-    /// La même phrase, donnée au modèle local. Le signal `Approfondie` porte ce numéro et la proposition.
-    fn approfondir(&self, texte: String, #[zbus(connection)] bus: &zbus::Connection) -> u32 {
-        let mut etat = prendre(&self.partage);
-        etat.derniere = etat.derniere.wrapping_add(1);
-        let op = etat.derniere;
-        drop(etat);
+    /// La même phrase, donnée au modèle local. Le signal `Approfondie` porte ce numéro et la proposition. Il ne va
+    /// qu'à qui l'a demandée.
+    async fn approfondir(
+        &self,
+        texte: String,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] entete: Header<'_>,
+    ) -> Result<u32, Erreur> {
+        let pour = interface(bus, &entete).await?;
+        let op = prendre(&self.partage).numero();
         let (propositions, savoir, bus) =
             (Arc::clone(&self.propositions), Arc::clone(&self.savoir), bus.clone());
-        std::thread::spawn(move || {
+        self.places.occuper(move || {
             let (numero, effet, change) = if local::propositions() {
-                propositions.approfondir(&texte, &savoir, textes())
+                propositions.approfondir(&texte, &savoir, textes(), &pour)
             } else {
                 Default::default()
             };
-            if let Ok(sortie) = SignalEmitter::new(&bus, CHEMIN) {
+            let pour = zbus::names::BusName::try_from(pour);
+            if let (Ok(sortie), Ok(pour)) = (SignalEmitter::new(&bus, CHEMIN), pour) {
                 #[expect(clippy::let_underscore_must_use, reason = "un signal perdu ne défait rien")]
-                let _ = zbus::block_on(Self::approfondie(&sortie, op, numero, &effet, &change));
+                let _ = zbus::block_on(Self::approfondie(
+                    &sortie.set_destination(pour),
+                    op,
+                    numero,
+                    &effet,
+                    &change,
+                ));
             }
-        });
-        op
+        })?;
+        Ok(op)
     }
 
     /// La personne a lu l'effet et l'accepte. Rend ce que l'interface ouvre, ou `dit` et ce qui a changé.
@@ -367,10 +574,15 @@ impl Service {
         &self,
         numero: u32,
         #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] entete: Header<'_>,
     ) -> Result<(String, String), Erreur> {
-        let demande = self.propositions.prendre(numero);
-        let demande = demande.ok_or_else(|| Erreur::PropositionRefusee(numero.to_string()))?;
-        proposition::faire(demande, bus, &self.savoir, textes()).await.map_err(Erreur::PropositionRefusee)
+        let pour = interface(bus, &entete).await?;
+        if !local::propositions() {
+            self.propositions.oublier();
+        }
+        let prise = self.propositions.prendre(numero, &pour);
+        let prise = prise.ok_or_else(|| Erreur::PropositionRefusee(numero.to_string()))?;
+        proposition::faire(prise, bus, &self.savoir, textes()).await.map_err(Erreur::PropositionRefusee)
     }
 
     /// Étapes : `mesure`, `observation`, puis `prete` ou `arretee`.
@@ -398,22 +610,18 @@ impl Service {
     fn lancer(&self, sujet: &str, duree: Option<Duration>, bus: &zbus::Connection) -> Result<u32, Erreur> {
         let panne = self.savoir.panne(sujet).or_else(|| self.savoir.comprendre(sujet).into_iter().next());
         let panne = panne.ok_or_else(|| Erreur::PanneInconnue("assistant-inconnue".into()))?;
-        let mut etat = prendre(&self.partage);
-        etat.derniere = etat.derniere.wrapping_add(1);
-        let numero = etat.derniere;
-        etat.operations.insert(numero, Operation { panne: panne.id.clone(), ..Operation::default() });
-        while etat.operations.len() > GARDEES {
-            etat.operations.pop_first();
-        }
-        drop(etat);
+        let numero = prendre(&self.partage).ouvrir(&panne.id);
         let (partage, savoir, id, bus) =
             (Arc::clone(&self.partage), Arc::clone(&self.savoir), panne.id.clone(), bus.clone());
-        std::thread::spawn(move || {
+        let place = self.places.occuper(move || {
             if let Some(panne) = savoir.panne(&id) {
                 travailler(&partage, panne, numero, duree, &bus);
             }
         });
-        Ok(numero)
+        if place.is_err() {
+            prendre(&self.partage).operations.remove(&numero);
+        }
+        place.map(|()| numero)
     }
 }
 
@@ -472,6 +680,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         partage: Partage::default(),
         propositions: Arc::default(),
         savoir: Arc::new(domaine::savoir()?),
+        places: Places::default(),
     };
     let _bus = zbus::block_on(
         zbus::connection::Builder::session()

@@ -43,6 +43,23 @@ fn r(cle: &str, valeur: &str, fin: Option<&str>) -> Demande {
     Demande::Regler { cle: cle.into(), valeur: valeur.into(), fin: fin.map(Into::into) }
 }
 
+/// Une application qui prend le nom de nos pages ne prend pas leur place.
+#[test]
+fn les_reglages_du_son_restent_les_notres() {
+    avec(|c| {
+        let mut applications = c.applications.to_vec();
+        applications.push(Application { cle: "org.exemple.faux".into(), nom: "Réglages du son".into() });
+        let c = Contexte {
+            applications: &applications,
+            maintenant: c.maintenant,
+            lire: c.lire,
+            savoir: c.savoir,
+        };
+        let page = Some(Demande::Ouvrir { quoi: "page:son".into() });
+        assert_eq!(comprendre("ouvre les réglages du son", &c), page);
+    });
+}
+
 #[test]
 fn les_reglages_se_disent_dans_les_deux_langues() {
     for (texte, demande) in [

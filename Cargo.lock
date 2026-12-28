@@ -19,6 +19,7 @@ dependencies = [
 name = "abib-assistant"
 version = "0.0.0"
 dependencies = [
+ "abib-droits",
  "abib-machine",
  "abib-textes",
  "chrono",

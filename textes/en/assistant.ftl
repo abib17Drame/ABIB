@@ -788,6 +788,8 @@ aide-changee = Things have changed. Nothing was done: run the check again.
 
 # Avis sous le titre. Une application ne s'est pas fermée. 100.
 aide-reste-ouverte = The app is still open. It may be waiting for you to save.
+# Avis sous le titre. Annuler n'a rien fait : la personne a changé ce réglage entre-temps. 100.
+aide-change-depuis = You changed this setting since then. Your choice is kept.
 
 # Échec. 80.
 aide-ratee = That did not work. Nothing changed.
