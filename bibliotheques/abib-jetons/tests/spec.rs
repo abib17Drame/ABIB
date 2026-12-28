@@ -3,7 +3,7 @@
 #![cfg(test)]
 
 use abib_jetons::{
-    Ambiance, Contraste, Couleur, Duree, EchelleTexte, Espace, Filet, Hachures, MARGE_BARRE, Matiere,
+    Ambiance, Contraste, Couleur, Duree, ECART_GOUTTE, EchelleTexte, Espace, Filet, Hachures, Matiere,
     Palette, Pointage, Rayon, Ressort, Style, Teinte, hauteur_barre, hauteur_controle, palette,
 };
 
@@ -216,16 +216,15 @@ fn mesures_identiques_a_la_spec() {
     let durees = liste(Duree::TOUTES.iter().map(|d| d.duree().as_millis().to_string()).collect());
     assert_eq!(valeur("Durées"), format!("{durees} ms"));
     let decision = |nom: &str| corrige("| Mesure ADR-016", nom).unwrap()[1].clone();
-    let [ancre, controle, fenetre, barre] =
-        [Rayon::Ancre, Rayon::Controle, Rayon::Fenetre, Rayon::Barre].map(Rayon::px);
-    assert_eq!(
-        decision("Rayons"),
-        format!("{ancre} ancré, {controle} contrôle, {fenetre} fenêtre, {barre} barre")
-    );
-    assert_eq!(
-        decision("Barre"),
-        format!("{}, à {MARGE_BARRE} du bord", hauteur_barre(EchelleTexte::NORMALE))
-    );
+    let [ancre, controle, fenetre] = [Rayon::Ancre, Rayon::Controle, Rayon::Fenetre].map(Rayon::px);
+    let debut = format!("{ancre} ancré, {controle} contrôle, {fenetre} fenêtre");
+    assert!(decision("Rayons").starts_with(&debut), "{debut}");
+    // L'ADR-081 remplace la Barre flottante de l'ADR-016.
+    let matiere = |nom: &str| corrige("| Mesure ADR-081", nom).unwrap()[1].clone();
+    assert_eq!(matiere("Barre"), format!("{}, au bord", hauteur_barre(EchelleTexte::NORMALE)));
+    assert_eq!(matiere("Écart"), format!("{ECART_GOUTTE} sous une goutte posée"));
+    let [recherche, volet, avis] = [Rayon::Recherche, Rayon::Volet, Rayon::Avis].map(Rayon::px);
+    assert_eq!(matiere("Rayons"), format!("{recherche} Recherche, {volet} volet, {avis} avis"));
     let ample = Ressort::Ample;
     assert_eq!(
         decision("ample"),
@@ -255,7 +254,7 @@ fn compact_retire_quatre_sans_passer_sous_28() {
 
 #[test]
 fn barre_suit_le_texte_au_dessus_de_cent() {
-    for (echelle, attendu) in [(0, 64), (80, 64), (100, 64), (101, 65), (125, 80), (200, 128), (900, 128)] {
+    for (echelle, attendu) in [(0, 56), (80, 56), (100, 56), (101, 57), (125, 70), (200, 112), (900, 112)] {
         assert_eq!(hauteur_barre(EchelleTexte::pour_cent(echelle)), attendu, "{echelle} %");
     }
 }

@@ -876,6 +876,13 @@ Date : 27 décembre 2026. Statut : accord explicite du fondateur, « Firefox et 
 Date : 28 décembre 2026. Statut : décidé par le fondateur.
 
 **Choix.** Les surfaces du système sont les formes d'une même matière liquide, venue du projet Goutte du fondateur. Une bibliothèque, `abib-matiere`, calcule leur contour au processeur. Une puce graphique ajoute les reflets.
+
+| Mesure ADR-081 | Valeur |
+|---|---|
+| Barre | 56, au bord |
+| Rayons | 33 Recherche, 26 volet, 24 avis |
+| Écart | 8 sous une goutte posée |
+
 **Raison.** Décision du fondateur, le 28 décembre 2026 : un « truc unique », et Goutte comme « moteur complet de tout le système ». La machine virtuelle d'essai n'a pas de carte graphique : la forme ne peut pas en dépendre.
 **Écarté.** Un effet seulement graphique. Un fork du compositeur. Un flou derrière les surfaces.
 **Coût accepté.** Une bibliothèque de plus à entretenir. Ce n'est pas un composant au sens de C11 : aucun nouveau service, aucun nouveau programme.

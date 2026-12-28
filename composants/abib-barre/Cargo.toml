@@ -38,10 +38,13 @@ dbg_macro = "warn"
 
 [dependencies]
 abib-jetons = { path = "../../bibliotheques/abib-jetons" }
+abib-matiere = { path = "../../bibliotheques/abib-matiere" }
 abib-mouvement = { path = "../../bibliotheques/abib-mouvement" }
 abib-widgets = { path = "../../bibliotheques/abib-widgets" }
 abib-textes = { path = "../../bibliotheques/abib-textes" }
 abib-machine = { path = "../../bibliotheques/abib-machine" }
+# Lire l'image derrière la Barre : la même que celle du fond d'écran (ADR-085).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = "1"
 serde_json = "1"
 libcosmic.workspace = true

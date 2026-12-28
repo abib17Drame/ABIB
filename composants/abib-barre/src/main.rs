@@ -19,6 +19,7 @@ mod feuille;
 mod fichiers;
 mod fin;
 mod garde;
+mod matiere;
 mod menu;
 mod pages;
 mod pouls;

@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use abib_jetons::MARGE_BARRE;
 use abib_mouvement::Mouvements;
 use cosmic::Element;
 use cosmic::app::{Core, Settings, Task};
@@ -19,11 +18,11 @@ use cosmic::iced::platform_specific::shell::commands::layer_surface::{
     Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface, set_anchor,
     set_exclusive_zone, set_input_zone, set_size,
 };
-use cosmic::iced::widget::canvas::Canvas;
+use cosmic::iced::widget::{canvas::Canvas, stack};
 use cosmic::iced::{Color, Event, Length, Limits, Rectangle, Subscription, event, stream, window};
 
 use crate::acces::{self, DuLecteur};
-use crate::barre::{Application, Barre, HAUTEUR_SURFACE, Mode, Zone, plier};
+use crate::barre::{Application, BANDE, Barre, HAUTEUR_SURFACE, Mode, Zone, plier};
 use crate::carte::{self, Carte};
 use crate::clavier::{self, Commande, Frappe, Nouvelle};
 use crate::dessin::{Icone, Peinture, charger_polices, largeur_nom};
@@ -58,7 +57,7 @@ fn ancre(en_haut: bool) -> Anchor {
 /// La hauteur de la surface, et celle que les fenêtres laissent à la Barre.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "quelques centaines de pixels")]
 fn tailles(echelle: f64) -> (u32, i32) {
-    let reservee = 64.0 + f64::from(MARGE_BARRE) + 8.0;
+    let reservee = BANDE + 8.0;
     ((f64::from(HAUTEUR_SURFACE) * echelle).round() as u32, (reservee * echelle).round() as i32)
 }
 
@@ -67,8 +66,8 @@ const PERTE_QUI_DURE: Duration = Duration::from_millis(120);
 #[derive(Clone, Debug)]
 pub enum Message {
     Image(Instant),
-    /// La zone, et la position dans la Barre.
-    Survol(Option<Zone>, f64),
+    /// La zone, la position dans la goutte, et la position le long de la bande quand le pointeur est dessus.
+    Survol(Option<Zone>, f64, Option<f64>),
     Appui(Zone, f64),
     Clic(Option<Zone>),
     Menu(Option<Zone>),
@@ -85,6 +84,9 @@ pub enum Message {
     /// Le compositeur vient de répondre.
     Pouls,
     Largeur(window::Id, f32),
+    /// Le fond d'écran a pu changer.
+    Fond,
+    FondLu(Option<crate::matiere::Image>),
     Acces(DuLecteur),
     AccesPret(mpsc::Sender<Message>),
     FocusPerdu(u32),
@@ -138,6 +140,10 @@ pub struct Bureau {
     pub fenetres: Vec<Fenetre>,
     pub gestes: Option<Gestes>,
     pub carte: Option<Carte>,
+    /// Les pixels de la matière, gardés tant que rien ne bouge.
+    toile: crate::matiere::Toile,
+    fond: Option<crate::matiere::Image>,
+    facteur: f32,
     heure: String,
     etats: Etats,
     avant: Option<Instant>,
@@ -159,6 +165,10 @@ pub fn lancer() -> cosmic::iced::Result {
         .exit_on_close(false)
         .transparent(true);
     cosmic::app::run::<Bureau>(reglages, ())
+}
+
+fn relire_le_fond_apres(delai: Duration) -> Task<Message> {
+    Task::perform(tokio::time::sleep(delai), |()| cosmic::Action::App(Message::Fond))
 }
 
 fn heure() -> String {
@@ -260,7 +270,41 @@ impl Bureau {
         let (taille, contraste) = Systeme::apparence();
         self.barre.apparaitre(taille, contraste);
         self.barre.mouvements = if Systeme::calme() { Mouvements::Reduits } else { Mouvements::Vivants };
-        Task::batch([self.dimensionner(), self.accorder()])
+        self.habiller();
+        // Le fond d'écran prépare d'abord sa nouvelle image.
+        Task::batch([self.dimensionner(), self.accorder(), relire_le_fond_apres(Duration::from_secs(2))])
+    }
+
+    /// L'ambiance, la couleur et la lumière du moment.
+    fn habiller(&mut self) {
+        use chrono::Timelike;
+        (self.barre.matiere, self.barre.teinte) = Systeme::habit();
+        let maintenant = chrono::Local::now();
+        self.barre.minutes = maintenant.hour() * 60 + maintenant.minute();
+    }
+
+    /// L'image que le bord de la Barre courbe. Lue à part : la décoder prend plus qu'une image d'animation.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "des pixels d'écran")]
+    fn relire_le_fond(&mut self) -> Task<Message> {
+        let Some(((l, h), facteur)) = self.sous_la_barre() else { return Task::none() };
+        self.facteur = facteur as f32;
+        let vrais = |n: f64| (n * facteur).round() as u32;
+        let voulu = Systeme::fond().map(|source| crate::matiere::Derriere {
+            source,
+            ecran: (vrais(l), vrais(h)),
+            hauteur: vrais(f64::from(tailles(self.barre.echelle()).0)),
+            en_haut: self.barre.en_haut,
+        });
+        if voulu.as_ref() == self.fond.as_ref().map(|f| &f.0) {
+            return Task::none();
+        }
+        let Some(voulu) = voulu.filter(|v| v.ecran.0 > 0 && v.ecran.1 > 0) else {
+            return Task::done(cosmic::Action::App(Message::FondLu(None)));
+        };
+        Task::perform(
+            async move { tokio::task::spawn_blocking(move || voulu.lire()).await.ok().flatten() },
+            |lu| cosmic::Action::App(Message::FondLu(lu)),
+        )
     }
 
     pub fn reveiller(&mut self) {
@@ -272,10 +316,16 @@ impl Bureau {
         if !self.barre.au_repos() {
             self.avant.get_or_insert_with(Instant::now);
         }
-        let (x, y, l, h) = self.barre.sensible();
         #[allow(clippy::cast_possible_truncation, reason = "des pixels d'écran")]
-        let zone = Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 }
-            * self.barre.echelle() as f32;
+        let zones = self
+            .barre
+            .sensible()
+            .into_iter()
+            .map(|(x, y, l, h)| {
+                Rectangle { x: x as f32, y: y as f32, width: l as f32, height: h as f32 }
+                    * self.barre.echelle() as f32
+            })
+            .collect();
         let ouverte = self.barre.mode != Mode::Applications || self.zone_ouverte();
         // Seulement au changement : rendre deux fois lâcherait un clavier que le fil vient de prendre.
         if std::mem::replace(&mut self.ouverte, ouverte) != ouverte
@@ -296,7 +346,7 @@ impl Bureau {
         if std::mem::replace(&mut self.suivi, suivi) != suivi {
             self.commander(Ordre::Suivre(suivi));
         }
-        let forme = set_input_zone(self.id, Some(vec![zone]));
+        let forme = set_input_zone(self.id, Some(zones));
         if self.arret.au_choix() && self.barre.mode != Mode::Menu {
             // Le menu s'est refermé sans choix : la demande est oubliée.
             return Task::batch([forme, voiles, self.renoncer()]);
@@ -380,12 +430,13 @@ impl Bureau {
             Message::Survol(..) if self.barre.cachee => return self.chercher_la_barre(true),
             Message::Sortie => {
                 self.barre.survoler(None);
+                self.barre.soulever(None);
                 self.reveiller();
                 return self.chercher_la_barre(false);
             }
             Message::Ecran(evenement, ecran) => {
                 self.suivre_les_ecrans(evenement, ecran);
-                return Task::batch([self.dimensionner(), self.accorder()]);
+                return Task::batch([self.dimensionner(), self.accorder(), self.relire_le_fond()]);
             }
             Message::Zone(geste) => return self.regler_la_zone(Err(geste)),
             Message::Dehors if self.barre.mode != Mode::Applications => {
@@ -399,9 +450,10 @@ impl Bureau {
             Message::Clavier(Nouvelle::Frappe(frappe)) if self.zone_ouverte() => {
                 return self.regler_la_zone(Ok(&frappe));
             }
-            Message::Survol(_, x) if self.tenu.is_some() => self.tirer(x),
-            Message::Survol(zone, _) => {
+            Message::Survol(_, x, _) if self.tenu.is_some() => self.tirer(x),
+            Message::Survol(zone, _, bande) => {
                 self.barre.survoler(zone);
+                self.barre.soulever(bande);
                 if !self.barre.au_repos() {
                     self.avant.get_or_insert_with(Instant::now);
                 }
@@ -563,7 +615,22 @@ impl Bureau {
                 self.barre.titres =
                     fenetres.iter().map(|f| (self.trouver(&f.application), f.titre.clone())).collect();
                 self.barre.fenetres(&compte, active);
+                let h = self.sous_la_barre().map_or(0.0, |((_, h), _)| h);
+                let haut =
+                    if self.barre.en_haut { 0.0 } else { h - f64::from(tailles(self.barre.echelle()).0) };
+                let e = self.barre.echelle();
+                self.barre.derriere = fenetres
+                    .iter()
+                    .filter(|f| !f.reduite)
+                    .flat_map(|f| &f.places)
+                    .map(|p| (p.0 / e, (p.1 - haut) / e, p.2 / e, p.3 / e))
+                    .collect();
                 self.fenetres = fenetres;
+                let bord = if self.barre.en_haut { 0.0 } else { h - BANDE * e };
+                gestes.cadrer(self.fenetres.iter().filter_map(|f| {
+                    let (x, y, l, h) = self.barre.icone_de(self.trouver(&f.application)?)?;
+                    Some((f, (x * e, bord + y * e, l * e, h * e)))
+                }));
                 self.gestes = Some(gestes);
                 // Fermée puis rouverte, une application a une autre unité.
                 self.devant = self.devant.filter(|a| compte.iter().any(|(b, _)| a == b));
@@ -582,13 +649,17 @@ impl Bureau {
                 self.heure = heure();
                 self.etats = Etats::lire();
                 self.barre.tiroir.aujourdhui = chrono::Local::now().date_naive();
+                self.habiller();
+                return self.relire_le_fond();
             }
+            Message::Fond => return self.relire_le_fond(),
+            Message::FondLu(lu) => self.fond = lu,
             // Le compositeur répète la taille à chaque réglage de la surface : y répondre ferait une boucle.
             Message::Largeur(id, _) if id != self.id => {}
             Message::Largeur(_, largeur) if !self.barre.autre_largeur(largeur.into()) => {}
             Message::Largeur(_, largeur) => {
                 self.barre.mesurer_ecran(largeur.into());
-                return Task::batch([self.dimensionner(), self.accorder()]);
+                return Task::batch([self.dimensionner(), self.accorder(), self.relire_le_fond()]);
             }
             Message::AccesPret(mut sortie) => {
                 self.lecteur = Some(acces::brancher(move |demande| {
@@ -781,7 +852,7 @@ impl cosmic::Application for Bureau {
         let (taille, contraste) = Systeme::apparence();
         barre.apparaitre(taille, contraste);
         let (haut, reservee) = tailles(barre.echelle());
-        let bureau = Self {
+        let mut bureau = Self {
             core,
             id,
             voie: None,
@@ -806,6 +877,9 @@ impl cosmic::Application for Bureau {
             fenetres: Vec::new(),
             gestes: None,
             carte: None,
+            toile: crate::matiere::Toile::default(),
+            fond: None,
+            facteur: 1.0,
             heure: heure(),
             etats: Etats::lire(),
             avant: None,
@@ -828,6 +902,7 @@ impl cosmic::Application for Bureau {
             size_limits: Limits::NONE,
             ..Default::default()
         });
+        bureau.habiller();
         (bureau, surface)
     }
 
@@ -875,7 +950,7 @@ impl cosmic::Application for Bureau {
         mode: &cosmic::cosmic_theme::ThemeMode,
     ) -> Task<Message> {
         self.barre.nuit(mode.is_dark, false);
-        self.accorder()
+        Task::batch([self.accorder(), relire_le_fond_apres(Duration::from_millis(1200))])
     }
 
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
@@ -907,14 +982,23 @@ impl cosmic::Application for Bureau {
         if id != self.id {
             return cosmic::iced::widget::Space::new().into();
         }
-        Canvas::new(Peinture {
+        let matiere = Canvas::new(crate::matiere::Matiere {
+            barre: &self.barre,
+            toile: &self.toile,
+            fond: self.fond.as_ref().map(|f| &f.1),
+            facteur: self.facteur,
+        });
+        let dessus = Canvas::new(Peinture {
             barre: &self.barre,
             icones: &self.icones,
             heure: &self.heure,
             etats: &self.etats,
-        })
-        .width(Length::Fill)
-        .height(Length::Fill)
+        });
+        // Deux couches : au processeur, une image passe toujours sur les formes de sa propre couche.
+        stack![
+            matiere.width(Length::Fill).height(Length::Fill),
+            dessus.width(Length::Fill).height(Length::Fill)
+        ]
         .into()
     }
 }

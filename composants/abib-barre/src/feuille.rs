@@ -13,7 +13,7 @@ const MONTREES: usize = 6;
 const PIED: f64 = 60.0;
 const ONGLET: f64 = 40.0;
 /// La carte du clavier : une touche, puis la grille des signes.
-pub const TOUCHE: (f64, f64) = ((LARGEUR - 2.0 * MARGE) / COLONNES, 38.0);
+pub const TOUCHE: (f64, f64) = ((LARGEUR - 2.0 * MARGE) / COLONNES, 35.0);
 const CLAVIER: f64 = RANGEES as f64 * TOUCHE.1 + 10.0;
 const SIGNE: f64 = 23.0;
 const SIGNES_DE_FRONT: usize = 3;
@@ -347,7 +347,7 @@ mod essais {
         assert_eq!(f.choix, 999);
         f.defiler(false);
         assert!(f.visibles().any(|(i, _)| i == f.choix));
-        assert!(f.taille().1 < 440.0);
+        assert!(f.taille().1 <= crate::barre::HAUTEUR_GOUTTE);
     }
 
     fn etats(points: &[&str]) -> Feuille {

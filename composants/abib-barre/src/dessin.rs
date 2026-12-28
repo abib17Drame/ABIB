@@ -3,15 +3,14 @@
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
-use abib_jetons::{Contraste, Palette, Rayon, Style};
+use abib_jetons::{Palette, Rayon, Style};
 use cosmic::iced::advanced::svg;
 use cosmic::iced::core::image;
-use cosmic::iced::widget::canvas::gradient::Linear;
 use cosmic::iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path};
 use cosmic::iced::{Point, Rectangle, Size, Vector, mouse, touch};
 
 use crate::affichage::Message;
-use crate::barre::{Barre, CHAMP, ETATS, LIGNE, Mode, TUILE, Zone};
+use crate::barre::{BANDE, Barre, CHAMP, ETATS, LIGNE, Mode, TUILE, Zone};
 use crate::etats::{Etats, Reseau};
 use crate::pages::hachures;
 use crate::textes::TEXTES;
@@ -160,40 +159,43 @@ impl Peinture<'_> {
         opacite: f32,
     ) -> Vec<Geometry> {
         let (l, h) = (coupe.width, coupe.height);
+        let milieu = h / 2.0;
         let mut noms = Vec::new();
-        let bas = h - 64.0;
-        cran(cadre, 18.0, bas + 18.0, p, opacite);
+        cran(cadre, 18.0, milieu - 14.0, p, opacite);
+        // Le soufre se compte depuis la première place, et les places sont au milieu de l'écran.
+        let decalage = self.barre.debut() - Barre::DEBUT;
         let (debut, fin) = self.barre.soufre.bords();
+        let (debut, fin) = (debut + decalage, fin + decalage);
         if fin - debut > 1.0 {
             let (x, large) = (px(debut), px(fin - debut));
-            cadre.fill(&arrondi(x, bas + 8.0, large, 48.0, 17.0), teinte(p.ici, opacite));
+            cadre.fill(&arrondi(x, milieu - 22.0, large, 44.0, 15.0), teinte(p.ici, opacite));
         }
-        let mut x = Barre::DEBUT;
+        let mut x = self.barre.debut();
         for place in &self.barre.places {
             let large = place.largeur.valeur();
             let taille = px(TUILE * place.appui.valeur() / 100.0 * (large / 54.0).clamp(0.0, 1.0));
             let centre =
-                Point::new(px(x) + 24.0 * px((large / 54.0).min(1.0)), bas + 32.0 - px(place.leve.valeur()));
+                Point::new(px(x) + 24.0 * px((large / 54.0).min(1.0)), milieu - px(place.leve.valeur()));
             self.icone(cadre, place.application, centre, taille, p, opacite);
             if large > 70.0 {
                 let nom = &self.barre.applications[place.application].nom;
                 let place_nom = Rectangle::new(
-                    Point::new(coupe.x + px(x) + 50.0, coupe.y + bas),
-                    Size::new(px(large) - 60.0, 64.0),
+                    Point::new(coupe.x + px(x) + 50.0, coupe.y),
+                    Size::new(px(large) - 60.0, h),
                 );
                 let sous = couvert((debut, fin), x, large);
                 let mut c = self.cadre(rendu, place_nom);
                 ecrit(
                     &mut c,
                     nom,
-                    Point::new(place_nom.x + 2.0, place_nom.y + 32.0),
+                    Point::new(place_nom.x + 2.0, place_nom.y + milieu),
                     Style::Barre,
                     fondre(teinte(p.barre_texte, opacite), teinte(p.sur_ici, opacite), sous),
                 );
                 noms.push(c.into_geometry());
             } else if place.fenetres > 0 {
                 cadre.fill(
-                    &arrondi(centre.x - 3.0, bas + 57.0, 6.0, 3.0, 1.5),
+                    &arrondi(centre.x - 3.0, h - 7.0, 6.0, 3.0, 1.5),
                     teinte(p.barre_texte, 0.7 * opacite),
                 );
             }
@@ -204,7 +206,7 @@ impl Peinture<'_> {
             ecrit(
                 cadre,
                 &texte,
-                Point::new(px(x) + 12.0, bas + 32.0),
+                Point::new(px(x) + 12.0, milieu),
                 Style::Barre,
                 teinte(p.barre_texte, opacite),
             );
@@ -212,18 +214,11 @@ impl Peinture<'_> {
         let mut gauche = l - px(self.barre.etats()) + 8.0;
         for (mot, _, sort) in self.barre.marques() {
             let encre = if sort { p.barre_sort } else { p.barre_texte };
-            ecrit(cadre, &mot, Point::new(gauche + 6.0, bas + 32.0), Style::Barre, teinte(encre, opacite));
+            ecrit(cadre, &mot, Point::new(gauche + 6.0, milieu), Style::Barre, teinte(encre, opacite));
             gauche += px(self.barre.largeur_marque(&mot));
         }
-        self.annonce(cadre, l, p, opacite);
-        self.etats(cadre, Point::new(l - px(ETATS) + 16.0, bas + 32.0), p, opacite);
-        ecrit(
-            cadre,
-            self.heure,
-            Point::new(l - 60.0, bas + 32.0),
-            Style::Barre,
-            teinte(p.barre_texte, opacite),
-        );
+        self.etats(cadre, Point::new(l - px(ETATS) + 16.0, milieu), p, opacite);
+        ecrit(cadre, self.heure, Point::new(l - 60.0, milieu), Style::Barre, teinte(p.barre_texte, opacite));
         noms
     }
 
@@ -314,18 +309,23 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
     ) -> Option<Action<Message>> {
         let zone = self.sous(bords, curseur);
         // Un curseur tenu continue hors de la Barre : la position compte même sans zone.
-        let x = curseur
-            .position()
-            .map_or(0.0, |p| f64::from(p.x - bords.x) / self.barre.echelle() - self.barre.cadre().0);
+        let e = self.barre.echelle();
+        let gauche = self.barre.cadre().0;
+        let x = curseur.position().map_or(0.0, |p| f64::from(p.x - bords.x) / e - gauche);
+        let bande = || {
+            let p = curseur.position_in(bords)?;
+            let dans = f64::from(p.y) / e - self.barre.bande();
+            (0.0..=BANDE).contains(&dans).then_some(f64::from(p.x) / e)
+        };
         let message = match evenement {
-            Event::Mouse(mouse::Event::CursorMoved { .. }) => Message::Survol(zone, x),
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => Message::Survol(zone, x, bande()),
             Event::Mouse(mouse::Event::CursorLeft) => Message::Sortie,
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Message::Appui(zone?, x),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Message::Clic(zone),
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => Message::Menu(zone),
             Event::Touch(touch::Event::FingerPressed { position, .. }) => {
                 let doigt = mouse::Cursor::Available(*position);
-                let x = f64::from(position.x - bords.x) / self.barre.echelle() - self.barre.cadre().0;
+                let x = f64::from(position.x - bords.x) / e - gauche;
                 Message::Appui(self.sous(bords, doigt)?, x)
             }
             Event::Touch(touch::Event::FingerLifted { position, .. }) => {
@@ -345,74 +345,57 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
         (): &(),
         rendu: &cosmic::Renderer,
         _: &cosmic::Theme,
-        bords: Rectangle,
+        _: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<Geometry> {
         let p = &self.barre.palette();
-        let mut cadre = Frame::new(rendu, bords.size());
-        cadre.scale(self.echelle());
         if self.barre.cachee {
             return Vec::new();
         }
-        let (x, y, l, h) = self.barre.cadre();
-        let (x, y, l, h) = (px(x), px(y), px(l), px(h));
-        let rayon = f32::from(Rayon::Barre.px());
-        bord_a_refaire(&mut cadre, x, y, l, h);
-        // L'ombre : des anneaux, plus pâles en s'éloignant. Rien sous la Barre : empiler des aires pleines
-        // repeignait douze fois la surface à chaque image.
-        for i in 0..8_i16 {
-            // Avec sa descente, l'ombre finit à 11 px : la fenêtre s'arrête à 12.
-            let e = f32::from(i) - 1.0;
-            let opacite = 0.16 * (1.0 - f32::from(i) / 8.0).powi(2);
-            let anneau = Path::new(|c| {
-                for bord in [e + 1.0, e] {
-                    let (l, h) = (l + bord * 2.0, h + bord * 2.0);
-                    c.rounded_rectangle(
-                        Point::new(x - bord, y - bord + 4.0),
-                        Size::new(l, h),
-                        (rayon + bord).into(),
-                    );
-                }
-            });
-            let fond =
-                canvas::Fill { style: teinte(p.ombre, opacite).into(), rule: canvas::fill::Rule::EvenOdd };
-            cadre.fill(&anneau, fond);
-        }
-        let laque = Linear::new(Point::new(0.0, y), Point::new(0.0, y + h))
-            .add_stop(0.0, teinte(self.barre.haut_de_laque(p), 1.0))
-            .add_stop(1.0, teinte(p.barre, 1.0));
-        cadre.fill(&arrondi(x, y, l, h, rayon), canvas::Fill::from(laque));
-        let (large, part) = if self.barre.contraste == Contraste::Eleve { (2.0, 1.0) } else { (1.0, 0.1) };
-        let reflet = canvas::Stroke::default().with_width(large).with_color(teinte(p.barre_texte, part));
-        cadre.stroke(&arrondi(x + large / 2.0, y + large / 2.0, l - large, h - large, rayon), reflet);
+        let vues = self.barre.volets.each_ref().map(|v| px(v.valeur() / 100.0).clamp(0.0, 1.0));
+        // La matière est peinte dessous, par `matiere`. Ici, ce qui s'écrit dessus.
+        let bande = Rectangle::new(
+            Point::new(0.0, px(self.barre.bande())),
+            Size::new(px(self.barre.ecran), px(BANDE)),
+        );
+        let mut c = self.cadre(rendu, bande);
+        c.translate(Vector::new(0.0, bande.y));
+        let noms = self.applications(&mut c, rendu, bande, p, 1.0);
         // Dans la marge, sous rien d'écrit : chez l'Invité, tout est provisoire (CPT-006).
         if *INVITE {
-            let marge = Rectangle::new(Point::new(x + 6.0, y + 4.0), Size::new(8.0, h - 8.0));
-            hachures(&mut cadre, marge, teinte(p.barre_texte, 0.7));
+            let marge = Rectangle::new(Point::new(5.0, 4.0), Size::new(8.0, bande.height - 8.0));
+            hachures(&mut c, marge, teinte(p.barre_texte, 0.7));
         }
-        let vues = self.barre.volets.each_ref().map(|v| px(v.valeur() / 100.0).clamp(0.0, 1.0));
-        let volet = vues.into_iter().fold(0.0, f32::max);
-        // Des couches séparées : une zone rognée collée dans un cadre passe sous ses formes.
-        let mut couches = vec![cadre.into_geometry()];
-        let coupe = Rectangle::new(Point::new(x, y), Size::new(l, h));
+        let mut couches = vec![c.into_geometry()];
+        couches.extend(noms);
+        if !self.barre.goutte_visible() {
+            return couches;
+        }
+        let (x, y, l, h) = self.barre.cadre();
+        let (x, y, l, h) = (px(x), px(y), px(l), px(h));
+        // Tant que la goutte tient à la bande, elle n'écrit rien par-dessus.
+        let (haut, bas) =
+            if self.barre.en_haut { (y.max(px(BANDE)), y + h) } else { (y, (y + h).min(bande.y)) };
+        let coupe = Rectangle::new(Point::new(x, haut), Size::new(l, (bas - haut).max(1.0)));
+        let sortie = self.barre.sortie();
+        let taille = Size::new(l, h);
         let origine = Vector::new(x, y);
-        if volet < 0.6 {
+        if self.barre.annonce.is_some() {
             let mut c = self.cadre(rendu, coupe);
             c.translate(origine);
-            let noms = self.applications(&mut c, rendu, coupe, p, 1.0 - volet / 0.6);
+            self.annonce(&mut c, l, p, sortie);
             couches.push(c.into_geometry());
-            couches.extend(noms);
         }
         for (mode, vue) in Mode::VOLETS.into_iter().zip(vues).filter(|(_, vue)| *vue > 0.4) {
             let mut c = self.cadre(rendu, coupe);
             c.translate(origine + Vector::new(0.0, (1.0 - vue) * 14.0));
-            let opacite = (vue - 0.4) / 0.6;
+            let opacite = (vue - 0.4) / 0.6 * sortie;
             if mode == Mode::Recherche {
                 self.recherche(&mut c, l, h, p, opacite);
             } else if mode == Mode::Tiroir {
-                self.feuille(&mut c, coupe.size(), p, opacite);
+                self.feuille(&mut c, taille, p, opacite);
             } else {
-                self.volet(&mut c, coupe.size(), mode, opacite);
+                self.volet(&mut c, taille, mode, opacite);
             }
             couches.push(c.into_geometry());
         }
@@ -425,16 +408,4 @@ impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for Peinture<'_> 
             _ => mouse::Interaction::default(),
         }
     }
-}
-
-/// Sans carte graphique, une image n'efface que les pixels dont le centre est dans la forme d'avant. La colonne à moitié
-/// couverte par le bord de l'ombre resterait à l'écran, comme un trait. Deux points transparents élargissent ce qui se
-/// repeint, sans rien remplir.
-fn bord_a_refaire(cadre: &mut Frame, x: f32, y: f32, l: f32, h: f32) {
-    let coins = Path::new(|c| {
-        for (x, y) in [(x - 14.0, y - 14.0), (x + l + 13.0, y + h + 13.0)] {
-            c.rectangle(Point::new(x, y), Size::new(1.0, 1.0));
-        }
-    });
-    cadre.fill(&coins, cosmic::iced::Color::TRANSPARENT);
 }

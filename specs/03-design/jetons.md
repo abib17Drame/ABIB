@@ -80,7 +80,7 @@ Tailles en pixels logiques, multipliées par le réglage de texte de 80 % à 200
 |---|---|
 | Espaces | 2, 4, 8, 12, 16, 24, 40 |
 | Hauteurs de contrôle | 32 (souris), 44 (tactile) |
-| Barre | 40, et 40 × l'échelle du texte au-dessus de 100 % |
+| Barre | 56, et 56 × l'échelle du texte au-dessus de 100 % (ADR-081) |
 | Rayons | 0 ancré, 4 contrôle, 10 détachable |
 | Filets | 1 normal, 2 focus et contraste élevé |
 | Hachures | bandes de 4, pas de 8, à 45°, couleur `trait` ; jamais sous un texte |

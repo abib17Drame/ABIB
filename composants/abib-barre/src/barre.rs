@@ -2,7 +2,7 @@
 //! L'état de la Barre, sans affichage ni système : ce fichier se teste seul.
 use std::time::Duration;
 
-use abib_jetons::{Contraste, MARGE_BARRE, Ressort};
+use abib_jetons::{Contraste, ECART_GOUTTE, Matiere, Ressort, Teinte};
 use abib_mouvement::{Coulee, Mobile, Mouvements, cascade};
 pub use abib_widgets::sans_accents as plier;
 
@@ -16,7 +16,19 @@ use crate::trouve::{self, Trouve};
 /// Avant que le compositeur ait dit la largeur de l'écran.
 pub const LARGEUR_PREVUE: f64 = 1366.0;
 const HAUTEUR_PREVUE: f64 = 768.0;
-pub const HAUTEUR_SURFACE: f32 = 460.0;
+pub const HAUTEUR_SURFACE: f32 = 480.0;
+/// La bande au bord de l'écran. Comparée au jeton par `la_bande_suit_le_jeton`.
+pub const BANDE: f64 = 56.0;
+/// Entre un volet et les bords de la surface : la place de son ombre.
+const MARGE: f64 = 8.0;
+/// La plus grande goutte qui tient au-dessus de la bande.
+pub const HAUTEUR_GOUTTE: f64 = 480.0 - BANDE - 2.0 * MARGE;
+/// De combien la surface monte au plus, sous le pointeur ou contre un bord.
+pub const ELAN: f64 = 16.0;
+/// La surface se soulève sous le pointeur.
+const VAGUE: f64 = 7.0;
+/// La goutte avant de sortir : plus petite que la bande, donc cachée dedans.
+const PERLE: (f64, f64) = (64.0, 40.0);
 pub const TUILE: f64 = 40.0;
 pub const LIGNE: f64 = 60.0;
 pub const CHAMP: f64 = 72.0;
@@ -30,7 +42,7 @@ const DEBUT: f64 = 64.0;
 const BORD: f64 = 2.0;
 pub const ETATS: f64 = 146.0;
 const LARGEUR_RECHERCHE: f64 = 640.0;
-/// La plus petite largeur et la hauteur en plus quand un avis arrive.
+/// La taille d'un avis.
 pub const ANNONCE: (f64, f64) = (460.0, 76.0);
 pub const LIGNES: usize = 5;
 
@@ -127,8 +139,21 @@ pub struct Barre {
     pub choix: usize,
     pub survol: Option<Zone>,
     pub active: Option<usize>,
+    /// La goutte : sa largeur, sa hauteur, le milieu et la hauteur de sortie, de 0 dans la bande à 100 posée.
     pub largeur: Mobile,
     pub hauteur: Mobile,
+    pub centre: Mobile,
+    pub levee: Mobile,
+    /// D'où sort la goutte, et où elle retourne.
+    source: f64,
+    /// Où la surface se soulève, et de combien.
+    pub vague: (Mobile, Mobile),
+    pub matiere: Matiere,
+    pub teinte: Teinte,
+    /// L'heure, pour la lumière.
+    pub minutes: u32,
+    /// Les fenêtres, dans la surface : là où l'une passe, la matière est pleine (GOU-021).
+    pub derriere: Vec<(f64, f64, f64, f64)>,
     /// Un par entrée de `Mode::VOLETS` : 0 caché, 100 montré.
     pub volets: [Mobile; 6],
     /// La Barre est en haut : les volets descendent, le champ reste contre elle (BUR-010).
@@ -211,8 +236,16 @@ impl Barre {
             choix: 0,
             survol: None,
             active: None,
-            largeur: Mobile::pose(0.0, Ressort::Vif),
-            hauteur: Mobile::pose(64.0, Ressort::Vif),
+            largeur: Mobile::pose(PERLE.0, Ressort::Vif),
+            hauteur: Mobile::pose(PERLE.1, Ressort::Vif),
+            centre: Mobile::pose(DEBUT / 2.0, Ressort::Vif),
+            levee: Mobile::pose(0.0, Ressort::Vif),
+            source: DEBUT / 2.0,
+            vague: (Mobile::pose(0.0, Ressort::Net), Mobile::pose(0.0, Ressort::Vif)),
+            matiere: Matiere::default(),
+            teinte: Teinte::default(),
+            minutes: 12 * 60,
+            derriere: Vec::new(),
             volets: std::array::from_fn(|_| Mobile::pose(0.0, Ressort::Souple)),
             en_haut: false,
             index: Index::default(),
@@ -236,7 +269,6 @@ impl Barre {
             largeur_nom,
         };
         barre.viser();
-        barre.largeur = Mobile::pose(barre.largeur.cible(), Ressort::Vif);
         barre
     }
 
@@ -340,6 +372,11 @@ impl Barre {
         (largeur - self.surface.0).abs() >= 0.5
     }
 
+    /// L'écran, sans l'agrandissement du texte.
+    pub fn surface(&self) -> (f64, f64) {
+        self.surface
+    }
+
     pub fn mesurer_hauteur(&mut self, hauteur: f64) {
         self.surface.1 = hauteur;
         self.mesurer_ecran(self.surface.0);
@@ -347,7 +384,7 @@ impl Barre {
 
     /// Tout grandit avec le texte (A11-005), tant que le plus grand volet tient dans l'écran.
     pub fn echelle(&self) -> f64 {
-        let large = self.surface.0 / (LARGEUR_RECHERCHE + 2.0 * f64::from(MARGE_BARRE));
+        let large = self.surface.0 / (LARGEUR_RECHERCHE + 2.0 * MARGE);
         let haut = self.surface.1 / f64::from(HAUTEUR_SURFACE);
         self.voulue.min(large).min(haut).max(self.voulue.min(1.0))
     }
@@ -369,7 +406,7 @@ impl Barre {
         let nom = active.map_or(0.0, |a| self.largeur_active(a));
         let nombre = |n: usize| f64::from(u32::try_from(n).unwrap_or(u32::MAX));
         let autres = self.places.iter().filter(|p| !p.partante()).count() - usize::from(active.is_some());
-        let libre = self.ecran - 2.0 * f64::from(MARGE_BARRE) - DEBUT - self.etats() - nom;
+        let libre = self.ecran - DEBUT - self.etats() - nom;
         // Les noms se resserrent d'abord, puis une dernière place dit combien manquent (BUR-006).
         let place = (libre / nombre(autres.max(1))).clamp(PLACE_MIN, PLACE);
         let mut montrables = autres;
@@ -394,9 +431,6 @@ impl Barre {
             p.largeur.viser(largeur, self.mouvements);
             x += largeur;
         }
-        if self.reste > 0 {
-            x += PLACE;
-        }
         if let Some((debut, fin)) = allume {
             self.soufre.couler_vers(debut, fin, self.mouvements);
         } else {
@@ -404,10 +438,8 @@ impl Barre {
             self.soufre.couler_vers(debut, debut, self.mouvements);
         }
         let (largeur, hauteur) = match self.mode {
-            Mode::Applications if self.annonce.is_some() => {
-                ((x + self.etats()).max(ANNONCE.0), 64.0 + ANNONCE.1)
-            }
-            Mode::Applications => (x + self.etats(), 64.0),
+            Mode::Applications if self.annonce.is_some() => ANNONCE,
+            Mode::Applications => PERLE,
             Mode::Recherche => {
                 let lignes = f64::from(u8::try_from(self.lignes.len()).unwrap_or(u8::MAX));
                 (LARGEUR_RECHERCHE, CHAMP + if self.lignes.is_empty() { 0.0 } else { lignes * LIGNE + 10.0 })
@@ -416,8 +448,28 @@ impl Barre {
         };
         let montree = self.mode == Mode::Applications && self.annonce.is_some();
         self.vue_annonce.viser(if montree { 100.0 } else { 0.0 }, self.mouvements);
+        let au_bord = self.ecran - largeur / 2.0 - MARGE;
+        let (source, centre) = match self.mode {
+            Mode::Applications if self.annonce.is_none() => (self.source, self.source),
+            Mode::Applications | Mode::Reglages | Mode::Agenda | Mode::Arret => {
+                (self.ecran - ETATS / 2.0, au_bord)
+            }
+            Mode::Recherche => (DEBUT / 2.0, self.ecran / 2.0),
+            Mode::Tiroir => (self.ecran - ETATS / 2.0, self.ecran / 2.0),
+            Mode::Menu => {
+                let source = self.sous_le_pointeur().unwrap_or(self.source);
+                (source, source.clamp((largeur / 2.0 + MARGE).min(au_bord), au_bord))
+            }
+        };
+        if !self.goutte_visible() {
+            // Cachée dans la bande, elle change de source sans que rien ne se voie.
+            self.centre = Mobile::pose(source, Ressort::Vif);
+        }
+        self.source = source;
         self.largeur.viser(largeur, self.mouvements);
-        self.hauteur.viser(hauteur, self.mouvements);
+        self.hauteur.viser(hauteur.min(HAUTEUR_GOUTTE), self.mouvements);
+        self.centre.viser(centre, self.mouvements);
+        self.levee.viser(if self.ouverte() { 100.0 } else { 0.0 }, self.mouvements);
         for (volet, mode) in self.volets.iter_mut().zip(Mode::VOLETS) {
             volet.viser(if self.mode == mode { 100.0 } else { 0.0 }, self.mouvements);
         }
@@ -462,13 +514,8 @@ impl Barre {
     pub fn palette(&self) -> abib_jetons::Palette {
         use abib_jetons::{Ambiance, palette};
         let part = crate::dessin::px(self.tiroir.allumees[Bascule::Nuit as usize].valeur() / 100.0);
-        let jour = palette(Ambiance::Jour, self.contraste);
-        jour.vers(palette(Ambiance::Nuit, self.contraste), part)
-    }
-
-    /// Le haut du dégradé. En contraste élevé, la Barre est unie : tout son texte y reste à 7 (JET-005).
-    pub fn haut_de_laque(&self, p: &abib_jetons::Palette) -> abib_jetons::Couleur {
-        if self.contraste == Contraste::Eleve { p.barre } else { p.barre_forme }
+        let habillee = |a| palette(a, self.contraste).habillee(a, self.contraste, self.matiere, self.teinte);
+        habillee(Ambiance::Jour).vers(&habillee(Ambiance::Nuit), part)
     }
 
     /// Le thème a changé ailleurs. `d_un_coup` : à l'ouverture, sans éclair de l'autre thème.
@@ -717,8 +764,17 @@ impl Barre {
 
     pub fn avancer(&mut self, ecoule: Duration) {
         self.tiroir.avancer(ecoule);
-        for m in
-            [&mut self.largeur, &mut self.hauteur, &mut self.vue_annonce].into_iter().chain(&mut self.volets)
+        for m in [
+            &mut self.largeur,
+            &mut self.hauteur,
+            &mut self.vue_annonce,
+            &mut self.centre,
+            &mut self.levee,
+            &mut self.vague.0,
+            &mut self.vague.1,
+        ]
+        .into_iter()
+        .chain(&mut self.volets)
         {
             m.avancer(ecoule);
         }
@@ -740,6 +796,10 @@ impl Barre {
     pub fn au_repos(&self) -> bool {
         self.largeur.au_repos()
             && self.hauteur.au_repos()
+            && self.centre.au_repos()
+            && self.levee.au_repos()
+            && self.vague.0.au_repos()
+            && self.vague.1.au_repos()
             && self.vue_annonce.au_repos()
             && self.volets.iter().all(Mobile::au_repos)
             && self.tiroir.au_repos()
@@ -749,9 +809,86 @@ impl Barre {
             && self.lignes.iter().all(|l| l.y.au_repos())
     }
 
-    fn sommet(&self, h: f64) -> f64 {
-        let marge = f64::from(MARGE_BARRE);
-        if self.en_haut { marge } else { f64::from(HAUTEUR_SURFACE) - marge - h }
+    /// Un volet, la Recherche ou un avis est demandé.
+    pub fn ouverte(&self) -> bool {
+        self.mode != Mode::Applications || self.annonce.is_some()
+    }
+
+    /// La goutte se voit encore, même pendant qu'elle rentre.
+    pub fn goutte_visible(&self) -> bool {
+        self.levee.cible() > 0.0 || !self.levee.au_repos()
+    }
+
+    /// L'opacité de ce qui est écrit dans la goutte. Encore à moitié dans la bande, elle ne montre rien (GOU-024).
+    pub fn sortie(&self) -> f32 {
+        crate::dessin::px((self.levee.valeur() - 40.0) / 50.0).clamp(0.0, 1.0)
+    }
+
+    pub fn rayon(&self) -> f32 {
+        crate::matiere::rayon(self.mode == Mode::Recherche, self.vue_annonce.cible() > 0.0)
+    }
+
+    /// Le haut de la bande dans la surface.
+    pub fn bande(&self) -> f64 {
+        if self.en_haut { 0.0 } else { f64::from(HAUTEUR_SURFACE) - BANDE }
+    }
+
+    /// Où commencent les applications. Elles sont au milieu de l'écran, entre le Cran et les états.
+    pub fn debut(&self) -> f64 {
+        let large = self.places.iter().map(|p| p.largeur.valeur()).sum::<f64>()
+            + if self.reste > 0 { PLACE } else { 0.0 };
+        self.debut_pour(large)
+    }
+
+    fn debut_pour(&self, large: f64) -> f64 {
+        ((self.ecran - large) / 2.0).min(self.ecran - self.etats() - large).max(DEBUT)
+    }
+
+    /// L'icône d'une application, comptée depuis le coin de la bande, là où elle sera une fois la Barre au repos.
+    pub fn icone_de(&self, application: usize) -> Option<(f64, f64, f64, f64)> {
+        let rang = self.places.iter().position(|p| p.application == application)?;
+        let large = |p: &Place| p.largeur.cible();
+        let toutes: f64 =
+            self.places.iter().map(large).sum::<f64>() + if self.reste > 0 { PLACE } else { 0.0 };
+        let avant: f64 = self.places.iter().take(rang).map(large).sum();
+        Some((self.debut_pour(toutes) + avant + 4.0, (BANDE - TUILE) / 2.0, TUILE, TUILE))
+    }
+
+    /// Le milieu de l'application sous le pointeur : son menu sort de là.
+    fn sous_le_pointeur(&self) -> Option<f64> {
+        let Some(Zone::Place(i)) = self.survol else { return None };
+        let avant: f64 = self.places.iter().take(i).map(|p| p.largeur.valeur()).sum();
+        Some(self.debut() + avant + self.places.get(i)?.largeur.valeur() / 2.0)
+    }
+
+    /// Une fenêtre passe derrière la bande, ou derrière la goutte.
+    pub fn derriere(&self, goutte: bool) -> bool {
+        let (x, y, l, h) = if goutte { self.cadre_vise() } else { (0.0, self.bande(), self.ecran, BANDE) };
+        self.derriere.iter().any(|f| f.0 < x + l && f.0 + f.2 > x && f.1 < y + h && f.1 + f.3 > y)
+    }
+
+    /// La surface se soulève sous le pointeur, dans la bande seulement.
+    pub fn soulever(&mut self, x: Option<f64>) {
+        if let Some(x) = x {
+            // Une vague à plat ne traverse pas l'écran : elle naît sous le pointeur.
+            if self.vague.1.valeur() < 0.5 {
+                self.vague.0 = Mobile::pose(x, Ressort::Net);
+            }
+            self.vague.0.viser(x, self.mouvements);
+        }
+        let calme = self.mouvements == Mouvements::Reduits || self.contraste == Contraste::Eleve;
+        self.vague.1.viser(if x.is_some() && !calme { VAGUE } else { 0.0 }, self.mouvements);
+    }
+
+    fn sommet(&self, h: f64, levee: f64) -> f64 {
+        let (cache, pose) = if self.en_haut {
+            (BANDE - PERLE.1 - 4.0, BANDE + f64::from(ECART_GOUTTE))
+        } else {
+            (self.bande() + 4.0, self.bande() - f64::from(ECART_GOUTTE) - h)
+        };
+        // Le rebond dépasse un peu : jamais hors de la surface.
+        (cache + (pose - cache) * levee / 100.0)
+            .clamp(0.0, f64::from(HAUTEUR_SURFACE) - h.min(f64::from(HAUTEUR_SURFACE)))
     }
 
     /// Où commence la première ligne de la Recherche.
@@ -759,33 +896,49 @@ impl Barre {
         if self.en_haut { CHAMP } else { 10.0 }
     }
 
-    /// Gauche, haut, largeur et hauteur dans la surface.
+    /// La goutte : gauche, haut, largeur et hauteur dans la surface.
     pub fn cadre(&self) -> (f64, f64, f64, f64) {
-        let (l, h) = (self.largeur.valeur().max(64.0), self.hauteur.valeur().max(40.0));
-        ((self.ecran - l) / 2.0, self.sommet(h), l, h)
+        let (l, h) = (self.largeur.valeur().max(PERLE.0 / 2.0), self.hauteur.valeur().max(PERLE.1 / 2.0));
+        let x = (self.centre.valeur() - l / 2.0).clamp(0.0, (self.ecran - l).max(0.0));
+        (x, self.sommet(h, self.levee.valeur()), l, h)
     }
 
-    /// Le cadre d'arrivée : seul endroit où la surface reçoit la souris.
+    /// Le cadre d'arrivée de la goutte.
     pub fn cadre_vise(&self) -> (f64, f64, f64, f64) {
         let (l, h) = (self.largeur.cible(), self.hauteur.cible());
-        ((self.ecran - l) / 2.0, self.sommet(h), l, h)
+        let x = (self.centre.cible() - l / 2.0).clamp(0.0, (self.ecran - l).max(0.0));
+        (x, self.sommet(h, self.levee.cible()), l, h)
     }
 
-    /// Ce qui reçoit la souris. Cachée, la Barre garde le bord de l'écran : le toucher la fait revenir.
-    pub fn sensible(&self) -> (f64, f64, f64, f64) {
+    /// Ce qui reçoit la souris : la bande, et la goutte dès qu'elle est demandée, plus du tout dès qu'elle se ferme
+    /// (GOU-007). Cachée, la Barre garde le bord de l'écran : le toucher la fait revenir.
+    pub fn sensible(&self) -> Vec<(f64, f64, f64, f64)> {
         if self.cachee {
             let y = if self.en_haut { 0.0 } else { f64::from(HAUTEUR_SURFACE) - BORD };
-            return (0.0, y, self.ecran, BORD);
+            return vec![(0.0, y, self.ecran, BORD)];
         }
-        self.cadre_vise()
+        let mut tout = vec![(0.0, self.bande(), self.ecran, BANDE)];
+        if self.ouverte() {
+            tout.push(self.cadre_vise());
+        }
+        tout
     }
 
     pub fn zone(&self, x: f64, y: f64) -> Option<Zone> {
         let (gauche, haut, l, h) = self.cadre();
-        let (x, y) = (x - gauche, y - haut);
-        if x < 0.0 || y < 0.0 || x > l || y > h {
-            return None;
+        let (dx, dy) = (x - gauche, y - haut);
+        if self.ouverte() && (0.0..=l).contains(&dx) && (0.0..=h).contains(&dy) {
+            return self.zone_de_goutte(dx, dy, l, h);
         }
+        let dans = y - self.bande();
+        if (0.0..=BANDE).contains(&dans) && (0.0..=self.ecran).contains(&x) {
+            self.zone_de_bande(x)
+        } else {
+            None
+        }
+    }
+
+    fn zone_de_goutte(&self, x: f64, y: f64, l: f64, h: f64) -> Option<Zone> {
         if self.mode == Mode::Recherche {
             let champ = if self.en_haut { 0.0 } else { h - CHAMP };
             if x > l - CROIX && (champ..champ + CHAMP).contains(&y) {
@@ -803,13 +956,18 @@ impl Barre {
             let touchee = self.tiroir.disposition(self.mode).into_iter().find(|(_, c)| dedans(c));
             return Some(touchee.map_or(Zone::Vide, |(zone, _)| zone));
         }
-        if self.annonce.is_some() && y < h - 64.0 {
-            return Some(if x > l - 56.0 { Zone::FermerAnnonce } else { Zone::Annonce });
-        }
+        Some(if x > l - 56.0 { Zone::FermerAnnonce } else { Zone::Annonce })
+    }
+
+    fn zone_de_bande(&self, x: f64) -> Option<Zone> {
         if x < DEBUT - 4.0 {
             return Some(Zone::Cran);
         }
-        let mut debut = DEBUT;
+        let l = self.ecran;
+        let mut debut = self.debut();
+        if x < debut {
+            return None;
+        }
         for (i, p) in self.places.iter().enumerate() {
             debut += p.largeur.valeur();
             if x < debut {
@@ -869,11 +1027,10 @@ mod essais {
             for nuit in [false, true] {
                 b.nuit(nuit, true);
                 let p = b.palette();
-                for fond in [p.barre, b.haut_de_laque(&p)] {
-                    let vu = fond.vers(p.barre_texte, b.pale(crate::dessin::DISCRET)).contraste(fond);
-                    assert!(vu >= seuil, "{contraste:?} nuit {nuit} : {vu}");
-                    assert!(p.barre_sort.contraste(fond) >= seuil, "{contraste:?} nuit {nuit} : envoi");
-                }
+                let fond = p.barre;
+                let vu = fond.vers(p.barre_texte, b.pale(crate::dessin::DISCRET)).contraste(fond);
+                assert!(vu >= seuil, "{contraste:?} nuit {nuit} : {vu}");
+                assert!(p.barre_sort.contraste(fond) >= seuil, "{contraste:?} nuit {nuit} : envoi");
             }
         }
     }
@@ -1087,8 +1244,8 @@ mod essais {
             let mut b = Barre::nouvelle(applications, &[], |_| 90.0);
             b.fenetres(&(0..nombre).map(|i| (i, 1)).collect::<Vec<_>>(), Some(27));
             poser(&mut b);
-            let (x, _, l, _) = b.cadre();
-            assert!(x >= f64::from(MARGE_BARRE) - 0.5 && x + l <= b.ecran, "{nombre} : {x} {l}");
+            let fin = b.debut() + b.places.iter().map(|p| p.largeur.valeur()).sum::<f64>();
+            assert!(b.debut() >= DEBUT && fin <= b.ecran - b.etats() + 0.5, "{nombre} : {fin}");
             assert_eq!(b.reste > 0, reste);
             let visibles = b.places.iter().filter(|p| p.largeur.valeur() > 1.0).count();
             assert_eq!(visibles + b.reste, nombre);
@@ -1104,7 +1261,71 @@ mod essais {
         assert_eq!(b.places.len(), 3);
         assert_eq!(b.places[2].fenetres, 2);
         assert!(b.places[2].largeur.valeur() > PLACE);
-        let (x, y, ..) = b.cadre();
-        assert_eq!(b.zone(x + DEBUT + 2.0 * PLACE + 10.0, y + 20.0), Some(Zone::Place(2)));
+        assert_eq!(b.zone(b.debut() + 2.0 * PLACE + 10.0, b.bande() + 20.0), Some(Zone::Place(2)));
+    }
+
+    #[test]
+    fn la_bande_suit_le_jeton() {
+        let jeton = abib_jetons::hauteur_barre(abib_jetons::EchelleTexte::NORMALE);
+        assert!((BANDE - f64::from(jeton)).abs() < 0.01);
+        assert!((f64::from(HAUTEUR_SURFACE) - HAUTEUR_GOUTTE - BANDE - 2.0 * MARGE).abs() < 0.01);
+    }
+
+    /// GOU-007 : dès le geste de fermeture, la goutte encore visible ne reçoit plus rien. La bande, si.
+    #[test]
+    fn gou_s5_une_goutte_qui_rentre_laisse_passer_le_clic() {
+        let mut b = barre();
+        b.basculer();
+        poser(&mut b);
+        let (x, y, l, h) = b.cadre();
+        let milieu = (x + l / 2.0, y + h / 2.0);
+        assert!(b.zone(milieu.0, milieu.1).is_some() && b.sensible().len() == 2);
+        b.refermer();
+        assert!(b.goutte_visible(), "elle se voit encore");
+        assert_eq!(b.zone(milieu.0, milieu.1), None);
+        assert_eq!(b.sensible().len(), 1);
+        assert_eq!(b.zone(10.0, b.bande() + 20.0), Some(Zone::Cran));
+        poser(&mut b);
+        assert!(!b.goutte_visible());
+    }
+
+    /// Chaque goutte sort de sa source, y retourne, et tient au-dessus ou au-dessous de la bande.
+    #[test]
+    fn une_goutte_posee_est_detachee_de_la_bande() {
+        for en_haut in [false, true] {
+            let mut b = barre();
+            b.en_haut = en_haut;
+            b.tiroir.menu = vec![(crate::menu::Geste::Cote, "Ouvrir".into())];
+            for mode in Mode::VOLETS {
+                b.aller(mode);
+                poser(&mut b);
+                let (_, y, _, h) = b.cadre();
+                let ecart = if en_haut { y - BANDE } else { b.bande() - y - h };
+                assert!((ecart - f64::from(ECART_GOUTTE)).abs() < 0.5, "{mode:?} {en_haut} : {ecart}");
+                b.refermer();
+                poser(&mut b);
+            }
+        }
+    }
+
+    /// GOU-013 : une fenêtre réduite rentre dans sa propre icône, là où la souris la retrouve ensuite.
+    #[test]
+    fn gou_s10_une_fenetre_rentre_dans_son_icone() {
+        let mut b = barre();
+        poser(&mut b);
+        for (i, a) in b.places.iter().map(|p| p.application).collect::<Vec<_>>().into_iter().enumerate() {
+            let (x, y, l, h) = b.icone_de(a).unwrap();
+            assert_eq!(b.zone(x + l / 2.0, b.bande() + y + h / 2.0), Some(Zone::Place(i)));
+        }
+    }
+
+    /// GOU-021 : une fenêtre derrière la bande la rend pleine, une fenêtre plus haut non.
+    #[test]
+    fn gou_s11_la_matiere_est_pleine_devant_une_fenetre() {
+        let mut b = barre();
+        b.derriere = vec![(100.0, 0.0, 400.0, b.bande() - 10.0)];
+        assert!(!b.derriere(false));
+        b.derriere = vec![(100.0, 0.0, 400.0, b.bande() + 10.0)];
+        assert!(b.derriere(false));
     }
 }

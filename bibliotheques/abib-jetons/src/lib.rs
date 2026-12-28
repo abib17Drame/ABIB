@@ -20,6 +20,6 @@ mod typographie;
 pub use couleurs::{Ambiance, Contraste, Couleur, Palette, palette};
 pub use matieres::{Matiere, Reflets, Teinte};
 pub use mesures::{
-    Duree, Espace, Filet, Hachures, MARGE_BARRE, Pointage, Rayon, Ressort, hauteur_barre, hauteur_controle,
+    Duree, ECART_GOUTTE, Espace, Filet, Hachures, Pointage, Rayon, Ressort, hauteur_barre, hauteur_controle,
 };
 pub use typographie::{EchelleTexte, Famille, Style, StyleTexte};
