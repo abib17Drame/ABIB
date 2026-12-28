@@ -1,0 +1,2 @@
+Ajouter une ligne ici lance le workflow applications.
+applications : ce qui passe au sombre aujourd'hui, avant correction
