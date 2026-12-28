@@ -71,8 +71,10 @@ for forcer in (False, True):
     for vers in (("10.0.2.3", 53), ("10.0.2.2", 9999)): envoyer(socket.AF_INET, socket.SOCK_DGRAM, vers, forcer)
     envoyer(socket.AF_INET, socket.SOCK_STREAM, ("10.0.2.2", 8099), forcer)
     envoyer(socket.AF_INET6, socket.SOCK_DGRAM, ("fec0::3", 53), forcer)
-subprocess.run(["getent", "ahosts", "essai.example.org"], capture_output=True, timeout=30)
 subprocess.run(["ping", "-c1", "-W1", "-I", carte.decode(), "10.0.2.2"], capture_output=True)
+try: subprocess.run(["getent", "ahosts", "essai.example.org"], capture_output=True, timeout=30)
+except subprocess.TimeoutExpired: pass
+print("tout essayé")
 '''
 
 
@@ -148,6 +150,17 @@ class Reelle(Machine):
             self.attendre(300)
         finally:
             self.photo(ICI / f"ecran-{nom}-fin.png")
+
+
+def repond(m, delai):
+    """La machine a-t-elle fini de démarrer ?"""
+    try:
+        m.attendre(delai)
+    except Echec as e:
+        if m.processus.poll() is not None:
+            raise Echec(f"la machine s'est éteinte : {e}") from e
+        return False
+    return True
 
 
 def tete(couche, secret):
@@ -319,7 +332,9 @@ def fuites(m, geste=None):
     depart = m.trames.stat().st_size
     if geste:
         geste()
-    python(m, SORTIR, delai=90)
+    code, dit = python(m, SORTIR, delai=90)
+    if code or "tout essayé" not in dit:
+        raise Echec(f"les essais de sortie n'ont pas tous eu lieu : {dit}")
     time.sleep(2)
     octets = m.trames.read_bytes()
     return juges.dehors(octets[:24] + octets[depart:], CARTE, (HOTE, PORT))
@@ -416,8 +431,22 @@ def puce(m, couche, phrase, neuve="papyrus vortex cupide colibri"):
     m.eteindre()
     shutil.copy(m.variables, ICI / "variables-reliees.fd")
     shutil.copy(OVMF / "OVMF_VARS_4M.fd", m.variables)
-    m.allumer("mesure-changee", CODE, phrase, attente=60)
-    seuil("CHI-S4 mesures changées : la puce refuse, la phrase ouvre", vu := m.executer(f"mokutil --sb-state; {luks}; journalctl -b --no-pager -o cat -u 'systemd-cryptsetup@*' | tail -12")[1], "\n1\n" in f"\n{vu}\n")
+    m.demarrer()
+    time.sleep(60)
+    m.taper(CODE)
+    m.touches("ret")
+    time.sleep(12)
+    m.photo(ICI / "ecran-mesure-changee-raison.png")
+    seuil("CHI-S4 mesures changées : la puce refuse le code", ouvert := repond(m, 60), not ouvert)
+    if not ouvert:
+        m.taper(phrase)
+        m.touches("ret")
+    try:
+        m.attendre(300)
+    finally:
+        m.photo(ICI / "ecran-mesure-changee-fin.png")
+    vu = m.executer(f"mokutil --sb-state; {luks}; journalctl -b --no-pager -o cat -u 'systemd-cryptsetup@*' | tail -12")[1]
+    seuil("CHI-S4 la phrase ouvre, Secure Boot est bien éteint, la puce est toujours inscrite", vu, "disabled" in vu.splitlines()[0] and "\n1\n" in vu)
     if not relier(m, phrase):
         return
     seuil("CHI-S4 une seule place de puce, l'ancienne est partie", dit := m.executer(luks)[1], dit == "1")
