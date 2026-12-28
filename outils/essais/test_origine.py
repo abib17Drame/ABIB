@@ -57,6 +57,11 @@ esac
     def test_un_decodeur_manque_se_retente(self):
         self.assertEqual(self.completer(echec="1")[:2], (1, True))
 
+    def test_app_le_catalogue_arrive_avant_la_premiere_ouverture_de_la_boutique(self):
+        """Elle restait vide plusieurs minutes : elle téléchargeait le catalogue de trois dépôts avant de rien montrer."""
+        self.assertIn("enable abib-catalogue.service", (IMAGE / "lib/systemd/system-preset/10-abib.preset").read_text(encoding="utf-8"))
+        self.assertIn(" flatpak-add-fedora-repos.service", (IMAGE.parents[1] / "etapes/finir.sh").read_text(encoding="utf-8"))
+
     def test_la_spec_demande_un_editeur_de_texte(self):
         self.assertIn("org.gnome.TextEditor", (IMAGE / "share/abib/applications-origine").read_text(encoding="utf-8"))
 

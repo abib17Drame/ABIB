@@ -14,7 +14,7 @@ RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install --allowera
  && /tmp/abib-blivet.sh \
  && bash /tmp/abib-applications.sh \
  && useradd --create-home --comment ABIB --shell /usr/bin/bash abib && passwd --delete abib \
- && systemctl mask abib-majd.service abib-accueil.socket greenboot-healthcheck.service greenboot-set-rollback-trigger.service greenboot-success.target bootloader-update.service abib-entree-secours.service abib-applications-origine.service abib-entretien.timer \
+ && systemctl mask abib-catalogue.service abib-majd.service abib-accueil.socket greenboot-healthcheck.service greenboot-set-rollback-trigger.service greenboot-success.target bootloader-update.service abib-entree-secours.service abib-applications-origine.service abib-entretien.timer \
  && systemctl --global mask abib-applications.timer abib-versions.timer \
  && systemctl enable abib-installation.socket abib-support.service abib-ferme-installation.path \
  && noyau=$(ls /usr/lib/modules) \

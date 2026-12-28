@@ -93,7 +93,7 @@ class PorteFermee(unittest.TestCase):
         compte = next(l for l in texte.splitlines() if "useradd" in l)
         self.assertNotIn("wheel", compte)
         masquees = " ".join(l for l in texte.splitlines() if " mask " in l)
-        for unite in ("abib-applications-origine.service", "abib-entretien.timer", "abib-applications.timer", "abib-versions.timer"):
+        for unite in ("abib-applications-origine.service", "abib-catalogue.service", "abib-entretien.timer", "abib-applications.timer", "abib-versions.timer"):
             self.assertIn(unite, masquees)
         ferme = (CLE / "racine/usr/lib/systemd/system/abib-ferme-installation.service").read_text(encoding="utf-8")
         for prise in (CLE / "racine/usr/lib/systemd/system").glob("abib-*.socket*"):

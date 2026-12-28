@@ -56,6 +56,11 @@ def arriver(m):
                 vues.append((id_, round(time.monotonic() - debut)))
         time.sleep(10)
     etape("arrivée de chaque application, en secondes", vues)
+    # V14 : sans catalogue prêt, la boutique tournait sans rien montrer. Un dépôt de plus la ralentit d'autant.
+    depots = m.executer("flatpak remotes --system --columns=name")[1].split()
+    seuil("APP dépôts d'applications", depots, depots == ["flathub"])
+    seuil("APP catalogue prêt avant la boutique", *(lambda s: (s, s.startswith("oui")))(
+        m.executer("ls /var/lib/flatpak/appstream/flathub/*/active/appstream.xml* > /dev/null 2>&1 && echo oui || echo non")[1]))
     manque = [v for v in voulues if v not in [w for w, _ in vues]]
     seuil("applications jamais arrivées", manque, not manque)
     if manque:
