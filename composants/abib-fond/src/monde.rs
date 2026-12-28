@@ -44,10 +44,11 @@ use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
 
 use crate::atelier;
-use crate::couches::{Couches, LARGEUR_MAX, Plan, recopier, vague};
+use crate::couches::{Couches, LARGEUR_MAX, PIECES, Plan, recopier, vague};
 use crate::guet::{Signe, guetter};
 use crate::reglages::{Ciel, PAS, dossiers, mouvements, personnel, sombre, vivant};
 use crate::scene::{Boite, Scene};
+use abib_jetons::{Ambiance, Contraste, palette};
 
 /// Les images restent prêtes un moment après le dernier geste, puis la mémoire se rend.
 const VEILLE: Duration = Duration::from_secs(12);
@@ -69,6 +70,14 @@ enum Nouvelle {
         avant: Option<Box<Couches>>,
         couches: Box<Couches>,
     },
+    /// De quoi passer d'un thème à l'autre quand les pièces sont chez elles : les couches se liront au premier geste.
+    Passage {
+        ecran: u32,
+        ciel: Ciel,
+        taille: (u32, u32),
+        avant: Plan,
+        apres: Plan,
+    },
     Ratee(u32, String),
 }
 
@@ -85,6 +94,8 @@ struct Toile {
     ciel: Option<Ciel>,
     /// Les deux images entre lesquelles la vague passe.
     houle: Option<(Plan, Plan)>,
+    /// Où étaient les pièces dans l'image gardée pour la Barre et l'écran de verrouillage.
+    gardees: [(f64, f64); PIECES],
     demandee: bool,
     /// Quelque chose a bougé depuis la dernière image.
     sale: bool,
@@ -306,6 +317,7 @@ impl Monde {
             couches: None,
             ciel: None,
             houle: None,
+            gardees: [(0.0, 0.0); PIECES],
             demandee: false,
             sale: false,
             image_attendue: false,
@@ -316,17 +328,34 @@ impl Monde {
 
     /// Prépare les images dans un autre fil : l'écran n'attend jamais un décodage.
     fn demander(&mut self, i: usize) {
-        let voulu = ciel();
+        let (voulu, noms) = (ciel(), self.noms());
         let Some(t) = self.toiles.get_mut(i).filter(|t| !t.demandee && t.points.0 > 0) else { return };
         t.demandee = true;
         let (ecran, taille, dire, etat) = (t.ecran, t.points, self.dire.clone(), self.etat.clone());
-        let noms: Vec<_> =
-            self.sorties.outputs().filter_map(|o| self.sorties.info(&o).and_then(|i| i.name)).collect();
         // Il faut l'image d'avant pour en partir, si elle a déjà été rendue.
-        let vide = t.pool.is_none();
+        let vide = t.scene.is_none();
+        let chez_elles = t.scene.as_ref().is_some_and(|s| s.chez_elles() && !s.tient());
+        let passe =
+            t.ciel.filter(|c| chez_elles && autre(c, &voulu) && self.mouvements == Mouvements::Vivants);
         let ancien = t.ciel.filter(|c| *c != voulu && t.couches.is_none());
         let travail = move || {
             let racine = atelier::racine();
+            if let Some(d_ou) = passe {
+                let lu = std::thread::scope(|s| {
+                    let avant =
+                        s.spawn(|| atelier::entiere(&d_ou, &racine, taille).map_err(|e| e.to_string()));
+                    let apres = atelier::entiere(&voulu, &racine, taille).map_err(|e| e.to_string())?;
+                    Ok((avant.join().map_err(|_| "un décodage s'est arrêté".to_owned())??, apres))
+                });
+                let nouvelle = lu.map_or_else(
+                    |e| Nouvelle::Ratee(ecran, e),
+                    |(avant, apres)| Nouvelle::Passage { ecran, ciel: voulu, taille, avant, apres },
+                );
+                if dire.send(nouvelle).is_ok() {
+                    retenir(&voulu, &etat, &noms);
+                }
+                return;
+            }
             let montrer = |decor: &image::RgbImage| {
                 if vide && dire.send(Nouvelle::Decor { ecran, plan: Plan::de(decor) }).is_err() {
                     crate::journal("le décor n'a plus d'écran");
@@ -378,11 +407,26 @@ impl Monde {
             }
             Nouvelle::Decor { ecran, plan } => {
                 let taille = |p: &Plan| (u32::try_from(p.largeur), u32::try_from(p.hauteur));
-                let vide = self.toiles.iter_mut().find(|t| t.ecran == ecran && t.pool.is_none());
+                let vide = self.toiles.iter_mut().find(|t| t.ecran == ecran && t.scene.is_none());
                 if let Some(t) = vide.filter(|t| taille(&plan) == (Ok(t.points.0), Ok(t.points.1)))
                     && let Err(e) = t.montrer(&self.shm, &self.qh, |toile| recopier(toile, &plan))
                 {
                     crate::journal(&format!("le décor manque : {e}"));
+                }
+            }
+            Nouvelle::Passage { ecran, ciel: lu, taille, avant, apres } => {
+                let Some(i) = self.toiles.iter().position(|t| t.ecran == ecran) else { return };
+                let Some(t) = self.toiles.get_mut(i) else { return };
+                t.demandee = false;
+                if taille == t.points
+                    && let Some(s) = t.scene.as_mut()
+                {
+                    s.lancer_la_vague();
+                    (t.couches, t.houle, t.ciel) = (None, Some((avant, apres)), Some(lu));
+                    self.reveiller(i);
+                }
+                if taille != self.toiles.get(i).map_or(taille, |t| t.points) || lu != ciel() {
+                    self.demander(i);
                 }
             }
             Nouvelle::Pretes { ecran, ciel: lu, taille, avant, couches } => {
@@ -406,7 +450,7 @@ impl Monde {
     /// Une image de plus, s'il y a de quoi la dessiner. Sinon les couches se préparent d'abord.
     fn reveiller(&mut self, i: usize) {
         let Some(t) = self.toiles.get_mut(i) else { return };
-        if t.couches.is_none() {
+        if t.couches.is_none() && t.houle.is_none() {
             if t.scene.as_ref().is_some_and(|s| !s.au_repos()) {
                 self.demander(i);
             }
@@ -430,6 +474,13 @@ impl Monde {
             return;
         }
         t.raconter();
+        // La vague est passée sans les couches, et une pièce a bougé pendant ce temps.
+        if t.couches.is_none() && t.scene.as_ref().is_some_and(|s| !s.au_repos()) {
+            self.demander(i);
+            return;
+        }
+        self.garder_la_pose(i);
+        let Some(t) = self.toiles.get_mut(i) else { return };
         // Au repos. Les couches attendent un peu le geste suivant.
         let depuis = Instant::now();
         t.derniere = Some(depuis);
@@ -445,6 +496,36 @@ impl Monde {
         if let Err(e) = veille {
             crate::journal(&format!("veille : {e}"));
         }
+    }
+
+    /// Une pièce déplacée se voit aussi dans la Barre, et sur l'écran de verrouillage. Une seule écriture par geste.
+    fn garder_la_pose(&mut self, i: usize) {
+        let noms = self.noms();
+        let etat = self.etat.clone();
+        let Some(t) = self.toiles.get_mut(i) else { return };
+        let (Some(scene), Some(ciel)) = (t.scene.as_ref().filter(|s| !s.tient()), t.ciel) else { return };
+        let posees = scene.posees();
+        if posees == t.gardees {
+            return;
+        }
+        let plan = if posees == <[(f64, f64); PIECES]>::default() {
+            None
+        } else {
+            let Some(c) = t.couches.as_ref() else { return };
+            Some(c.figer(&posees))
+        };
+        t.gardees = posees;
+        std::thread::spawn(move || match plan {
+            None => retenir(&ciel, &etat, &noms),
+            Some(p) => match atelier::garder_pose(&p, &etat) {
+                Ok(image) => montrer_ailleurs(&image, &etat, &noms),
+                Err(e) => crate::journal(&format!("la pièce posée ne se garde pas : {e}")),
+            },
+        });
+    }
+
+    fn noms(&self) -> Vec<String> {
+        self.sorties.outputs().filter_map(|o| self.sorties.info(&o).and_then(|i| i.name)).collect()
     }
 
     fn indice(&self, surface: &WlSurface) -> Option<usize> {
@@ -488,21 +569,27 @@ impl Monde {
 }
 
 /// Pour l'écran de verrouillage : la même image, au même moment. Un fond choisi n'arrive jamais jusqu'ici.
-fn retenir(ciel: &Ciel, etat: &std::path::Path, ecrans: &[String]) {
-    let theme = if sombre() { "Dark" } else { "Light" };
-    let ecrit = atelier::garder(ciel, &atelier::racine(), etat).map_err(|e| e.to_string()).and_then(|image| {
-        tenir_le_verrou(ecrans, &image, etat).map_err(|e| e.to_string())?;
-        let nom = format!("cosmic/com.system76.CosmicBackground.{theme}/v1/all");
-        let voulu = format!(
-            "(output: \"all\", source: Path(\"{}\"), filter_by_theme: false, rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)",
-            image.display()
-        );
-        let actuel = std::fs::read_to_string(configuration().join(&nom)).unwrap_or_default();
-        if actuel == voulu || personnel(theme == "Dark", etat) {
-            return Ok(());
-        }
-        poser(&nom, &voulu).map_err(|e| e.to_string())
-    });
+fn retenir(ciel: &Ciel, etat: &Path, ecrans: &[String]) {
+    match atelier::garder(ciel, &atelier::racine(), etat) {
+        Ok(image) => montrer_ailleurs(&image, etat, ecrans),
+        Err(e) => crate::journal(&format!("l'écran de verrouillage garde l'ancienne image : {e}")),
+    }
+}
+
+/// Nomme l'image à l'écran de verrouillage et à la Barre.
+fn montrer_ailleurs(image: &Path, etat: &Path, ecrans: &[String]) {
+    let nuit = sombre();
+    if personnel(nuit, etat) {
+        return;
+    }
+    let nom = format!("cosmic/com.system76.CosmicBackground.{}/v1/all", if nuit { "Dark" } else { "Light" });
+    let voulu = format!(
+        "(output: \"all\", source: Path(\"{}\"), filter_by_theme: false, rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)",
+        image.display()
+    );
+    let actuel = std::fs::read_to_string(configuration().join(&nom)).unwrap_or_default();
+    let ecrit = tenir_le_verrou(ecrans, image, etat)
+        .and_then(|()| if actuel == voulu { Ok(()) } else { poser(&nom, &voulu) });
     if let Err(e) = ecrit {
         crate::journal(&format!("l'écran de verrouillage garde l'ancienne image : {e}"));
     }
@@ -539,9 +626,7 @@ impl Toile {
         let places = self.scene.as_ref().map(Scene::places);
         let ancienne = avant.or_else(|| self.couches.take());
         // Une nouvelle heure se glisse sans bruit. Un nouveau thème ou une nouvelle matière arrive en vague.
-        let autre = self.ciel.is_some_and(|c| {
-            (c.matiere, c.teinte) != (ciel.matiere, ciel.teinte) || clair(&c) != clair(&ciel)
-        });
+        let autre = self.ciel.is_some_and(|c| autre(&c, &ciel));
         if self.scene.is_none() {
             let mut s = Scene::nouvelle(couches.boites, f64::from(self.points.1), mouvements);
             s.vivant = vivant();
@@ -554,31 +639,36 @@ impl Toile {
             self.houle = Some((a.figer(&p), couches.figer(&p)));
             s.lancer_la_vague();
         }
+        // Sous une autre lumière, la pièce déplacée se garde de nouveau.
+        if self.ciel != Some(ciel) {
+            self.gardees = Default::default();
+        }
         self.couches = Some(couches);
         self.ciel = Some(ciel);
     }
 
     /// Dessine l'instant présent, s'il a changé.
     fn peindre(&mut self, shm: &Shm, qh: &QueueHandle<Monde>, mesurer: bool) -> Result<(), Fautes> {
-        if !self.sale || self.scene.is_none() || self.couches.is_none() {
+        if !self.sale || (self.couches.is_none() && self.houle.is_none()) {
             return Ok(());
         }
-        let (Some(mut scene), Some(couches)) = (self.scene.take(), self.couches.take()) else {
-            return Ok(());
-        };
+        let Some(mut scene) = self.scene.take() else { return Ok(()) };
+        let (couches, houle) = (self.couches.take(), self.houle.take());
         let debut = Instant::now();
         let ecoule = self.derniere.map_or(Duration::from_millis(16), |d| debut - d);
         self.derniere = Some(debut);
         scene.avancer(ecoule);
-        let houle = self.houle.take().filter(|_| scene.vague().is_some());
-        let montre = self.montrer(shm, qh, |toile| match (scene.vague(), houle.as_ref()) {
+        let montre = self.montrer(shm, qh, |toile| match (scene.vague(), houle.as_ref(), couches.as_ref()) {
             #[allow(clippy::cast_possible_truncation, reason = "entre 0 et 1")]
-            (Some(front), Some((avant, apres))) => vague(toile, avant, apres, front as f32),
-            _ if scene.chez_elles() => recopier(toile, &couches.finale),
-            _ => couches.peindre(toile, &scene.places()),
+            (Some(front), Some((avant, apres)), _) => vague(toile, avant, apres, front as f32),
+            (_, _, Some(c)) if scene.chez_elles() => recopier(toile, &c.finale),
+            (_, _, Some(c)) => c.peindre(toile, &scene.places()),
+            (_, Some((_, apres)), None) => recopier(toile, apres),
+            (_, None, None) => {}
         });
         self.sale = !scene.au_repos();
-        (self.scene, self.couches, self.houle) = (Some(scene), Some(couches), houle);
+        let en_vague = scene.vague().is_some();
+        (self.scene, self.couches, self.houle) = (Some(scene), couches, houle.filter(|_| en_vague));
         if mesurer {
             self.mesure.push((ecoule, debut.elapsed()));
         }
@@ -639,6 +729,11 @@ impl Toile {
         self.couches = None;
         self.houle = None;
     }
+}
+
+/// Un autre thème ou une autre matière, pas seulement une autre heure.
+fn autre(a: &Ciel, b: &Ciel) -> bool {
+    (a.matiere, a.teinte) != (b.matiere, b.teinte) || clair(a) != clair(b)
 }
 
 fn clair(ciel: &Ciel) -> bool {
@@ -708,6 +803,15 @@ impl LayerShellHandler for Monde {
         if let Some(t) = self.toiles.get_mut(i) {
             t.logique = voulu.new_size;
             t.retailler(points(self.sorties.info(&t.sortie).as_ref(), voulu.new_size));
+            // Jamais de gris : la couleur du thème attend le décor.
+            let nuit = if sombre() { Ambiance::Nuit } else { Ambiance::Jour };
+            let [r, v, b] = palette(nuit, Contraste::Normal).fond.rvb();
+            let unie = u32::from_be_bytes([255, r, v, b]).to_ne_bytes();
+            if t.scene.is_none()
+                && let Err(e) = t.montrer(&self.shm, &self.qh, |toile| toile.as_chunks_mut().0.fill(unie))
+            {
+                crate::journal(&format!("la couleur de départ manque : {e}"));
+            }
         }
         self.demander(i);
     }

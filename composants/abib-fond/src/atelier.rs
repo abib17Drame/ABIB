@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use image::codecs::jpeg::JpegEncoder;
 use image::{ImageError, RgbImage};
 
-use crate::couches::{Couches, cadrer, meler, ouvrir, teinter};
+use crate::couches::{Couches, Plan, cadrer, meler, ouvrir, teinter};
 use crate::reglages::{Ciel, IMAGES};
 
 /// Assez pour que l'œil ne voie rien, et trois fois plus léger que sans perte.
@@ -51,6 +51,31 @@ pub(crate) fn couches(
     })
 }
 
+/// L'image d'un moment, sans ses couches : assez pour une vague entre deux thèmes, et cinq fois moins à lire.
+pub(crate) fn entiere(ciel: &Ciel, racine: &Path, (l, h): (u32, u32)) -> Result<Plan, ImageError> {
+    du_moment(ciel, |m| finale(ciel, racine, m)).map(|i| Plan::de(&cadrer(&i, l, h)))
+}
+
+/// L'image avec les pièces là où la personne les a posées : la Barre la courbe, l'écran de verrouillage la montre.
+/// Deux noms à tour de rôle : un nom qui change se relit.
+pub(crate) fn garder_pose(plan: &Plan, dossier: &Path) -> Result<PathBuf, ImageError> {
+    let noms = ["pose-0.jpg", "pose-1.jpg"].map(|n| dossier.join(n));
+    let age = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let [un, deux] = noms;
+    let chemin = if age(&un) <= age(&deux) { un } else { deux };
+    ecrire(&plan.image(), dossier, &chemin)?;
+    Ok(chemin)
+}
+
+fn ecrire(image: &RgbImage, dossier: &Path, chemin: &Path) -> Result<(), ImageError> {
+    std::fs::create_dir_all(dossier)?;
+    let neuf = dossier.join("neuf");
+    let fichier = std::fs::File::create(&neuf)?;
+    JpegEncoder::new_with_quality(&fichier, QUALITE).encode_image(image)?;
+    fichier.sync_all()?;
+    Ok(std::fs::rename(&neuf, chemin)?)
+}
+
 /// L'écran de verrouillage et cosmic-bg lisent un fichier. Il porte la couleur de la personne, et ne s'écrit que quand elle
 /// change, ou l'heure. Rend le chemin du fichier.
 pub(crate) fn garder(ciel: &Ciel, racine: &Path, dossier: &Path) -> Result<PathBuf, ImageError> {
@@ -60,16 +85,11 @@ pub(crate) fn garder(ciel: &Ciel, racine: &Path, dossier: &Path) -> Result<PathB
     if std::fs::metadata(&chemin).is_ok_and(|m| m.len() > 0) {
         return Ok(chemin);
     }
-    let image = finale(ciel, racine, ciel.moment)?;
-    std::fs::create_dir_all(dossier)?;
-    let neuf = dossier.join("neuf");
-    let fichier = std::fs::File::create(&neuf)?;
-    JpegEncoder::new_with_quality(&fichier, QUALITE).encode_image(&image)?;
-    fichier.sync_all()?;
-    std::fs::rename(&neuf, &chemin)?;
+    ecrire(&finale(ciel, racine, ciel.moment)?, dossier, &chemin)?;
     // Une image de clair et une de sombre servent : les deux dernières restent, les plus vieilles partent.
     let mut vieilles: Vec<_> = std::fs::read_dir(dossier)?
         .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with("pose-"))
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     vieilles.sort();
@@ -98,6 +118,21 @@ mod essais {
         for n in ["pieces", "ombres"] {
             RgbImage::from_pixel(64, 36, Rgb([255, 0, 0])).save(d.join(format!("{n}.png"))).unwrap();
         }
+    }
+
+    #[test]
+    fn gou_027_la_piece_posee_se_garde_sous_un_autre_nom() {
+        let d = std::env::temp_dir().join(format!("abib-pose-{}", std::process::id()));
+        let plan = Plan::de(&RgbImage::from_pixel(8, 4, Rgb([200, 180, 40])));
+        let un = garder_pose(&plan, &d).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let deux = garder_pose(&plan, &d).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_ne!(un, deux);
+        assert_eq!(garder_pose(&plan, &d).unwrap(), un, "deux fichiers suffisent");
+        let Rgb([r, v, b]) = *ouvrir(&deux).unwrap().get_pixel(4, 2);
+        assert!(r.abs_diff(200) < 6 && v.abs_diff(180) < 6 && b.abs_diff(40) < 6, "{r} {v} {b}");
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

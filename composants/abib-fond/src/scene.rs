@@ -83,6 +83,11 @@ impl Scene {
         self.places().iter().all(|(x, y)| x.abs() < f64::EPSILON && y.abs() < f64::EPSILON)
     }
 
+    /// Où la personne a laissé les pièces.
+    pub(crate) fn posees(&self) -> [(f64, f64); PIECES] {
+        [0, 1, 2].map(|k| self.pieces.get(k).map_or((0.0, 0.0), |p| p.posee))
+    }
+
     /// Plus rien ne bouge : aucune image à calculer (GOU-005).
     pub(crate) fn au_repos(&self) -> bool {
         self.vague.is_none()

@@ -98,6 +98,16 @@ impl Plan {
         Self { largeur: image.width() as usize, hauteur: image.height() as usize, points }
     }
 
+    pub(crate) fn image(&self) -> RgbImage {
+        let taille = |n: usize| u32::try_from(n).unwrap_or(0);
+        let mut image = RgbImage::new(taille(self.largeur), taille(self.hauteur));
+        for (s, p) in image.pixels_mut().zip(&self.points) {
+            let [_, r, v, b] = p.to_be_bytes();
+            s.0 = [r, v, b];
+        }
+        image
+    }
+
     fn ligne(&self, y: usize) -> &[u32] {
         self.points.get(y * self.largeur..(y + 1) * self.largeur).unwrap_or(&[])
     }

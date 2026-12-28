@@ -29,7 +29,7 @@ def _repos(m, unite):
     return [int(v) for v in vu.split()] if re.fullmatch(r"\d+ \d+", vu) else [9999, 9999]
 
 
-def _tirer(m, ici):
+def _tirer(m, session, ici, seuil):
     m.pointer(*DISQUE)
     time.sleep(1)
     m.photo(ici / "ecran-12-pointeur.png")
@@ -41,6 +41,9 @@ def _tirer(m, ici):
     m.bouton(False)
     time.sleep(2)
     m.photo(ici / "ecran-12-pose.png")
+    # La Barre courbe cette image, et l'écran de verrouillage la montre : le disque ne reste pas à son ancienne place.
+    nomme = _dans(m, session, "cat $HOME/.config/cosmic/com.system76.CosmicBackground.Dark/v1/all")[1]
+    seuil("GOU-027 la pièce posée se voit dans la Barre", nomme, "/pose-" in nomme)
 
 
 def fond_vivant(m, session, ici, seuil, etape):
@@ -58,7 +61,7 @@ def fond_vivant(m, session, ici, seuil, etape):
     _rafale(m, ici, "vague", 8)
     time.sleep(3)
     m.photo(ici / "ecran-12-nuit.png")
-    _tirer(m, ici)
+    _tirer(m, session, ici, seuil)
     # Les couches partent douze secondes après le dernier geste.
     time.sleep(13)
     calcul, memoire = _repos(m, "abib-fond")
