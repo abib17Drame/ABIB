@@ -4,3 +4,4 @@ applications : ce que lit le Terminal la nuit, et les documents ouverts depuis D
 applications : le Terminal reste sombre la nuit
 applications : sans verre dépoli, catalogue prêt, question de l'appareil photo en français, plus aucun COSMIC
 applications : les applications installées pendant la session entrent dans la Barre
+applications : le catalogue arrive avec les applications d'origine, et la même pause l'arrête

@@ -30,3 +30,4 @@ bureau : la Barre liquide, le fond vivant, une fenêtre qui rentre dans son icô
 bureau : la mémoire rendue par le fond, le logo attrapé sans fenêtre devant
 bureau : sans verre dépoli, les vingt-huit fonds, la Barre qui se remplit au déverrouillage
 bureau : la vague aussitôt, la pièce posée vue dans la Barre, le verrou avec son fond
+bureau : le fond vivant derrière le verrou, une seule image gardée à la fois
