@@ -97,6 +97,35 @@ class Theme(unittest.TestCase):
                 feuille = (Path(d) / "config/gtk-4.0/gtk.css").read_text(encoding="utf-8")
                 self.assertIn(f"--accent-bg-color: #{hexa};", feuille, nom)
 
+    def test_gou_s6_la_nuit_fichiers_et_les_fenetres_prennent_la_couleur(self):
+        """Le contour des fenêtres restait jaune à côté d'une Barre rose."""
+        source = (RACINE / "bibliotheques/abib-jetons/src/matieres.rs").read_text(encoding="utf-8")
+        self.assertEqual({n: v.lstrip("#") for n, v in theme.TEINTES.items()},
+                         {n.lower(): v.replace("_", "") for n, v in re.findall(r"Self::(\w+) => Couleur::hexa\(0x([0-9A-F_]+)\)", source)})
+        with tempfile.TemporaryDirectory() as d:
+            for mode in ("Light", "Dark"):
+                (Path(d) / f"cosmic/com.system76.CosmicTheme.{mode}/v2").mkdir(parents=True)
+                for nom in ("background", "accent"):
+                    (Path(d) / f"cosmic/com.system76.CosmicTheme.{mode}/v2" / nom).write_text('(\n    base: "#63D0DFFF",\n    on: "#000000FF",\n)' if (mode, nom) == ("Dark", "accent") else '"#FFFFFFFF"', encoding="utf-8")
+            theme.ecrire(Path(d) / "cosmic")
+            ici = Path(d) / "config/cosmic/com.system76.CosmicTheme.Dark/v2"
+            choix, modele = Path(d) / "config/abib/couleur", Path(d) / "modele.css"
+            choix.parent.mkdir(parents=True)
+            modele.write_text(theme.gtk(), encoding="utf-8")
+
+            def choisir(nom):
+                choix.write_text(nom, encoding="utf-8")
+                subprocess.run(["bash", RACINE / "image/racine/usr/libexec/abib-style", modele, Path(d) / "abib/couleurs"], check=True,
+                               timeout=10, env={"PATH": "/usr/bin:/bin", "HOME": d, "XDG_CONFIG_HOME": f"{d}/config"})
+                return (ici / "accent").read_text(encoding="utf-8") if (ici / "accent").exists() else None
+
+            self.assertIsNone(choisir("soufre"), "sans choix, rien ne s'écrit")
+            self.assertIn(theme.TEINTES["rose"], choisir("rose"))
+            retour = choisir("soufre")
+            self.assertTrue(theme.TEINTES["soufre"] in retour and theme.TEINTES["rose"] not in retour)
+            (ici / "accent").write_text("à moi", encoding="utf-8")
+            self.assertEqual(choisir("vert"), "à moi")
+
     def test_gou_s2_la_feuille_generee_par_cosmic_laisse_la_place(self):
         with tempfile.TemporaryDirectory() as d:
             modele, dossier = Path(d) / "modele.css", Path(d) / "gtk-4.0"

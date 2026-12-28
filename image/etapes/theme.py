@@ -62,8 +62,14 @@ def gris(valeur, mode):
     raise ValueError(valeur)
 
 
-def traduire(texte, nom, mode):
+# « Ta couleur » (GOU-008). Les valeurs d'`abib-jetons`, comparées par outils/essais/test_theme.py.
+TEINTES = {"soufre": "#F5C400", "orange": "#FF8A3C", "vert": "#3FD08F", "turquoise": "#33CFD6", "rose": "#F58AC0", "lilas": "#C9B6FF", "zinc": "#B4C2CB"}
+MARQUE_TEINTE = "// Écrit par ABIB. Change cette ligne pour garder ton propre ton."
+
+
+def traduire(texte, nom, mode, teinte=None):
     """Un fichier du thème de COSMIC, aux couleurs d'ABIB. La transparence de chaque couleur reste."""
+    jetons = {**JETONS[mode], "ici": teinte or TEINTES["soufre"]}
     fort, sur = ("irreversible", "champ") if nom.startswith("destructive") else ACCENT[mode]
     plein = nom in PLEINS
 
@@ -73,13 +79,13 @@ def traduire(texte, nom, mode):
         def couleur(m):
             composantes = octets(m[1])
             if plein and cle in ("on", "on_disabled", "divider"):
-                neuve = JETONS[mode][sur].lstrip("#")
+                neuve = jetons[sur].lstrip("#")
             elif max(composantes) - min(composantes) <= 8:
                 neuve = gris(composantes[1], mode)
             elif nom in NUS and cle == "on":
-                neuve = JETONS[mode]["encre"].lstrip("#")
+                neuve = jetons["encre"].lstrip("#")
             else:
-                neuve = melange(JETONS[mode][fort], JETONS[mode][sur], APPUIS.get(cle, 0) if plein else 0)
+                neuve = melange(jetons[fort], jetons[sur], APPUIS.get(cle, 0) if plein else 0)
             return f'"#{neuve}{m[2]}"'
 
         return COULEUR.sub(couleur, ligne)
@@ -160,7 +166,13 @@ def ecrire(cosmic):
         if dossier.name != "v2" or not (dossier / "background").exists():
             raise SystemExit(f"thème {mode} de COSMIC : {dossier.name}, v2 attendue")
         for fichier in (f for f in sorted(dossier.iterdir()) if f.is_file()):
-            texte = traduire(fichier.read_text(encoding="utf-8"), fichier.name, mode)
+            origine = fichier.read_text(encoding="utf-8")
+            texte = traduire(origine, fichier.name, mode)
+            if mode == "Dark" and texte != traduire(origine, fichier.name, mode, TEINTES["rose"]):
+                for nom, teinte in TEINTES.items():
+                    ailleurs = cosmic.parent / "abib/couleurs" / nom / fichier.name
+                    ailleurs.parent.mkdir(parents=True, exist_ok=True)
+                    ranger.poser(ailleurs, f"{MARQUE_TEINTE}\n{traduire(origine, fichier.name, mode, teinte)}")
             if not fichier.name.startswith(ETATS) and (rates := illisibles(texte, fichier.name)):
                 raise SystemExit(f"thème {mode}, {fichier.name} : {rates}")
             # Deux fichiers identiques peuvent être liés : écrit sur place, le second serait traduit deux fois.
