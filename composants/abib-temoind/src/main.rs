@@ -235,6 +235,14 @@ impl Service {
     }
 }
 
+/// Une application ne lève pas la coupure que la personne lui a posée, ni n'efface ses traces (ADR-091).
+async fn interface(bus: &zbus::Connection, entete: &Header<'_>) -> Result<(), Erreur> {
+    if abib_droits::d_une_application(bus, entete).await? {
+        return Err(Erreur::NonAutorisee(String::new()));
+    }
+    Ok(())
+}
+
 fn non_ecrite(e: &(dyn std::error::Error + Send + Sync)) -> Erreur {
     journal(&format!("coupure non appliquée ou non gardée : {e}"));
     Erreur::NonEcrite(e.to_string())
@@ -283,6 +291,7 @@ impl Service {
         cle: &str,
         duree: u32,
     ) -> Result<(), Erreur> {
+        interface(bus, &entete).await?;
         let qui = application(abib_droits::compte(bus, &entete).await?, cle)?;
         let fin = (duree > 0).then(|| secondes() + i64::from(duree));
         self.garder(|c| c.couper(qui, fin))?;
@@ -296,6 +305,7 @@ impl Service {
         #[zbus(signal_emitter)] emetteur: SignalEmitter<'_>,
         cle: &str,
     ) -> Result<(), Erreur> {
+        interface(bus, &entete).await?;
         let qui = application(abib_droits::compte(bus, &entete).await?, cle)?;
         self.garder(|c| {
             c.rendre(&qui);
@@ -311,6 +321,7 @@ impl Service {
         #[zbus(signal_emitter)] emetteur: SignalEmitter<'_>,
         couper: bool,
     ) -> Result<(), Erreur> {
+        interface(bus, &entete).await?;
         const ACTION: &str = "sn.abib.temoin.tout-couper";
         if !abib_droits::permis(bus, &entete, ACTION).await? {
             return Err(Erreur::NonAutorisee(ACTION.into()));
@@ -351,6 +362,7 @@ impl Service {
         #[zbus(connection)] bus: &zbus::Connection,
         #[zbus(header)] entete: Header<'_>,
     ) -> Result<(), Erreur> {
+        interface(bus, &entete).await?;
         let compte = abib_droits::compte(bus, &entete).await?;
         prendre(&self.0).historique.oublier(compte).map_err(|e| Erreur::NonEcrite(e.to_string()))
     }
