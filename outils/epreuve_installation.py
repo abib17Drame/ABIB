@@ -142,7 +142,7 @@ u=$(systemctl list-units --all --plain --no-legend 'systemd-cryptsetup@*' | awk 
 a=$(systemctl show -P InactiveExitTimestampMonotonic "$u"); b=$(systemctl show -P ActiveEnterTimestampMonotonic "$u")
 fin=$(systemctl show -P ActiveEnterTimestampMonotonic graphical.target)
 echo "coffre $(( (b - a) / 1000 )) ms, écran de connexion à $(( (fin - b + a) / 1000 )) ms hors coffre"
-systemd-analyze blame | head -12; systemctl --failed --plain --no-legend"""
+systemctl list-jobs --no-legend --no-pager; systemd-analyze blame | head -12; systemctl --failed --plain --no-legend"""
 
 
 def demarrage(m):
