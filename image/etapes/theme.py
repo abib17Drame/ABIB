@@ -26,6 +26,8 @@ ACCENT = {"Light": ("encre", "champ"), "Dark": ("ici", "sur-ici")}
 ETATS = ("success", "warning")
 # Une couleur pleine, et le texte posé dessus.
 PLEINS = ("accent", "accent_button", "destructive", "destructive_button")
+# Du texte nu, sans aplat dessous. Le soufre dit « tu es ici » : écrit sur chaque menu, il ne dirait plus rien.
+NUS = ("link_button", "text_button")
 COULEUR = re.compile(r'"#([0-9A-F]{6})([0-9A-F]{2})"')
 # Survolé ou pressé, un aplat va un peu vers la couleur de son texte.
 APPUIS = {"hover": 0.12, "selected": 0.12, "pressed": 0.24}
@@ -74,6 +76,8 @@ def traduire(texte, nom, mode):
                 neuve = JETONS[mode][sur].lstrip("#")
             elif max(composantes) - min(composantes) <= 8:
                 neuve = gris(composantes[1], mode)
+            elif nom in NUS and cle == "on":
+                neuve = JETONS[mode]["encre"].lstrip("#")
             else:
                 neuve = melange(JETONS[mode][fort], JETONS[mode][sur], APPUIS.get(cle, 0) if plein else 0)
             return f'"#{neuve}{m[2]}"'
@@ -164,7 +168,9 @@ def ecrire(cosmic):
             ranger.poser(fichier, texte)
         coins = ", ".join(f"{n}: ({', '.join([f'{float(r)}'] * 4)})" for n, r in {"radius_0": 0, **COINS}.items())
         for nom, valeur in {"corner_radii": f"({coins})", "icon_theme": '"ABIB"', "font": POLICE.format("Noto Sans"),
-                            "mono_font": POLICE.format("Noto Sans Mono"), "name": f'"ABIB {mode}"'}.items():
+                            "mono_font": POLICE.format("Noto Sans Mono"), "name": f'"ABIB {mode}"',
+                            # Les menus et les boutons de l'en-tête prennent cette couleur.
+                            "accent_text": f'Some("{JETONS[mode]["encre"]}FF")'}.items():
             (dossier / nom).unlink(missing_ok=True)
             ranger.poser(dossier / nom, valeur)
     term = cosmic / "com.system76.CosmicTerm/v1"

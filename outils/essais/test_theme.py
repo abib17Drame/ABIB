@@ -121,6 +121,18 @@ class Theme(unittest.TestCase):
             theme.ecrire(Path(d))
             self.assertEqual((Path(d) / "com.system76.CosmicTk/v1/apply_theme_global").read_text(encoding="utf-8"), "false")
 
+    def test_gou_s2_la_nuit_un_menu_s_ecrit_a_l_encre(self):
+        """Le soufre dit « tu es ici ». Fichiers écrivait tout son en-tête avec."""
+        with tempfile.TemporaryDirectory() as d:
+            for mode in ("Light", "Dark"):
+                (Path(d) / f"com.system76.CosmicTheme.{mode}/v2").mkdir(parents=True)
+                (Path(d) / f"com.system76.CosmicTheme.{mode}/v2/background").write_text('"#FFFFFFFF"', encoding="utf-8")
+            theme.ecrire(Path(d))
+            for mode in ("Light", "Dark"):
+                self.assertEqual((Path(d) / f"com.system76.CosmicTheme.{mode}/v2/accent_text").read_text(encoding="utf-8"),
+                                 f'Some("{theme.JETONS[mode]["encre"]}FF")')
+        self.assertIn(theme.JETONS["Dark"]["encre"], theme.traduire('    on: "#63D0DFFF",', "text_button", "Dark"))
+
     def test_deux_fichiers_lies_ne_se_traduisent_qu_une_fois(self):
         """La construction lie les fichiers identiques : écrire dans l'un changerait l'autre avant son tour."""
         with tempfile.TemporaryDirectory() as d:
