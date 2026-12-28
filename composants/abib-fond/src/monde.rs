@@ -356,7 +356,12 @@ impl Monde {
         // Relire les couches pour un geste ne change pas l'image gardée : elle montre peut-être une pièce posée ailleurs.
         let mut tour = (t.ciel != Some(voulu)).then(|| self.garde.demander());
         // Écrire l'image prendrait le processeur à la vague : elle attend sa fin.
-        t.a_retenir = if passe.is_some() { tour.take().map(|tour| (tour, voulu)) } else { None };
+        // Une taille qui change pendant la vague ne lui fait pas oublier l'image.
+        if passe.is_some() {
+            t.a_retenir = tour.take().map(|tour| (tour, voulu));
+        } else if tour.is_some() {
+            t.a_retenir = None;
+        }
         let travail = move || {
             let racine = atelier::racine();
             if let Some(d_ou) = passe {
@@ -496,8 +501,7 @@ impl Monde {
         }
         t.raconter();
         if let Some((tour, ciel)) = t.a_retenir.take_if(|(_, c)| t.ciel == Some(*c)) {
-            let (etat, noms) = (self.etat.clone(), self.noms());
-            std::thread::spawn(move || tour.passer(|| retenir(&ciel, &etat, &noms)));
+            self.retenir_a_part(tour, ciel);
         }
         let Some(t) = self.toiles.get_mut(i) else { return };
         // La vague est passée sans les couches, et une pièce a bougé pendant ce temps.
@@ -551,6 +555,11 @@ impl Monde {
                 },
             });
         });
+    }
+
+    fn retenir_a_part(&self, tour: Tour, ciel: Ciel) {
+        let (etat, noms) = (self.etat.clone(), self.noms());
+        std::thread::spawn(move || tour.passer(|| retenir(&ciel, &etat, &noms)));
     }
 
     fn noms(&self) -> Vec<String> {
@@ -824,7 +833,12 @@ impl OutputHandler for Monde {
         self.demander(i);
     }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, sortie: WlOutput) {
+        // Débranché en pleine vague, il devait encore donner l'image du verrou aux autres écrans.
+        let restait = self.toiles.iter_mut().find(|t| t.sortie == sortie).and_then(|t| t.a_retenir.take());
         self.toiles.retain(|t| t.sortie != sortie);
+        if let Some((tour, ciel)) = restait {
+            self.retenir_a_part(tour, ciel);
+        }
     }
 }
 
