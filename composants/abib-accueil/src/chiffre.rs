@@ -192,7 +192,11 @@ fn relier(partition: &str, phrase: &str, code: &str) -> Issue<Value> {
 
 fn delier(partition: &str) -> Issue<Value> {
     inscrire(partition, &["--wipe-slot=tpm2"], &[])?;
-    abib_etat::oter(MARQUE);
+    // Restée, la marque ferait dire aux Réglages que la puce sert encore. Recommencer ne risque rien.
+    match std::fs::remove_file(MARQUE) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(rate("marque")(e)),
+        _ => {}
+    }
     Ok(json!({ "fait": "deliee" }))
 }
 

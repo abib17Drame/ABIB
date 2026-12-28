@@ -107,9 +107,16 @@ fn ou_est(sous: &str, chemin: &str) -> PathBuf {
     base.join(chemin)
 }
 
-fn nombre(statistiques: &str, cle: &str) -> u64 {
+/// `None` : la ligne manque ou ne se lit pas. Ce n'est pas zéro.
+fn nombre(statistiques: &str, cle: &str) -> Option<u64> {
     let ligne = statistiques.lines().find_map(|l| l.trim().strip_prefix(cle)?.strip_prefix(':'));
-    ligne.and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+    ligne.and_then(|v| v.trim().parse().ok())
+}
+
+/// Btrfs finit avec 3 quand une erreur n'a pas pu être réparée : il y en a donc au moins une, quoi que dise le reste.
+fn perdues(code: i32, statistiques: &str) -> u64 {
+    let lues = nombre(statistiques, "uncorrectable_errors").unwrap_or(0);
+    if code == 3 { lues.max(1) } else { lues }
 }
 
 fn relire(reprendre: bool) -> Issue<Child> {
@@ -151,7 +158,8 @@ fn dire_les_noms(noms: &[(u64, String)], finie: i64) -> Issue<()> {
             faire(Command::new("/usr/sbin/btrfs"), &mots).unwrap_or_default().trim().to_owned()
         });
         let lieu = ou_est(nom, chemin);
-        journal(&format!("abîmé : {}", lieu.display()));
+        // Le journal du système se lit et se partage : un numéro, jamais le nom d'un document.
+        journal(&format!("abîmé : un fichier du sous-volume {racine}"));
         if let Ok(fiche) = symlink_metadata(&lieu) {
             par_personne.entry(fiche.uid()).or_default().push(lieu.display().to_string());
         }
@@ -198,12 +206,12 @@ fn passer() -> Issue<()> {
         garder(&etat)?;
         code = suivre(relire(false)?, &moment)?;
     }
-    match code {
+    let code = match code {
         None => return Ok(()),
         // 3 : des erreurs que rien n'a pu réparer. C'est un résultat, pas une panne.
-        Some(0 | 3) => {}
+        Some(code @ (0 | 3)) => code,
         Some(_) => return Err("rate"),
-    }
+    };
     let chiffres = faire(Command::new("/usr/sbin/btrfs"), &["scrub", "status", "-R", VOLUME])
         .map_err(deja_dit("rate"))?;
     let depuis = format!("--since=@{}", etat.commencee);
@@ -216,8 +224,11 @@ fn passer() -> Issue<()> {
         vu: etat.vu,
         finie,
         commencee: 0,
-        reparees: nombre(&chiffres, "corrected_errors"),
-        perdues: nombre(&chiffres, "uncorrectable_errors"),
+        reparees: nombre(&chiffres, "corrected_errors").unwrap_or_else(|| {
+            journal("vérification : le nombre d'erreurs réparées ne se lit pas");
+            0
+        }),
+        perdues: perdues(code, &chiffres),
         fichiers: noms.len().try_into().unwrap_or(u64::MAX),
     })
 }
@@ -229,6 +240,14 @@ pub(crate) fn verifier() -> bool {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn une_erreur_que_btrfs_annonce_n_est_jamais_comptee_zero() {
+        assert_eq!(perdues(3, "\tuncorrectable_errors: 4\n"), 4);
+        assert_eq!(perdues(3, ""), 1);
+        assert_eq!(perdues(3, "uncorrectable_errors: ?"), 1);
+        assert_eq!(perdues(0, "uncorrectable_errors: 0"), 0);
+    }
 
     #[test]
     fn sto_004_chaque_mois_quand_personne_n_est_la() {
@@ -284,6 +303,9 @@ mod essais {
     #[test]
     fn les_chiffres_de_btrfs_se_lisent() {
         let dit = "UUID: x\n\tcsum_errors: 3\n\tcorrected_errors: 1\n\tuncorrectable_errors: 2\n";
-        assert_eq!((nombre(dit, "corrected_errors"), nombre(dit, "uncorrectable_errors")), (1, 2));
+        assert_eq!(
+            (nombre(dit, "corrected_errors"), nombre(dit, "uncorrectable_errors")),
+            (Some(1), Some(2))
+        );
     }
 }

@@ -33,12 +33,20 @@ struct Abimes {
 fn abimes() -> Abimes {
     let Ok(moi) = std::fs::metadata("/proc/self").map(|m| m.uid()) else { return Abimes::default() };
     let chemin = format!("/var/lib/abib/abimes/{moi}.json");
-    abib_etat::lire(Path::new(&chemin)).ok().flatten().unwrap_or_default()
+    let lu = abib_etat::lire(Path::new(&chemin)).inspect_err(|e| eprintln!("fichiers abîmés : {e}"));
+    lu.ok().flatten().unwrap_or_default()
 }
 
-/// Un fichier déjà jeté, ou remplacé, n'a plus à inquiéter.
+/// Un fichier déjà jeté, ou remplacé par un neuf, n'a plus à inquiéter. Modifié sur place, ou caché derrière un dossier
+/// fermé, il peut l'être encore : l'avis reste jusqu'à la prochaine vérification.
 fn encore_la(fichiers: Vec<String>, finie: i64) -> Vec<String> {
-    let abime = |f: &String| std::fs::symlink_metadata(f).is_ok_and(|m| m.mtime() <= finie);
+    let abime = |f: &String| match std::fs::symlink_metadata(f) {
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        Ok(m) => {
+            let ne = m.created().ok().and_then(|d| d.duration_since(std::time::UNIX_EPOCH).ok());
+            ne.and_then(|d| i64::try_from(d.as_secs()).ok()).is_none_or(|ne| ne <= finie)
+        }
+    };
     fichiers.into_iter().filter(abime).collect()
 }
 
