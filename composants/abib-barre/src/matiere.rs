@@ -63,10 +63,32 @@ struct Cle {
     fond: Option<usize>,
 }
 
-type Morceau = (Cle, image::Handle);
+#[derive(Debug, Default)]
+struct Gardes {
+    carreaux: Vec<(Cle, Arc<Vec<u8>>)>,
+    bande: Option<(Zone, image::Handle)>,
+    goutte: Option<(Cle, image::Handle)>,
+}
 
 #[derive(Debug, Default)]
-pub struct Toile(RefCell<Vec<Morceau>>);
+pub struct Toile(RefCell<Gardes>);
+
+/// Les carreaux côte à côte, en une seule image : posés un par un, un trait paraissait entre deux au processeur.
+fn coudre(carreaux: &[(Cle, Arc<Vec<u8>>)], zone: Zone) -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(zone.l * zone.h * 4);
+    for ligne in 0..zone.h {
+        for (cle, carreau) in carreaux {
+            let large = cle.zone.l * 4;
+            pixels.extend_from_slice(&carreau[ligne * large..(ligne + 1) * large]);
+        }
+    }
+    pixels
+}
+
+fn en_image(zone: Zone, pixels: Vec<u8>) -> image::Handle {
+    let taille = |n: usize| u32::try_from(n).unwrap_or(0);
+    image::Handle::from_rgba(taille(zone.l), taille(zone.h), pixels)
+}
 
 /// La largeur d'un morceau de bande, en vrais pixels.
 const CARREAU: usize = 160;
@@ -149,23 +171,37 @@ impl Matiere<'_> {
         let [bande, goutte] =
             [false, true].map(|g| self.fond.filter(|_| !self.barre.derriere(g)).map(Arc::as_ref));
         let mut gardes = self.toile.0.borrow_mut();
-        let neuves: Vec<Morceau> =
+        let cle = |scene: Scene, zone: Zone, fond: Option<&Fond>| {
+            let fond = fond.map(|f| std::ptr::from_ref(f).addr());
+            Cle { scene, habit, echelle, zone, fond }
+        };
+        let (sorties, carreaux): (Vec<_>, Vec<_>) =
             Self::zones(&scene(self.barre), echelle, (vrais(bords.width), vrais(bords.height)))
                 .into_iter()
-                .map(|(scene, zone, sortie)| {
-                    let fond = if sortie { goutte } else { bande };
-                    let adresse = fond.map(|f| std::ptr::from_ref(f).addr());
-                    let cle = Cle { scene, habit, echelle, zone, fond: adresse };
-                    if let Some(gardee) = gardes.iter().find(|(k, _)| *k == cle) {
-                        return gardee.clone();
-                    }
-                    let taille = |n: usize| u32::try_from(n).unwrap_or(0);
-                    let pixels = peindre(&scene, &habit, fond, zone, echelle);
-                    (cle, image::Handle::from_rgba(taille(zone.l), taille(zone.h), pixels))
-                })
-                .collect();
-        gardes.clone_from(&neuves);
-        neuves.into_iter().map(|(cle, image)| (cle.zone, image)).collect()
+                .partition(|z| z.2);
+        let mut change = carreaux.len() != gardes.carreaux.len();
+        let mut cousus = Vec::with_capacity(carreaux.len());
+        for (scene, zone, _) in carreaux {
+            let voulue = cle(scene, zone, bande);
+            let gardee = gardes.carreaux.iter().find(|(k, _)| *k == voulue).map(|(_, p)| Arc::clone(p));
+            change |= gardee.is_none();
+            let pixels = gardee.unwrap_or_else(|| Arc::new(peindre(&scene, &habit, bande, zone, echelle)));
+            cousus.push((voulue, pixels));
+        }
+        if change && let Some((premier, _)) = cousus.first() {
+            let toute = Zone { l: cousus.iter().map(|(k, _)| k.zone.l).sum(), ..premier.zone };
+            gardes.bande = Some((toute, en_image(toute, coudre(&cousus, toute))));
+        }
+        gardes.carreaux = cousus;
+        gardes.goutte = sorties.into_iter().next().map(|(scene, zone, _)| {
+            let voulue = cle(scene, zone, goutte);
+            match gardes.goutte.take().filter(|(k, _)| *k == voulue) {
+                Some(gardee) => gardee,
+                None => (voulue, en_image(zone, peindre(&scene, &habit, goutte, zone, echelle))),
+            }
+        });
+        let sortie = gardes.goutte.as_ref().map(|(k, image)| (k.zone, image.clone()));
+        gardes.bande.clone().into_iter().chain(sortie).collect()
     }
 }
 
@@ -211,6 +247,29 @@ pub fn rayon(recherche: bool, avis: bool) -> f32 {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn les_carreaux_cousus_valent_une_seule_peinture() {
+        let mut barre = Barre::nouvelle(Vec::new(), &[], |_| 0.0);
+        barre.mesurer_ecran(500.0);
+        let habit = Habit {
+            palette: barre.palette(),
+            contraste: barre.contraste,
+            matiere: barre.matiere,
+            lumiere: Lumiere::a(600),
+        };
+        let scene = scene(&barre);
+        let carreaux: Vec<_> = Matiere::zones(&scene, 1.0, (500, 480))
+            .into_iter()
+            .map(|(scene, zone, _)| {
+                let pixels = Arc::new(peindre(&scene, &habit, None, zone, 1.0));
+                (Cle { scene, habit, echelle: 1.0, zone, fond: None }, pixels)
+            })
+            .collect();
+        let toute = Zone { l: 500, ..carreaux[0].0.zone };
+        assert!(carreaux.len() > 3);
+        assert_eq!(coudre(&carreaux, toute), peindre(&scene, &habit, None, toute, 1.0));
+    }
 
     /// Un carreau peint « au repos » doit valoir, pixel pour pixel, celui de la scène entière : sinon une couture se voit.
     #[test]
