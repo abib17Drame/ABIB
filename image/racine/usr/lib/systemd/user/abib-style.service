@@ -2,6 +2,7 @@
 [Unit]
 Description=Le style d'ABIB pour les applications GNOME
 PartOf=graphical-session.target
+StartLimitIntervalSec=0
 Before=graphical-session.target
 
 [Service]

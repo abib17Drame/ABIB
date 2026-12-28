@@ -19,7 +19,8 @@ fn lire(nom: &str, parti: bool) -> Option<Signe> {
     if nom.starts_with(VERROU) {
         return (parti && nom.ends_with(".lock")).then_some(Signe::Deverrouille);
     }
-    (!parti).then_some(Signe::Reglage)
+    // « Rétablir » supprime le fichier : le défaut revient aussitôt (GOU-008).
+    Some(Signe::Reglage)
 }
 
 /// Bloque dans son propre fil. `dire` rend faux quand plus personne n'écoute.
@@ -32,7 +33,11 @@ pub(crate) fn guetter(
     let mut verrou = None;
     for dossier in reglages {
         create_dir_all(dossier)?;
-        inotify::add_watch(&fil, dossier, WatchFlags::MOVED_TO | WatchFlags::CLOSE_WRITE)?;
+        inotify::add_watch(
+            &fil,
+            dossier,
+            WatchFlags::MOVED_TO | WatchFlags::CLOSE_WRITE | WatchFlags::DELETE,
+        )?;
     }
     if let Some(dossier) = session {
         verrou = Some(inotify::add_watch(&fil, &dossier, WatchFlags::DELETE)?);
@@ -71,6 +76,8 @@ mod essais {
         std::fs::remove_file(s.join("autre")).unwrap();
         std::fs::write(r.join("is_dark.neuf"), "true").unwrap();
         assert_eq!(entendre.recv_timeout(Duration::from_secs(2)).unwrap(), Signe::Reglage);
+        std::fs::remove_file(r.join("is_dark.neuf")).unwrap();
+        assert_eq!(entendre.recv_timeout(Duration::from_secs(2)).unwrap(), Signe::Reglage, "rétablir");
         std::fs::write(s.join("cosmic-greeter-1.lock"), "").unwrap();
         std::fs::remove_file(s.join("cosmic-greeter-1.lock")).unwrap();
         assert_eq!(entendre.recv_timeout(Duration::from_secs(2)).unwrap(), Signe::Deverrouille);

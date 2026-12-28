@@ -19,7 +19,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 sctk = { package = "smithay-client-toolkit", version = "0.20" }
 cosmic-client-toolkit = { git = "https://github.com/pop-os/cosmic-protocols" }
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
-rustix = { version = "1", features = ["event", "fs"] }
+rustix = { version = "1", features = ["event", "fs", "process"] }
 
 [lints]
 workspace = true

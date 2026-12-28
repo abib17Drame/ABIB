@@ -112,6 +112,8 @@ struct Monde {
     dire: Sender<Nouvelle>,
     /// Le programme de COSMIC, quand la personne a choisi son propre fond.
     autre: Option<Child>,
+    /// Combien de fois `cosmic-bg` est tombé : chaque relance attend deux fois plus.
+    chutes: u32,
     mouvements: Mouvements,
     etat: PathBuf,
     mesurer: bool,
@@ -171,6 +173,7 @@ pub(crate) fn vivre() -> Result<(), Fautes> {
         boucle: boucle.handle(),
         dire,
         autre: None,
+        chutes: 0,
         mouvements: mouvements(),
         etat,
         mesurer: std::env::var_os("ABIB_FOND_MESURE").is_some(),
@@ -184,6 +187,13 @@ pub(crate) fn vivre() -> Result<(), Fautes> {
             return Err(panne.into());
         }
     }
+}
+
+/// Dort jusqu'à la fin d'un enfant, sans la ramasser : son numéro ne passe à personne d'autre avant `try_wait`.
+fn attendre_la_fin(enfant: rustix::process::Pid) {
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
+    let voulu = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
+    while waitid(WaitId::Pid(enfant), voulu).is_err_and(|e| e == rustix::io::Errno::INTR) {}
 }
 
 fn ciel() -> Ciel {
@@ -219,14 +229,10 @@ impl Monde {
         }
         if personnel(sombre(), &self.etat) {
             self.toiles.clear();
-            if self.autre.is_none() {
-                self.autre = Command::new("/usr/bin/cosmic-bg")
-                    .spawn()
-                    .map_err(|e| crate::journal(&format!("cosmic-bg : {e}")))
-                    .ok();
-            }
+            self.ceder();
             return;
         }
+        self.chutes = 0;
         if let Some(mut autre) = self.autre.take() {
             // Déjà parti ou non, il ne doit rester ni programme ni trace.
             autre
@@ -243,6 +249,28 @@ impl Monde {
                 self.demander(i);
             }
         }
+    }
+
+    /// Un fond choisi par la personne revient à `cosmic-bg`. systemd ne voit que nous : c'est à nous de le relancer.
+    fn ceder(&mut self) {
+        if let Some(autre) = self.autre.as_mut() {
+            if matches!(autre.try_wait(), Ok(None)) {
+                return;
+            }
+            self.chutes = (self.chutes + 1).min(6);
+        }
+        self.autre = Command::new("/usr/bin/cosmic-bg")
+            .spawn()
+            .map_err(|e| crate::journal(&format!("cosmic-bg : {e}")))
+            .ok();
+        let Some(autre) = self.autre.as_ref().map(rustix::process::Pid::from_child) else { return };
+        let (dire, attente) = (self.dire.clone(), Duration::from_secs(1 << self.chutes));
+        std::thread::spawn(move || {
+            attendre_la_fin(autre);
+            std::thread::sleep(attente);
+            // Plus personne n'écoute : le fond lui-même est parti.
+            dire.send(Nouvelle::Signe(Signe::Reglage)).is_ok()
+        });
     }
 
     fn tendre(&mut self, sortie: &WlOutput) {
@@ -797,3 +825,18 @@ delegate_registry!(Monde);
 delegate_simple!(Monde, WpViewporter, 1);
 delegate_toplevel_info!(Monde);
 delegate_noop!(Monde: ignore WpViewport);
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "essais")]
+mod essais {
+    use super::*;
+
+    /// GOU-018 : `cosmic-bg` tombé restait « là » pour toujours, et l'écran sans fond.
+    #[test]
+    fn la_fin_d_un_enfant_se_voit_sans_le_ramasser() {
+        let mut enfant = Command::new("/bin/sleep").arg("0.2").spawn().unwrap();
+        assert!(enfant.try_wait().unwrap().is_none());
+        attendre_la_fin(rustix::process::Pid::from_child(&enfant));
+        assert!(enfant.try_wait().unwrap().is_some_and(|s| s.success()), "encore à ramasser");
+    }
+}

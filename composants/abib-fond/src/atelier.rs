@@ -56,13 +56,16 @@ pub(crate) fn couches(
 pub(crate) fn garder(ciel: &Ciel, racine: &Path, dossier: &Path) -> Result<PathBuf, ImageError> {
     let nom = format!("{}-{}-{}.jpg", ciel.matiere.nom(), ciel.moment, ciel.teinte.nom());
     let chemin = dossier.join(&nom);
-    if chemin.exists() {
+    // Une coupure de courant peut laisser un fichier vide : il se refait.
+    if std::fs::metadata(&chemin).is_ok_and(|m| m.len() > 0) {
         return Ok(chemin);
     }
     let image = finale(ciel, racine, ciel.moment)?;
     std::fs::create_dir_all(dossier)?;
     let neuf = dossier.join("neuf");
-    JpegEncoder::new_with_quality(std::fs::File::create(&neuf)?, QUALITE).encode_image(&image)?;
+    let fichier = std::fs::File::create(&neuf)?;
+    JpegEncoder::new_with_quality(&fichier, QUALITE).encode_image(&image)?;
+    fichier.sync_all()?;
     std::fs::rename(&neuf, &chemin)?;
     // Une image de clair et une de sombre servent : les deux dernières restent, les plus vieilles partent.
     let mut vieilles: Vec<_> = std::fs::read_dir(dossier)?

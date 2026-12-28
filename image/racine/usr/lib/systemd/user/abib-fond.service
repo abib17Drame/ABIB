@@ -14,6 +14,8 @@ ExecStart=/usr/libexec/abib-fond
 Environment=MALLOC_MMAP_THRESHOLD_=131072 MALLOC_ARENA_MAX=2
 Slice=session.slice
 Restart=on-failure
+# Sans cela, le fond de secours part dès la première panne, et les deux alternent.
+RestartMode=direct
 RestartSec=1
 MemoryHigh=450M
 Nice=5
