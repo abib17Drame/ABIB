@@ -171,6 +171,9 @@ fin-dit = { $n ->
 # Bilan. 60.
 fin-deja = Already there and identical: { $n }
 
+# Fichiers que la personne a choisi de passer. 60.
+fin-passes = Skipped at your request, so not copied: { $n }
+
 # Groupe. 60.
 fin-renommes = Copied under another name: { $n }
 

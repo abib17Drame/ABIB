@@ -398,7 +398,10 @@ impl Copier {
     /// « Tout » ne se dit que si rien ne manque.
     fn titre_de_fin(&self) -> &'static str {
         let e = &self.examen;
-        let tout = self.bilan.illisibles.is_empty() && e.trop_gros.is_empty() && e.laisses.is_empty();
+        let tout = self.bilan.illisibles.is_empty()
+            && self.bilan.passes == 0
+            && e.trop_gros.is_empty()
+            && e.laisses.is_empty();
         if tout { "fin-titre" } else { "fin-titre-manque" }
     }
 
@@ -409,6 +412,9 @@ impl Copier {
         page.texte(&t.dire("fin-dit", &[("n", b.copies.into())]));
         if b.deja > 0 {
             page.note(&t.dire("fin-deja", &[("n", b.deja.into())]));
+        }
+        if b.passes > 0 {
+            page.note(&t.dire("fin-passes", &[("n", b.passes.into())]));
         }
         let laisses: Vec<String> = self.examen.laisses.iter().map(|(_, c)| nom(c)).collect();
         let gros: Vec<String> = self.examen.trop_gros.iter().map(|c| nom(c)).collect();
@@ -779,6 +785,16 @@ mod essais {
         a.oublier_les_perimes();
         assert_eq!(a.choix.keys().collect::<Vec<_>>(), ["b", "c"], "« a » se redemande");
         std::fs::remove_dir_all(ici).unwrap();
+    }
+
+    #[test]
+    fn fic_001_un_fichier_passe_n_est_pas_dit_copie() {
+        let mut c = Copier::ouvrir(Dire::nouvelle(|_| {}));
+        c.examen = Examen::default();
+        c.bilan = Bilan { copies: 2, ..Bilan::default() };
+        assert_eq!(c.titre_de_fin(), "fin-titre");
+        c.bilan.passes = 1;
+        assert_eq!(c.titre_de_fin(), "fin-titre-manque");
     }
 
     #[test]
