@@ -2,3 +2,4 @@ Ajouter une ligne ici lance le workflow applications.
 applications : ce qui passe au sombre aujourd'hui, avant correction
 applications : ce que lit le Terminal la nuit, et les documents ouverts depuis Documents
 applications : le Terminal reste sombre la nuit
+applications : sans verre dépoli, catalogue prêt, question de l'appareil photo en français, plus aucun COSMIC
