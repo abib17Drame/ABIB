@@ -333,6 +333,9 @@ impl Secours {
             }
             let nom = self.t(action.cle());
             page.option(&nom, &self.t(&format!("{}-detail", action.cle())), false, Quoi::Agir(action));
+            if action == Action::Effacer {
+                page.alerter();
+            }
             if action == Action::Reinstaller && !cle {
                 page.eteindre(&self.t("refus-cle"));
             } else if action == Action::Precedente
@@ -429,7 +432,7 @@ impl Secours {
         let perdus = b.illisibles.saturating_add(b.incomplets);
         if perdus > 0 {
             page.section(&self.t.dire("copie-perdus", &[("n", perdus.into())]));
-            page.note(&self.t("copie-liste"));
+            page.texte(&self.t("copie-liste"));
             for nom in b.noms.iter().take(12) {
                 page.note(nom);
             }
@@ -587,7 +590,7 @@ impl Fenetre for Secours {
                     };
                     page.texte(&self.t(cle));
                 }
-                page.note(&self.t("constats-note"));
+                page.texte(&self.t("constats-note"));
                 let suite = match self.constats.first() {
                     Some(Constat::DisqueMourant | Constat::Arborescence) => Action::Copier,
                     Some(Constat::Demarrage) => Action::Reparer,

@@ -28,6 +28,8 @@ pub enum Style {
     Note,
     Barre,
     Mesure,
+    /// Ce que l'on tape dans la Recherche : les lettres des résultats, en plus grand (ADR-090).
+    Recherche,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +59,7 @@ impl Style {
             Self::Note => (1000, 400, 13, 18),
             Self::Barre => (875, 500, 14, 20),
             Self::Mesure => (1000, 500, 15, 22),
+            Self::Recherche => (1000, 500, 20, 28),
         };
         StyleTexte {
             largeur_millieme,

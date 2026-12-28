@@ -994,3 +994,14 @@ Date : 28 décembre 2026. Statut : adopté par délégation du fondateur.
 **Raison.** Un réglage de sécurité qui ne fait rien est pire que pas de réglage. Un faux serveur écrit par nous aurait les mêmes erreurs que notre code. `rclone` a fait voir deux défauts dès sa première épreuve : un accès refusé se disait « abîmé », et un serveur absent faisait attendre un quart d'heure.
 **Limite connue.** Une puce imitée ne prouve rien sur une vraie. Un vrai service S3 peut répondre autrement que `rclone`.
 **On change d'avis si** un outil déjà présent dans l'image suffit.
+
+## ADR-090 : ce que les écrans disent mieux, et ce qui reste à l'amont
+
+Date : 28 décembre 2026. Statut : adopté par délégation du fondateur.
+
+**Choix.** Le champ de la Recherche prend les lettres de ses résultats, en plus grand. `recherche` : 20 / 28, graisse 500. Quatre réglages rapides se rangent en carré. Les réglages disent « Mode nuit », « Animations », « allumé » et « éteint ». Un disque vide s'annonce comme effacé, car il l'est. « Effacer tous mes documents » porte le contour rouge avant qu'on y touche.
+**Raison.** Les lettres étroites du champ juraient avec la liste. « Silence arrêt » se lisait à l'envers.
+**Ce qui reste.** Trois textes viennent de l'amont. « Password: », à la connexion et au verrou : la bibliothèque PAM ne traduit que pour un programme qui choisit sa langue, et ni greetd ni cosmic-greeter ne le font. La ligne de systemd sous la phrase du disque (ADR-065). Le mot « items » dans Fichiers. Modifier la bibliothèque des mots de passe pour un mot serait un mauvais échange.
+Les pages « Panneau » et « Dock » des réglages de l'amont, sans effet tant que la Barre est là : elles sont choisies quand le programme est construit, et servent encore si la barre de secours la remplace.
+**Raison du reste.** Les corrections de texte vont à l'amont, avec l'accord du fondateur avant l'envoi.
+**On change d'avis si** l'amont tarde plus d'une version de Fedora.

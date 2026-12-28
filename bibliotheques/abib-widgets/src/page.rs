@@ -102,6 +102,8 @@ pub struct Piece<Q> {
     pub quoi: Option<Q>,
     /// Pourquoi on ne peut pas y toucher (CMO-002).
     pub eteint: Option<String>,
+    /// Sans retour : un contour le dit avant qu'on y touche.
+    pub alerte: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -179,11 +181,20 @@ impl<Q> Page<Q> {
             cadre: p.cadre,
             quoi: p.quoi.map(&en),
             eteint: p.eteint,
+            alerte: p.alerte,
         }));
     }
 
     fn piece(&mut self, forme: Forme, nom: String, cadre: Cadre, quoi: Option<Q>) -> &mut Piece<Q> {
-        self.pieces.push_mut(Piece { forme, nom, detail: String::new(), cadre, quoi, eteint: None })
+        self.pieces.push_mut(Piece {
+            forme,
+            nom,
+            detail: String::new(),
+            cadre,
+            quoi,
+            eteint: None,
+            alerte: false,
+        })
     }
 
     /// Pose un texte plié et rend sa hauteur.
@@ -371,6 +382,13 @@ impl<Q> Page<Q> {
     }
 
     /// Éteint la dernière pièce, avec la raison.
+    /// Le dernier choix posé est sans retour.
+    pub fn alerter(&mut self) {
+        if let Some(piece) = self.pieces.iter_mut().rev().find(|p| p.quoi.is_some()) {
+            piece.alerte = true;
+        }
+    }
+
     pub fn eteindre(&mut self, raison: &str) {
         if let Some(piece) = self.pieces.iter_mut().rev().find(|p| p.quoi.is_some()) {
             piece.eteint = Some(raison.to_owned());

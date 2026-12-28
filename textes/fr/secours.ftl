@@ -88,10 +88,10 @@ reinstaller-oui = Remplacer le système
 reinstaller-fait = Le système est neuf. Tous les fichiers personnels sont là, identiques. Retire la clé et redémarre.
 
 # Action. 40.
-effacer = Tout effacer
+effacer = Effacer tous mes documents
 
 # Détail. 100.
-effacer-detail = Efface tout, documents compris.
+effacer-detail = Le système part aussi. Personne ne pourra rien retrouver.
 
 # Avant d'agir. 260.
 effacer-avant = Tout ce que { $nom } contient pour ABIB est perdu : système, comptes, documents. Personne ne pourra le retrouver.

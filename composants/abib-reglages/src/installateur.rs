@@ -430,14 +430,14 @@ impl Installateur {
             if let (Err(refus), false) = (disque.convient(Mode::Entier), autres) {
                 page.eteindre(&self.t(refus.cle()));
             } else if disque.mecanique {
-                page.note(&self.t("lent-disque"));
+                page.texte(&self.t("lent-disque"));
             }
         }
         if disques.iter().all(|d| d.externe) {
-            page.note(&self.t("disque-aucun"));
+            page.texte(&self.t("disque-aucun"));
         }
         if self.petit_ecran {
-            page.note(&self.t("lent-ecran"));
+            page.texte(&self.t("lent-ecran"));
         }
     }
 
@@ -460,8 +460,12 @@ impl Installateur {
             let demande = self.t.dire("recopie", &[("nom", nom.into())]);
             page.champ(&demande, &self.recopie, "", false, Quoi::Recopie);
         }
-        let (mot, genre) =
-            if self.a_recopier() { ("effacer", Bouton::Irreversible) } else { ("poser", Bouton::Principal) };
+        let (mot, genre) = match self.mode {
+            _ if self.a_recopier() => ("effacer", Bouton::Irreversible),
+            // Vide, mais il sera effacé quand même : le bouton le dit.
+            Mode::Entier => ("effacer", Bouton::Principal),
+            _ => ("poser", Bouton::Principal),
+        };
         page.boutons([(self.t(mot), genre, Quoi::Ecrire), (self.t("retour"), Bouton::Lien, Quoi::Retour)]);
     }
 }
@@ -537,7 +541,7 @@ impl Fenetre for Installateur {
                 for cle in &self.manques {
                     page.texte(&self.t(cle));
                 }
-                page.note(&self.t("manques-note"));
+                page.texte(&self.t("manques-note"));
                 page.boutons([(self.t("retour"), Bouton::Principal, Quoi::Retour)]);
             }
             Etape::Avant => {
@@ -617,7 +621,7 @@ impl Fenetre for Installateur {
                 page.titre(&self.t("copie-titre"));
                 page.progres(self.avance.1, &self.t(&self.avance.0));
                 page.texte(&self.t(&self.avance.0));
-                page.note(&self.t("copie-note"));
+                page.texte(&self.t("copie-note"));
             }
             Etape::CleAbimee => {
                 page.titre(&self.t("support-titre"));

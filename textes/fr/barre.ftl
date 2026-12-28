@@ -459,7 +459,7 @@ mot-wifi = Wi-Fi
 mot-silence = Silence
 
 # Une bascule : le thème sombre. 16.
-mot-nuit = Nuit
+mot-nuit = Mode nuit
 
 # Trois états de la bascule Énergie, séparés par une espace : économie, équilibre, puissance. 14 chacun.
 mot-energie = Économie Équilibre Puissance
@@ -525,16 +525,16 @@ mot-question = Que cherches-tu ?
 mot-energie-nom = Énergie
 
 # Une bascule : la quantité de mouvement. 16.
-mot-calme = Mouvement
+mot-calme = Animations
 
 # Deux états de la bascule Mouvement, séparés par une espace. 14 chacun.
-mot-calme-etats = complet réduit
+mot-calme-etats = complètes réduites
 
 # État d'une bascule. 14.
-mot-active = marche
+mot-active = allumé
 
 # État d'une bascule. 14.
-mot-coupe = arrêt
+mot-coupe = éteint
 
 # Bouton rond et menu. 32.
 mot-reglages = Tous les réglages

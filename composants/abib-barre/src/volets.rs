@@ -212,7 +212,7 @@ pub fn dessin(zone: Zone, allumee: bool) -> Option<&'static [u8]> {
         Zone::Bascule(Bascule::Silence) => icone!("avis-coupe"),
         Zone::Bascule(Bascule::Nuit) => icone!("nuit"),
         Zone::Bascule(Bascule::Energie) => icone!("batterie"),
-        Zone::Bascule(Bascule::Calme) => icone!("pause"),
+        Zone::Bascule(Bascule::Calme) => icone!("lecture"),
         Zone::Onglet(Onglet::Fil) => icone!("fil"),
         Zone::Onglet(Onglet::Echeances) => icone!("echeance"),
         Zone::Onglet(Onglet::Sort) => icone!("temoin"),

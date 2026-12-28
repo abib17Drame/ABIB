@@ -290,7 +290,7 @@ impl Peinture<'_> {
             cadre,
             montre,
             Point::new(if vide { 74.0 } else { 68.0 }, y),
-            Style::Titre,
+            Style::Recherche,
             teinte(p.barre_texte, opacite * if vide { self.barre.pale(DISCRET) } else { 1.0 }),
         );
         if let Some(rien) = self.barre.rien() {
@@ -303,8 +303,8 @@ impl Peinture<'_> {
                 teinte(p.barre_texte, self.barre.pale(DISCRET) * opacite),
             );
         }
-        let fin = if vide { 0.0 } else { px(mesurer(&self.barre.requete, Style::Titre)) };
-        cadre.fill(&arrondi(67.0 + fin, y - 16.0, 3.0, 32.0, 1.5), teinte(p.barre_texte, opacite));
+        let fin = if vide { 0.0 } else { px(mesurer(&self.barre.requete, Style::Recherche)) };
+        cadre.fill(&arrondi(67.0 + fin, y - 13.0, 2.0, 26.0, 1.0), teinte(p.barre_texte, opacite));
     }
 }
 

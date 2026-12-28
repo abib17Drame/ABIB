@@ -198,12 +198,14 @@ fn styles_identiques_a_la_spec() {
     }
 }
 
-/// Absent de `jetons.md` : le prototype l'apporte.
+/// Absents de `jetons.md` : le prototype apporte l'un, l'ADR-090 l'autre.
 #[test]
-fn style_page_identique_a_la_decision() {
-    let s = Style::Page.valeurs();
-    let dit = format!("`page` : {} / {}, graisse {}", s.taille_px, s.ligne_px, s.graisse);
-    assert!(DECISIONS.contains(&dit), "{dit}");
+fn styles_identiques_aux_decisions() {
+    for (nom, style) in [("page", Style::Page), ("recherche", Style::Recherche)] {
+        let s = style.valeurs();
+        let dit = format!("`{nom}` : {} / {}, graisse {}", s.taille_px, s.ligne_px, s.graisse);
+        assert!(DECISIONS.contains(&dit), "{dit}");
+    }
 }
 
 #[test]

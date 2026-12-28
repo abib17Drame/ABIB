@@ -202,7 +202,7 @@ resume-titre = All is ready
 resume-entier = { $nom }, { $detail }. Everything will be erased. This cannot be undone.
 
 # Résumé d'un disque vide. 200.
-resume-vide = { $nom }, { $detail }. ABIB will take the whole disk.
+resume-vide = { $nom }, { $detail }. ABIB will erase this whole disk. This cannot be undone.
 
 # Résumé à côté. 200.
 resume-a-cote = { $nom }, { $detail }. ABIB will go in { $libre } of free space. The rest does not change.

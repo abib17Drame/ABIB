@@ -1129,7 +1129,7 @@ v-fuseau-etc-utc = Temps universel
 affichage-perdu-titre = L'affichage s'était arrêté
 
 # Sous le titre. 150.
-affichage-perdu = La session s'est fermée d'un coup. Reconnecte-toi : Super+Z retrouve l'état gardé d'un document.
+affichage-perdu = La session s'est interrompue. Reconnecte-toi.
 
 # Bouton. 40.
 affichage-perdu-suite = Aller à la connexion

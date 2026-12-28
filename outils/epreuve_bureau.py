@@ -466,6 +466,10 @@ def solidite(m):
     seuil("SES-S1 les remplaçants", vues, all(n in vues for n in ("cosmic-panel", "cosmic-launcher", "cosmic-notific")))
     time.sleep(3)
     m.photo(ICI / "ecran-9-secours.png")
+    # Sa pendule dit « 8:49 PM » alors que l'origine demande 24 h : ce que le compte et l'image en disent.
+    print("  la pendule du secours :", m.executer(
+        "for d in /home/essai/.config/cosmic /usr/share/cosmic; do grep -r . $d/com.system76.CosmicAppletTime 2>&1; done; "
+        "journalctl --no-pager -b -o cat _COMM=cosmic-applet-t _COMM=cosmic-panel | grep -iE 'time|config' | tail -8")[1])
     m.touches("meta_l")
     time.sleep(3)
     m.photo(ICI / "ecran-9-secours-super.png")

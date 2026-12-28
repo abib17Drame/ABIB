@@ -88,10 +88,10 @@ reinstaller-oui = Replace the system
 reinstaller-fait = The system is new. All personal files are there, identical. Remove the key and restart.
 
 # Action. 40.
-effacer = Erase everything
+effacer = Erase all my documents
 
 # Détail. 100.
-effacer-detail = Erases everything, documents included.
+effacer-detail = The system goes too. Nobody will be able to find anything.
 
 # Avant d'agir. 260.
 effacer-avant = Everything { $nom } holds for ABIB is lost: system, accounts, documents. Nobody will be able to get it back.

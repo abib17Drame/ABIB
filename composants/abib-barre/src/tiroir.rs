@@ -150,14 +150,15 @@ impl Tiroir {
                         y += CURSEUR + ECART;
                     }
                 }
-                let large = (LARGEUR - 2.0 * MARGE - 2.0 * ECART) / 3.0;
                 let bascules = self.bascules();
+                let rang = colonnes(bascules.len());
+                let large = (LARGEUR - 2.0 * MARGE - (petit(rang) - 1.0) * ECART) / petit(rang);
                 for (i, quoi) in bascules.iter().enumerate() {
-                    let (colonne, ligne) = (petit(i % 3), petit(i / 3));
+                    let (colonne, ligne) = (petit(i % rang), petit(i / rang));
                     let ou = (MARGE + colonne * (large + ECART), y + ligne * (TUILE + ECART), large, TUILE);
                     tout.push((Zone::Bascule(*quoi), ou));
                 }
-                y += petit(bascules.len().div_ceil(3)) * (TUILE + ECART);
+                y += petit(bascules.len().div_ceil(rang)) * (TUILE + ECART);
                 let ronds = [Zone::TousLesReglages, Zone::Fin(Fin::Verrou), Zone::Arret, Zone::Fermer];
                 for (i, zone) in ronds.into_iter().enumerate() {
                     let x = LARGEUR - MARGE - (4.0 - petit(i)) * (ROND + 4.0) + 4.0;
@@ -243,6 +244,11 @@ impl Tiroir {
     }
 }
 
+/// Quatre bascules font un carré : sur trois colonnes, la dernière resterait seule avec deux trous.
+const fn colonnes(bascules: usize) -> usize {
+    if bascules == 4 { 2 } else { 3 }
+}
+
 fn petit(n: usize) -> f64 {
     f64::from(u8::try_from(n).unwrap_or(u8::MAX))
 }
@@ -250,6 +256,14 @@ fn petit(n: usize) -> f64 {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn quatre_bascules_ne_laissent_pas_de_trou() {
+        for n in 3..=6 {
+            let reste = n % colonnes(n);
+            assert!(reste == 0 || n == 5, "{n} bascules");
+        }
+    }
 
     fn tiroir() -> Tiroir {
         Tiroir::nouveau(NaiveDate::from_ymd_opt(2026, 12, 26).unwrap(), |_| 100.0)

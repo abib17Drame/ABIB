@@ -257,6 +257,10 @@ impl<F: Fenetre> Peinture<'_, F> {
                 } else {
                     self.fond(c, &forme, encre, survol);
                 }
+                if piece.alerte {
+                    let bord = Stroke::default().with_width(2.0).with_color(teinte(p.irreversible, vue));
+                    c.stroke(&arrondi(x + 1.0, y + 1.0, l - 2.0, h - 2.0, rayon - 1.0), bord);
+                }
                 let (fort, faible) =
                     if *ici { (teinte(p.sur_ici, vue), teinte(p.sur_ici, vue)) } else { (encre, discret) };
                 ecrit(c, &piece.nom, Point::new(x + 18.0, y + 21.0), Style::TexteFort, fort);

@@ -514,6 +514,7 @@ impl<F: Fenetre> Vue<F> {
             cadre,
             quoi: Some(quoi),
             eteint: None,
+            alerte: false,
         };
         let serree = self.serree();
         if !rubriques.is_empty() && !serree {

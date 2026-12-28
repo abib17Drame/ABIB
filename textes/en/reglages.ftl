@@ -1129,7 +1129,7 @@ v-fuseau-etc-utc = Universal time
 affichage-perdu-titre = The display had stopped
 
 # Sous le titre. 150.
-affichage-perdu = Your session closed suddenly. Log in again: Super+Z finds the kept state of a document.
+affichage-perdu = Your session was interrupted. Log in again.
 
 # Bouton. 40.
 affichage-perdu-suite = Go to the login screen

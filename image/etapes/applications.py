@@ -20,6 +20,9 @@ APPLICATIONS = {
     "com.system76.CosmicStore": ("Applications", "Applications", "Find, install and remove applications", "Trouver, installer et retirer des applications", "Applications"),
     "com.system76.CosmicEdit": ("Text", "Texte", "Write plain text", "Écrire du texte simple", "Texte"),
     "com.system76.CosmicScreenshot": ("Screenshot", "Capture", "Take a picture of the screen", "Prendre une image de l'écran", None),
+    # Les deux boutons de la barre de secours lisent leur nom ici, et l'amont ne l'a pas en français (SES-002).
+    "com.system76.CosmicWorkspaces": ("Workspaces", "Espaces", "See every workspace", "Voir tous les espaces", None),
+    "com.system76.CosmicAppLibrary": ("Applications", "Applications", "See every application", "Voir toutes les applications", None),
 }
 
 # Nos Réglages l'ouvrent page par page. Deux applications du même nom perdraient la personne.
