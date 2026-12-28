@@ -450,7 +450,7 @@ impl Fenetre for Copier {
         };
         let cles = crate::cles::lieux();
         let siens = LIEUX.iter().map(|g| crate::reprise::arrivee(*g)).filter(|d| d.is_dir());
-        let lues = ["nuit", "contraste", "calme", "texte"].into_iter();
+        let lues = crate::reglages::APPARENCE.into_iter();
         let lues = lues.filter_map(|id| Some((id, crate::catalogue::definition(id)?.lire()?))).collect();
         let mut ici = Self {
             voix,

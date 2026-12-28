@@ -299,9 +299,7 @@ impl Fenetre for Accord {
 
     fn apparence(&self) -> abib_widgets::Apparence {
         let lue = |id| Some((id, crate::catalogue::definition(id)?.lire()?));
-        crate::reglages::apparence(
-            &["nuit", "contraste", "calme", "texte"].into_iter().filter_map(lue).collect(),
-        )
+        crate::reglages::apparence(&crate::reglages::APPARENCE.into_iter().filter_map(lue).collect())
     }
 
     fn nom(&self) -> String {

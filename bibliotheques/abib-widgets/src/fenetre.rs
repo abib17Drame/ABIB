@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use abib_jetons::{Ambiance, Contraste, Duree, Palette, Ressort, palette};
+use abib_jetons::{Ambiance, Contraste, Duree, Matiere, Palette, Ressort, Teinte, palette};
 use abib_mouvement::{Coulee, Mobile, Mouvements};
 use cosmic::app::{Core, Settings, Task};
 use cosmic::iced::futures::channel::mpsc;
@@ -74,6 +74,15 @@ pub struct Apparence {
     pub mouvements: Mouvements,
     /// Taille du texte, en pour cent.
     pub echelle: u16,
+    /// La matière et la couleur choisies, les mêmes que celles de la Barre (GOU-008).
+    pub matiere: Matiere,
+    pub teinte: Teinte,
+}
+
+impl Apparence {
+    fn palette(&self, ambiance: Ambiance) -> Palette {
+        palette(ambiance, self.contraste).habillee(ambiance, self.contraste, self.matiere, self.teinte)
+    }
 }
 
 impl Default for Apparence {
@@ -83,6 +92,8 @@ impl Default for Apparence {
             contraste: Contraste::Normal,
             mouvements: Mouvements::Vivants,
             echelle: 100,
+            matiere: Matiere::default(),
+            teinte: Teinte::default(),
         }
     }
 }
@@ -488,7 +499,7 @@ impl<F: Fenetre> Vue<F> {
         SURVEILLE.store(false, Ordering::Relaxed);
         self.apparence = self.app.apparence();
         let ambiance = self.ambiance();
-        self.teintes.viser(*palette(ambiance, self.apparence.contraste), self.apparence.mouvements);
+        self.teintes.viser(self.apparence.palette(ambiance), self.apparence.mouvements);
         self.nom = self.app.nom();
         let rubriques = self.app.rubriques();
         let mut pieces = Vec::new();
@@ -1426,7 +1437,7 @@ impl<F: Fenetre> Application for Vue<F> {
         vue.apparence = vue.app.apparence();
         vue.decor = Decor::pose(vue.lieu, vue.apparence.ambiance);
         vue.decor.poser_ciel(vue.app.ciel());
-        vue.teintes = Teintes::pose(*palette(vue.ambiance(), vue.apparence.contraste));
+        vue.teintes = Teintes::pose(vue.apparence.palette(vue.ambiance()));
         vue.rafraichir();
         let titre = vue.titrer();
         let pleine = match vue.core.main_window_id() {
@@ -1648,6 +1659,19 @@ mod essais {
         }
         fn recevoir(&mut self, (): ()) -> Suite<u8> {
             Suite::Rien
+        }
+    }
+
+    /// GOU-008, GOU-010 : une fenêtre prend la couleur choisie, et garde le bleu et le rouge.
+    #[test]
+    fn gou_s6_une_fenetre_porte_l_ambiance_et_la_couleur_choisies() {
+        let sans = Apparence::default();
+        let avec = Apparence { matiere: Matiere::Braise, teinte: Teinte::Rose, ..sans };
+        for ambiance in [Ambiance::Jour, Ambiance::Nuit] {
+            let (avant, apres) = (sans.palette(ambiance), avec.palette(ambiance));
+            assert_eq!(apres.ici, Teinte::Rose.couleur());
+            assert_ne!(apres.barre, avant.barre);
+            assert_eq!((apres.sort, apres.irreversible), (avant.sort, avant.irreversible));
         }
     }
 
