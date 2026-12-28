@@ -45,7 +45,8 @@ pub fn titre_d_ici(titre: &str, nom: &str) -> String {
     const MARQUE: &str = "COSMIC";
     let (debut, fin) = titre.rsplit_once(" — ").map_or((None, titre), |(d, f)| (Some(d), f));
     match debut {
-        _ if !fin.contains(MARQUE) => titre.to_owned(),
+        // Sans la marque, ôtée à la construction (ADR-087), il reste le nom de l'application, déjà dit par son icône.
+        _ if !fin.contains(MARQUE) && fin != nom => titre.to_owned(),
         Some(debut) if !debut.trim().is_empty() => debut.to_owned(),
         _ => nom.to_owned(),
     }
@@ -284,6 +285,9 @@ mod essais {
             ("essai@abib:~ — Terminal COSMIC", "essai@abib:~"),
             ("COSMIC Terminal", "Terminal"),
             (" — Terminal COSMIC", "Terminal"),
+            ("essai@abib:~ — Terminal", "essai@abib:~"),
+            (" — Terminal", "Terminal"),
+            ("Terminal", "Terminal"),
             ("Budget — LibreOffice Calc", "Budget — LibreOffice Calc"),
             // Un document garde son nom, même s'il parle de COSMIC.
             ("COSMIC, essai.odt — LibreOffice Writer", "COSMIC, essai.odt — LibreOffice Writer"),

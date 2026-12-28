@@ -961,3 +961,14 @@ Date : 28 décembre 2026. Statut : pris par délégation, à relire par le fonda
 **La Barre se vide derrière le verrou**, seulement quand l'écran de verrouillage a posé sa marque. Elle se remplit quand la marque part, au premier passage du pointeur, ou dès qu'une surface s'ouvre. Elle répond aux gestes même vide.
 **La couleur choisie va aussi aux applications de COSMIC, la nuit.** Le jour, leur accent reste l'encre : les couleurs vives ne ressortent pas assez sur un plan clair. Un ton réglé à la main par la personne n'est pas remplacé.
 **On change d'avis si** le fondateur demande les fenêtres liquides, ou si GOU-019 montre que deux boutons gênent.
+
+## ADR-087 : le nom de COSMIC ôté des textes
+
+Date : 28 décembre 2026. Statut : demandé par le fondateur : « on doit jamais voir le mot COSMIC », sauf si c'est impossible.
+
+**Choix.** Pendant la construction de l'image, `image/etapes/marque.py` remplace les phrases qui portent ce nom dans les programmes de COSMIC. Chaque phrase garde sa longueur. Aucune instruction n'est touchée, et aucune source n'est copiée.
+**Raison.** C'est une marque de System76, et les règles d'ABIB disent déjà de ne pas la montrer. Le nom restait dans « À propos », dans les titres de fenêtre et dans la boutique.
+**Écarté.** Reconstruire chaque application avec d'autres textes : une charge à chaque version, contre l'esprit de C5.
+**Limites connues.** Le nom reste là où un programme s'en sert comme repère : les deux jeux de couleurs du Terminal, une ligne de commande, le nom des dossiers de réglages. Il reste aussi sur les applications que d'autres publient dans la boutique. Les auteurs et leurs licences restent dans `/usr/share/licenses`.
+**Coût accepté.** `rpm -V` signale ces programmes comme modifiés. Le script qui les modifie est public, dans ce dépôt.
+**On change d'avis si** une version range ses textes autrement : la construction s'arrête alors et le dit.
