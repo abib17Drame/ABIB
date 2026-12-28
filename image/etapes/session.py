@@ -46,8 +46,17 @@ def une_seule_porte(dossier):
         raise SystemExit("les miniatures d'ABIB manquent")
 
 
+def theme_absent_du_bac(themes):
+    """COSMIC demande « adw-gtk3-dark » aux applications GTK 3 dès qu'il le trouve ici. Il n'est pas dans leur bac à sable :
+    GTK se rabat sur le thème clair, avec des icônes prévues pour la nuit. Sans lui, elles prennent leur thème sombre."""
+    retires = [shutil.rmtree(d) for d in sorted(themes.glob("adw-gtk3*"))]
+    if not retires:
+        raise SystemExit("adw-gtk3 a disparu de l'image : cette étape ne sert plus")
+
+
 def main():
     une_seule_porte(MINIATURES)
+    theme_absent_du_bac(Path("/usr/share/themes"))
     raccourcis = COSMIC / "com.system76.CosmicSettings.Shortcuts/v1"
     ordres = raccourcis / "system_actions"
     ordres.write_text(rediriger(ordres.read_text(encoding="utf-8")), encoding="utf-8")

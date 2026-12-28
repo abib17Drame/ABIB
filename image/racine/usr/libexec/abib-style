@@ -3,6 +3,10 @@
 # Donne aux applications GNOME la feuille de style d'ABIB (GOU-002). Elles ne lisent que ce dossier, en lecture seule.
 # Un fichier que la personne a écrit, ou dont elle a changé la première ligne, reste le sien.
 set -eu
+# Un compte ouvert avant cette version garde le nom d'un thème que les bacs à sable n'ont pas.
+case "$(gsettings get org.gnome.desktop.interface gtk-theme 2> /dev/null || true)" in
+  *adw-gtk3*) gsettings reset org.gnome.desktop.interface gtk-theme ;;
+esac
 modele="${1:-/usr/share/abib/gtk.css}"
 feuille="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0/gtk.css"
 if [ -e "$feuille" ] || [ -L "$feuille" ]; then

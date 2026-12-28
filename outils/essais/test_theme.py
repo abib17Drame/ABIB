@@ -9,6 +9,7 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RACINE / "image/etapes"))
+import session  # noqa: E402
 import theme  # noqa: E402
 
 FOND = """(
@@ -57,6 +58,14 @@ class Theme(unittest.TestCase):
                 fond, encre = (re.search(rf"--{nom}-{q}-color: (#\w{{6}});", bloc)[1] for q in ("bg", "fg"))
                 self.assertGreaterEqual(theme.contraste(encre, fond), theme.CONTRASTE, nom)
         self.assertEqual(theme.gtk().count("{"), theme.gtk().count("}"))
+
+    def test_gou_s1_aucun_theme_que_le_bac_a_sable_n_a_pas(self):
+        with tempfile.TemporaryDirectory() as d:
+            for nom in ("Adwaita", "adw-gtk3", "adw-gtk3-dark"):
+                (Path(d) / nom / "gtk-3.0").mkdir(parents=True)
+            session.theme_absent_du_bac(Path(d))
+            self.assertEqual([p.name for p in Path(d).iterdir()], ["Adwaita"])
+            self.assertRaises(SystemExit, session.theme_absent_du_bac, Path(d))
 
     def test_gou_s2_la_feuille_d_une_personne_n_est_pas_remplacee(self):
         script = RACINE / "image/racine/usr/libexec/abib-style"
