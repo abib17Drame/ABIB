@@ -32,6 +32,21 @@ class Chargeur(unittest.TestCase):
         self.assertEqual(self.garde(None, NEUF), 0)
         self.assertEqual(self.garde(ANCIEN, NEUF, secure=0), 0)
 
+    def test_une_reponse_qui_manque_ne_permet_rien(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / "efi").mkdir()
+            essai = lambda: subprocess.run([GARDE, t / "vars", t / "efi"], capture_output=True).returncode  # noqa: E731
+            (t / "vars").mkdir()
+            self.assertEqual(essai(), 1, "aucune variable ne se lit")
+            secure = t / "vars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+            (t / "vars/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f").write_bytes(b"\x07\x00\x00\x00" + NEUF)
+            secure.write_bytes(bytes([6, 0, 0]))
+            self.assertEqual(essai(), 1, "un état coupé court")
+            secure.write_bytes(bytes([6, 0, 0, 0, 1]))
+            self.assertEqual(essai(), 1, "aucun chargeur à comparer")
+            self.assertEqual(subprocess.run([GARDE, t / "bios/vars", t / "efi"], capture_output=True).returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

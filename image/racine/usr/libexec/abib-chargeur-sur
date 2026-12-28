@@ -5,13 +5,23 @@
 variables=${1:-/sys/firmware/efi/efivars} neufs=${2:-/usr/lib/bootupd/updates}
 db=$variables/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f
 secure=$variables/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+# Une réponse qui manque n'est pas une permission : le chargeur en place démarre, il reste.
+douter() { echo "chargeur non posé : $1" >&2; exit 1; }
 # Pas d'UEFI, ou Secure Boot coupé : personne ne vérifie la signature. Quatre octets d'attributs précèdent la valeur.
-[ -r "$db" ] && [ "$(od -An -tu1 -j4 -N1 "$secure" 2> /dev/null | tr -d ' ')" = 1 ] || exit 0
+[ -d "${variables%/*}" ] || exit 0
+compgen -G "$variables/*" > /dev/null || douter "les variables du micrologiciel ne se lisent pas"
+[ -e "$secure" ] && [ -e "$db" ] || exit 0
+case "$(od -An -tu1 -j4 -N1 "$secure" 2> /dev/null | tr -d ' ')" in
+    0) exit 0 ;; 1) ;; *) douter "l'état de Secure Boot ne se lit pas" ;;
+esac
 connait() { grep -aqF "$1" "$2"; }
+vus=0
 while IFS= read -r shim; do
+    vus=$((vus + 1))
     for certificat in "Microsoft Corporation UEFI CA 2011" "Microsoft UEFI CA 2023"; do
         connait "$certificat" "$shim" && connait "$certificat" "$db" && continue 2
     done
     echo "chargeur non posé : cette machine ne connaît pas la signature de $shim" >&2
     exit 1
 done < <(find "$neufs" -name 'shimx64.efi')
+[ "$vus" -gt 0 ] || douter "aucun chargeur neuf dans $neufs"
