@@ -7,6 +7,8 @@
 marque=${ABIB_ESSAI:-}/run/abib-reveil
 alimentations=${ABIB_ESSAI:-}/sys/class/power_supply reveil=${ABIB_ESSAI:-}/sys/class/rtc/rtc0/wakealarm
 lire() { cat "$1" 2> /dev/null; }
+# « open » ou « closed ». Une machine sans capot ne dit rien.
+capot() { sed -n 's/^state:[[:space:]]*//p' "${ABIB_ESSAI:-}"/proc/acpi/button/lid/*/state 2> /dev/null | head -1; }
 piles=0 somme=0 poids=0 debranchee=non
 for a in "$alimentations"/*; do
   # Une souris, un casque ou un stylet déclarent aussi leur pile.
@@ -27,16 +29,18 @@ if [ "$1" = pre ]; then
   if [ "$part" -gt 40 ]; then dans=14400; elif [ "$part" -gt 12 ]; then dans=3600; else dans=1200; fi
   quand=$(($(date +%s) + dans))
   echo 0 > "$reveil"
-  echo "$quand" > "$reveil" && echo "$quand" > "$marque"
+  echo "$quand" > "$reveil" && echo "$quand $(capot)" > "$marque"
   exit 0
 fi
 [ -e "$marque" ] || exit 0
-quand=$(cat "$marque")
+read -r quand avant < "$marque"
 rm -f "$marque"
 echo 0 > "$reveil"
 ecart=$(($(date +%s) - quand))
 # Réveillée par une personne, ou rebranchée : elle reste debout.
 if [ "$ecart" -lt -2 ] || [ "$ecart" -gt 20 ] || [ $debranchee = non ]; then exit 0; fi
+# Le capot vient de s'ouvrir : la personne est là, même à l'heure dite. L'avis de batterie basse lui parle (ENE-010).
+if [ "$avant" = closed ] && [ "$(capot)" = open ]; then exit 0; fi
 if [ "$part" -le 4 ]; then
   exec systemctl --no-block poweroff --ignore-inhibitors
 fi
