@@ -898,6 +898,17 @@ impl Barre {
         self.vague.1.viser(0.0, self.mouvements);
     }
 
+    /// Le Fil vient de rendre une version d'avant : la matière revient en arrière, sous la feuille (GOU-023).
+    pub fn refluer(&mut self) {
+        if self.calme() {
+            return;
+        }
+        let (gauche, _, large, _) = self.cadre_vise();
+        self.vague = (Mobile::pose(gauche + large, Ressort::Souple), Mobile::pose(ELAN, Ressort::Ample));
+        self.vague.0.viser(gauche, self.mouvements);
+        self.vague.1.viser(0.0, self.mouvements);
+    }
+
     /// La part de matière au bord de l'écran, de 0 à 1. Une surface ouverte n'attend pas le remplissage.
     pub fn niveau(&self) -> f32 {
         if self.ouverte() { 1.0 } else { crate::dessin::px(self.niveau.valeur() / 100.0).max(0.0) }
@@ -1378,6 +1389,21 @@ mod essais {
         b.mouvements = Mouvements::Reduits;
         b.vider();
         assert!((b.niveau() - 1.0).abs() < 0.01, "sans mouvement, elle ne part pas");
+    }
+
+    /// GOU-023 : la matière va vers la gauche, là où le temps recule, puis se pose.
+    #[test]
+    fn gou_s13_le_fil_fait_refluer_la_matiere() {
+        let mut b = barre();
+        b.refluer();
+        let depart = b.vague.0.valeur();
+        b.avancer(Duration::from_millis(120));
+        assert!(b.vague.0.valeur() < depart && b.vague.1.valeur() > 1.0);
+        b.avancer(Duration::from_secs(8));
+        assert!(b.au_repos() && b.vague.1.valeur().abs() < 0.1);
+        b.mouvements = Mouvements::Reduits;
+        b.refluer();
+        assert!(b.au_repos(), "sans mouvement, rien ne bouge");
     }
 
     /// GOU-021 : une fenêtre derrière la bande la rend pleine, une fenêtre plus haut non.

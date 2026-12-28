@@ -221,6 +221,7 @@ impl Bureau {
             }
             // Le verrou se ferme : ni les yeux, ni le lecteur d'écran ne retrouvent une copie derrière lui.
             Recu::Purge => self.oublier_les_copies(),
+            Recu::Rembobine => self.barre.refluer(),
             Recu::Verrou(true) => self.barre.vider(),
             Recu::Verrou(false) => self.barre.remplir(),
             // Les captures ont leur propre voie : les services, eux, peuvent avoir du retard.
