@@ -107,7 +107,15 @@ pub fn scene(barre: &Barre) -> Scene {
     let goutte = barre.goutte_visible().then(|| {
         let (x, y, l, h) = barre.cadre();
         let levee = px(barre.levee.valeur() / 100.0);
-        Goutte { x: px(x), y: px(y), l: px(l), h: px(h), rayon: barre.rayon(), levee }
+        Goutte {
+            x: px(x),
+            y: px(y),
+            l: px(l),
+            h: px(h),
+            rayon: barre.rayon(),
+            levee,
+            pleine: barre.derriere(true),
+        }
     });
     Scene {
         largeur: px(barre.ecran),
@@ -169,8 +177,7 @@ impl Matiere<'_> {
             reflets: self.barre.allure.reflets(),
         };
         // Une fenêtre derrière : le bord reste plein (GOU-021).
-        let [bande, goutte] =
-            [false, true].map(|g| self.fond.filter(|_| !self.barre.derriere(g)).map(Arc::as_ref));
+        let fond = self.fond.filter(|_| !self.barre.derriere(false)).map(Arc::as_ref);
         let mut gardes = self.toile.0.borrow_mut();
         let cle = |scene: Scene, zone: Zone, fond: Option<&Fond>| {
             let fond = fond.map(|f| std::ptr::from_ref(f).addr());
@@ -183,10 +190,10 @@ impl Matiere<'_> {
         let mut change = carreaux.len() != gardes.carreaux.len();
         let mut cousus = Vec::with_capacity(carreaux.len());
         for (scene, zone, _) in carreaux {
-            let voulue = cle(scene, zone, bande);
+            let voulue = cle(scene, zone, fond);
             let gardee = gardes.carreaux.iter().find(|(k, _)| *k == voulue).map(|(_, p)| Arc::clone(p));
             change |= gardee.is_none();
-            let pixels = gardee.unwrap_or_else(|| Arc::new(peindre(&scene, &habit, bande, zone, echelle)));
+            let pixels = gardee.unwrap_or_else(|| Arc::new(peindre(&scene, &habit, fond, zone, echelle)));
             cousus.push((voulue, pixels));
         }
         if change && let Some((premier, _)) = cousus.first() {
@@ -195,10 +202,10 @@ impl Matiere<'_> {
         }
         gardes.carreaux = cousus;
         gardes.goutte = sorties.into_iter().next().map(|(scene, zone, _)| {
-            let voulue = cle(scene, zone, goutte);
+            let voulue = cle(scene, zone, fond);
             match gardes.goutte.take().filter(|(k, _)| *k == voulue) {
                 Some(gardee) => gardee,
-                None => (voulue, en_image(zone, peindre(&scene, &habit, goutte, zone, echelle))),
+                None => (voulue, en_image(zone, peindre(&scene, &habit, fond, zone, echelle))),
             }
         });
         let sortie = gardes.goutte.as_ref().map(|(k, image)| (k.zone, image.clone()));
@@ -286,7 +293,8 @@ mod essais {
             lumiere: Lumiere::a(600),
             reflets: true,
         };
-        let goutte = Goutte { x: 300.0, y: 300.0, l: 400.0, h: 120.0, rayon: 26.0, levee: 0.4 };
+        let goutte =
+            Goutte { x: 300.0, y: 300.0, l: 400.0, h: 120.0, rayon: 26.0, levee: 0.4, pleine: false };
         for scene in
             [Scene { goutte: Some(goutte), ..scene(&barre) }, Scene { vague: (700.0, 7.0), ..scene(&barre) }]
         {

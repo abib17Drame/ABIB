@@ -7,6 +7,8 @@ const FUSION: f32 = 44.0;
 const FUSION_POSEE: f32 = 4.0;
 /// La matière monte un peu contre les bords de l'écran, comme un liquide dans un verre.
 const MENISQUE: (f32, f32) = (15.0, 16.0);
+/// Sur quelle longueur une goutte pleine laisse la place à la bande.
+const PASSAGE: f32 = 16.0;
 /// La demi-largeur de la vague qui suit le pointeur.
 const VAGUE: f32 = 82.0;
 
@@ -19,6 +21,8 @@ pub struct Goutte {
     pub rayon: f32,
     /// 0 : encore dans la bande. 1 : posée à sa place, détachée.
     pub levee: f32,
+    /// Une fenêtre est derrière : son bord ne montre pas le fond (GOU-021). La bande garde le sien.
+    pub pleine: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,6 +75,13 @@ impl Scene {
     #[must_use]
     pub fn distance(&self, x: f32, y: f32) -> f32 {
         self.distance_depuis(self.surface(x), x, y)
+    }
+
+    /// Ce que le bord montre du fond, de 0 à 1 : rien autour d'une goutte pleine, sans couture là où elle rejoint la bande.
+    pub(crate) fn vitre(&self, x: f32, y: f32) -> f32 {
+        let Some(goutte) = self.goutte.filter(|g| g.pleine) else { return 1.0 };
+        let bande = Self { goutte: None, ..*self }.distance(x, y);
+        ((goutte.distance(x, y) - bande) / PASSAGE + 0.5).clamp(0.0, 1.0)
     }
 
     /// Vers où regarde le bord, à cet endroit.

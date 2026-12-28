@@ -14,7 +14,15 @@ fn scene(levee: Option<f32>) -> Scene {
         en_haut: false,
         bande: 56.0,
         vague: (0.0, 0.0),
-        goutte: levee.map(|levee| Goutte { x: 200.0, y: 116.0, l: 400.0, h: 300.0, rayon: 26.0, levee }),
+        goutte: levee.map(|levee| Goutte {
+            x: 200.0,
+            y: 116.0,
+            l: 400.0,
+            h: 300.0,
+            rayon: 26.0,
+            levee,
+            pleine: false,
+        }),
     }
 }
 
@@ -82,6 +90,22 @@ fn gou_012_le_contraste_eleve_n_a_ni_ombre_ni_reflet() {
     for p in image(&scene(Some(1.0)), &h, Some(&rose())) {
         assert!(p[3] == 0 || permises.contains(&[p[0], p[1], p[2]]), "{p:?}");
     }
+}
+
+/// Une fenêtre derrière la goutte : son bord ne montre plus le fond, et celui de la bande le montre encore (GOU-021).
+#[test]
+fn gou_s11_une_goutte_devant_une_fenetre_garde_une_matiere_pleine() {
+    let habit = habit(Matiere::default(), Contraste::Normal);
+    let mut s = scene(Some(1.0));
+    let vus = |s: &Scene| {
+        let i = image(s, &habit, Some(&rose()));
+        [i[260 * L + 203], i[(H - 56 + 3) * L + 100]]
+    };
+    let vitre = vus(&s);
+    s.goutte = s.goutte.map(|g| Goutte { pleine: true, ..g });
+    let pleine = vus(&s);
+    assert!(vitre[0][0] > pleine[0][0].saturating_add(40), "{vitre:?} {pleine:?}");
+    assert_eq!(vitre[1], pleine[1]);
 }
 
 /// Sans ses reflets, la matière garde exactement sa forme : la même opacité partout (GOU-004, GOU-017).

@@ -113,7 +113,7 @@ impl Peintre<'_> {
             // Près du bord, le rayon part loin vers l'intérieur : le fond s'y voit replié, sans flou (GOU-021).
             let loin = COURBURE * creux;
             let vu = fond.lire((x - nx * loin) * self.echelle, (y - ny * loin) * self.echelle);
-            c = meler(meler(vu, self.plan, 0.22), self.plan, calme);
+            c = meler(self.plan, meler(meler(vu, self.plan, 0.22), self.plan, calme), self.scene.vitre(x, y));
         }
         let l = self.habit.lumiere;
         let face = nx * l.x + ny * l.y;
