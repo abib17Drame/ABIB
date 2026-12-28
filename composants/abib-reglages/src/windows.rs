@@ -193,6 +193,10 @@ fn tenir(racine: &Path, id: &str) -> Option<File> {
 
 /// Un dossier peut être en lecture seule : on le rend d'abord modifiable. Les liens ne sont pas suivis.
 fn effacer(dossier: &Path) -> bool {
+    // Un lien n'est pas un bac : lui seul part, et ce qu'il désigne garde ses droits.
+    if !dossier.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return std::fs::remove_file(dossier).is_ok();
+    }
     fn ouvrir(dossier: &Path) {
         #[expect(clippy::let_underscore_must_use, reason = "l'effacement, juste après, dira la panne")]
         let _ = std::fs::set_permissions(dossier, std::fs::Permissions::from_mode(0o700));
@@ -210,7 +214,9 @@ fn effacer(dossier: &Path) -> bool {
 fn retirer(racine: &Path, id: &str) -> &'static str {
     let Some(_verrou) = tenir(racine, id) else { return "tourne-encore" };
     let parti = racine.join(format!("{PARTI}{id}"));
-    if parti.exists() && !effacer(&parti) || std::fs::rename(racine.join(id), &parti).is_err() {
+    if parti.symlink_metadata().is_ok() && !effacer(&parti)
+        || std::fs::rename(racine.join(id), &parti).is_err()
+    {
         return "rate";
     }
     if effacer(&parti) { "retire" } else { "retire-reste" }
@@ -657,6 +663,20 @@ mod essais {
         drop(ouvert);
         assert_eq!(retirer(&d, "a-1"), "retire");
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
+        effacer(&d);
+    }
+
+    /// Un lien posé à la place d'un bac part seul : le dossier visé garde ses droits et ses fichiers.
+    #[test]
+    fn un_lien_a_la_place_d_un_bac_part_seul() {
+        let d = atelier("lien");
+        let vise = d.join("a-1/prefixe/ferme");
+        std::fs::set_permissions(&vise, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let lien = d.join(".parti-b");
+        std::os::unix::fs::symlink(&vise, &lien).unwrap();
+        assert!(effacer(&lien) && lien.symlink_metadata().is_err());
+        assert_eq!(vise.metadata().unwrap().permissions().mode() & 0o777, 0o755);
+        assert!(vise.join("x").exists());
         effacer(&d);
     }
 
