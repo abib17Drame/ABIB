@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::domaine::{illisible, traduire, vaine};
+use super::domaine::{Plaintes, illisible, traduire, vaine};
 
 const GARDEES: [&str; 5] = ["HOME", "XDG_RUNTIME_DIR", "HTTPS_PROXY", "NO_PROXY", "LANG"];
 
@@ -77,8 +77,11 @@ fn gardien(pid: u32, avance: Arc<AtomicBool>) -> impl FnMut(&str) {
     let depart = Instant::now();
     let tenu = i32::try_from(pid).ok().and_then(Pid::from_raw);
     let mut tenu = tenu.and_then(|p| pidfd_open(p, PidfdFlags::empty()).ok());
+    let mut plaintes = Plaintes::default();
     move |ligne| {
-        if vaine(ligne, avance.load(Ordering::Relaxed), depart.elapsed())
+        let depuis = depart.elapsed();
+        let travaillait = plaintes.entendre(ligne, depuis) || avance.load(Ordering::Relaxed);
+        if vaine(ligne, travaillait, depuis)
             && let Some(lui) = tenu.take()
             && let Err(e) = pidfd_send_signal(lui, Signal::INT)
         {

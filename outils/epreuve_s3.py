@@ -130,6 +130,22 @@ def coupure(a, ident, s3):
     seuil("SAU-S4 : la suivante réussit", e["cause"], e["terminee"] > date and e["echecs"] == 0)
 
 
+def coupure_muette(a, ident, s3):
+    """SAU-005 : `restic check` ne dit rien avant la fin. Coupé en plein travail, il a le temps de revenir."""
+    date = a.etat()["complete"]
+    a.lire("Verifier", "s", ident)
+    time.sleep(1)
+    # Le serveur se fige, puis disparaît : la première plainte n'arrive qu'après dix secondes de travail.
+    s3.processus.send_signal(signal.SIGSTOP)
+    time.sleep(11)
+    s3.fermer()
+    time.sleep(4)
+    seuil("SAU-005 : coupée, la vérification attend le réseau", a.etat()["presence"], a.etat()["presence"] == "en-cours")
+    s3.ouvrir()
+    e = a.attendre()
+    seuil("SAU-005 : le réseau revient, la vérification finit", e["cause"], e["complete"] > date and not e["cause"])
+
+
 def menteur(a, ident, s3):
     """SAU-S2 : le serveur rend un octet faux."""
     a.lire("Verifier", "s", ident)
@@ -160,6 +176,7 @@ def main(rclone):
             seuil("SAU-004 : copié, et un échantillon relu", e["cause"], e["terminee"] and e["echantillon"] and not e["cause"])
             retrouver(s3, cle, (lieu / "neuve", bus[1][1]), empreintes(a.maison / "Documents"))
             coupure(a, ident, s3)
+            coupure_muette(a, ident, s3)
             menteur(a, ident, s3)
         finally:
             a.arreter()

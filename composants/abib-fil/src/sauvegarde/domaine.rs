@@ -355,6 +355,35 @@ pub(crate) fn vaine(ligne: &str, avance: bool, depuis: Duration) -> bool {
         }
 }
 
+/// restic travaillait-il avant ses plaintes ? `check`, `prune` et `repair` ne disent rien avant la fin : seul le moment
+/// des plaintes le montre. Sans réseau dès le départ, elles commencent tout de suite et se suivent de près.
+#[derive(Debug, Default)]
+pub(crate) struct Plaintes {
+    travaillait: bool,
+    derniere: Option<Duration>,
+}
+
+impl Plaintes {
+    /// Une plainte arrivée `depuis` le lancement. Vrai : restic avait déjà atteint le dépôt.
+    pub(crate) fn entendre(&mut self, ligne: &str, depuis: Duration) -> bool {
+        const TOT: Duration = Duration::from_secs(8);
+        /// Un service qui ne répond rien ne se plaint qu'au bout de ce délai.
+        const MUET: Duration = Duration::from_secs(40);
+        if ligne.contains("returned error, retrying after") {
+            let muet = ["i/o timeout", "deadline exceeded", "TLS handshake timeout"];
+            let permis = if muet.iter().any(|m| ligne.contains(m)) { MUET } else { TOT };
+            let calme = match self.derniere {
+                None => depuis > permis,
+                // Le réseau est revenu entre les deux : restic attend deux fois plus à chaque essai, à partir d'une seconde.
+                Some(avant) => depuis.saturating_sub(avant) > avant.max(TOT) * 2 + permis,
+            };
+            self.travaillait |= calme;
+            self.derniere = Some(depuis);
+        }
+        self.travaillait
+    }
+}
+
 /// Le fichier dont parle une plainte de restic. `Some(None)` : une erreur, mais sans dire où.
 pub(crate) fn illisible(ligne: &str) -> Option<Option<String>> {
     let v: serde_json::Value = serde_json::from_str(ligne).ok()?;
@@ -621,6 +650,31 @@ mod essais {
             !vaine("open /home/awa/x: permission denied", false, s(9)),
             "un fichier refusé n'arrête rien"
         );
+    }
+
+    /// `check` se tait jusqu'à la fin : une coupure en plein travail ne doit pas passer pour un départ sans réseau.
+    #[test]
+    fn sau_005_une_coupure_en_plein_travail_laisse_revenir() {
+        let dit = |e: &str| format!("Load(<data/ab>, 0, 0) returned error, retrying after 1.2s: {e}");
+        let refusee = dit("dial tcp 1.2.3.4:443: connect: connection refused");
+        let muette = dit("dial tcp 1.2.3.4:443: i/o timeout");
+        // Les secondes de chaque plainte, puis : arrêté à la dernière ?
+        for (ligne, moments, arrete) in [
+            (&refusee, &[0.1, 1.1, 3.0, 7.0, 15.0][..], true),
+            (&refusee, &[2.0, 3.0, 6.0, 12.0][..], true),
+            (&refusee, &[20.0, 21.0, 23.0, 27.0, 40.0][..], false),
+            (&refusee, &[3.0, 60.0, 61.0, 70.0][..], false),
+            (&muette, &[30.0][..], true),
+            (&muette, &[52.0, 83.0][..], false),
+        ] {
+            let mut plaintes = Plaintes::default();
+            let vu = moments.iter().any(|s| {
+                let depuis = Duration::from_secs_f64(*s);
+                let travaillait = plaintes.entendre(ligne, depuis);
+                vaine(ligne, travaillait, depuis)
+            });
+            assert_eq!(vu, arrete, "{moments:?}");
+        }
     }
 
     #[test]

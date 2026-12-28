@@ -410,7 +410,9 @@ impl Service {
                 .map_err(|e| rendre(perdu("accès", "erreur-sauvegarde-place-locale")(e)))?;
         }
         // La procédure d'abord : sans elle, personne ne rouvrirait cette sauvegarde sans ABIB (SAU-002).
-        if let Some(dossier) = lieux::dossier(&d).filter(|_| neuf) {
+        let feuille = lieux::dossier(&d).filter(|_| neuf).map(|dossier| dossier.join("LISEZ-MOI.txt"));
+        let deja = feuille.as_deref().is_some_and(Path::exists);
+        if let Some(feuille) = &feuille {
             let fr = include_str!("../../../../textes/fr/sauvegarde.ftl");
             let en = include_str!("../../../../textes/en/sauvegarde.ftl");
             let texte = [abib_textes::Langue::Francais, abib_textes::Langue::Anglais].map(|l| {
@@ -418,9 +420,14 @@ impl Service {
                     .dire("sauvegarde-procedure", &[("lieu", "depot".into())])
             });
             let texte = format!("{}\n\n---\n\n{}\n", texte[0], texte[1]);
-            abib_etat::ecrire(&dossier.join("LISEZ-MOI.txt"), texte.as_bytes())
-                .map_err(|e| rendre(domaine::traduire(&e.to_string(), 1)))?;
+            abib_etat::ecrire(feuille, texte.as_bytes())
+                .map_err(|e| rendre(perdu("procédure", domaine::traduire(&e.to_string(), 1))(e)))?;
         }
+        // Aucune sauvegarde ne naît : la feuille que l'on vient de poser en décrirait une qui n'existe pas.
+        let rendre = |cause: &str| {
+            feuille.iter().filter(|_| !deja).for_each(abib_etat::oter);
+            rendre(cause)
+        };
         let depot = lieux::depot(&d).ok_or_else(|| rendre("erreur-sauvegarde-absente"))?;
         // `init` refuse un dépôt qui existe déjà : rien n'est écrasé.
         depot.dire(if neuf { &["init"] } else { &["cat", "config", "--no-lock"] }).map_err(rendre)?;
