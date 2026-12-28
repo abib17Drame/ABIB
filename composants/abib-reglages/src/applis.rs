@@ -387,8 +387,7 @@ impl Applis {
                 self.rate = !bien;
             }
             (Quoi::Boutique(id), _) => {
-                let _ =
-                    std::process::Command::new("/usr/bin/xdg-open").arg(format!("appstream:{id}")).spawn();
+                crate::machine::ouvrir_dossier(std::path::Path::new(&format!("appstream:{id}")));
             }
             _ if self.attend => {}
             (quoi @ (Quoi::Attendre | Quoi::Reprendre), _) => {

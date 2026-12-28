@@ -245,6 +245,7 @@ pub fn transporter(
     if !transvaser(&fiche.source, &mut partiel.fichier, avance)? {
         // Clé retirée : ce qui est déjà copié attend la reprise.
         garde.verifier()?;
+        #[expect(clippy::map_err_ignore, reason = "absente ou illisible, la source est partie")]
         symlink_metadata(&fiche.source).map_err(|_| Refus::SourcePartie)?;
         partiel.retirer();
         return Ok(Arrivee::Illisible);
@@ -267,13 +268,18 @@ pub fn transporter(
     }
     // Date et droits sont des repères : une clé en FAT n'en garde pas tout, et ce n'est pas un échec.
     if let Ok(infos) = fiche.source.metadata() {
+        #[expect(clippy::let_underscore_must_use, reason = "un repère : une clé en FAT ne le garde pas")]
         let _ = partiel.fichier.set_permissions(Permissions::from_mode(infos.permissions().mode() & 0o777));
         if let Ok(date) = infos.modified() {
+            #[expect(clippy::let_underscore_must_use, reason = "un repère : une clé en FAT ne le garde pas")]
             let _ = partiel.fichier.set_modified(date);
         }
     }
     if choix == Choix::Remplacer && symlink_metadata(&arrivee).is_ok_and(|m| m.is_file()) {
-        // Sans corbeille sur cette clé, les deux fichiers restent.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "sans corbeille sur cette clé, les deux fichiers restent"
+        )]
         let _ = ranger(&arrivee);
     }
     for chemin in (1..).map(numerotee) {

@@ -50,6 +50,7 @@ fn dialogue(
             _ => break,
         }
     }
+    #[expect(clippy::let_underscore_must_use, reason = "la connexion est déjà refusée")]
     let _ = dire(voie, &json!({ "type": "cancel_session" }));
     Err("connexion refusée".into())
 }

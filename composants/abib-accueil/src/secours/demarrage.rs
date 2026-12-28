@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::outils::faire;
+use super::outils::{deja_dit, faire};
 use crate::journal;
 
 /// Une version au menu, la plus récente d'abord.
@@ -95,7 +95,7 @@ pub(super) fn precedente(boot: &Path) -> Result<(), &'static str> {
     let grubenv = grubenv.to_str().ok_or("rate")?;
     faire(Command::new("/usr/bin/grub2-editenv"), &[grubenv, "set", "abib_precedente=1"])
         .map(drop)
-        .map_err(|_| "rate-ecriture")
+        .map_err(deja_dit("rate-ecriture"))
 }
 
 /// Les fichiers EFI que le système garde pour lui-même, selon l'âge de `bootupd`.

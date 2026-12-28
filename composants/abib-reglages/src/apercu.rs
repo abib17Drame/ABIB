@@ -160,10 +160,13 @@ fn passer(mut bac: Command, entree: File, plus: u64) -> Option<Vec<u8>> {
     std::thread::spawn(move || {
         let mut octets = Vec::new();
         let lu = sortie.take(plus).read_to_end(&mut octets);
+        #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
         let _ = dire.send(lu.ok().map(|_| octets));
     });
     let octets = entendre.recv_timeout(PATIENCE).ok().flatten();
+    #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
     let _ = enfant.kill();
+    #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
     let _ = enfant.wait();
     octets
 }

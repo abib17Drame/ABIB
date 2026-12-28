@@ -19,7 +19,7 @@ pub fn ecouter(mut recu: impl FnMut(String)) -> std::io::Result<()> {
     if UnixStream::connect(chemin()).is_ok() {
         return Err(std::io::Error::other("une Barre tourne déjà"));
     }
-    let _ = std::fs::remove_file(chemin());
+    abib_etat::oter(chemin());
     for prise in UnixListener::bind(chemin())?.incoming() {
         // Un client muet, bavard ou incohérent ne doit ni bloquer ni arrêter la Barre.
         match prise.and_then(lire) {

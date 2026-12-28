@@ -41,7 +41,10 @@ fn noter(dossier: &Path, id: &str) {
     if !sur(id) || age(&marque).is_some_and(|a| a < JOUR) {
         return;
     }
-    // Sans marque, l'application passe pour ouverte aujourd'hui : on ne propose rien à tort.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "sans marque, l'application passe pour ouverte : rien n'est proposé à tort"
+    )]
     let _ = create_dir_all(dossier)
         .and_then(|()| File::options().write(true).create(true).truncate(false).open(&marque))
         .and_then(|f| f.set_modified(SystemTime::now()));

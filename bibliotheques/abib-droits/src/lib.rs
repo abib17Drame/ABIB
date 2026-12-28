@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Qui appelle un service privilégié, et polkit le lui permet-il (ARC-006).
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 use std::collections::HashMap;
 
 use zbus::Variant;

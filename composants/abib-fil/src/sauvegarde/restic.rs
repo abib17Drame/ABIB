@@ -98,8 +98,10 @@ impl Depot {
         partir: impl FnOnce(u32),
         mut voir: impl FnMut(&Value),
     ) -> Result<Issue, &'static str> {
-        let mut enfant =
-            self.commande(arguments, dans).spawn().map_err(|_| "erreur-sauvegarde-outil-absent")?;
+        let mut enfant = self
+            .commande(arguments, dans)
+            .spawn()
+            .map_err(super::perdu("restic", "erreur-sauvegarde-outil-absent"))?;
         partir(enfant.id());
         let plainte = enfant.stderr.take();
         let plaintes = std::thread::spawn(move || plainte.map(ecouter));
@@ -114,7 +116,7 @@ impl Depot {
                 voir(&valeur);
             }
         }
-        let fin = enfant.wait().map_err(|_| "erreur-sauvegarde-inconnue")?;
+        let fin = enfant.wait().map_err(super::perdu("restic", "erreur-sauvegarde-inconnue"))?;
         (issue.erreurs, issue.illisibles) = plaintes.join().ok().flatten().unwrap_or_default();
         issue.code = fin.code().unwrap_or(-1);
         Ok(issue)

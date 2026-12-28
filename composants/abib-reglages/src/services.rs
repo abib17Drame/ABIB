@@ -225,7 +225,8 @@ pub(crate) fn dire_rien_a_verrouiller() -> bool {
 pub(crate) fn dire_retenue() {
     if Services::ouvrir().version().is_ok_and(|v| v.erreur == "erreur-maj-retenue") {
         let t = crate::textes();
-        let _ = aviser(&t.dire("maj-retenue-titre", &[]), &t.dire("erreur-maj-retenue", &[]));
+        let avis = aviser(&t.dire("maj-retenue-titre", &[]), &t.dire("erreur-maj-retenue", &[]));
+        crate::noter("avis de mises à jour", avis);
     }
 }
 
@@ -559,7 +560,7 @@ impl Services {
             // Un nom de réseau peut commencer par un tiret : `id` le met hors des options.
             Outil::Nmcli
                 .faire(&["--wait", "0", "connection", "up", "id", &reseau.nom])
-                .map_err(|_| "wifi-rate")?;
+                .map_err(crate::perdu("Wi-Fi", "wifi-rate"))?;
         } else {
             let defaut = Secret::default();
             let blocs = connexion(&reseau.nom, reseau.cle, secret.unwrap_or(&defaut));
@@ -571,7 +572,7 @@ impl Services {
                 "AddAndActivateConnection",
                 &corps,
             )
-            .map_err(|_| "wifi-rate")?;
+            .map_err(crate::perdu("Wi-Fi", "wifi-rate"))?;
         }
         for _ in 0..120 {
             std::thread::sleep(std::time::Duration::from_millis(250));
@@ -581,7 +582,10 @@ impl Services {
                     let raison = self.lire_nm::<(u32, u32)>(appareil.as_str(), &carte, "StateReason");
                     if !reseau.connu {
                         // Un mot de passe faux ne reste pas dans la liste des réseaux connus.
-                        let _ = Outil::Nmcli.faire(&["connection", "delete", "id", &reseau.nom]);
+                        crate::noter(
+                            "Wi-Fi à oublier",
+                            Outil::Nmcli.faire(&["connection", "delete", "id", &reseau.nom]),
+                        );
                     }
                     return Err(etape_ratee(raison.map_or(0, |(_, r)| r)).into());
                 }

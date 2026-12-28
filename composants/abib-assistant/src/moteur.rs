@@ -103,6 +103,10 @@ impl Modele {
         commande.args(enveloppe(&unite, self.fiche.memoire)).arg(ISOLER).args(bac(&self.moteur, &self.poids));
         let arreter = || {
             let tuer = ["--user", "kill", "--signal=SIGKILL", &unite];
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "`moteur.kill` suit, et l'unité a sa propre limite"
+            )]
             let _ = Command::new("/usr/bin/systemctl").args(tuer).status();
         };
         let sortie = parler(&mut commande, &consigne(phrase, contexte).to_string(), &arreter, manque)?;
@@ -203,7 +207,9 @@ fn parler(
     let fin = attendre(&mut moteur, manque);
     if fin.is_err() {
         arreter();
+        #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
         let _ = moteur.kill();
+        #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
         let _ = moteur.wait();
     }
     let lu = lecture.join().unwrap_or_default();
@@ -211,7 +217,7 @@ fn parler(
     if u64::try_from(lu.len()).unwrap_or(u64::MAX) > SORTIE_MAX {
         return Err("moteur : réponse trop longue".into());
     }
-    String::from_utf8(lu).map_err(|_| "moteur : réponse illisible".into())
+    String::from_utf8(lu).map_err(|e| format!("moteur : réponse illisible : {e}"))
 }
 
 fn attendre(moteur: &mut Child, manque: &dyn Fn() -> bool) -> Result<(), String> {

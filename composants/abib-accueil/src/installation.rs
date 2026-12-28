@@ -255,7 +255,7 @@ fn permettre(choix: &Choix, vu: &Constat<'_>) -> Result<(), &'static str> {
 }
 
 fn installer(ligne: &str, vu: &Constat<'_>) -> Result<(), &'static str> {
-    // Le contenu n'est pas répété : il porte la phrase du disque.
+    #[expect(clippy::map_err_ignore, reason = "le détail porterait la phrase du disque")]
     let choix: Choix = serde_json::from_str(ligne).map_err(|_| "rate")?;
     permettre(&choix, vu)?;
     journal(&format!("installation : {choix:?}"));

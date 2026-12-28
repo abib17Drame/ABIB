@@ -369,6 +369,7 @@ impl Monde {
                     let avant =
                         s.spawn(|| atelier::entiere(&d_ou, &racine, taille).map_err(|e| e.to_string()));
                     let apres = atelier::entiere(&voulu, &racine, taille).map_err(|e| e.to_string())?;
+                    #[expect(clippy::map_err_ignore, reason = "le fil arrêté a déjà dit sa panne au journal")]
                     Ok((avant.join().map_err(|_| "un décodage s'est arrêté".to_owned())??, apres))
                 });
                 let nouvelle = lu.map_or_else(

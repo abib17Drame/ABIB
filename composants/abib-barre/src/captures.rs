@@ -142,6 +142,7 @@ fn suivre(commande: &mut Command, dire: &mut impl FnMut(Vues)) -> std::io::Resul
             }
         }
     }
+    #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
     let _ = enfant.kill();
     Err(std::io::Error::other(format!("pw-dump : {}", enfant.wait()?)))
 }

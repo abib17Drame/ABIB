@@ -89,7 +89,7 @@ fn fwupd(arguments: &[&str]) -> Result<String, &'static str> {
         .env("LC_ALL", "C.UTF-8")
         .stdin(Stdio::null())
         .output()
-        .map_err(|_| "absent")?;
+        .map_err(crate::perdu("fwupdmgr", "absent"))?;
     if issue.status.success() || issue.status.code() == Some(RIEN) {
         return Ok(String::from_utf8_lossy(&issue.stdout).into_owned());
     }

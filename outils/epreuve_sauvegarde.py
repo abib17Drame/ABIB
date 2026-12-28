@@ -287,6 +287,14 @@ def cle_perdue(a, disque):
     a.lire("Retirer", "s", rouverte)
 
 
+def sans_procedure(a, lieu):
+    """SAU-002 : la feuille ne s'écrit pas. La sauvegarde se refuse, au lieu de naître sans son mode d'emploi."""
+    disque = lieu / "refus"
+    (disque / "Sauvegarde ABIB/LISEZ-MOI.txt/pris").mkdir(parents=True)
+    _, erreur = a.appeler("Ajouter", "sssa{ss}", "partage", "Disque sans feuille", str(disque), "0")
+    seuil("SAU-002 : sans la feuille, pas de sauvegarde", erreur, bool(erreur) and not (disque / "Sauvegarde ABIB/depot").exists() and a.lire("Etat")[0] == [])
+
+
 def registre_abime(a):
     """Le registre est vide après une coupure : la copie le remplace, le service ne s'arrête pas."""
     registre = a.maison / ".local/state/abib/sauvegarde/registre.json"
@@ -323,6 +331,7 @@ def main():
             a.lire("Retirer", "s", ident)
             seuil("retirer n'efface pas les sauvegardes", "", (disque / "Sauvegarde ABIB/depot/config").exists() and a.lire("Etat")[0] == [])
             cle_perdue(a, disque)
+            sans_procedure(a, lieu)
         finally:
             a.arreter()
             for r, _ in bus:

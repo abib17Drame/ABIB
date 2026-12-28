@@ -92,6 +92,10 @@ pub(crate) fn reveiller(demande: bool) {
     let recente = marque.as_ref().and_then(|m| m.metadata().ok()?.modified().ok()?.elapsed().ok());
     let insiste = demande && recente.is_some_and(|age| age < REDEMANDE);
     if let Some(marque) = marque {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "sans marque, la demande suivante compte comme la première"
+        )]
         let _ = std::fs::write(marque, "");
     }
     if let Err(e) = Outil::Systemctl.faire(&["start", "abib-detecter-ecrans.service"]) {
@@ -200,6 +204,7 @@ pub(crate) fn guetter(memoire: &Path) {
             secourir();
         }
     }
+    #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
     let _ = guet.wait();
 }
 

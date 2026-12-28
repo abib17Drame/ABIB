@@ -70,7 +70,7 @@ fn ecrire(image: &RgbaImage, sortie: &Path, textes: &[(&str, String)]) -> Option
     };
     let bien = { ecrit }().and_then(|()| std::fs::rename(&attente, sortie).ok());
     if bien.is_none() {
-        let _ = std::fs::remove_file(attente);
+        abib_etat::oter(attente);
     }
     bien
 }

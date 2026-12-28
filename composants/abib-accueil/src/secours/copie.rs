@@ -72,7 +72,10 @@ impl<'a> Copie<'a> {
 
     fn noter(&mut self, chemin: &Path, raison: &str) {
         let nom = chemin.to_string_lossy().into_owned();
-        // La liste elle-même peut ne plus tenir : le compte, lui, reste juste.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "la liste peut ne plus tenir : le compte, lui, reste juste"
+        )]
         let _ = writeln!(self.liste, "{raison}\t{nom}");
         if self.bilan.noms.len() < MONTRES {
             self.bilan.noms.push(nom);
@@ -136,7 +139,7 @@ impl<'a> Copie<'a> {
             };
             if let Err(e) = sortie.write_all(tampon.get(..n).unwrap_or_default()) {
                 // Un fichier coupé au milieu passerait pour entier : il part.
-                let _ = std::fs::remove_file(cible);
+                abib_etat::oter(cible);
                 if plein(&e) {
                     return Err(Arret::Plein);
                 }
@@ -145,18 +148,18 @@ impl<'a> Copie<'a> {
             }
             position = position.saturating_add(n as u64);
             if !(self.suivi)(self.bilan.fichiers, self.bilan.octets.saturating_add(position)) {
-                let _ = std::fs::remove_file(cible);
+                abib_etat::oter(cible);
                 return Err(Arret::Parti);
             }
         }
         if taille > 0 && lus == 0 {
-            let _ = std::fs::remove_file(cible);
+            abib_etat::oter(cible);
             self.perdu(nom, "illisible");
             return Ok(());
         }
         // « sync_all » dit la vérité sur une clé qui ment : ce qui n'est pas arrivé n'est pas compté.
         if let Err(e) = sortie.sync_all() {
-            let _ = std::fs::remove_file(cible);
+            abib_etat::oter(cible);
             if plein(&e) {
                 return Err(Arret::Plein);
             }
@@ -164,6 +167,7 @@ impl<'a> Copie<'a> {
             return Ok(());
         }
         if let Ok(date) = entree.metadata().and_then(|m| m.modified()) {
+            #[expect(clippy::let_underscore_must_use, reason = "la date n'est qu'un repère")]
             let _ = sortie.set_modified(date);
         }
         if trous > 0 || position < taille {

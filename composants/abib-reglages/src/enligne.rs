@@ -161,7 +161,8 @@ fn lire_reponse(octets: &[u8]) -> Option<String> {
 
 /// Une autre fenêtre a pu changer de service depuis que le domaine a été montré.
 fn encore_le_meme(chemin: &Path, choix: &Choix) -> Result<(), &'static str> {
-    let ecrit: Option<Choix> = abib_etat::lire(chemin).map_err(|_| "rate-lecture")?;
+    let ecrit: Option<Choix> =
+        abib_etat::lire(chemin).map_err(crate::perdu("service en ligne", "rate-lecture"))?;
     if ecrit.is_some_and(|e| e.adresse == choix.adresse) { Ok(()) } else { Err("rate-change") }
 }
 
@@ -181,9 +182,9 @@ fn envoyer(choix: &Choix, texte: &str) -> Result<String, &'static str> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "rate-envoi")?;
+        .map_err(crate::perdu("curl", "rate-envoi"))?;
     let ecrit = curl.stdin.take().map(|mut e| e.write_all(ordres_de_curl(&url, &cle, &corps).as_bytes()));
-    let sortie = curl.wait_with_output().map_err(|_| "rate-envoi")?;
+    let sortie = curl.wait_with_output().map_err(crate::perdu("curl", "rate-envoi"))?;
     match sortie.status.code() {
         Some(0) if matches!(ecrit, Some(Ok(()))) => lire_reponse(&sortie.stdout).ok_or("rate-reponse"),
         Some(22) => Err("rate-refus"),
@@ -221,7 +222,9 @@ fn lire_pdf(chemin: &Path) -> Option<Vec<u8>> {
     let sortie = lecteur.stdout.take()?;
     let entier = sortie.take(PDF_MAX + 1).read_to_end(&mut lu).is_ok();
     if u64::try_from(lu.len()).ok()? > PDF_MAX {
+        #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
         let _ = lecteur.kill();
+        #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
         let _ = lecteur.wait();
         // `lire_document` compte les signes et dit « trop long ».
         lu.retain(u8::is_ascii);
@@ -238,6 +241,7 @@ fn lire_document(chemin: &Path) -> Result<(String, String), &'static str> {
         return Err("rate-long");
     }
     let octets = if pdf { lire_pdf(chemin) } else { std::fs::read(chemin).ok() }.ok_or("rate-document")?;
+    #[expect(clippy::map_err_ignore, reason = "un document qui n'est pas du texte n'a pas d'autre détail")]
     let texte = String::from_utf8(octets).map_err(|_| "rate-document")?;
     let texte = texte.trim();
     match texte.chars().count() {
@@ -250,12 +254,13 @@ fn lire_document(chemin: &Path) -> Result<(String, String), &'static str> {
 
 /// Rien d'autre que la bascule : l'adresse et le modèle restent ceux du fichier, pas ceux de cette fenêtre.
 fn basculer(chemin: &Path, propositions: bool) -> Result<(), &'static str> {
-    let ecrit: Option<Choix> = abib_etat::lire(chemin).map_err(|_| "rate-lecture")?;
+    let ecrit: Option<Choix> =
+        abib_etat::lire(chemin).map_err(crate::perdu("service en ligne", "rate-lecture"))?;
     poser(chemin, &Choix { propositions, ..ecrit.unwrap_or_default() })
 }
 
 fn poser(chemin: &Path, choix: &Choix) -> Result<(), &'static str> {
-    abib_etat::completer(chemin, choix).map_err(|_| "rate")
+    abib_etat::completer(chemin, choix).map_err(crate::perdu("service en ligne", "rate"))
 }
 
 /// Le modèle local, la clé, l'adresse et les propositions partent. Le diagnostic reste (ASS-008).
@@ -269,7 +274,7 @@ fn retirer(
     let oubliee = oublier();
     let modele = donnees.join("abib/modele");
     if modele.exists() {
-        std::fs::remove_dir_all(modele).map_err(|_| "rate")?;
+        std::fs::remove_dir_all(modele).map_err(crate::perdu("modèle", "rate"))?;
     }
     oubliee.map_err(|()| "rate-trousseau")
 }

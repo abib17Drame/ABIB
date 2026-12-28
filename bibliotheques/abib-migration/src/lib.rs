@@ -3,6 +3,10 @@
 //!
 //! La source n'est lue que si le noyau la tient en lecture seule. Chaque copie est relue depuis le disque et
 //! comparée octet par octet avant de prendre son nom. Rien n'est écrasé, rien n'est déplacé.
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod disque;
 mod domaine;
 mod navigateurs;
@@ -208,8 +212,10 @@ struct Source<'a> {
 
 impl<'a> Source<'a> {
     fn nouvelle(chemin: &'a Path) -> Result<Self, Refus> {
+        #[expect(clippy::map_err_ignore, reason = "absente ou illisible, la source est partie")]
         let infos = symlink_metadata(chemin).map_err(|_| Refus::SourcePartie)?;
         let montages = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+        #[expect(clippy::map_err_ignore, reason = "absente ou illisible, la source est partie")]
         let reel = chemin.canonicalize().map_err(|_| Refus::SourcePartie)?;
         let peripherique = domaine::peripherique(&montages, &reel.to_string_lossy()).map(PathBuf::from);
         // Déjà absent d'ici : un conteneur, par exemple. Son absence ne dira rien.
@@ -433,6 +439,7 @@ fn copier(
     }
     // La date du document est un repère. Une date impossible ne vaut pas un échec.
     if let Ok(date) = infos.modified() {
+        #[expect(clippy::let_underscore_must_use, reason = "une date impossible ne vaut pas un échec")]
         let _ = partiel.fichier.set_modified(date);
     }
     for numero in 1.. {

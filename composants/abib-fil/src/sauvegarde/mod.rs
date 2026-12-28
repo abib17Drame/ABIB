@@ -46,6 +46,7 @@ impl Operation {
         let pid = i32::try_from(self.pid).ok().and_then(rustix::process::Pid::from_raw);
         if let Some(pid) = pid {
             // INT et non KILL : restic rend son verrou.
+            #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
             let _ = rustix::process::kill_process(pid, rustix::process::Signal::INT);
         }
     }
@@ -90,6 +91,14 @@ fn prendre(partage: &Partage) -> MutexGuard<'_, Etat> {
 #[allow(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
 pub(crate) fn journal(texte: &str) {
     eprintln!("{texte}");
+}
+
+/// La panne au journal, et la phrase que l'écran doit montrer.
+fn perdu<E: std::fmt::Display>(etape: &'static str, cle: &'static str) -> impl Fn(E) -> &'static str {
+    move |e| {
+        journal(&format!("{etape} : {e}"));
+        cle
+    }
 }
 
 fn maintenant() -> i64 {
@@ -182,7 +191,8 @@ impl Service {
     fn confirmer_cle(&self, id: &str, cle: &str) -> Result<(), Erreur> {
         let mut etat = prendre(&self.0);
         etat.registre.trouver(id).ok_or_else(|| Erreur::DestinationInconnue(id.into()))?;
-        let gardee = std::fs::read_to_string(lieux::cle(id)).map_err(|_| refus("erreur-sauvegarde-cle"))?;
+        let gardee = std::fs::read_to_string(lieux::cle(id))
+            .map_err(|e| refus(perdu("clé", "erreur-sauvegarde-cle")(e)))?;
         if domaine::ranger_cle(cle) != gardee.trim_end() {
             return Err(Erreur::CleDifferente("erreur-sauvegarde-cle".into()));
         }
@@ -200,7 +210,7 @@ impl Service {
         // Les clés partent après : un registre qui la connaît encore en aurait besoin.
         etat.changer(lieux::garder, |r| r.destinations.retain(|d| d.id != id)).map_err(refus)?;
         for fichier in [lieux::cle(id), lieux::acces(id)] {
-            let _ = std::fs::remove_file(fichier);
+            abib_etat::oter(fichier);
         }
         Ok(())
     }
@@ -388,20 +398,18 @@ impl Service {
             }
         }
         let rendre = |cause: &str| {
-            let _ = std::fs::remove_file(lieux::cle(&id));
-            let _ = std::fs::remove_file(lieux::acces(&id));
+            abib_etat::oter(lieux::cle(&id));
+            abib_etat::oter(lieux::acces(&id));
             refus(cause)
         };
         abib_etat::ecrire(&lieux::cle(&id), format!("{cle}\n").as_bytes())
-            .map_err(|_| rendre("erreur-sauvegarde-place-locale"))?;
+            .map_err(|e| rendre(perdu("clé", "erreur-sauvegarde-place-locale")(e)))?;
         let connus: HashMap<&String, &String> = acces.iter().filter(|(n, _)| n.starts_with("AWS_")).collect();
         if !connus.is_empty() {
             abib_etat::garder(&lieux::acces(&id), &connus)
-                .map_err(|_| rendre("erreur-sauvegarde-place-locale"))?;
+                .map_err(|e| rendre(perdu("accès", "erreur-sauvegarde-place-locale")(e)))?;
         }
-        let depot = lieux::depot(&d).ok_or_else(|| rendre("erreur-sauvegarde-absente"))?;
-        // `init` refuse un dépôt qui existe déjà : rien n'est écrasé.
-        depot.dire(if neuf { &["init"] } else { &["cat", "config", "--no-lock"] }).map_err(rendre)?;
+        // La procédure d'abord : sans elle, personne ne rouvrirait cette sauvegarde sans ABIB (SAU-002).
         if let Some(dossier) = lieux::dossier(&d).filter(|_| neuf) {
             let fr = include_str!("../../../../textes/fr/sauvegarde.ftl");
             let en = include_str!("../../../../textes/en/sauvegarde.ftl");
@@ -409,11 +417,13 @@ impl Service {
                 abib_textes::Textes::nouveau(l, fr, en)
                     .dire("sauvegarde-procedure", &[("lieu", "depot".into())])
             });
-            let _ = abib_etat::ecrire(
-                &dossier.join("LISEZ-MOI.txt"),
-                format!("{}\n\n---\n\n{}\n", texte[0], texte[1]).as_bytes(),
-            );
+            let texte = format!("{}\n\n---\n\n{}\n", texte[0], texte[1]);
+            abib_etat::ecrire(&dossier.join("LISEZ-MOI.txt"), texte.as_bytes())
+                .map_err(|e| rendre(domaine::traduire(&e.to_string(), 1)))?;
         }
+        let depot = lieux::depot(&d).ok_or_else(|| rendre("erreur-sauvegarde-absente"))?;
+        // `init` refuse un dépôt qui existe déjà : rien n'est écrasé.
+        depot.dire(if neuf { &["init"] } else { &["cat", "config", "--no-lock"] }).map_err(rendre)?;
         let mut etat = prendre(&self.0);
         // Une clé que l'on vient de taper est déjà prouvée.
         etat.changer(lieux::garder, |r| r.destinations.push(Destination { confirmee: !neuf, ..d }))
@@ -440,14 +450,14 @@ fn choisir_dossier(d: &mut Destination, neuf: bool, a_cote: bool, id: &str, cle:
     if pris.len() > 1 {
         // Plusieurs sauvegardes : c'est la clé qui dit laquelle.
         abib_etat::ecrire(&lieux::cle(id), format!("{cle}\n").as_bytes())
-            .map_err(|_| refus("erreur-sauvegarde-place-locale"))?;
+            .map_err(|e| refus(perdu("clé", "erreur-sauvegarde-place-locale")(e)))?;
         for lieu in &pris {
             d.lieu.clone_from(lieu);
             if lieux::depot(d).is_some_and(|p| p.dire(&["cat", "config", "--no-lock"]).is_ok()) {
                 return Ok(());
             }
         }
-        let _ = std::fs::remove_file(lieux::cle(id));
+        abib_etat::oter(lieux::cle(id));
         return Err(refus("erreur-sauvegarde-cle"));
     }
     d.lieu = pris.pop().unwrap_or(base);
@@ -493,6 +503,7 @@ fn lancer(
     let voix = bus.clone();
     let dire = move |etape: &str, valeur: u8| {
         if let Ok(sortie) = SignalEmitter::new(&voix, CHEMIN) {
+            #[expect(clippy::let_underscore_must_use, reason = "un signal perdu ne défait rien")]
             let _ = zbus::block_on(Service::progression(&sortie, numero, etape, valeur));
         }
     };
@@ -529,6 +540,7 @@ fn lancer(
         };
         (suivi.dire)(fin, 100);
         if let Ok(sortie) = SignalEmitter::new(&bus, CHEMIN) {
+            #[expect(clippy::let_underscore_must_use, reason = "un signal perdu ne défait rien")]
             let _ = zbus::block_on(Service::etat_change(&sortie));
         }
     });
@@ -626,8 +638,10 @@ fn regarder(partage: &Partage, bus: &zbus::Connection) {
         avis(bus, cle, &nom, 0);
     }
     let prete = dus.iter().find(|d| d.genre == Genre::S3 || lieux::dossier(d).is_some_and(|p| p.is_dir()));
-    if let Some(d) = prete.filter(|_| sur_secteur()) {
-        let _ = lancer_sauvegarde(partage, bus, &d.id);
+    if let Some(d) = prete.filter(|_| sur_secteur())
+        && let Err(e) = lancer_sauvegarde(partage, bus, &d.id)
+    {
+        journal(&format!("sauvegarde prévue, non lancée : {e}"));
     }
 }
 

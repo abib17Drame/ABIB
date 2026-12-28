@@ -96,7 +96,10 @@ pub(crate) fn poser() {
     let recus: BTreeMap<String, String> = serde_json::from_str(&recus).unwrap_or_default();
     for (id, valeur) in recus {
         if let Some(d) = definition(&id).filter(|d| d.origine != valeur) {
-            // Un réglage refusé garde sa valeur d'origine : la session s'ouvre quand même.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "refusé, le réglage garde sa valeur d'origine : la session s'ouvre"
+            )]
             let _ = d.ecrire(&valeur);
         }
     }
@@ -143,8 +146,8 @@ fn creer(gardes: &Gardes, passe: &str) -> Result<(), String> {
             return Err("rate".into());
         }
     };
-    let _ = std::fs::remove_file(memoire());
-    let choix = serde_json::to_string(&gardes.reglages()).map_err(|_| "rate-session")?;
+    abib_etat::oter(memoire());
+    let choix = serde_json::to_string(&gardes.reglages()).map_err(crate::perdu("choix", "rate-session"))?;
     let environnement = [
         "XDG_SESSION_TYPE=wayland".to_owned(),
         "XDG_CURRENT_DESKTOP=COSMIC".to_owned(),
@@ -152,7 +155,8 @@ fn creer(gardes: &Gardes, passe: &str) -> Result<(), String> {
         format!("LANG={}", gardes.langue),
         format!("ABIB_ACCUEIL={choix}"),
     ];
-    greetd::ouvrir(&compte, passe, &environnement).map_err(|_| "rate-session".into())
+    greetd::ouvrir(&compte, passe, &environnement)
+        .map_err(|e| crate::perdu("session", "rate-session")(e).into())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,13 +228,16 @@ impl Accueil {
     }
 
     fn garder(&self) {
-        // Un disque plein n'empêche pas de continuer : seule la reprise serait perdue.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "un disque plein n'empêche pas de continuer : seule la reprise se perd"
+        )]
         let _ = abib_etat::garder(&memoire(), &self.gardes);
     }
 
     fn regler(id: &str, valeur: &str) {
         if let Some(d) = definition(id) {
-            let _ = d.ecrire(valeur);
+            crate::noter(id, d.ecrire(valeur));
         }
     }
 

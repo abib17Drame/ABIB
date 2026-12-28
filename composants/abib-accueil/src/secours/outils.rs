@@ -38,7 +38,10 @@ pub(crate) fn lancer_avec(
         .spawn()
         .map_err(rate)?;
     if let Some(mut tuyau) = enfant.stdin.take() {
-        // Un programme qui n'attend rien ferme sa porte : son code de fin dira le reste.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "un programme qui n'attend rien ferme sa porte : son code de fin dira le reste"
+        )]
         let _ = tuyau.write_all(entree.as_bytes());
     }
     let issue = enfant.wait_with_output().map_err(rate)?;
@@ -53,6 +56,16 @@ pub(crate) fn faire(commande: Command, arguments: &[&str]) -> Result<String, Opt
     lancer(commande, arguments, "")
 }
 
+/// Une panne de `faire` est déjà au journal : il reste à choisir la phrase de l'écran.
+pub(crate) fn deja_dit(cle: &'static str) -> impl Fn(Option<i32>) -> &'static str {
+    move |_| cle
+}
+
+/// Un geste dont la panne ne change pas la suite. `faire` l'écrit au journal.
+pub(crate) fn tenter(commande: Command, arguments: &[&str]) {
+    drop(faire(commande, arguments));
+}
+
 pub(super) fn dev(noyau: &str) -> Option<String> {
     let sur = !noyau.is_empty()
         && !noyau.starts_with(['.', '-'])
@@ -64,5 +77,5 @@ pub(super) fn dev(noyau: &str) -> Option<String> {
 pub(super) fn verrouiller(noyau: &str, seulement_lire: bool) -> Result<(), &'static str> {
     let chemin = dev(noyau).ok_or("rate")?;
     let sens = if seulement_lire { "--setro" } else { "--setrw" };
-    faire(Command::new("/usr/sbin/blockdev"), &[sens, &chemin]).map(drop).map_err(|_| "rate-verrou")
+    faire(Command::new("/usr/sbin/blockdev"), &[sens, &chemin]).map(drop).map_err(deja_dit("rate-verrou"))
 }

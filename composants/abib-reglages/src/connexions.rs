@@ -318,7 +318,7 @@ fn liberer() -> Result<(), String> {
 fn importer(fichier: &Path, rien_dehors: bool) -> Result<&'static str, &'static str> {
     use std::net::ToSocketAddrs;
     use std::os::unix::fs::OpenOptionsExt;
-    let texte = std::fs::read_to_string(fichier).map_err(|_| "tunnel-illisible")?;
+    let texte = std::fs::read_to_string(fichier).map_err(crate::perdu("tunnel", "tunnel-illisible"))?;
     let wireguard = texte.lines().any(|l| l.trim() == "[Interface]");
     let genre = if wireguard { "wireguard" } else { "openvpn" };
     let serveurs = serveurs(&texte, wireguard);
@@ -328,7 +328,9 @@ fn importer(fichier: &Path, rien_dehors: bool) -> Result<&'static str, &'static 
     let (mut adresses, mut regles) = (Vec::new(), Vec::new());
     if rien_dehors {
         for (hote, port, proto) in &serveurs {
-            let trouvees = (hote.as_str(), *port).to_socket_addrs().map_err(|_| "tunnel-nom")?;
+            let trouvees = (hote.as_str(), *port)
+                .to_socket_addrs()
+                .map_err(crate::perdu("tunnel, adresse", "tunnel-nom"))?;
             let adresse =
                 trouvees.map(|a| a.ip()).min_by_key(std::net::IpAddr::is_ipv6).ok_or("tunnel-nom")?;
             adresses.push((hote.clone(), adresse.to_string()));
@@ -350,15 +352,15 @@ fn importer(fichier: &Path, rien_dehors: bool) -> Result<&'static str, &'static 
     let copie = dossier.join(format!("{nom}.{}", if wireguard { "conf" } else { "ovpn" }));
     let ecrire = || -> std::io::Result<()> {
         use std::io::Write;
-        let _ = std::fs::remove_file(&copie);
+        abib_etat::oter(&copie);
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&copie)?;
         f.write_all(avec_adresses(&texte, &adresses).as_bytes())
     };
-    ecrire().map_err(|_| "tunnel-rate")?;
+    ecrire().map_err(crate::perdu("tunnel, copie", "tunnel-rate"))?;
     let avant: Vec<String> = liens().into_iter().map(|l| l.uuid).collect();
     let chemin = copie.to_string_lossy();
     let issue = Outil::Nmcli.faire(&["connection", "import", "type", genre, "file", &chemin]);
-    let _ = std::fs::remove_file(&copie);
+    abib_etat::oter(&copie);
     issue.map_err(|e| {
         eprintln!("tunnel : {e}");
         if e.contains("plugin") { "tunnel-module" } else { "tunnel-rate" }
@@ -367,12 +369,15 @@ fn importer(fichier: &Path, rien_dehors: bool) -> Result<&'static str, &'static 
     let depart = if rien_dehors { "yes" } else { "no" };
     let reglages =
         ["connection", "modify", &neuf.uuid, "connection.zone", TUNNEL, "connection.autoconnect", depart];
-    Outil::Nmcli.faire(&reglages).map_err(|_| "tunnel-rate")?;
+    Outil::Nmcli.faire(&reglages).map_err(crate::perdu("tunnel, réglage", "tunnel-rate"))?;
     if rien_dehors {
         bloquer(&regles).map_err(|e| {
             eprintln!("pare-feu : {e}");
             // Un VPN ajouté sans le blocage demandé mentirait : on revient au point de départ.
-            let _ = Outil::Nmcli.faire(&["connection", "delete", "uuid", &neuf.uuid]);
+            crate::noter(
+                "tunnel à retirer",
+                Outil::Nmcli.faire(&["connection", "delete", "uuid", &neuf.uuid]),
+            );
             "strict-rate"
         })?;
     }
@@ -432,7 +437,8 @@ fn partager(duree: &str) -> Result<Reponse, &'static str> {
         let pose = Command::new("/usr/bin/systemd-run").args(arret).args(fin).status();
         if !pose.is_ok_and(|p| p.success()) {
             // Sans échéance sûre, on n'ouvre pas : la personne en a demandé une.
-            let _ = Outil::Nmcli.faire(&["connection", "down", "uuid", &uuid]);
+            let ferme = Outil::Nmcli.faire(&["connection", "down", "uuid", &uuid]);
+            ferme.map_err(crate::perdu("point d'accès", "point-arret-rate"))?;
             return Err("point-rate");
         }
     }
@@ -632,12 +638,14 @@ impl Connexions {
         travailler(voix, move || {
             let mut mots = vec!["connection", "modify", &uuid];
             mots.extend(valeurs.iter().map(String::as_str));
-            Outil::Nmcli.faire(&mots).map_err(|_| "lien-rate")?;
+            Outil::Nmcli.faire(&mots).map_err(crate::perdu("lien", "lien-rate"))?;
             // Le réglage prend effet sur le lien ouvert, sans le couper.
             let carte = Outil::Nmcli.lire(&["-g", "GENERAL.DEVICES", "connection", "show", &uuid]);
             let carte = carte.unwrap_or_default();
             if !carte.is_empty() && Outil::Nmcli.faire(&["device", "reapply", &carte]).is_err() {
-                Outil::Nmcli.faire(&["connection", "up", "uuid", &uuid]).map_err(|_| "lien-rate")?;
+                Outil::Nmcli
+                    .faire(&["connection", "up", "uuid", &uuid])
+                    .map_err(crate::perdu("lien", "lien-rate"))?;
             }
             Ok(Reponse::Fait("lien-regle", true))
         });
@@ -696,14 +704,16 @@ impl Connexions {
                     travailler(voix, move || {
                         Outil::Nmcli
                             .faire(&["connection", "delete", "uuid", &uuid])
-                            .map_err(|_| "lien-rate")?;
+                            .map_err(crate::perdu("lien", "lien-rate"))?;
                         Ok(Reponse::Fait("oublie", true))
                     });
                 }
             }
             Quoi::Retirer(uuid) => {
                 travailler(voix, move || {
-                    Outil::Nmcli.faire(&["connection", "delete", "uuid", &uuid]).map_err(|_| "lien-rate")?;
+                    Outil::Nmcli
+                        .faire(&["connection", "delete", "uuid", &uuid])
+                        .map_err(crate::perdu("tunnel retiré", "lien-rate"))?;
                     Ok(Reponse::Fait("tunnel-retire", true))
                 });
                 return Suite::Tenir(Quoi::Importer);
@@ -713,7 +723,7 @@ impl Connexions {
                 travailler(voix, move || {
                     let quoi = if ouvrir { "up" } else { "down" };
                     let issue = Outil::Nmcli.faire(&["--wait", "30", "connection", quoi, "uuid", &uuid]);
-                    issue.map_err(|_| "tunnel-muet")?;
+                    issue.map_err(crate::perdu("tunnel", "tunnel-muet"))?;
                     Ok(Reponse::Fait(if ouvrir { "tunnel-ouvert" } else { "tunnel-ferme" }, true))
                 });
             }
@@ -728,7 +738,7 @@ impl Connexions {
                 travailler(voix, move || importer(&fichier, rien_dehors).map(|cle| Reponse::Fait(cle, true)));
             }
             Quoi::Liberer => travailler(voix, || {
-                liberer().map_err(|_| "strict-rate")?;
+                liberer().map_err(crate::perdu("blocage levé", "strict-rate"))?;
                 Ok(Reponse::Fait("strict-leve", true))
             }),
             Quoi::Partager if self.vue == Vue::Partager => {
@@ -747,7 +757,11 @@ impl Connexions {
                     travailler(voix, move || {
                         Outil::Nmcli
                             .faire(&["connection", "down", "id", &carte.nom])
-                            .map_err(|_| "point-arret-rate")?;
+                            .map_err(crate::perdu("point d'accès", "point-arret-rate"))?;
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "l'échéance fermera un partage déjà fermé"
+                        )]
                         let _ = Outil::Systemctl.faire(&["--user", "stop", "abib-point-d-acces.timer"]);
                         Ok(Reponse::Point(None))
                     });

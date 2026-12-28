@@ -119,6 +119,7 @@ fn copier(fichier: &Path, cache: &Path) -> Result<File, bool> {
     if !std::fs::metadata(fichier).is_ok_and(|m| m.is_file()) {
         return Err(false);
     }
+    #[expect(clippy::map_err_ignore, reason = "faux dit déjà : ce fichier ne se lit pas")]
     let mut source = File::open(fichier).map_err(|_| false)?;
     let mut doubler = || -> io::Result<File> {
         let nom = cache.join(format!("abib-imprimer-{}", std::process::id()));
@@ -277,7 +278,7 @@ impl Imprimer {
             let envoyer = || {
                 // Entre le choix et l'appui, le réseau a pu changer, et l'imprimante avec lui.
                 toujours(qui.as_deref(), impression::connue(&nom).as_deref())?;
-                let entree = File::open(chemin(&copie)).map_err(|_| "refus")?;
+                let entree = File::open(chemin(&copie)).map_err(crate::perdu("copie à imprimer", "refus"))?;
                 let mut lp = Command::new("/usr/bin/lp");
                 lp.args(mots).stdin(entree);
                 impression::cups(lp, &[]).map(drop).map_err(|e| {
@@ -354,6 +355,7 @@ impl Fenetre for Imprimer {
             let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| {
                 PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache")
             });
+            #[expect(clippy::let_underscore_must_use, reason = "la copie, juste après, dira la panne")]
             let _ = std::fs::create_dir_all(&cache);
             dit.dire(Message::Copie(copier(&source, &cache).map(Arc::new)));
         });

@@ -351,7 +351,7 @@ impl Copier {
     /// Les fichiers d'attente partent avec le carnet : rien d'incomplet ne reste sur la clé.
     fn abandonner(&self) {
         surs::balayer(&self.attente.sources, &self.attente.destination);
-        let _ = std::fs::remove_file(carnet());
+        abib_etat::oter(carnet());
     }
 
     fn un_des_deux(&self, page: &mut Page<Quoi>, titre: &str, chemin: &Path, apercu: Option<&Apercu>) {
@@ -706,7 +706,7 @@ impl Fenetre for Copier {
             Message::Apercus(..) => {}
             Message::Avance(n, octets) => self.faits = (n, octets),
             Message::Fini(bilan) => {
-                let _ = std::fs::remove_file(carnet());
+                abib_etat::oter(carnet());
                 self.bilan = bilan;
                 self.vue = Vue::Fin;
                 self.mot = dire(self.titre_de_fin());

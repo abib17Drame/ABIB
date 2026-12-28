@@ -101,6 +101,10 @@ impl Guet {
             self.dossiers.iter().filter(|(_, d)| d.starts_with(dossier)).map(|(n, _)| *n).collect();
         for n in partis {
             self.dossiers.remove(&n);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "dossier parti : le noyau a déjà retiré sa surveillance"
+            )]
             let _ = inotify::remove_watch(&self.fd, n);
         }
     }

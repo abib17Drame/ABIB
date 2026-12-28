@@ -53,6 +53,7 @@ pub(crate) fn suivre(enfant: &mut Child, mut dire: impl FnMut(&str, u8)) -> Stri
     let erreurs = enfant.stderr.take().map(|mut e| {
         std::thread::spawn(move || {
             let mut texte = String::new();
+            #[expect(clippy::let_underscore_must_use, reason = "ce qui a été lu suffit à dire la panne")]
             let _ = e.read_to_string(&mut texte);
             texte
         })

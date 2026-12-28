@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `sn.abib.Maj1` : vérifie, télécharge et prépare les versions. Ne redémarre jamais la machine (MAJ-005).
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod bootc;
 mod confiance;
 mod domaine;
@@ -449,6 +453,7 @@ fn preparer(partage: &Partage, bus: &zbus::Connection) -> Result<u32, Erreur> {
     std::thread::spawn(move || {
         let dire = |etape: &str, valeur: u8| {
             if let Ok(sortie) = SignalEmitter::new(&bus, "/sn/abib/Maj1") {
+                #[expect(clippy::let_underscore_must_use, reason = "un signal perdu ne défait rien")]
                 let _ = zbus::block_on(Service::progression(&sortie, op, etape, valeur));
             }
         };
@@ -533,6 +538,10 @@ fn un_geste() -> MutexGuard<'static, ()> {
 /// Une fois par jour, à une heure tirée au sort par machine : le registre ne reçoit pas tout le monde ensemble.
 fn planifier(partage: &Partage, bus: &zbus::Connection) {
     let mut hasard = [0_u8; 2];
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "sans hasard, seule l'heure de la recherche se répète"
+    )]
     let _ = rustix::rand::getrandom(&mut hasard, rustix::rand::GetRandomFlags::empty());
     std::thread::sleep(Duration::from_secs(600 + u64::from(u16::from_le_bytes(hasard)) % 7200));
     loop {

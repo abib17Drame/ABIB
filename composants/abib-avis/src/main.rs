@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `org.freedesktop.Notifications`, sans fenêtre : la Barre montre, ce service garde (ADR-022).
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod domaine;
 
 use std::collections::HashMap;

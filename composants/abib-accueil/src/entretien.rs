@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::secours::outils::faire;
+use crate::secours::outils::{deja_dit, faire, tenter};
 use crate::{Issue, journal, rate, usb};
 
 /// Lisible par tous : une date et des nombres, aucun nom.
@@ -133,7 +133,7 @@ fn suivre(mut enfant: Child, moment: &Moment) -> Issue<Option<i32>> {
             return Ok(fin.code());
         }
         if !permis(moment, abib_machine::secteur(), usb::quelqu_un()) {
-            let _ = faire(Command::new("/usr/sbin/btrfs"), &["scrub", "cancel", VOLUME]);
+            tenter(Command::new("/usr/sbin/btrfs"), &["scrub", "cancel", VOLUME]);
             enfant.wait().map_err(rate("btrfs"))?;
             return Ok(None);
         }
@@ -204,11 +204,11 @@ fn passer() -> Issue<()> {
         Some(0 | 3) => {}
         Some(_) => return Err("rate"),
     }
-    let chiffres =
-        faire(Command::new("/usr/sbin/btrfs"), &["scrub", "status", "-R", VOLUME]).map_err(|_| "rate")?;
+    let chiffres = faire(Command::new("/usr/sbin/btrfs"), &["scrub", "status", "-R", VOLUME])
+        .map_err(deja_dit("rate"))?;
     let depuis = format!("--since=@{}", etat.commencee);
-    let noyau =
-        faire(Command::new("/usr/bin/journalctl"), &[&NOYAU[..], &[&depuis]].concat()).map_err(|_| "rate")?;
+    let noyau = faire(Command::new("/usr/bin/journalctl"), &[&NOYAU[..], &[&depuis]].concat())
+        .map_err(deja_dit("rate"))?;
     let noms = abimes(&noyau);
     let finie = chrono::Utc::now().timestamp();
     dire_les_noms(&noms, finie)?;

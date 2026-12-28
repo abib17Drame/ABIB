@@ -3,6 +3,10 @@
 //!
 //!     abib-barre             affiche la Barre
 //!     abib-barre basculer    ouvre ou ferme la Recherche de la Barre en marche
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod acces;
 mod affichage;
 mod allure;

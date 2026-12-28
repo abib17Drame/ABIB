@@ -125,7 +125,7 @@ fn mener(ordres: &Receiver<Demande>, faire: &mut Faire<'_>, delai: Duration, dir
         let recu = match (file.pop_front(), fin) {
             (Some(d), _) => Ok(d),
             (None, Some(fin)) => ordres.recv_timeout(fin.saturating_duration_since(Instant::now())),
-            (None, None) => ordres.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            (None, None) => ordres.recv().map_err(RecvTimeoutError::from),
         };
         let parti = recu == Err(RecvTimeoutError::Disconnected);
         let dit = match recu {
@@ -200,6 +200,7 @@ pub(crate) fn servir() {
     mener(&ordres, &mut remettre, ESSAI, &mut |dit| {
         let mut sortie = std::io::stdout().lock();
         if let Ok(mot) = serde_json::to_string(&dit) {
+            #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
             let _ = writeln!(sortie, "{mot}").and_then(|()| sortie.flush());
         }
     });
@@ -266,6 +267,10 @@ impl Epreuve {
         let (numero, voix) = (self.numero, voix.clone());
         std::thread::spawn(move || {
             let dire = |dit: Dit| {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "la voie est fermée : personne n'attend plus"
+                )]
                 let _ = vers.send(dit);
                 voix.dire(Message::Epreuve(numero, Some(dit)));
             };
@@ -276,6 +281,7 @@ impl Epreuve {
                     dire(dit);
                 }
             }
+            #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
             let _ = enfant.wait();
             if !fini {
                 // Il est mort en route. La page garde le bouton, qui en lance un autre.

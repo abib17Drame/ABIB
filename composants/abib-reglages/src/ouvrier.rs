@@ -200,8 +200,10 @@ fn part_importee(valeur: &str, ici: Option<u32>, poser: impl Fn(u32) -> bool) ->
 
 /// Les réglages que cette machine n'a pas pris (REG-S3).
 fn importer(services: &Services) -> Result<Vec<String>, &'static str> {
-    let texte = std::fs::read(fichier_d_export()).map_err(|_| "import-absent")?;
-    let export: Export = serde_json::from_slice(&texte).map_err(|_| "import-illisible")?;
+    let texte =
+        std::fs::read(fichier_d_export()).map_err(crate::perdu("réglages à importer", "import-absent"))?;
+    let export: Export =
+        serde_json::from_slice(&texte).map_err(crate::perdu("réglages à importer", "import-illisible"))?;
     if export.format > FORMAT {
         return Err("import-illisible");
     }
@@ -234,6 +236,7 @@ pub(crate) fn lancer(depart: Rubrique, dire: Dire<Message>) -> Sender<Ordre> {
         let services = Services::ouvrir();
         let (vers, progres) = channel();
         services.suivre("Maj1", move |_, _, part| {
+            #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
             let _ = vers.send(part);
         });
         let voix = dire.clone();

@@ -315,6 +315,9 @@ support-titre = Cette clé USB est abîmée
 # Explication. 200.
 support-dit = Elle ne se relit pas en entier. Aucun disque n'a été touché. Recrée-la depuis un autre ordinateur, sur une autre clé si possible.
 
+# Le bouton pour redémarrer ou éteindre n'a rien fait. 80.
+arret-rate = La machine ne s'arrête pas. Tiens son bouton appuyé.
+
 # Bouton. 24.
 support-eteindre = Éteindre l'ordinateur
 

@@ -271,7 +271,7 @@ fn choisir(nom: &str) -> Result<(), String> {
 pub(crate) fn verifier() {
     // Le réseau est là : le dernier refus du Wi-Fi n'explique plus rien (DIA-S1).
     if let Some(passage) = std::env::var_os("XDG_RUNTIME_DIR") {
-        let _ = std::fs::remove_file(PathBuf::from(passage).join("abib-wifi-rate"));
+        abib_etat::oter(PathBuf::from(passage).join("abib-wifi-rate"));
     }
     std::thread::sleep(Duration::from_secs(8));
     let Ok(note) = std::fs::read_to_string(abib_machine::configuration().join(HABITUELLE)) else { return };
@@ -289,7 +289,10 @@ pub(crate) fn verifier() {
         return;
     }
     let mots = [("nom", nom.replace('_', " ").into())];
-    let _ = crate::services::aviser(&dire("autre"), &textes().dire("autre-dit", &mots));
+    crate::noter(
+        "avis d'imprimante",
+        crate::services::aviser(&dire("autre"), &textes().dire("autre-dit", &mots)),
+    );
 }
 
 fn relever() -> Releve {

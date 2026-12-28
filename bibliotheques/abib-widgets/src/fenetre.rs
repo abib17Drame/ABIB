@@ -1432,6 +1432,10 @@ impl<F: Fenetre> Application for Vue<F> {
             let voie = vue.voie.clone();
             std::thread::spawn(move || {
                 crate::silence::attendre();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "la voie est fermée : personne n'attend plus"
+                )]
                 let _ = voie.unbounded_send(Interne::Silence);
             });
         }

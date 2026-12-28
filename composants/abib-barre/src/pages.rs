@@ -80,6 +80,7 @@ impl Bureau {
             self.attendue.replace(feuille);
         }
         if let Some(voie) = &self.services {
+            #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
             let _ = voie.send(quoi);
         }
     }

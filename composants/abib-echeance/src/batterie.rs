@@ -105,7 +105,7 @@ fn remettre_la_limite() {
     let Ok(objet) = std::fs::read_to_string(&marque) else { return };
     let ordre = ["call", "org.freedesktop.UPower", objet.trim(), "org.freedesktop.UPower.Device"];
     if Outil::Busctl.faire(&[&ordre[..], &["EnableChargeThreshold", "b", "true"]].concat()).is_ok() {
-        let _ = std::fs::remove_file(marque);
+        abib_etat::oter(marque);
     }
 }
 

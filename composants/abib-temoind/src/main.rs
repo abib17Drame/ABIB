@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `sn.abib.Temoin1` : ce qui sort, par application, et la coupure. Dort tant que rien ne sort.
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod cameras;
 mod domaine;
 mod historique;
@@ -223,6 +227,10 @@ impl Service {
 
     /// La surveillance peut dormir sans échéance : elle doit savoir qu'il faut maintenant guetter les caméras.
     fn reveiller(&self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "la surveillance est arrêtée : personne à réveiller"
+        )]
         let _ = rustix::io::write(&*self.1, &1_u64.to_ne_bytes());
     }
 }
@@ -375,6 +383,7 @@ fn dormir(partage: &Partage, appels: &Appels, reveil: &OwnedFd, attente: Option<
     let attente = attente.map(|m| Timespec { tv_sec: m / 1000, tv_nsec: (m % 1000) * 1_000_000 });
     match rustix::event::poll(&mut fds, attente.as_ref()) {
         Ok(_) | Err(rustix::io::Errno::INTR) => {
+            #[expect(clippy::let_underscore_must_use, reason = "rien à vider : c'est l'état voulu")]
             let _ = rustix::io::read(reveil, &mut [0_u8; 8]);
             Ok(())
         }
@@ -409,10 +418,11 @@ fn surveiller(
         let mut etat = prendre(partage);
         etat.noms.lire();
         let neuves = etat.recensement.lire();
-        // Le détail est déjà au journal.
+        #[expect(clippy::let_underscore_must_use, reason = "le détail est déjà au journal")]
         let _ = etat.admettre(neuves);
         if ids.iter().any(|id| *id != 0 && !etat.recensement.connus.contains_key(id)) {
             let neuves = etat.recensement.reconnaitre_tout(&ids);
+            #[expect(clippy::let_underscore_must_use, reason = "le détail est déjà au journal")]
             let _ = etat.admettre(neuves);
         }
         if etat.coupures.tout {

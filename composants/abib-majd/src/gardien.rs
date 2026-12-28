@@ -88,7 +88,7 @@ fn verifier(cle: &str, texte: &[u8], signature: &[u8]) -> Result<bool, Refus> {
         // Tué, ou jamais lancé : il n'a rien dit de la signature.
         openssl.status().ok()?.code().map(|c| c == 0)
     })();
-    let _ = std::fs::remove_dir_all(ici);
+    abib_etat::oter(ici);
     bon.ok_or(Refus::Panne)
 }
 

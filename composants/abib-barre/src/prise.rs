@@ -116,6 +116,7 @@ fn choix(ecrans: Vec<&str>, fenetres: Vec<&str>) -> Variant<'static> {
 
 /// Le nœud PipeWire de la source, et sa taille en pixels. Aucun dialogue : le geste est déjà fait.
 async fn ouvrir(bus: &Connection, source: &Source, film: bool) -> Issue<(u32, (i32, i32))> {
+    #[expect(clippy::let_underscore_must_use, reason = "aucune prise ouverte : c'est l'état voulu")]
     let _ = fermer(bus, LA_NOTRE).await;
     let session = ObjectPath::try_from(LA_NOTRE).map_err(dit)?;
     let demande = ObjectPath::try_from("/org/freedesktop/portal/desktop/request/abib/prise").map_err(dit)?;
@@ -211,7 +212,7 @@ struct Place(PathBuf);
 impl Drop for Place {
     fn drop(&mut self) {
         if self.0.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == 0) {
-            let _ = std::fs::remove_file(&self.0);
+            abib_etat::oter(&self.0);
         }
     }
 }
@@ -258,7 +259,7 @@ fn film_range(ou: PathBuf, issue: Issue<()>) -> Issue<Rangee> {
         return Ok(Rangee { ou, coupee: issue.is_err() });
     }
     // GStreamer crée le fichier avant de savoir s'il aura une image.
-    let _ = std::fs::remove_file(&ou);
+    abib_etat::oter(&ou);
     Err(issue.err().unwrap_or_else(|| "film vide".into()))
 }
 
@@ -300,7 +301,7 @@ async fn lire_les_flux() -> Issue<Vec<u64>> {
 async fn couper(flux: u64) {
     let mut commande = Outil::PwCli.commande();
     commande.args(["destroy", &flux.to_string()]).stderr(Stdio::null());
-    // Déjà parti : c'est ce qu'on voulait.
+    #[expect(clippy::let_underscore_must_use, reason = "déjà parti : c'est l'état voulu")]
     let _ = hors_du_fil(commande).await;
 }
 
@@ -343,6 +344,7 @@ pub async fn finir(bus: &Connection, session: &str) -> Issue<()> {
     let restes = apres.flux;
     // Dans le doute, plus personne ne regarde.
     for (autre, _) in encore {
+        #[expect(clippy::let_underscore_must_use, reason = "déjà fermée : c'est l'état voulu")]
         let _ = fermer(bus, &autre).await;
     }
     for un in restes {
@@ -353,6 +355,7 @@ pub async fn finir(bus: &Connection, session: &str) -> Issue<()> {
 
 /// PipeWire dit la fin une fraction de seconde plus tard. Avant, une annonce se croirait encore filmée.
 async fn rendre_l_ecran(bus: &Connection, noeud: u32) {
+    #[expect(clippy::let_underscore_must_use, reason = "déjà fermée : c'est l'état voulu")]
     let _ = fermer(bus, LA_NOTRE).await;
     couper(noeud.into()).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -375,7 +378,7 @@ async fn image(source: Source) -> Issue<Rangee> {
     rendre_l_ecran(&bus, noeud).await;
     if issue.is_err() {
         // Une moitié d'image ne garde pas le nom d'une capture.
-        let _ = std::fs::remove_file(&ou);
+        abib_etat::oter(&ou);
     }
     issue?;
     if let Err(erreur) = copier(&ou).await {
@@ -408,6 +411,7 @@ async fn filmer(source: Source) -> Issue<Rangee> {
 
 /// Un film laissé par une Barre tombée : personne ne pourrait plus l'arrêter.
 pub fn nettoyer() {
+    #[expect(clippy::let_underscore_must_use, reason = "aucun film laissé : c'est l'état voulu")]
     let _ =
         Outil::Systemctl.commande().args(["--user", "--quiet", "stop", FILM]).stderr(Stdio::null()).status();
 }

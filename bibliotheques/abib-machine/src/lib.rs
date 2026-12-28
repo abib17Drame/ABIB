@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Les réglages de la session, lus et changés par les outils du système. Aucun privilège (ARC-006).
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 pub mod courant;
 pub mod vues;
 
@@ -334,7 +338,7 @@ impl Reglage {
         let garder = |chemin| poser(chemin, bool_dbus(valeur)?).map_err(|e| e.to_string());
         match self {
             Self::Lumiere => {
-                let voulue: u8 = valeur.parse().map_err(|_| "un nombre de 0 à 100")?;
+                let voulue: u8 = valeur.parse().map_err(|e| format!("un nombre de 0 à 100 : {e}"))?;
                 let (nom, _, max) = ecran(Path::new("/sys/class/backlight")).ok_or("pas d'écran réglable")?;
                 let brut = (max * u32::from(voulue.clamp(LUMIERE_MIN, 100)) / 100).max(1).to_string();
                 let [service, objet, type_] = SESSION;
@@ -342,7 +346,7 @@ impl Reglage {
                 Outil::Busctl.faire(&[&ordre[..], &[&nom, &brut]].concat())
             }
             Self::Volume => {
-                let voulu: u8 = valeur.parse().map_err(|_| "un nombre de 0 à 100")?;
+                let voulu: u8 = valeur.parse().map_err(|e| format!("un nombre de 0 à 100 : {e}"))?;
                 Outil::Wpctl.faire(&["set-volume", ENCEINTE, &format!("{}%", voulu.min(100))])
             }
             Self::Muet => Outil::Wpctl.faire(&[

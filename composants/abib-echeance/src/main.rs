@@ -4,6 +4,10 @@
 //!     abib-echeance                   le service
 //!     abib-echeance ecran-noir        la personne ne voit plus rien : Super+Ctrl+Maj+B
 //!     abib-echeance reveiller-ecrans  le même secours, quand aucune prise n'envoie d'image
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod batterie;
 mod domaine;
 mod ecrans;
@@ -71,6 +75,7 @@ impl Service {
     ) -> Result<u32, Erreur> {
         let id = prendre(&self.0).appliquer(reglages, condition)?;
         // Le signe de la Barre se montre, d'où que vienne le réglage. Un signal perdu ne défait rien.
+        #[expect(clippy::let_underscore_must_use, reason = "un signal perdu ne défait rien")]
         let _ = Self::change(&sortie, id, "posee").await;
         Ok(id)
     }
@@ -92,6 +97,7 @@ impl Service {
 
     async fn garder(&self, #[zbus(signal_emitter)] sortie: SignalEmitter<'_>, id: u32) -> Result<(), Erreur> {
         prendre(&self.0).conserver(id)?;
+        #[expect(clippy::let_underscore_must_use, reason = "un signal perdu ne défait rien")]
         let _ = Self::change(&sortie, id, "gardee").await;
         Ok(())
     }
@@ -108,6 +114,7 @@ impl Service {
                 echec = echec.or_else(|| Some(reglage.clone()));
             }
             let (id, etat) = dire(suite);
+            #[expect(clippy::let_underscore_must_use, reason = "un signal perdu ne défait rien")]
             let _ = Self::change(&sortie, id, &etat).await;
         }
         echec.map_or(Ok(()), |reglage| Err(Erreur::ReglageRefuse(reglage)))

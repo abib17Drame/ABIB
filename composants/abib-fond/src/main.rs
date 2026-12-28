@@ -3,6 +3,10 @@
 //!
 //! Les images viennent de Blender, calculées à l'avance. Ce programme les assemble quand une pièce bouge, et dort sinon.
 //! Un fond choisi par la personne reste à `cosmic-bg`, lancé d'ici.
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod atelier;
 mod couches;
 mod guet;

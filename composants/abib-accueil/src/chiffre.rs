@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::comptes::{
     JETON, ajouter_une_phrase, balayer, entete, nommer_la_place, partition, retirer_la_place, seul,
 };
-use crate::secours::outils::{faire, lancer, lancer_avec};
+use crate::secours::outils::{deja_dit, faire, lancer, lancer_avec};
 use crate::secours::ouvrir_luks;
 use crate::{Issue, journal, rate};
 
@@ -65,7 +65,7 @@ fn place_ouverte(dit: &str) -> Option<u32> {
 
 fn trouver_la_place(partition: &str, phrase: &str) -> Issue<u32> {
     let mots = ["open", "--test-passphrase", "--verbose", "--key-file", "-", partition];
-    let dit = lancer(Command::new("/usr/sbin/cryptsetup"), &mots, phrase).map_err(|_| "rate-phrase")?;
+    let dit = lancer(Command::new("/usr/sbin/cryptsetup"), &mots, phrase).map_err(deja_dit("rate-phrase"))?;
     place_ouverte(&dit).ok_or("rate-entete")
 }
 
@@ -121,15 +121,15 @@ fn changer(partition: &str, phrase: &str, neuve: &str) -> Issue<Value> {
     let deja = deja.filter(|p| annoncee.is_some() || jeton_de(&ici, *p).map(|(_, compte)| compte) == nom);
     if deja.is_none() {
         let place = ajouter_une_phrase(partition, &connue, neuve, nom.as_deref())?;
-        if trouver_la_place(partition, neuve) != place.parse::<u32>().map_err(|_| "rate") {
-            let _ = retirer_la_place(partition, &place);
+        if !trouver_la_place(partition, neuve).is_ok_and(|p| p.to_string() == place) {
+            retirer_la_place(partition, &place)?;
             return Err("rate-phrase-neuve");
         }
         if let Some(compte) = &nom
             && let Err(cle) = nommer_la_place(partition, &place, compte)
         {
             // « L'ancienne marche toujours » doit être vrai, et la neuve ne doit pas rester.
-            let _ = retirer_la_place(partition, &place);
+            retirer_la_place(partition, &place)?;
             return Err(cle);
         }
     }
@@ -148,13 +148,13 @@ fn changer(partition: &str, phrase: &str, neuve: &str) -> Issue<Value> {
 fn inscrire(partition: &str, mots: &[&str], secrets: &[(&str, &str)]) -> Issue<()> {
     let mots = [mots, &[partition]].concat();
     let commande = Command::new("/usr/bin/systemd-cryptenroll");
-    lancer_avec(commande, &mots, "", secrets).map(drop).map_err(|_| "rate-puce")
+    lancer_avec(commande, &mots, "", secrets).map(drop).map_err(deja_dit("rate-puce"))
 }
 
 /// `ostree` sait poser cette option sur les versions déjà là, pas la retirer. Sans place de puce, elle ne fait rien.
 fn option_de_demarrage() -> Issue<()> {
     let mots = ["admin", "kargs", "edit-in-place", &format!("--append-if-missing={OPTION}")];
-    faire(Command::new("/usr/bin/ostree"), &mots).map(drop).map_err(|_| "rate-demarrage")
+    faire(Command::new("/usr/bin/ostree"), &mots).map(drop).map_err(deja_dit("rate-demarrage"))
 }
 
 fn relier(partition: &str, phrase: &str, code: &str) -> Issue<Value> {
@@ -169,15 +169,20 @@ fn relier(partition: &str, phrase: &str, code: &str) -> Issue<Value> {
     let mots = ["--tpm2-device=auto", "--tpm2-with-pin=yes", "--tpm2-pcrs=7", "--wipe-slot=tpm2"];
     if let Err(cle) = inscrire(partition, &mots, &[("PASSWORD", &connue), ("NEWPIN", code)]) {
         if !deja {
-            let _ = std::fs::remove_file(marque);
+            abib_etat::oter(marque);
         }
         return Err(cle);
     }
+    #[expect(clippy::map_err_ignore, reason = "`ouvrir_luks` a déjà dit sa panne au journal")]
     let suite =
         ouvrir_luks(partition, phrase, None).map_err(|_| "rate-puce").and_then(|()| option_de_demarrage());
     if let Err(cle) = suite {
         // Reliée sans servir au démarrage, elle se dirait active à tort.
         if !deja {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "la panne est au journal, et la première compte seule"
+            )]
             let _ = delier(partition);
         }
         return Err(cle);
@@ -187,7 +192,7 @@ fn relier(partition: &str, phrase: &str, code: &str) -> Issue<Value> {
 
 fn delier(partition: &str) -> Issue<Value> {
     inscrire(partition, &["--wipe-slot=tpm2"], &[])?;
-    let _ = std::fs::remove_file(MARQUE);
+    abib_etat::oter(MARQUE);
     Ok(json!({ "fait": "deliee" }))
 }
 
@@ -199,10 +204,10 @@ fn sans_cle(entete: &Value) -> bool {
 /// Les deux copies de l'en-tête perdent toutes leurs places. Le système tourne encore, jusqu'à l'arrêt.
 fn effacer(partition: &str, phrase: &str) -> Issue<Value> {
     ouvrir_luks(partition, phrase, None)?;
-    faire(Command::new("/usr/bin/sync"), &[]).map_err(|_| "rate")?;
+    faire(Command::new("/usr/bin/sync"), &[]).map_err(deja_dit("rate"))?;
     journal("effacement avant revente demandé");
     let mots = ["erase", "--batch-mode", partition];
-    faire(Command::new("/usr/sbin/cryptsetup"), &mots).map_err(|_| "rate-effacement")?;
+    faire(Command::new("/usr/sbin/cryptsetup"), &mots).map_err(deja_dit("rate-effacement"))?;
     // CHI-S6 : on le vérifie, on ne le suppose pas.
     if !sans_cle(&entete(partition)?) || ouvrir_luks(partition, phrase, None).is_ok() {
         return Err("rate-effacement");
@@ -211,10 +216,10 @@ fn effacer(partition: &str, phrase: &str) -> Issue<Value> {
 }
 
 fn agir(ligne: &str) -> Issue<Value> {
-    std::env::var("PKEXEC_UID").map_err(|_| "rate")?;
+    std::env::var("PKEXEC_UID").map_err(rate("demandeur"))?;
     let partition = partition()?.ok_or("rate-sans-chiffre")?;
     let _verrou = seul()?;
-    // Une demande illisible n'est pas répétée au journal : elle porte un secret.
+    #[expect(clippy::map_err_ignore, reason = "le détail porterait un secret")]
     match serde_json::from_str::<Demande>(ligne).map_err(|_| "rate")? {
         Demande::Changer { phrase, neuve } => changer(&partition, &phrase, &neuve),
         Demande::Relier { phrase, code } => relier(&partition, &phrase, &code),

@@ -97,7 +97,7 @@ pub(crate) fn avertir() {
     let Reponse::Lu(_, Some(reste)) = relever() else { return };
     let minutes = u32::try_from((reste + 59) / 60).unwrap_or(1).max(1);
     let titre = textes().dire("avis", &[("n", minutes.into())]);
-    let _ = crate::services::aviser(&titre, &dire("avis-dit"));
+    crate::noter("avis de l'enfant", crate::services::aviser(&titre, &dire("avis-dit")));
 }
 
 impl Famille {

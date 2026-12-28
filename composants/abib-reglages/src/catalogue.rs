@@ -469,7 +469,7 @@ impl Definition {
                 garder(CLAVIER, &poser_agencement(&texte, rang, valeur).ok_or("fichier de COSMIC inattendu")?)
             }
             Source::Duree(nom) => {
-                let minutes: u32 = valeur.parse().map_err(|_| "un nombre de minutes")?;
+                let minutes: u32 = valeur.parse().map_err(|e| format!("un nombre de minutes : {e}"))?;
                 let texte = if minutes == 0 { "None".into() } else { format!("Some({})", minutes * 60_000) };
                 garder(&format!("cosmic/com.system76.CosmicIdle/v1/{nom}"), &texte)
             }
@@ -483,6 +483,10 @@ impl Definition {
         if ["texte", "contraste", "calme", "ambiance", "couleur", "mouvement"].contains(&self.id)
             && let Some(dossier) = std::env::var_os("XDG_RUNTIME_DIR")
         {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "Barre fermée : elle lira le réglage en s'ouvrant"
+            )]
             let _ = UnixStream::connect(PathBuf::from(dossier).join("abib-barre.sock"))
                 .and_then(|mut prise| prise.write_all(b"apparence\n"));
         }

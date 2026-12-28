@@ -154,13 +154,16 @@ fn refus(e: &Refus) -> String {
 
 /// `clair` vient de BitLocker, ou c'est le volume lui-même.
 fn ouvrir(volume: &Volume, cle: &str) -> Result<Reponse, String> {
-    let disques = Disques::ouvrir().map_err(|_| dire("disques-absents"))?;
+    let disques = Disques::ouvrir().map_err(|e| dire(crate::perdu("disques", "disques-absents")(e)))?;
     let clair = if volume.chiffre {
-        disques.deverrouiller(volume, cle).map_err(|_| dire("cle-refusee"))?
+        disques
+            .deverrouiller(volume, cle)
+            .map_err(|e| dire(crate::perdu("disque chiffré", "cle-refusee")(e)))?
     } else {
         volume.objet.clone()
     };
-    let point = disques.monter(&clair).map_err(|_| dire("disque-refuse"))?;
+    let point =
+        disques.monter(&clair).map_err(|e| dire(crate::perdu("ancien disque", "disque-refuse")(e)))?;
     Ok(Reponse::Ouvert(comptes(&point), clair))
 }
 
@@ -223,7 +226,7 @@ fn travailler(
 fn demonter(objet: String) {
     std::thread::spawn(move || {
         if let Ok(d) = Disques::ouvrir() {
-            let _ = d.demonter(&objet);
+            crate::noter("disque à fermer", d.demonter(&objet));
         }
     });
 }
@@ -511,8 +514,7 @@ impl Reprise {
             // Le fil finit son morceau, puis répond. Ce qui est déjà copié reste, et une reprise le saute.
             Quoi::Arreter => self.arret.store(true, Ordering::Relaxed),
             Quoi::Fichiers => {
-                let _ =
-                    std::process::Command::new("/usr/bin/xdg-open").arg(arrivee(Genre::Documents)).spawn();
+                crate::machine::ouvrir_dossier(&arrivee(Genre::Documents));
             }
             Quoi::Fermer => {
                 self.refermer();

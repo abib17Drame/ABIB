@@ -146,7 +146,10 @@ fn envoyer(operation: u16, chemin: &str, voulus: &[&str]) -> Option<Vec<Groupe>>
     prise.write_all(entete.as_bytes()).ok()?;
     prise.write_all(&question).ok()?;
     let mut http = Vec::new();
-    // Une réponse coupée se lit quand même : le lecteur dira si elle est entière.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "une réponse coupée se lit : le lecteur dira si elle est entière"
+    )]
     let _ = prise.take(4_000_000).read_to_end(&mut http);
     reponse(&corps(&http)?)
 }

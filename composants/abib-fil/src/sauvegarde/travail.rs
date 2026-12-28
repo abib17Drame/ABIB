@@ -2,6 +2,7 @@
 //! Sauvegarder, relire, restaurer. Une opération à la fois, chacune arrêtable.
 use std::ffi::OsStr;
 use std::fs::File;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
@@ -12,7 +13,7 @@ use crate::depot::identiques;
 
 use super::domaine::{self, Destination, GROS, Tirage};
 use super::restic::Depot;
-use super::{Partage, lieux};
+use super::{Partage, lieux, perdu};
 
 pub(crate) type Bilan = Result<(), &'static str>;
 
@@ -112,6 +113,10 @@ pub(crate) struct Copie {
 pub(crate) fn sauvegarder(suivi: &Suivi, d: &Destination, etiquette: &str) -> Result<Copie, &'static str> {
     let depot = lieux::depot(d).ok_or("erreur-sauvegarde-absente")?;
     // Un arrêt brutal laisse un verrou. Seul un verrou sans propriétaire vivant s'enlève.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "aucun verrou à lever, ou l'ordre suivant dira la panne"
+    )]
     let _ = depot.dire(&["unlock"]);
     if d.inachevee {
         // Les octets arrivés avant la coupure retrouvent leur place au catalogue : la copie reprend (SAU-S4).
@@ -126,7 +131,8 @@ pub(crate) fn sauvegarder(suivi: &Suivi, d: &Destination, etiquette: &str) -> Re
     let laisses = lieux::laisses_vers(d);
     let exclus: Vec<String> = laisses.iter().map(|(r, c)| exclure(&base, r, c)).collect();
     let liste = lieux::etat().join("exclus");
-    abib_etat::ecrire(&liste, exclus.join("\n").as_bytes()).map_err(|_| "erreur-sauvegarde-place-locale")?;
+    abib_etat::ecrire(&liste, exclus.join("\n").as_bytes())
+        .map_err(perdu("liste des exclus", "erreur-sauvegarde-place-locale"))?;
     let arguments = ["backup", ".", "--host", "abib", "--tag", etiquette, "--exclude-file"];
     let mut arguments = mots(&arguments);
     arguments.push(liste.as_os_str());
@@ -165,7 +171,9 @@ struct Tire {
 /// Oublie ce que le noyau garde en mémoire : on veut relire le disque, pas le souvenir de l'écriture.
 ///
 /// Rien que de vrais fichiers et de vrais dossiers : sur un disque prêté, un tube ferait attendre pour toujours.
-fn oublier(suivi: &Suivi, dossier: &Path) {
+///
+/// Un octet que le disque n'a jamais pris est une panne : relu depuis la mémoire, il passerait pour sauvé.
+fn oublier(suivi: &Suivi, dossier: &Path) -> Bilan {
     let mut a_voir = vec![dossier.to_path_buf()];
     while let Some(dossier) = a_voir.pop().filter(|_| !suivi.annulee()) {
         for entree in std::fs::read_dir(dossier).into_iter().flatten().flatten() {
@@ -176,11 +184,20 @@ fn oublier(suivi: &Suivi, dossier: &Path) {
             } else if genre.is_file()
                 && let Ok(fichier) = File::open(&chemin)
             {
-                let _ = fichier.sync_data();
+                if let Err(e) = fichier.sync_data()
+                    && !matches!(e.kind(), ErrorKind::InvalidInput | ErrorKind::Unsupported)
+                {
+                    return Err(perdu("vidage", domaine::traduire(&e.to_string(), 1))(e));
+                }
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "un support qui ne sait pas oublier se relit quand même"
+                )]
                 let _ = rustix::fs::fadvise(&fichier, 0, None, Advice::DontNeed);
             }
         }
     }
+    Ok(())
 }
 
 /// Restaure un tirage à part et le compare à l'original (SAU-004). Sans fichier à tirer, restic relit une part des
@@ -188,6 +205,10 @@ fn oublier(suivi: &Suivi, dossier: &Path) {
 pub(crate) fn relire(suivi: &Suivi, d: &Destination, version: &str) -> Bilan {
     let depot = lieux::depot(d).ok_or("erreur-sauvegarde-debranchee")?;
     let mut hasard = [0; 8];
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "sans hasard, le tirage se répète mais relit quand même"
+    )]
     let _ = rustix::rand::getrandom(&mut hasard, rustix::rand::GetRandomFlags::empty());
     let mut tirage = Tirage::nouveau(u64::from_le_bytes(hasard));
     let mots_ls = mots(&["ls", version]);
@@ -203,7 +224,7 @@ pub(crate) fn relire(suivi: &Suivi, d: &Destination, version: &str) -> Bilan {
         return Err(cause(d, issue.cause()));
     }
     if let Some(dossier) = lieux::dossier(d) {
-        oublier(suivi, &dossier.join("depot/data"));
+        oublier(suivi, &dossier.join("depot/data"))?;
     }
     if tirage.tires.is_empty() {
         let quoi = format!("--read-data-subset={}M", GROS / 1_000_000);
@@ -211,10 +232,10 @@ pub(crate) fn relire(suivi: &Suivi, d: &Destination, version: &str) -> Bilan {
         return if issue.code == 0 { Ok(()) } else { Err(cause(d, issue.cause())) };
     }
     let essai = lieux::etat().join("relecture");
-    let _ = std::fs::remove_dir_all(&essai);
-    std::fs::create_dir_all(&essai).map_err(|_| "erreur-sauvegarde-place-locale")?;
+    abib_etat::oter(&essai);
+    std::fs::create_dir_all(&essai).map_err(perdu("relecture", "erreur-sauvegarde-place-locale"))?;
     let rendu = comparer(suivi, &depot, version, &tirage.tires, &essai);
-    let _ = std::fs::remove_dir_all(&essai);
+    abib_etat::oter(&essai);
     rendu.map_err(|e| if e == "annulee" { e } else { cause(d, e) })
 }
 
@@ -279,9 +300,13 @@ pub(crate) fn alleger(suivi: &Suivi, d: &Destination, rendre_la_place: bool) -> 
 pub(crate) fn verifier(suivi: &Suivi, d: &Destination) -> Result<Vec<String>, &'static str> {
     const PARTS: u8 = 20;
     let depot = lieux::depot(d).ok_or("erreur-sauvegarde-absente")?;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "aucun verrou à lever, ou l'ordre suivant dira la panne"
+    )]
     let _ = depot.dire(&["unlock"]);
     if let Some(dossier) = lieux::dossier(d) {
-        oublier(suivi, &dossier.join("depot"));
+        oublier(suivi, &dossier.join("depot"))?;
     }
     let mut paquets = Vec::new();
     let mut abime = false;
@@ -419,11 +444,16 @@ pub(crate) fn restaurer(
     facon: &Facon,
 ) -> Bilan {
     let depot = lieux::depot(d).ok_or("erreur-sauvegarde-absente")?;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "aucun verrou à lever, ou l'ordre suivant dira la panne"
+    )]
     let _ = depot.dire(&["unlock"]);
     let (mut epargnes, mut version) = (Vec::new(), version.to_owned());
     let (cible, regle) = match facon {
         Facon::ACote(dossier) => {
-            std::fs::create_dir_all(dossier).map_err(|_| "erreur-sauvegarde-place-locale")?;
+            std::fs::create_dir_all(dossier)
+                .map_err(perdu("dossier à côté", "erreur-sauvegarde-place-locale"))?;
             (dossier.clone(), "never")
         }
         Facon::Manquants => (lieux::maison(), "never"),

@@ -194,6 +194,7 @@ fn tenir(racine: &Path, id: &str) -> Option<File> {
 /// Un dossier peut être en lecture seule : on le rend d'abord modifiable. Les liens ne sont pas suivis.
 fn effacer(dossier: &Path) -> bool {
     fn ouvrir(dossier: &Path) {
+        #[expect(clippy::let_underscore_must_use, reason = "l'effacement, juste après, dira la panne")]
         let _ = std::fs::set_permissions(dossier, std::fs::Permissions::from_mode(0o700));
         for entree in std::fs::read_dir(dossier).into_iter().flatten().flatten() {
             if entree.file_type().is_ok_and(|g| g.is_dir()) {
@@ -237,9 +238,9 @@ fn lire() -> Reponse {
 fn garder(p: &Programme) -> Result<(), &'static str> {
     let bac = racine().join(&p.id);
     for dossier in ["prefixe", "maison"] {
-        std::fs::create_dir_all(bac.join(dossier)).map_err(|_| "rate")?;
+        std::fs::create_dir_all(bac.join(dossier)).map_err(crate::perdu("programme Windows", "rate"))?;
     }
-    abib_etat::completer(&bac.join("fiche.json"), p).map_err(|_| "rate")
+    abib_etat::completer(&bac.join("fiche.json"), p).map_err(crate::perdu("programme Windows", "rate"))
 }
 
 /// `--sandbox` retire tous les droits de Wine, même son dossier de données. On ne rend que ce qui est écrit ici (CMP-002).
@@ -512,7 +513,7 @@ impl Windows {
                 });
             }
             Quoi::Boutique(id) => {
-                let _ = Command::new("/usr/bin/xdg-open").arg(format!("appstream:{id}")).spawn();
+                crate::machine::ouvrir_dossier(Path::new(&format!("appstream:{id}")));
             }
             Quoi::Retirer => {
                 self.retirer = true;

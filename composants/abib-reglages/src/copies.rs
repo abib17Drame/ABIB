@@ -278,9 +278,9 @@ pub(crate) fn servir<M: Send + 'static>(demande: Demande, voix: Dire<M>, emballe
             Demande::Retirer(id) => s.retirer_copie(&id).map(|()| Reponse::Retiree),
             Demande::Laisses => s.laisses().map(Reponse::Laisses),
             Demande::Abimes(id) => s.abimes_de_copie(&id).map(Reponse::Abimes),
-            Demande::Imprimer(id, cle) => {
-                imprimer(&s, &id, &cle).map(|()| Reponse::Imprimee).map_err(|_| "impression".into())
-            }
+            Demande::Imprimer(id, cle) => imprimer(&s, &id, &cle)
+                .map(|()| Reponse::Imprimee)
+                .map_err(|e| crate::perdu("clé à imprimer", "impression")(e).into()),
         };
         let reponse = reponse.unwrap_or_else(Reponse::Ratee);
         voix.dire(emballer(match pour {
@@ -643,6 +643,7 @@ impl Copies {
         // Sans numéro reconnu, un échec est celui d'une autre copie : il reste à dire.
         self.echec |= self.finies.drain(..).any(|(_, etape)| etape == "echec");
         self.mot.clear();
+        #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
         let _ = voie.send(demande);
     }
 
@@ -783,6 +784,10 @@ impl Copies {
                 Quoi::Verifier(id) => self.ordonner(voie, Demande::Verifier(id)),
                 Quoi::Arreter => {
                     if let Some((n, ..)) = self.operation {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "la voie est fermée : personne n'attend plus"
+                        )]
                         let _ = voie.send(Demande::Arreter(n));
                     }
                 }

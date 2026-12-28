@@ -87,6 +87,7 @@ where
     let (nom, chemin) = (format!("sn.abib.{service}"), format!("/sn/abib/{service}"));
     let appel = bus.call_method(Some(nom.as_str()), chemin.as_str(), Some(nom.as_str()), methode, corps);
     // Un service figé ne fige pas le Tiroir.
+    #[expect(clippy::map_err_ignore, reason = "un délai passé n'a rien d'autre à dire")]
     let reponse = tokio::time::timeout(Duration::from_secs(10), appel)
         .await
         .map_err(|_| zbus::Error::Failure("sans réponse".into()))??;

@@ -88,7 +88,7 @@ fn regler_bureautique(maison: &Path, pays: &str) {
     if let Err(e) = dossier.and_then(|()| abib_etat::ecrire(&chemin, neuf.as_bytes())) {
         return eprintln!("pays, LibreOffice : {e}");
     }
-    let _ = poser(NOTRE, &voulu);
+    crate::noter("pays", poser(NOTRE, &voulu));
 }
 
 /// Écrit les formats pour `abib-session`, une ligne chacun.

@@ -139,12 +139,13 @@ impl Noyau {
     }
 
     pub(crate) fn rendre(&mut self, id: u64) {
-        // Absente : elle n'était pas coupée.
+        #[expect(clippy::let_underscore_must_use, reason = "absente : elle n'était pas coupée")]
         let _ = self.coupures.remove(&id);
     }
 
     /// Elle attend de nouveau, tant qu'une coupure tient (TEM-011).
     pub(crate) fn oublier(&mut self, id: u64) {
+        #[expect(clippy::let_underscore_must_use, reason = "absente : elle attend déjà")]
         let _ = self.connus.remove(&id);
     }
 

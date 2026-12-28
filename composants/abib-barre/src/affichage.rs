@@ -277,6 +277,7 @@ impl Bureau {
 
     pub fn commander(&self, ordre: Ordre) {
         if let Some(systeme) = &self.systeme {
+            #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
             let _ = systeme.send(ordre);
         }
     }
@@ -399,12 +400,17 @@ impl Bureau {
         if std::mem::replace(&mut self.ouverte, ouverte) != ouverte
             && let Some(voie) = &self.voie
         {
+            #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
             let _ = voie.send(if ouverte { Commande::Prendre } else { Commande::Rendre });
             if !ouverte {
                 if let Some(index) = self.index.take() {
                     self.barre.index = index;
                 }
                 if let Some(relire) = &self.relire {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "la voie est fermée : personne n'attend plus"
+                    )]
                     let _ = relire.send(());
                 }
             }
@@ -738,6 +744,10 @@ impl Bureau {
             }
             Message::AccesPret(mut sortie) => {
                 self.lecteur = Some(acces::brancher(move |demande| {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "une demande de trop se perd, la Barre ne se fige pas"
+                    )]
                     let _ = sortie.try_send(Message::Acces(demande));
                 }));
             }
@@ -772,6 +782,7 @@ fn depuis_un_fil(
 }
 
 fn dire(sortie: &mut mpsc::Sender<Message>, message: Message) {
+    #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
     let _ = cosmic::iced::futures::executor::block_on(sortie.send(message));
 }
 
@@ -865,6 +876,10 @@ fn flux_applications() -> impl Stream<Item = Message> {
         std::thread::spawn(move || {
             let suivi = guetter(&presents, |nom| {
                 if nom == ".changed" {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "la voie est fermée : personne n'attend plus"
+                    )]
                     let _ = signaler.send(());
                 }
             });
@@ -934,6 +949,7 @@ fn flux_systeme() -> impl Stream<Item = Message> {
 fn flux_acces() -> impl Stream<Item = Message> {
     stream::channel(32, |mut sortie: mpsc::Sender<Message>| async move {
         let voie = sortie.clone();
+        #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
         let _ = sortie.send(Message::AccesPret(voie)).await;
         std::future::pending::<()>().await;
     })

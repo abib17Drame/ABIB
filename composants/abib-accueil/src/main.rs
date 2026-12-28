@@ -12,6 +12,10 @@
 //!
 //! systemd ouvre la prise et la réserve à l'écran d'accueil. Dès qu'une personne a son compte, toute demande est
 //! refusée.
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod chiffre;
 mod comptes;
 mod domaine;
@@ -49,6 +53,14 @@ fn rate<E: std::fmt::Display>(etape: &'static str) -> impl Fn(E) -> &'static str
     move |e| {
         journal(&format!("{etape} : {e}"));
         "rate"
+    }
+}
+
+/// La même panne au journal, avec la phrase que l'écran doit montrer.
+fn perdu<E: std::fmt::Display>(etape: &'static str, cle: &'static str) -> impl Fn(E) -> &'static str {
+    move |e| {
+        journal(&format!("{etape} : {e}"));
+        cle
     }
 }
 

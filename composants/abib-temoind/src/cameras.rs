@@ -34,7 +34,11 @@ pub(crate) fn couper(racine: &Path) -> (Vec<PathBuf>, bool) {
 pub(crate) fn rendre(appareils: &[PathBuf]) {
     for a in appareils {
         // Retirée entre-temps : elle sera permise en revenant.
-        let _ = std::fs::write(a.join("authorized"), "1");
+        if let Err(e) = std::fs::write(a.join("authorized"), "1")
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            crate::journal(&format!("caméra non rendue : {e}"));
+        }
     }
 }
 

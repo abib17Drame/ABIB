@@ -133,7 +133,10 @@ pub(crate) fn administrer(mode: &str, demande: &Value) -> Result<Value, String> 
         .spawn()
         .map_err(rate)?;
     if let Some(mut tuyau) = enfant.stdin.take() {
-        // Refusé, il n'attend rien : son code de fin le dira.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "refusé, il n'attend rien : son code de fin le dira"
+        )]
         let _ = writeln!(tuyau, "{demande}");
     }
     let issue = enfant.wait_with_output().map_err(rate)?;
@@ -145,7 +148,8 @@ fn juger(code: Option<i32>, sortie: &[u8]) -> Result<Value, String> {
     if [Some(126), Some(127)].contains(&code) {
         return Err("refuse".to_owned());
     }
-    let lu: Value = serde_json::from_slice(sortie).map_err(|_| "rate".to_owned())?;
+    let lu: Value = serde_json::from_slice(sortie)
+        .map_err(|e| crate::perdu("réponse des comptes", "rate")(e).to_owned())?;
     match lu.get("erreur") {
         Some(cle) => Err(cle.as_str().unwrap_or("rate").to_owned()),
         None if code == Some(0) && lu.is_object() => Ok(lu),

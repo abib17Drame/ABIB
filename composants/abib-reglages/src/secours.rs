@@ -492,7 +492,7 @@ impl Fenetre for Secours {
     fn ouvrir(dire: Dire<Message>) -> Self {
         let francais = !std::env::var("LANG").is_ok_and(|l| l.starts_with("en"));
         if let (Some(clavier), Some(d)) = (clavier(), definition("clavier")) {
-            let _ = d.ecrire(&clavier);
+            crate::noter("clavier", d.ecrire(&clavier));
         }
         let mut ici = Self {
             dire,
@@ -693,6 +693,7 @@ impl Secours {
             Quoi::Arreter => {
                 // Couper la voie arrête la copie, démonte et referme tout. Ce qui est déjà copié reste.
                 if let Some((_, voie)) = self.ordres.take() {
+                    #[expect(clippy::let_underscore_must_use, reason = "déjà coupée : c'est l'état voulu")]
                     let _ = voie.shutdown(Shutdown::Both);
                 }
             }

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Les textes visibles. Un fichier Fluent par composant et par langue, inclus dans le programme.
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 use std::sync::OnceLock;
 
 use chrono::{DateTime, Datelike, Local, NaiveDate};

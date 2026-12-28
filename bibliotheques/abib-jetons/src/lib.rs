@@ -11,6 +11,10 @@
 //! ```compile_fail
 //! let violet = abib_jetons::Couleur::hexa(0x78_3C_DC);
 //! ```
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 
 mod couleurs;
 mod matieres;

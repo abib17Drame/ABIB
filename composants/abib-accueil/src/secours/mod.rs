@@ -19,7 +19,7 @@ use abib_disques::secours::{
 use serde_json::Value;
 
 use self::copie::{Arret, Copie};
-use self::outils::{dev, faire, lancer, verrouiller};
+use self::outils::{deja_dit, dev, faire, lancer, tenter, verrouiller};
 use crate::{domaine, installation, journal, kickstart};
 
 const LIEU: &str = "/run/abib-secours";
@@ -61,9 +61,9 @@ impl Montage {
 
 impl Drop for Montage {
     fn drop(&mut self) {
-        let _ = faire(Command::new("/usr/bin/sync"), &[]);
+        tenter(Command::new("/usr/bin/sync"), &[]);
         if let Some(point) = self.0.to_str() {
-            let _ = faire(Command::new("/usr/bin/umount"), &["--recursive", point]);
+            tenter(Command::new("/usr/bin/umount"), &["--recursive", point]);
         }
     }
 }
@@ -84,6 +84,7 @@ impl Ecriture {
 impl Drop for Ecriture {
     fn drop(&mut self) {
         for n in self.0.iter().rev() {
+            #[expect(clippy::let_underscore_must_use, reason = "la panne est déjà au journal")]
             let _ = verrouiller(n, true);
         }
     }
@@ -370,7 +371,7 @@ impl Secours {
         if let Some(m) = self.malade.take() {
             drop(m.racine);
             if m.clair == CLAIR {
-                let _ = faire(Command::new("/usr/sbin/cryptsetup"), &["close", CLAIR]);
+                tenter(Command::new("/usr/sbin/cryptsetup"), &["close", CLAIR]);
             }
         }
     }
@@ -481,7 +482,8 @@ impl Secours {
             dernier = Instant::now();
             dire(&Reponse::Avance(fichiers, octets))
         };
-        let mut copie = Copie::nouvelle(&arrivee, &mut suivi).map_err(|_| "rate-sortie")?;
+        let mut copie = Copie::nouvelle(&arrivee, &mut suivi)
+            .map_err(crate::perdu("liste des illisibles", "rate-sortie"))?;
         copie.bilan.etendue_inconnue = m.abime;
         if let Some(homes) = m.homes().filter(|h| h.is_dir()) {
             for compte in comptes.iter().filter(|c| presents.contains(c)) {
@@ -501,7 +503,7 @@ impl Secours {
         }
         let mut bilan = copie.bilan;
         if bilan.illisibles == 0 && bilan.incomplets == 0 {
-            let _ = std::fs::remove_file(arrivee.join("Fichiers illisibles.txt"));
+            abib_etat::oter(arrivee.join("Fichiers illisibles.txt"));
         }
         bilan.dossier = nom;
         Ok(Reponse::Copie(bilan))
@@ -512,7 +514,7 @@ impl Secours {
         dire(&Reponse::Etape("copie-fouille".into(), None));
         let (source, vers) = (format!("/dev/mapper/{}", m.clair), arrivee.to_str().ok_or("rate")?);
         let arguments = ["restore", "--ignore-errors", "--path-regex", &fouille(comptes)?, &source, vers];
-        let _ = faire(Command::new("/usr/sbin/btrfs"), &arguments);
+        tenter(Command::new("/usr/sbin/btrfs"), &arguments);
         let mut bilan =
             abib_disques::secours::Bilan { dossier: nom, etendue_inconnue: true, ..Default::default() };
         let mut reste = vec![arrivee.join("home")];
@@ -576,10 +578,10 @@ impl Secours {
         faire(Command::new("/usr/sbin/cryptsetup"), &["erase", "--batch-mode", &partition])
             .and_then(|_| faire(Command::new("/usr/sbin/wipefs"), &["--all", &partition]))
             .and_then(|_| faire(Command::new("/usr/bin/sync"), &[]))
-            .map_err(|_| "rate-ecriture")?;
+            .map_err(deja_dit("rate-ecriture"))?;
         // `lsblk` lit le carnet d'udev. Sans attendre, l'écran montrerait encore le disque effacé.
         let relire = ["trigger", "--settle", "--action=change", &partition];
-        let _ = faire(Command::new("/usr/bin/udevadm"), &relire);
+        tenter(Command::new("/usr/bin/udevadm"), &relire);
         Ok(())
     }
 
@@ -603,7 +605,7 @@ impl Secours {
             erreurs.join("\n")
         );
         demarrage::poser(&montage.0.join(format!("ABIB, rapport du {date}.txt")), texte.as_bytes())
-            .map_err(|_| "rate-sortie")
+            .map_err(crate::perdu("rapport", "rate-sortie"))
     }
 
     /// Un système neuf autour des mêmes documents. Les anciens sous-volumes partent en dernier.
@@ -620,6 +622,7 @@ impl Secours {
         }
         dire(&Reponse::Etape("support".into(), None));
         attendre_support(Path::new(SUPPORT_SAIN), Path::new(SUPPORT_ABIME), RELECTURE)?;
+        #[expect(clippy::map_err_ignore, reason = "`boot` a déjà choisi sa phrase, celle-ci dit quoi faire")]
         let (boot, esp) = (m.boot().map_err(|_| "refus-boot")?, m.esp()?);
         let libre = m.libre()?;
         let demarrait = m.demarrable();
@@ -714,9 +717,11 @@ impl Secours {
             "rate-comptes"
         })?;
         // Un compte qui n'est pas revenu n'ouvre plus ce disque (CPT-013). Raté, la prochaine création de compte finit.
-        let reste = read_to_string(neuf.join("etc/passwd")).map_err(|_| "rate-comptes").and_then(|passwd| {
-            crate::comptes::retirer_les_absents(&coffre.partition, &domaine::comptes(&passwd))
-        });
+        let reste = read_to_string(neuf.join("etc/passwd"))
+            .map_err(crate::perdu("comptes revenus", "rate-comptes"))
+            .and_then(|passwd| {
+                crate::comptes::retirer_les_absents(&coffre.partition, &domaine::comptes(&passwd))
+            });
         if let Err(cle) = reste {
             journal(&format!("phrases des comptes absents : {cle}"));
         }
@@ -746,7 +751,7 @@ impl Coffre {
         }
         let arguments = ["open", "--key-file", "-", &self.partition, CLAIR];
         lancer(Command::new("/usr/sbin/cryptsetup"), &arguments, &self.secret)
-            .map_err(|_| "rate-ecriture")?;
+            .map_err(deja_dit("rate-ecriture"))?;
         Ok(CLAIR.to_owned())
     }
 }
@@ -771,11 +776,11 @@ fn degager(noyau: &str) {
             break;
         }
         for point in reste {
-            let _ = faire(Command::new("/usr/bin/umount"), &[&point]);
+            tenter(Command::new("/usr/bin/umount"), &[&point]);
         }
     }
     for nom in noms_ouverts(noyau) {
-        let _ = faire(Command::new("/usr/sbin/cryptsetup"), &["close", &nom]);
+        tenter(Command::new("/usr/sbin/cryptsetup"), &["close", &nom]);
     }
 }
 
@@ -891,7 +896,7 @@ fn copier_le_demarrage(boot: &Path, copie: &Path) -> std::io::Result<()> {
     let issue = recopier(boot, &neuve).and_then(|()| std::fs::rename(&neuve, copie));
     if issue.is_err() {
         // Disque plein : la place reprise ne reste pas prise.
-        let _ = std::fs::remove_dir_all(&neuve);
+        abib_etat::oter(&neuve);
     }
     issue
 }
@@ -928,7 +933,7 @@ fn rendre_le_demarrage(lieu: &Path, coffre: &Coffre) -> Issue<()> {
             return Err("rate-retour");
         }
         let refaire = ["-F", "-q", "-L", "boot", "-U", uuid, &part];
-        faire(Command::new("/usr/sbin/mkfs.ext4"), &refaire).map_err(|_| "rate-retour")?;
+        faire(Command::new("/usr/sbin/mkfs.ext4"), &refaire).map_err(deja_dit("rate-retour"))?;
         let montage = Montage::nouveau(&part, "boot", "rw,nosuid,nodev,noexec").ok_or("rate-retour")?;
         recopier(&copie, &montage.0).map_err(ecriture)?;
         drop(montage);
@@ -941,7 +946,7 @@ fn rendre_le_demarrage(lieu: &Path, coffre: &Coffre) -> Issue<()> {
         .ok_or("rate-esp")?;
     demarrage::esp(&systeme, &esp.0, uuid, &coffre.libre)?;
     // Elle prend la place de la personne, et le démarrage est revenu.
-    let _ = std::fs::remove_dir_all(lieu.join(DEMARRAGE));
+    abib_etat::oter(lieu.join(DEMARRAGE));
     Ok(())
 }
 
@@ -1021,7 +1026,7 @@ fn oublier(lieu: &Path, jeter: &dyn Fn(&Path)) -> std::io::Result<()> {
 
 fn jeter(sous_volume: &Path) {
     if let Some(chemin) = sous_volume.to_str().filter(|_| sous_volume.is_dir()) {
-        let _ = faire(Command::new("/usr/sbin/btrfs"), &["subvolume", "delete", "--recursive", chemin]);
+        tenter(Command::new("/usr/sbin/btrfs"), &["subvolume", "delete", "--recursive", chemin]);
     }
 }
 
@@ -1096,11 +1101,15 @@ pub(crate) fn repondre() {
             // Un terminal d'administration, sur l'écran texte : seulement après la phrase du disque (SEC-008).
             Demande::Terminal => fait(secours.malade().and_then(|_| {
                 let ordre = ["start", "--no-block", "abib-secours-terminal.service"];
-                faire(Command::new("/usr/bin/systemctl"), &ordre).map(drop).map_err(|_| "rate")
+                faire(Command::new("/usr/bin/systemctl"), &ordre).map(drop).map_err(deja_dit("rate"))
             })),
             Demande::Redemarrer => {
                 secours.fermer();
-                fait(faire(Command::new("/usr/bin/systemctl"), &["reboot"]).map(drop).map_err(|_| "rate"))
+                fait(
+                    faire(Command::new("/usr/bin/systemctl"), &["reboot"])
+                        .map(drop)
+                        .map_err(deja_dit("rate")),
+                )
             }
         };
         if !dire(&issue.unwrap_or_else(|cle| Reponse::Erreur(cle.into()))) {

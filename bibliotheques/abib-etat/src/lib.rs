@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Fichiers d'état : après une coupure, on lit l'ancien ou le nouveau, jamais un mélange (COD-006).
-use std::fs::{File, create_dir_all, read, read_dir, remove_file, rename};
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
+use std::fs::{File, create_dir_all, read, read_dir, remove_dir_all, remove_file, rename, symlink_metadata};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
@@ -46,6 +50,10 @@ fn balayer(dossier: &Path, nom: &str) {
         if hasard.is_some_and(|h| h.len() == 16 && h.bytes().all(|o| o.is_ascii_hexdigit()))
             && ancien().is_some_and(|age| age > RESTE)
         {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "un vieux reste se retentera à la prochaine écriture"
+            )]
             let _ = remove_file(entree.path());
         }
     }
@@ -61,10 +69,28 @@ pub fn ecrire(chemin: &Path, contenu: &[u8]) -> Result<()> {
     let pose =
         fichier.write_all(contenu).and_then(|()| fichier.sync_all()).and_then(|()| rename(&neuf, chemin));
     if pose.is_err() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "la panne d'écriture, rendue plus bas, compte seule"
+        )]
         let _ = remove_file(&neuf);
     }
     pose?;
     File::open(dossier)?.sync_all()
+}
+
+/// Retire un reste, fichier ou dossier. Absent, c'est l'état voulu. Sinon la panne va au journal, sans dire son nom : il
+/// peut être celui d'un document. Pour ce dont la suite dépend, retire-le toi-même et lis la réponse.
+#[expect(clippy::print_stderr, reason = "journald recueille l'erreur standard")]
+pub fn oter(chemin: impl AsRef<Path>) {
+    let chemin = chemin.as_ref();
+    let issue = symlink_metadata(chemin)
+        .and_then(|m| if m.is_dir() { remove_dir_all(chemin) } else { remove_file(chemin) });
+    if let Err(e) = issue
+        && e.kind() != ErrorKind::NotFound
+    {
+        eprintln!("un reste n'a pas pu partir : {e}");
+    }
 }
 
 /// `None` si le fichier n'existe pas. Un fichier illisible est une erreur : l'écraser perdrait des données.

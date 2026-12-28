@@ -3,7 +3,7 @@
 //!
 //! Lancé par `pkexec` : polkit a demandé un administrateur avant la première ligne. Une demande sur l'entrée standard,
 //! une réponse sur la sortie, puis fin. Aucun service ne reste ouvert.
-use std::fs::{DirBuilder, File, OpenOptions, read_to_string, remove_dir_all};
+use std::fs::{DirBuilder, File, OpenOptions, read_to_string};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::chiffre::qui_ouvre;
 use crate::domaine::{self, Refus, comptes, personne, qui};
-use crate::secours::outils::{faire, lancer};
+use crate::secours::outils::{deja_dit, faire, lancer, tenter};
 use crate::secours::ouvrir_luks;
 use crate::{Issue, PASSWD, defaire, effacer_marque, inscrire, journal, rate};
 
@@ -70,19 +70,20 @@ fn connus() -> Issue<Vec<(String, u32)>> {
 /// compte partirait en laissant sa phrase ouvrir le disque (CPT-S6).
 pub(crate) fn partition() -> Issue<Option<String>> {
     let source =
-        faire(Command::new("/usr/bin/findmnt"), &["-no", "SOURCE", "/sysroot"]).map_err(|_| "rate")?;
+        faire(Command::new("/usr/bin/findmnt"), &["-no", "SOURCE", "/sysroot"]).map_err(deja_dit("rate"))?;
     let source = source.trim().split('[').next().filter(|s| !s.is_empty()).ok_or("rate")?.to_owned();
     let mots = ["--inverse", "--noheadings", "--raw", "--output", "PATH,TYPE,FSTYPE", &source];
-    dans_l_arbre(&source, &faire(Command::new("/usr/bin/lsblk"), &mots).map_err(|_| "rate")?)
+    dans_l_arbre(&source, &faire(Command::new("/usr/bin/lsblk"), &mots).map_err(deja_dit("rate"))?)
 }
 
 fn dans_l_arbre(source: &str, arbre: &str) -> Issue<Option<String>> {
+    #[expect(clippy::map_err_ignore, reason = "un arbre inattendu n'a qu'une réponse : ne rien faire")]
     abib_disques::partition_chiffree(source, arbre).map_err(|_| "rate")
 }
 
 pub(crate) fn entete(partition: &str) -> Issue<Value> {
     let lu = faire(Command::new("/usr/sbin/cryptsetup"), &["luksDump", "--dump-json-metadata", partition]);
-    serde_json::from_str(&lu.map_err(|_| "rate-entete")?).map_err(rate("en-tête"))
+    serde_json::from_str(&lu.map_err(deja_dit("rate-entete"))?).map_err(rate("en-tête"))
 }
 
 /// La première place libre. LUKS2 en a trente-deux.
@@ -118,7 +119,7 @@ pub(crate) struct Secrets(PathBuf);
 
 impl Secrets {
     fn poser(phrase: &str) -> Issue<Self> {
-        let _ = remove_dir_all(secrets());
+        abib_etat::oter(secrets());
         DirBuilder::new().mode(0o700).create(secrets()).map_err(rate("dossier en mémoire"))?;
         let moi = Self(secrets().join("neuve"));
         let ouvert = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&moi.0);
@@ -129,7 +130,7 @@ impl Secrets {
 
 impl Drop for Secrets {
     fn drop(&mut self) {
-        let _ = remove_dir_all(secrets());
+        abib_etat::oter(secrets());
     }
 }
 
@@ -153,7 +154,7 @@ pub(crate) fn balayer(partition: &str) {
     let morts = entete(partition).map(|e| perimes(&e)).unwrap_or_default();
     for numero in morts {
         let mots = ["token", "remove", "--token-id", &numero, partition];
-        let _ = faire(Command::new("/usr/sbin/cryptsetup"), &mots);
+        tenter(Command::new("/usr/sbin/cryptsetup"), &mots);
     }
 }
 
@@ -170,7 +171,7 @@ fn annonces(entete: &Value, place: &str) -> Vec<String> {
 fn oublier_les_annonces(partition: &str, entete: &Value, place: &str) -> Issue<()> {
     for numero in annonces(entete, place) {
         let mots = ["token", "remove", "--token-id", &numero, partition];
-        faire(Command::new("/usr/sbin/cryptsetup"), &mots).map_err(|_| "rate-phrase-reste")?;
+        faire(Command::new("/usr/sbin/cryptsetup"), &mots).map_err(deja_dit("rate-phrase-reste"))?;
     }
     Ok(())
 }
@@ -178,7 +179,7 @@ fn oublier_les_annonces(partition: &str, entete: &Value, place: &str) -> Issue<(
 fn poser_un_jeton(partition: &str, jeton: &Value) -> Issue<()> {
     let mots = ["token", "import", "--json-file", "-", partition];
     let issue = lancer(Command::new("/usr/sbin/cryptsetup"), &mots, &jeton.to_string());
-    issue.map(drop).map_err(|_| "rate-phrase-neuve")
+    issue.map(drop).map_err(deja_dit("rate-phrase-neuve"))
 }
 
 /// Une phrase de plus dans l'en-tête, à côté des autres. Rend sa place. Son propriétaire est annoncé avant : coupée
@@ -214,7 +215,10 @@ pub(crate) fn ajouter_une_phrase(
 /// Le jeton de l'en-tête qui dit à qui est cette place.
 pub(crate) fn nommer_la_place(partition: &str, place: &str, compte: &str) -> Issue<()> {
     poser_un_jeton(partition, &json!({ "type": JETON, "keyslots": [place], "compte": compte }))?;
-    // Nommée, elle n'a plus besoin d'être annoncée. Une annonce restée ne change rien : la place a son nom.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "une annonce restée ne change rien : la place a son nom"
+    )]
     let _ = entete(partition).and_then(|e| oublier_les_annonces(partition, &e, place));
     Ok(())
 }
@@ -222,7 +226,7 @@ pub(crate) fn nommer_la_place(partition: &str, place: &str, compte: &str) -> Iss
 /// Cette place n'ouvre plus rien. L'en-tête relu le dit, pas la réponse du programme.
 pub(crate) fn retirer_la_place(partition: &str, place: &str) -> Issue<()> {
     let mots = ["luksKillSlot", "--batch-mode", partition, place];
-    let _ = faire(Command::new("/usr/sbin/cryptsetup"), &mots);
+    tenter(Command::new("/usr/sbin/cryptsetup"), &mots);
     let reste = entete(partition).map(|e| e.get("keyslots").is_none_or(|k| k.get(place).is_some()));
     if reste == Ok(false) { Ok(()) } else { Err("rate-phrase-reste") }
 }
@@ -266,6 +270,10 @@ fn donner_une_phrase(partition: &str, compte: &str, phrase: &str, neuve: &str) -
     let place = ajouter_une_phrase(partition, phrase, neuve, Some(compte))?;
     if nommer_la_place(partition, &place, compte).is_err() {
         // Sans son nom, cette phrase ne pourrait plus être retirée avec le compte.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "la place reste annoncée à ce compte : `retirer_les_absents` la reprendra"
+        )]
         let _ = retirer_les_phrases(partition, &[place]);
         return Err("rate-phrase-neuve");
     }
@@ -305,7 +313,7 @@ fn creer(nom: &str, passe: &str, phrase: &str, neuve: &str) -> Issue<Value> {
         defaire(EN_COURS)?;
         return Err(cle);
     }
-    faire(Command::new("/usr/bin/sync"), &[]).map_err(|_| "rate")?;
+    faire(Command::new("/usr/bin/sync"), &[]).map_err(deja_dit("rate"))?;
     effacer_marque(EN_COURS).map_err(rate("marque"))?;
     Ok(json!({ "compte": compte }))
 }
@@ -319,13 +327,13 @@ fn dossier(compte: &str) -> PathBuf {
 fn peser(compte: &str) -> Issue<u64> {
     let ici = dossier(compte);
     let mots = ["--summarize", "--block-size=1", "--one-file-system", "--", &*ici.to_string_lossy()];
-    let lu = faire(Command::new("/usr/bin/du"), &mots).map_err(|_| "rate")?;
+    let lu = faire(Command::new("/usr/bin/du"), &mots).map_err(deja_dit("rate"))?;
     lu.split_whitespace().next().and_then(|n| n.parse().ok()).ok_or("rate")
 }
 
 /// L'archive chez la personne qui demande, relue en entier avant que quoi que ce soit parte (CPT-S5).
 fn archiver(compte: &str, demandeur: &str) -> Issue<PathBuf> {
-    let jour = faire(Command::new("/usr/bin/date"), &["+%F"]).map_err(|_| "rate")?;
+    let jour = faire(Command::new("/usr/bin/date"), &["+%F"]).map_err(deja_dit("rate"))?;
     let base = format!("{compte} {}", jour.trim());
     let chez = dossier(demandeur);
     let suite = (2..100).map(|n| format!("{base} ({n}).tar.gz"));
@@ -361,7 +369,7 @@ impl Atelier {
 
 impl Drop for Atelier {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        abib_etat::oter(&self.0);
     }
 }
 
@@ -422,7 +430,8 @@ fn supprimer(compte: &str, garder: bool, demandeur: u32) -> Issue<Value> {
     let archive = garder.then(|| archiver(compte, &moi)).transpose()?;
     // La phrase d'abord : si elle ne part pas, rien d'autre ne part.
     retirer_les_phrases(partition.as_deref().unwrap_or_default(), &places)?;
-    faire(Command::new("/usr/sbin/userdel"), &["--remove", "--", compte]).map_err(|_| "rate-userdel")?;
+    faire(Command::new("/usr/sbin/userdel"), &["--remove", "--", compte])
+        .map_err(deja_dit("rate-userdel"))?;
     if let Err(e) = crate::famille::oublier(compte) {
         journal(&format!("règles de l'enfant : {e}"));
     }
@@ -435,7 +444,7 @@ fn agir(ligne: &str) -> Issue<Value> {
     let numero = std::env::var("PKEXEC_UID").ok().and_then(|n| n.parse::<u32>().ok());
     let demandeur = numero.filter(|n| personne(*n)).ok_or("rate")?;
     let _verrou = seul()?;
-    // Une demande illisible n'est pas répétée au journal : elle peut porter le secret de quelqu'un.
+    #[expect(clippy::map_err_ignore, reason = "le détail porterait un secret")]
     match serde_json::from_str::<Demande>(ligne).map_err(|_| "rate")? {
         Demande::Creer { nom, passe, phrase, neuve } => creer(&nom, &passe, &phrase, &neuve),
         Demande::Peser { compte } => {

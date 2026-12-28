@@ -69,7 +69,7 @@ fn atelier(session: &Path) -> std::io::Result<PathBuf> {
         let nom = reste.file_name().to_string_lossy().into_owned();
         let a = nom.split_once('-').and_then(|(p, _)| p.parse::<u32>().ok());
         if a.is_some_and(|p| !Path::new("/proc").join(p.to_string()).exists()) {
-            let _ = std::fs::remove_dir_all(reste.path());
+            abib_etat::oter(reste.path());
         }
     }
     loop {
@@ -213,7 +213,7 @@ pub(crate) fn enregistrer(pages: &[PathBuf], dossier: &Path, base: &str) -> Resu
 
 pub(crate) fn oublier(pages: &[PathBuf]) {
     for page in pages {
-        let _ = std::fs::remove_file(page);
+        abib_etat::oter(page);
         // Le dossier de cette lecture part avec sa dernière page.
         let _ = page.parent().map(std::fs::remove_dir);
     }

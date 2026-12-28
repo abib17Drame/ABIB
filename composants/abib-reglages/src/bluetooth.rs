@@ -230,6 +230,7 @@ impl Agent {
 
     async fn request_passkey(&self, device: ObjectPath<'_>) -> Result<u32, Refus> {
         let code = self.demander(Genre::Lire, &device, String::new()).await?;
+        #[expect(clippy::map_err_ignore, reason = "un code mal recopié se refuse sans détail")]
         code.parse().map_err(|_| Refus::Rejected(String::new()))
     }
 
@@ -288,10 +289,11 @@ async fn chercher(bus: &Connection, radio: &str, oui: bool) -> zbus::Result<()> 
         poser(bus, radio, RADIO, "PairableTimeout", VISIBLE.into()).await?;
         poser(bus, radio, RADIO, "Pairable", true.into()).await?;
         poser(bus, radio, RADIO, "Discoverable", true.into()).await?;
-        // Déjà en recherche : ce n'est pas un échec.
+        #[expect(clippy::let_underscore_must_use, reason = "déjà en recherche : ce n'est pas un échec")]
         let _ = appeler(bus, radio, RADIO, "StartDiscovery", &()).await;
         return Ok(());
     }
+    #[expect(clippy::let_underscore_must_use, reason = "aucune recherche : c'est l'état voulu")]
     let _ = appeler(bus, radio, RADIO, "StopDiscovery", &()).await;
     poser(bus, radio, RADIO, "Discoverable", false.into()).await?;
     poser(bus, radio, RADIO, "Pairable", false.into()).await
@@ -332,7 +334,7 @@ async fn associer(bus: &Connection, objet: &str) -> Result<(), &'static str> {
         }
     }
     // De confiance : il se reconnecte seul après la veille (PER-007).
-    let _ = poser(bus, objet, APPAREIL, "Trusted", true.into()).await;
+    crate::noter("bluetooth, confiance", poser(bus, objet, APPAREIL, "Trusted", true.into()).await);
     if let Err(e) = appeler(bus, objet, APPAREIL, "Connect", &()).await {
         eprintln!("bluetooth, liaison : {e}");
         return Err("associe-sans-lien");
@@ -365,6 +367,10 @@ fn mener(voix: &Dire<Message>, ordres: &std::sync::mpsc::Receiver<Ordre>) {
         if cherche && !etat.visible {
             cherche = false;
             if let Some(radio) = &radio {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "BlueZ cache la radio de lui-même au bout du délai"
+                )]
                 let _ = moteur.block_on(chercher(&bus, radio, false));
             }
         }
@@ -377,6 +383,10 @@ fn mener(voix: &Dire<Message>, ordres: &std::sync::mpsc::Receiver<Ordre>) {
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => {
                 if let Some(radio) = radio.filter(|_| cherche) {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "BlueZ cache la radio de lui-même au bout du délai"
+                    )]
                     let _ = moteur.block_on(chercher(&bus, &radio, false));
                 }
                 return;
@@ -402,6 +412,10 @@ fn mener(voix: &Dire<Message>, ordres: &std::sync::mpsc::Receiver<Ordre>) {
                 let mut attente = attente.lock().unwrap_or_else(PoisonError::into_inner);
                 // Un oui donné à la question d'avant n'accepte pas l'appareil d'après.
                 if let Some((_, dire)) = attente.take_if(|(n, _)| *n == numero) {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "la voie est fermée : personne n'attend plus"
+                    )]
                     let _ = dire.send(reponse);
                 }
             }
@@ -437,6 +451,7 @@ impl Bluetooth {
 
     fn ordonner(&self, ordre: Ordre) {
         if let Some(voie) = &self.voie {
+            #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
             let _ = voie.send(ordre);
         }
     }

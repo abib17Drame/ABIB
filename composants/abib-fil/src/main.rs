@@ -3,6 +3,10 @@
 //!     abib-fil sauvegarde    la copie ailleurs
 //!
 //! `sn.abib.Fil1` : garde les états passés des documents, et les rend.
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod apercu;
 mod base;
 mod depot;
@@ -263,6 +267,13 @@ fn absence(depot: &Depot, demarrage: &str, vie: fn(&str) -> Option<Horodatage>) 
     Ok(())
 }
 
+/// La base refuse d'écrire : l'historique a un trou que rien d'autre ne dira. Le journal ne nomme aucun document.
+fn noter<T>(quoi: &str, issue: Result<T, impl std::fmt::Debug>) {
+    if let Err(e) = issue {
+        sauvegarde::journal(&format!("Le Fil, {quoi} : {e:?}"));
+    }
+}
+
 /// Prend chaque fichier, et le retire de la liste. Pendant une pause, le reste attend : à la reprise, on le lit.
 fn capturer(partage: &Partage, chemins: &mut BTreeSet<PathBuf>) -> u32 {
     let mut compte = 0;
@@ -278,11 +289,14 @@ fn capturer(partage: &Partage, chemins: &mut BTreeSet<PathBuf>) -> u32 {
             Err(echec) => {
                 let maintenant = horloge();
                 let raison = if matches!(echec, Echec::Place) { "place" } else { "echec" };
-                let _ = etat.depot.base.trouer(&Trou {
-                    debut: maintenant,
-                    fin: maintenant,
-                    raison: raison.into(),
-                });
+                noter(
+                    "trou",
+                    etat.depot.base.trouer(&Trou {
+                        debut: maintenant,
+                        fin: maintenant,
+                        raison: raison.into(),
+                    }),
+                );
             }
         }
         chemins.pop_first();
@@ -345,14 +359,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         loop {
             {
                 let mut etat = prendre(&entretien);
-                let _ = etat.depot.base.noter("battement", &horloge().to_string());
-                let _ = etat.depot.relever();
+                noter("battement", etat.depot.base.noter("battement", &horloge().to_string()));
+                noter("documents partis", etat.depot.relever());
                 let depuis = sourd_depuis.load(Ordering::Relaxed);
                 if depuis > 0 {
-                    let _ = etat.depot.base.prolonger("limite", depuis, horloge());
+                    noter("dossiers non suivis", etat.depot.base.prolonger("limite", depuis, horloge()));
                 }
                 if minute.is_multiple_of(60) {
-                    let _ = etat.depot.purger();
+                    noter("anciens états", etat.depot.purger());
                 }
             }
             if minute.is_multiple_of(60) {
@@ -369,7 +383,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if guet.sourd && sourd.load(Ordering::Relaxed) == 0 {
             let depuis = horloge();
             sourd.store(depuis, Ordering::Relaxed);
-            let _ = prendre(&partage).depot.base.prolonger("limite", depuis, depuis);
+            noter("dossiers non suivis", prendre(&partage).depot.base.prolonger("limite", depuis, depuis));
         }
         let compte = capturer(&partage, &mut a_lire);
         if compte > 0 {
@@ -390,15 +404,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     a_lire.insert(chemin);
                 }
                 Nouvelle::Renomme(avant, apres) => {
-                    let _ = prendre(&partage).depot.base.renommer(&avant, &apres);
+                    noter("document renommé", prendre(&partage).depot.base.renommer(&avant, &apres));
                 }
                 Nouvelle::DossierRenomme(avant, apres) => {
-                    let _ = prendre(&partage).depot.base.renommer_dossier(&avant, &apres);
+                    noter("dossier renommé", prendre(&partage).depot.base.renommer_dossier(&avant, &apres));
                 }
                 Nouvelle::Sature => {
                     let maintenant = horloge();
                     let trou = Trou { debut: maintenant - SECONDE, fin: maintenant, raison: "sature".into() };
-                    let _ = prendre(&partage).depot.base.trouer(&trou);
+                    noter("trou", prendre(&partage).depot.base.trouer(&trou));
                     a_lire.extend(dossiers().iter().flat_map(|d| guet.suivre(d)));
                 }
             }

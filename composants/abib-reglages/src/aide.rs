@@ -304,6 +304,7 @@ impl Aide {
 
     fn demander(&mut self, voie: &Sender<Demande>, demande: Demande) {
         self.mot.clear();
+        #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
         let _ = voie.send(demande);
     }
 
@@ -420,6 +421,10 @@ impl Aide {
             // Arrêté avant d'avoir dit son numéro : il s'arrête maintenant.
             Reponse::De(_, reponse) => {
                 if let Reponse::Partie(n) = *reponse {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "la voie est fermée : personne n'attend plus"
+                    )]
                     let _ = voie.send(Demande::Arreter(n));
                 }
             }

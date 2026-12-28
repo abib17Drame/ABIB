@@ -300,6 +300,14 @@ impl Installateur {
         Suite::Rien
     }
 
+    /// Un bouton qui ne fait rien laisserait la personne devant un écran mort.
+    fn arreter(&mut self, ordre: &str) -> Suite<Quoi> {
+        match abib_machine::Outil::Systemctl.faire(&[ordre]) {
+            Ok(()) => Suite::Rien,
+            Err(e) => self.refuser(crate::perdu("arrêt", "arret-rate")(e)),
+        }
+    }
+
     fn tirer(&mut self) {
         self.phrase = abib_disques::phrase(self.langue.starts_with("fr")).unwrap_or_default();
     }
@@ -700,7 +708,7 @@ impl Installateur {
     fn regler_clavier(&mut self, valeur: &str) {
         valeur.clone_into(&mut self.clavier);
         if let Some(d) = definition("clavier") {
-            let _ = d.ecrire(valeur);
+            crate::noter("clavier", d.ecrire(valeur));
         }
     }
 
@@ -761,10 +769,10 @@ impl Installateur {
             Quoi::Retour => return self.retour(),
             Quoi::Ecrire => return self.ecrire(),
             Quoi::Redemarrer => {
-                let _ = abib_machine::Outil::Systemctl.faire(&["reboot"]);
+                return self.arreter("reboot");
             }
             Quoi::Eteindre => {
-                let _ = abib_machine::Outil::Systemctl.faire(&["poweroff"]);
+                return self.arreter("poweroff");
             }
             _ => {}
         }
@@ -845,7 +853,11 @@ mod essais {
         for faux in ["", "Samsung", "Windows"] {
             i.recopie = faux.into();
             i.toucher(Quoi::Ecrire);
-            assert_eq!((i.etape, &i.mot), (Etape::Resume, &i.t(abib_disques::Refus::Recopie.cle())), "{faux}");
+            assert_eq!(
+                (i.etape, &i.mot),
+                (Etape::Resume, &i.t(abib_disques::Refus::Recopie.cle())),
+                "{faux}"
+            );
         }
         i.recopie = interne().nom_a_recopier().to_owned();
         i.toucher(Quoi::Ecrire);

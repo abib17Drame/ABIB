@@ -218,7 +218,9 @@ fn guetter(mut programme: Command, mots: &[&str], voix: Sender<bool>) -> std::io
                 break;
             }
         }
+        #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
         let _ = voix.send(false);
+        #[expect(clippy::let_underscore_must_use, reason = "déjà fini : il n'y a plus rien à arrêter")]
         let _ = enfant.wait();
     });
     Ok(())

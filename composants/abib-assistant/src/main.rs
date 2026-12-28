@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `sn.abib.Assistant1` : répond à « pourquoi ? » par une mesure, puis propose une action (ADR-026).
 //! Des règles écrites en données, et un modèle local enfermé si la personne en installe un. Aucun réseau.
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod aide;
 mod demande;
 mod domaine;
@@ -351,6 +355,7 @@ impl Service {
                 Default::default()
             };
             if let Ok(sortie) = SignalEmitter::new(&bus, CHEMIN) {
+                #[expect(clippy::let_underscore_must_use, reason = "un signal perdu ne défait rien")]
                 let _ = zbus::block_on(Self::approfondie(&sortie, op, numero, &effet, &change));
             }
         });
@@ -423,6 +428,7 @@ fn travailler(
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "borné entre 0 et 100")]
         let valeur = (part * 100.0).clamp(0.0, 100.0) as u8;
         if let Ok(sortie) = SignalEmitter::new(bus, CHEMIN) {
+            #[expect(clippy::let_underscore_must_use, reason = "un signal perdu ne défait rien")]
             let _ = zbus::block_on(Service::progression(&sortie, numero, etape, valeur));
         }
     };

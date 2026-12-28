@@ -4,7 +4,7 @@
 //! Un dossier d'arrivée s'ouvre nom par nom, sans suivre de lien. Un fichier d'attente naît ici, et un registre dans
 //! l'état de la personne dit lesquels sont à nous : rien d'autre ne se reprend ni ne s'efface.
 use std::ffi::OsStr;
-use std::fs::{File, OpenOptions, read_dir, remove_file, symlink_metadata};
+use std::fs::{File, OpenOptions, read_dir, symlink_metadata};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -68,6 +68,10 @@ impl Partiel {
             let (chemin, reel) = (ancre.chemin().join(&nom), dossier.join(&nom));
             // La note d'abord, si la place est libre : une coupure entre les deux ne laisse pas de reste inconnu.
             if symlink_metadata(&chemin).is_err_and(|e| e.kind() == ErrorKind::NotFound) {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "sans note, un reste se retire à la main : la copie, elle, se fait"
+                )]
                 let _ = noter(&reel, source);
             }
             let mut options = OpenOptions::new();
@@ -98,12 +102,13 @@ impl Partiel {
     }
 
     fn naitre(chemin: PathBuf, reel: PathBuf, fichier: File) -> Self {
+        #[expect(clippy::let_underscore_must_use, reason = "un support sans verrou se copie quand même")]
         let _ = flock(&fichier, FlockOperation::NonBlockingLockExclusive);
         Self { chemin, reel, fichier }
     }
 
     pub(crate) fn retirer(&self) {
-        let _ = remove_file(&self.chemin);
+        abib_etat::oter(&self.chemin);
         self.oublier();
     }
 
@@ -121,7 +126,7 @@ impl Partiel {
     }
 
     fn oublier(&self) {
-        let _ = remove_file(fiche(&self.reel));
+        abib_etat::oter(fiche(&self.reel));
     }
 }
 
@@ -130,7 +135,7 @@ fn prendre_puis_nommer(attente: &Path, chemin: &Path) -> io::Result<()> {
     std::fs::rename(attente, chemin).inspect_err(|_| {
         // Vide et créé à l'instant : c'est le nôtre.
         if symlink_metadata(chemin).is_ok_and(|m| m.is_file() && m.len() == 0) {
-            let _ = remove_file(chemin);
+            abib_etat::oter(chemin);
         }
     })
 }
@@ -201,7 +206,7 @@ pub(crate) fn balayer(sources: &[PathBuf], destination: &Path) {
         if let Some(fichier) = ouvrir_le_notre(&chemin) {
             Partiel { chemin, reel, fichier }.retirer();
         } else if symlink_metadata(&chemin).is_err_and(|e| e.kind() == ErrorKind::NotFound) {
-            let _ = remove_file(fiche(&reel));
+            abib_etat::oter(fiche(&reel));
         }
     }
 }

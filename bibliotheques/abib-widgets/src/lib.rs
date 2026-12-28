@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Une fenêtre d'ABIB se décrit en pièces. Le dessin, le clavier, le lecteur d'écran et le mouvement
 //! se déduisent de la même description : ce qui se voit se lit et s'atteint toujours.
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod acces;
 mod decor;
 pub mod dessin;

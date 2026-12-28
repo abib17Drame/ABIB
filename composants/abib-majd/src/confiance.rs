@@ -124,6 +124,10 @@ impl Enveloppe {
     }
 
     fn lire<T: DeserializeOwned>(&self) -> Result<T, Refus> {
+        #[expect(
+            clippy::map_err_ignore,
+            reason = "un document mal formé est refusé, quelle que soit sa faute"
+        )]
         serde_json::from_str(&self.texte).map_err(|_| Refus::Forme)
     }
 }

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::domaine::personne;
-use crate::secours::outils::faire;
+use crate::secours::outils::{deja_dit, faire, tenter};
 use crate::{Issue, journal, rate};
 
 const REGLES: &str = "/var/lib/abib/famille.json";
@@ -129,7 +129,7 @@ fn filtrer(compte: &str, age: u32) -> Issue<()> {
     let mut mots = vec!["set-app-filter", compte];
     mots.extend(sections.iter().map(String::as_str));
     let faire = faire(Command::new("/usr/bin/malcontent-client"), &mots);
-    faire.map(drop).map_err(|_| "rate-age")
+    faire.map(drop).map_err(deja_dit("rate-age"))
 }
 
 fn connu(compte: &str) -> Issue<()> {
@@ -241,7 +241,7 @@ fn sessions() -> Vec<Session> {
 /// L'avis et la page parlent la langue de l'enfant : ils partent de sa session.
 fn montrer(s: &Session, unite: &str) {
     let machine = format!("--machine={}@.host", s.numero);
-    let _ = faire(Command::new("/usr/bin/systemctl"), &["--user", &machine, "start", "--no-block", unite]);
+    tenter(Command::new("/usr/bin/systemctl"), &["--user", &machine, "start", "--no-block", unite]);
 }
 
 #[derive(Debug, Default)]
@@ -313,7 +313,7 @@ pub(crate) fn tenir() {
     loop {
         let regles: Table<Regles> = lire(REGLES);
         if regles.is_empty() {
-            let _ = std::fs::remove_dir_all(RESTES);
+            abib_etat::oter(RESTES);
             return;
         }
         let accords: Table<i64> = lire(ACCORDS);
@@ -351,7 +351,7 @@ pub(crate) fn tenir() {
             }
             serre |= reste.is_some_and(|n| n < 2 * PREVENIR);
             if refermer && s.fermee && s.devant && !s.texte {
-                let _ = faire(Command::new("/usr/bin/loginctl"), &["lock-session", &s.id]);
+                tenter(Command::new("/usr/bin/loginctl"), &["lock-session", &s.id]);
             }
             if s.fermee || !s.devant {
                 continue;
@@ -363,7 +363,7 @@ pub(crate) fn tenir() {
                 Acte::Fermer => {
                     // Rien n'est fermé : les documents attendent derrière l'écran (FAM-003).
                     let ordre = if s.texte { "terminate-session" } else { "lock-session" };
-                    let _ = faire(Command::new("/usr/bin/loginctl"), &[ordre, &s.id]);
+                    tenter(Command::new("/usr/bin/loginctl"), &[ordre, &s.id]);
                 }
             }
         }

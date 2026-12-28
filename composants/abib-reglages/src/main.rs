@@ -19,6 +19,10 @@
 //!     abib-reglages secours     quand plus rien ne démarre, sur la clé ou au menu de démarrage
 //!     abib-reglages retour      propose la version d'avant, `retour-propose` dit s'il le faut (MAJ-S6)
 //!     abib-reglages poser       pose les choix de l'accueil dans la session neuve
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 mod accord;
 mod accueil;
 mod aide;
@@ -69,6 +73,21 @@ mod trousseau;
 mod windows;
 
 abib_textes::textes!("reglages");
+
+/// La panne au journal, et la phrase que l'écran doit montrer.
+fn perdu<E: std::fmt::Display>(etape: &'static str, cle: &'static str) -> impl Fn(E) -> &'static str {
+    move |e| {
+        eprintln!("{etape} : {e}");
+        cle
+    }
+}
+
+/// Un geste dont la panne ne change rien à l'écran : elle se lit au journal.
+fn noter<T>(etape: &str, issue: Result<T, impl std::fmt::Display>) {
+    if let Err(e) = issue {
+        eprintln!("{etape} : {e}");
+    }
+}
 
 fn main() -> abib_widgets::Resultat {
     match std::env::args().nth(1).as_deref() {

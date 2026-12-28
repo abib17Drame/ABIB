@@ -210,6 +210,7 @@ pub(crate) fn apparence(valeurs: &BTreeMap<&'static str, Valeur>) -> Apparence {
 
 impl Reglages {
     fn ordonner(&self, ordre: Ordre) {
+        #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
         let _ = self.voie.send(ordre);
     }
 
@@ -1032,6 +1033,7 @@ impl Fenetre for Reglages {
         let (vers_copies, vers_aide) = (relier(&voie, Ordre::Copies), relier(&voie, Ordre::Aide));
         let mut aide = Aide::default();
         if ici == Rubrique::Aide {
+            #[expect(clippy::let_underscore_must_use, reason = "la voie est fermée : personne n'attend plus")]
             let _ = vers_aide.send(aide::Demande::Pannes);
             // La Recherche ouvre une panne par son nom.
             if let Some(panne) = std::env::args().nth(2) {

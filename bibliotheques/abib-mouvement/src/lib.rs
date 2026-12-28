@@ -16,6 +16,10 @@
 //! }
 //! assert_eq!(tiroir.valeur(), 0.0);
 //! ```
+#![cfg_attr(
+    test,
+    allow(clippy::let_underscore_must_use, reason = "un essai range ses restes sans s'y arrêter")
+)]
 
 mod coulee;
 mod mobile;

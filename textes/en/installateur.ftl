@@ -315,6 +315,9 @@ support-titre = This USB key is damaged
 # Explication. 200.
 support-dit = It cannot be read back in full. No disk was touched. Create it again from another computer, on another key if possible.
 
+# Le bouton pour redémarrer ou éteindre n'a rien fait. 80.
+arret-rate = The computer does not stop. Hold its power button.
+
 # Bouton. 24.
 support-eteindre = Turn off the computer
 

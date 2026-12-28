@@ -65,7 +65,7 @@ impl Disques {
     pub fn monter(&self, objet: &str) -> zbus::Result<PathBuf> {
         let chemin = ObjectPath::try_from(objet)?;
         let vide: HashMap<&str, Variant<'_>> = HashMap::new();
-        // Échoue s'il n'était pas monté : c'est l'état voulu.
+        #[expect(clippy::let_underscore_must_use, reason = "il n'était pas monté : c'est l'état voulu")]
         let _ = zbus::block_on(self.0.call_method(Some(SERVICE), &chemin, Some(VOLUME), "Unmount", &(vide,)));
         // « ro » ne suffit pas : après un arrêt brutal, ces formats rejouent leur journal, donc écrivent sur l'ancien
         // disque. Les deux derniers mots sont permis par image/racine/etc/udisks2/mount_options.conf.

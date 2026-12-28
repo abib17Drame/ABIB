@@ -196,6 +196,7 @@ fn marque(fichier: &File) -> bool {
 
 /// Un support qui ne sait pas porter la marque garde celle de la base, au nom du fichier.
 fn marquer(fichier: &File) {
+    #[expect(clippy::let_underscore_must_use, reason = "la marque de la base suffit alors")]
     let _ = rustix::fs::fsetxattr(fichier, MARQUE, b"1", rustix::fs::XattrFlags::empty());
 }
 
@@ -283,7 +284,7 @@ impl Depot {
             .and_then(|()| but.sync_all())
             .and_then(|()| File::open(self.racine.join("points"))?.sync_all());
         if let Err(e) = pose {
-            let _ = fs::remove_file(chemin);
+            abib_etat::oter(chemin);
             return Err(e.into());
         }
         let taille = but.metadata().map_or(taille, |m| m.len());
@@ -495,7 +496,7 @@ impl Depot {
             Ok(renameat_with(CWD, provisoire, CWD, chemin, RenameFlags::EXCHANGE).map_err(io::Error::from)?)
         });
         if let Err(e) = pose {
-            let _ = fs::remove_file(provisoire);
+            abib_etat::oter(provisoire);
             return Err(e);
         }
         // L'ancien fichier est maintenant à la place du provisoire. Une écriture arrivée entre-temps y est.
@@ -587,7 +588,7 @@ impl Depot {
             match self.poser(&point, &but) {
                 Err(Echec::Disque(e)) if e.kind() == ErrorKind::AlreadyExists => {}
                 Err(e) => {
-                    let _ = fs::remove_file(&but);
+                    abib_etat::oter(&but);
                     return Err(e);
                 }
                 Ok(()) => return Ok(but),

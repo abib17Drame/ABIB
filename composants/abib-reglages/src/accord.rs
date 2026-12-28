@@ -178,6 +178,7 @@ async fn poser(question: &Question) -> Option<Vec<(String, String)>> {
     enfant.stdin.take()?.write_all(&texte).await.ok()?;
     let mut reponse = Vec::new();
     enfant.stdout.take()?.take(ENTREE).read_to_end(&mut reponse).await.ok()?;
+    #[expect(clippy::let_underscore_must_use, reason = "sa réponse est déjà lue")]
     let _ = enfant.wait().await;
     retenir(question, serde_json::from_slice(&reponse).ok()?)
 }
@@ -198,6 +199,10 @@ impl Portail {
     ) -> (u32, HashMap<String, OwnedVariant>) {
         self.posees.fetch_add(1, Ordering::SeqCst);
         let retrait = Arc::new(Notify::new());
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "sans ce retrait, la question se ferme à la réponse"
+        )]
         let _ = objets.at(&poignee, Retrait(retrait.clone())).await;
         let icone = options.get("icon").and_then(|v| <&str>::try_from(v).ok()).unwrap_or_default();
         let choix = match options.get("choices") {
@@ -221,6 +226,10 @@ impl Portail {
                 () = std::future::ready(()), if choix.is_none() => None,
             }
         };
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "sans ce retrait, la question se ferme à la réponse"
+        )]
         let _ = objets.remove::<Retrait, _>(&poignee).await;
         self.posees.fetch_sub(1, Ordering::SeqCst);
         self.reveil.notify_one();
@@ -285,6 +294,7 @@ impl Fenetre for Accord {
         // Le premier geste tient le bouton du refus.
         dire.dire(());
         let mut texte = String::new();
+        #[expect(clippy::let_underscore_must_use, reason = "une question coupée reste vide")]
         let _ = std::io::stdin().take(ENTREE).read_to_string(&mut texte);
         let question: Question = serde_json::from_str(&texte).unwrap_or_default();
         let francais = textes().langue == abib_textes::Langue::Francais;
@@ -363,6 +373,10 @@ impl Fenetre for Accord {
                     let choix =
                         self.question.choix.iter().map(|p| (p.id.clone(), p.valeur.clone())).collect();
                     if let Ok(dit) = serde_json::to_vec(&Dit { accorde: true, choix }) {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "une réponse perdue vaut un refus"
+                        )]
                         let _ = std::io::stdout().write_all(&dit);
                     }
                 }

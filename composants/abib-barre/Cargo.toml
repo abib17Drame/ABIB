@@ -35,6 +35,9 @@ indexing_slicing = "warn"
 todo = "warn"
 allow_attributes_without_reason = "warn"
 dbg_macro = "warn"
+# Une panne ne se tait pas sans une raison écrite.
+let_underscore_must_use = "warn"
+map_err_ignore = "warn"
 
 [dependencies]
 abib-jetons = { path = "../../bibliotheques/abib-jetons" }
@@ -42,6 +45,7 @@ abib-matiere = { path = "../../bibliotheques/abib-matiere" }
 abib-mouvement = { path = "../../bibliotheques/abib-mouvement" }
 abib-widgets = { path = "../../bibliotheques/abib-widgets" }
 abib-textes = { path = "../../bibliotheques/abib-textes" }
+abib-etat = { path = "../../bibliotheques/abib-etat" }
 abib-machine = { path = "../../bibliotheques/abib-machine" }
 # Déjà employée par le fond : suivre un dossier sans le relire (GOU-005).
 rustix = { version = "1", features = ["event", "fs"] }
