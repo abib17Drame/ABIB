@@ -3,6 +3,7 @@
 rentre dans son icône (GOU-013), et rien ne se calcule au repos (GOU-005)."""
 import time
 
+from essai_cle import voir
 from epreuve_fond import THEME, _rafale, _regler, _repos
 
 GESTES = (("recherche", "basculer"), ("reglages", "reglages"), ("agenda", "agenda"))
@@ -59,4 +60,9 @@ def matiere(m, session, ici, seuil, etape):
     _rafale(m, ici, "matiere-reduite", 8)
     time.sleep(1)
     m.photo(ici / "ecran-13-reduite.png")
+    # Entre le logo et la première icône, la bande est unie. Un trait jaune y restait dans trois épreuves de suite.
+    l, _, points = voir(m, ici / "reduite.ppm")
+    bande = [points[(745 * l + x) * 3:(745 * l + x) * 3 + 3] for x in range(80, 545)]
+    traits = sum(max(abs(a - b) for a, b in zip(p, bande[0], strict=True)) > 12 for p in bande)
+    seuil("GOU-013 rien ne reste où la matière est passée (points)", traits, traits == 0)
     m.executer(f"{session} systemctl --user stop goutte-fichiers")

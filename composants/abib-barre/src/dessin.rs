@@ -53,6 +53,17 @@ pub struct Peinture<'a> {
     pub etats: &'a Etats,
 }
 
+/// Une forme qui bouge. Le dessin sans carte graphique efface juste ce qu'elle couvrait : son bord adouci tombe une fois
+/// sur deux dehors et laissait un trait. Le tour transparent agrandit ce qui s'efface.
+pub fn mobile(cadre: &mut Frame, [x, y, l, h]: [f32; 4], rayon: f32, couleur: cosmic::iced::Color) {
+    cadre.fill_rectangle(
+        Point::new(x - 2.0, y - 2.0),
+        Size::new(l + 4.0, h + 4.0),
+        cosmic::iced::Color { a: 0.0, ..couleur },
+    );
+    cadre.fill(&arrondi(x, y, l, h, rayon), couleur);
+}
+
 /// Le Cran : deux demi-cercles autour d'un trait, la pièce de droite descendue.
 fn cran(cadre: &mut Frame, x: f32, y: f32, p: &Palette, opacite: f32) {
     let blanc = teinte(p.barre_texte, opacite);
@@ -168,7 +179,7 @@ impl Peinture<'_> {
         let (debut, fin) = (debut + decalage, fin + decalage);
         if fin - debut > 1.0 {
             let (x, large) = (px(debut), px(fin - debut));
-            cadre.fill(&arrondi(x, milieu - 22.0, large, 44.0, 15.0), teinte(p.ici, opacite));
+            mobile(cadre, [x, milieu - 22.0, large, 44.0], 15.0, teinte(p.ici, opacite));
         }
         let mut x = self.barre.debut();
         for place in &self.barre.places {
@@ -228,7 +239,7 @@ impl Peinture<'_> {
             if self.barre.en_haut { (0.0, px(CHAMP)) } else { (h - px(CHAMP), h - px(CHAMP) - lignes) };
         if !self.barre.lignes.is_empty() {
             let (a, b) = self.barre.soufre_lignes.bords();
-            cadre.fill(&arrondi(10.0, base + px(a), l - 20.0, px(b - a), 16.0), teinte(p.ici, opacite));
+            mobile(cadre, [10.0, base + px(a), l - 20.0, px(b - a)], 16.0, teinte(p.ici, opacite));
         }
         for ligne in &self.barre.lignes {
             let y = base + px(ligne.y.valeur() + LIGNE / 2.0);
