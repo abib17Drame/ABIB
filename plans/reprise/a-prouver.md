@@ -187,6 +187,8 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Bureau d'essai qui tombe en route (INS-007) | L'écran dit « L'essai s'est arrêté », pas qu'il n'a pas pu s'ouvrir | Clé en machine virtuelle |
 | Décodeurs ajoutés à la première connexion (ADR-080) | Installée sans réseau, puis reliée : `flatpak list` montre `codecs-extra` et `openh264`, et `/var/lib/abib/applications-a-completer` a disparu | Machine virtuelle installée sans réseau |
 | Fond personnel choisi avant le fond vivant (GOU-018) | Sur un compte d'une ancienne version, la photo de la personne reste après la mise à jour | Machine virtuelle mise à jour |
+| Première application installée pour une seule personne (BUR-001) | La Barre ne suit que les dossiers Flatpak présents à son départ : celle-ci n'y entre qu'à la session suivante | Machine virtuelle |
+| Deux écrans et une pièce posée (GOU-027) | Chaque écran garde son fond, le verrou montre une image sur les deux | Machine réelle à deux écrans |
 | Firefox retiré avant la première connexion (APP) | Il ne revient pas quand internet arrive | Machine virtuelle installée sans réseau |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.
