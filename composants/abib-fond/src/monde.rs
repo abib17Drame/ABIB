@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Une surface par écran, tout au fond. Elle dessine quand quelque chose bouge, puis rend ses images et dort (ADR-085).
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
@@ -320,6 +320,8 @@ impl Monde {
         let Some(t) = self.toiles.get_mut(i).filter(|t| !t.demandee && t.points.0 > 0) else { return };
         t.demandee = true;
         let (ecran, taille, dire, etat) = (t.ecran, t.points, self.dire.clone(), self.etat.clone());
+        let noms: Vec<_> =
+            self.sorties.outputs().filter_map(|o| self.sorties.info(&o).and_then(|i| i.name)).collect();
         // Il faut l'image d'avant pour en partir, si elle a déjà été rendue.
         let vide = t.pool.is_none();
         let ancien = t.ciel.filter(|c| *c != voulu && t.couches.is_none());
@@ -345,7 +347,7 @@ impl Monde {
                 Err(e) => Nouvelle::Ratee(ecran, e.to_string()),
             };
             if dire.send(nouvelle).is_ok() && ancien != Some(voulu) {
-                retenir(&voulu, &etat);
+                retenir(&voulu, &etat, &noms);
             }
         };
         if let Err(e) = std::thread::Builder::new().name("atelier".into()).spawn(travail) {
@@ -486,9 +488,10 @@ impl Monde {
 }
 
 /// Pour l'écran de verrouillage : la même image, au même moment. Un fond choisi n'arrive jamais jusqu'ici.
-fn retenir(ciel: &Ciel, etat: &std::path::Path) {
+fn retenir(ciel: &Ciel, etat: &std::path::Path, ecrans: &[String]) {
     let theme = if sombre() { "Dark" } else { "Light" };
     let ecrit = atelier::garder(ciel, &atelier::racine(), etat).map_err(|e| e.to_string()).and_then(|image| {
+        tenir_le_verrou(ecrans, &image, etat).map_err(|e| e.to_string())?;
         let nom = format!("cosmic/com.system76.CosmicBackground.{theme}/v1/all");
         let voulu = format!(
             "(output: \"all\", source: Path(\"{}\"), filter_by_theme: false, rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)",
@@ -503,6 +506,21 @@ fn retenir(ciel: &Ciel, etat: &std::path::Path) {
     if let Err(e) = ecrit {
         crate::journal(&format!("l'écran de verrouillage garde l'ancienne image : {e}"));
     }
+}
+
+/// La liste que tenait `cosmic-bg`, une image par écran. Sans elle, l'écran de verrouillage est gris.
+fn tenir_le_verrou(ecrans: &[String], image: &Path, etat: &Path) -> std::io::Result<()> {
+    let Some(racine) = etat.ancestors().nth(2) else { return Ok(()) };
+    let dossier = racine.join("cosmic/com.system76.CosmicBackground/v1");
+    let lignes: Vec<_> = ecrans.iter().map(|e| format!("({e:?}, Path({image:?}))")).collect();
+    let (texte, liste) = (format!("[{}]", lignes.join(", ")), dossier.join("wallpapers"));
+    if std::fs::read_to_string(&liste).is_ok_and(|t| t == texte) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dossier)?;
+    let neuf = etat.join("ecrans.neuf");
+    std::fs::write(&neuf, texte)?;
+    std::fs::rename(neuf, liste)
 }
 
 impl Toile {
@@ -830,6 +848,21 @@ delegate_noop!(Monde: ignore WpViewport);
 #[allow(clippy::unwrap_used, reason = "essais")]
 mod essais {
     use super::*;
+
+    /// GOU-027 : l'écran de verrouillage était gris depuis que `cosmic-bg` ne tient plus cette liste.
+    #[test]
+    fn l_ecran_de_verrouillage_trouve_l_image_de_chaque_ecran() {
+        let racine = std::env::temp_dir().join(format!("abib-verrou-{}", std::process::id()));
+        let etat = racine.join("abib/fond");
+        std::fs::create_dir_all(&etat).unwrap();
+        let image = etat.join("abib-jour-soufre.jpg");
+        tenir_le_verrou(&["eDP-1".into(), "DP-2".into()], &image, &etat).unwrap();
+        let lu = std::fs::read_to_string(racine.join("cosmic/com.system76.CosmicBackground/v1/wallpapers"))
+            .unwrap();
+        let i = image.display();
+        assert_eq!(lu, format!("[(\"eDP-1\", Path(\"{i}\")), (\"DP-2\", Path(\"{i}\"))]"));
+        std::fs::remove_dir_all(racine).unwrap();
+    }
 
     /// GOU-018 : `cosmic-bg` tombé restait « là » pour toujours, et l'écran sans fond.
     #[test]

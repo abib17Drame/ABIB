@@ -483,6 +483,8 @@ def verrou(m):
     m.touches("meta_l", "l")
     time.sleep(4)
     seuil("CPT-003 l'ordre de verrouiller est suivi", m.executer(marque)[1], m.executer(marque)[0] == 0 and vue("verrou") != bureau)
+    fonds = m.executer("cat /home/essai/.local/state/cosmic/com.system76.CosmicBackground/v1/wallpapers")[1]
+    seuil("GOU-027 le verrou connaît l'image de l'écran", fonds, ".local/state/abib/fond/" in fonds)
     tue = m.executer("p=$(pgrep -u essai -x cosmic-greeter); kill -KILL $p && echo $p")[1]
     time.sleep(0.4)
     seuil("CPT-S2 sans son programme, l'écran reste fermé", "photo", vue("tue") != bureau)
