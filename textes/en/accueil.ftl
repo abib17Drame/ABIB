@@ -60,6 +60,15 @@ nom-suite = That's me
 # Titre. 30.
 reseau-titre = A network?
 
+# Titre, quand un câble marche déjà. 30.
+reseau-titre-cable = The cable is connected
+
+# Sous ce titre. 60.
+reseau-cable = Nothing to choose here.
+
+# Continue. 30.
+reseau-suite = Choose the text size
+
 # Pendant la recherche. 40.
 reseau-cherche = Looking for networks…
 

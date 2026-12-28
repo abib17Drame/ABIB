@@ -103,6 +103,11 @@ pub(crate) fn champs(ligne: &str) -> Vec<String> {
     tous
 }
 
+/// Un câble est branché et relié. `connected (externally)` compte aussi.
+fn cable(appareils: &str) -> bool {
+    appareils.lines().any(|l| l.strip_prefix("ethernet:").is_some_and(|etat| etat.starts_with("connected")))
+}
+
 /// Un nom par réseau, le signal le plus fort de ses bornes, le réseau en cours d'abord.
 fn reseaux(liste: &str, connus: &[String]) -> Vec<Reseau> {
     let mut tous: Vec<Reseau> = Vec::new();
@@ -510,6 +515,11 @@ impl Services {
     }
 
     #[allow(clippy::unused_self, reason = "avec les autres services")]
+    pub(crate) fn cable(&self) -> bool {
+        Outil::Nmcli.lire(&["-t", "-f", "TYPE,STATE", "device"]).is_some_and(|t| cable(&t))
+    }
+
+    #[allow(clippy::unused_self, reason = "avec les autres services")]
     pub(crate) fn reseaux(&self) -> Vec<Reseau> {
         let connus = Outil::Nmcli.lire(&["-t", "-f", "NAME", "connection", "show"]).unwrap_or_default();
         let connus: Vec<String> = connus.lines().filter_map(|l| champs(l).into_iter().next()).collect();
@@ -650,6 +660,13 @@ impl Services {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn res_005_un_cable_compte_quand_il_est_relie() {
+        assert!(cable("wifi:disconnected\nethernet:connected\nloopback:connected (externally)\n"));
+        assert!(!cable("ethernet:unavailable\nloopback:connected (externally)\n"));
+        assert!(!cable("ethernet:connecting (getting IP configuration)\nwifi:connected\n"));
+    }
 
     #[test]
     fn les_bornes_d_un_reseau_n_en_font_qu_un() {

@@ -185,7 +185,8 @@ pub(crate) enum Quoi {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
-    Reseaux(Vec<Reseau>),
+    /// Les réseaux sans fil, et si un câble marche déjà.
+    Reseaux(Vec<Reseau>, bool),
     Entre(Result<(), String>),
     Cree(Result<(), String>),
 }
@@ -197,6 +198,7 @@ pub(crate) struct Accueil {
     passe: String,
     essai: String,
     reseaux: Vec<Reseau>,
+    cable: bool,
     choisi: Option<Reseau>,
     cle: String,
     attente: Attente,
@@ -247,7 +249,10 @@ impl Accueil {
                 self.choisi = None;
                 self.attente = Attente::Reseaux;
                 let dire = self.dire.clone();
-                std::thread::spawn(move || dire.dire(Message::Reseaux(Services::ouvrir().reseaux())));
+                std::thread::spawn(move || {
+                    let services = Services::ouvrir();
+                    dire.dire(Message::Reseaux(services.reseaux(), services.cable()));
+                });
                 Suite::Tenir(Quoi::Passer)
             }
             Etape::Lire => Suite::Tenir(Quoi::Suite),
@@ -313,10 +318,12 @@ impl Accueil {
             }
             return;
         }
-        page.titre(&self.t("reseau-titre"));
+        page.titre(&self.t(if self.cable { "reseau-titre-cable" } else { "reseau-titre" }));
         if self.attente == Attente::Reseaux {
             page.progres(None, &self.t("reseau-cherche"));
             page.note(&self.t("reseau-cherche"));
+        } else if self.cable {
+            page.texte(&self.t("reseau-cable"));
         } else if self.reseaux.is_empty() {
             page.note(&self.t("reseau-vide"));
         }
@@ -333,7 +340,11 @@ impl Accueil {
         }
         page.note(&self.t("reseau-applications"));
         page.boutons([
-            (self.t("plus-tard"), Bouton::Simple, Quoi::Passer),
+            if self.cable {
+                (self.t("reseau-suite"), Bouton::Principal, Quoi::Passer)
+            } else {
+                (self.t("plus-tard"), Bouton::Simple, Quoi::Passer)
+            },
             (self.t("retour"), Bouton::Lien, Quoi::Retour),
         ]);
     }
@@ -392,6 +403,7 @@ impl Fenetre for Accueil {
             passe: String::new(),
             essai: String::new(),
             reseaux: Vec::new(),
+            cable: false,
             choisi: None,
             cle: String::new(),
             attente: Attente::Rien,
@@ -509,9 +521,8 @@ impl Fenetre for Accueil {
     fn recevoir(&mut self, message: Message) -> Suite<Quoi> {
         self.attente = Attente::Rien;
         match message {
-            Message::Reseaux(vus) => {
-                // Déjà relié par câble ou connu : rien à demander.
-                self.reseaux = vus;
+            Message::Reseaux(vus, cable) => {
+                (self.reseaux, self.cable) = (vus, cable);
                 Suite::Rien
             }
             Message::Entre(Ok(())) => self.aller(Etape::Lire),
@@ -575,6 +586,7 @@ mod essais {
                 passe: String::new(),
                 essai: String::new(),
                 reseaux: Vec::new(),
+                cable: false,
                 choisi: None,
                 cle: String::new(),
                 attente: Attente::Rien,
@@ -591,5 +603,27 @@ mod essais {
             assert!(dit.contains(&voulu), "{dit:?}");
             assert!(!voulu.contains("reseau-applications"));
         }
+    }
+
+    #[test]
+    fn res_005_un_cable_deja_branche_se_dit() {
+        let mut accueil = Accueil::ouvrir(Dire::nouvelle(|_| {}));
+        accueil.gardes.etape = Etape::Reseau;
+        let titre = |a: &Accueil| {
+            let mut page = Page::nouvelle(700.0, |t, _| t.chars().count() as f64 * 8.0);
+            a.page(&mut page);
+            page.pieces.iter().map(|p| p.nom.clone()).collect::<Vec<_>>()
+        };
+        assert!(titre(&accueil).contains(&accueil.t("reseau-titre")));
+        let _ = accueil.recevoir(Message::Reseaux(Vec::new(), true));
+        let dit = titre(&accueil);
+        assert!(
+            dit.contains(&accueil.t("reseau-titre-cable")) && dit.contains(&accueil.t("reseau-suite")),
+            "{dit:?}"
+        );
+        assert!(
+            !dit.contains(&accueil.t("reseau-vide")) && !dit.contains(&accueil.t("plus-tard")),
+            "{dit:?}"
+        );
     }
 }

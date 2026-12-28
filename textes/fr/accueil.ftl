@@ -60,6 +60,15 @@ nom-suite = C'est moi
 # Titre. 30.
 reseau-titre = Un réseau ?
 
+# Titre, quand un câble marche déjà. 30.
+reseau-titre-cable = Le câble est branché
+
+# Sous ce titre. 60.
+reseau-cable = Rien à choisir ici.
+
+# Continue. 30.
+reseau-suite = Choisir la taille du texte
+
 # Pendant la recherche. 40.
 reseau-cherche = Recherche des réseaux…
 
