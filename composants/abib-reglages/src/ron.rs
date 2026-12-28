@@ -18,9 +18,11 @@ fn etendue(texte: &str, nom: &str) -> Option<(usize, usize)> {
         let debut = apres + (reste.len() - suite.len()) + 1;
         let valeur = texte.get(debut..)?;
         let debut = debut + (valeur.len() - valeur.trim_start().len());
-        let (mut niveau, mut chaine) = (0_i32, false);
+        let (mut niveau, mut chaine, mut echappe) = (0_i32, false, false);
         for (i, c) in texte.get(debut..)?.char_indices() {
             match c {
+                _ if echappe => echappe = false,
+                '\\' if chaine => echappe = true,
                 '"' => chaine = !chaine,
                 _ if chaine => {}
                 '(' | '[' | '{' => niveau += 1,
@@ -30,7 +32,8 @@ fn etendue(texte: &str, nom: &str) -> Option<(usize, usize)> {
                 _ => {}
             }
         }
-        return Some((debut, texte.len()));
+        // Sans fin reconnue, tout ce qui suit passerait pour la valeur, et serait remplacé avec elle.
+        return None;
     }
 }
 
@@ -70,6 +73,14 @@ mod essais {
         let neuf = changer(pave, "natural_scroll", "false").expect("présent");
         assert_eq!(neuf, pave.replace("natural_scroll: Some(true)", "natural_scroll: Some(false)"));
         assert_eq!(changer(pave, "absent", "1"), None);
+    }
+
+    /// Un guillemet échappé ne ferme rien, et une fin introuvable ne se devine pas : les voisins restent.
+    #[test]
+    fn un_champ_mal_borne_ne_prend_pas_ses_voisins() {
+        let echappe = r#"(nom: "a\"b", autre: true)"#;
+        assert_eq!(changer(echappe, "nom", "c").as_deref(), Some(r#"(nom: "c", autre: true)"#));
+        assert_eq!(changer(r#"(nom: "a, autre: true)"#, "nom", "c"), None);
     }
 
     #[test]
