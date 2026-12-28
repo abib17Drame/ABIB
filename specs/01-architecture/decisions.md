@@ -889,7 +889,7 @@ Date : 28 décembre 2026. Statut : décidé par le fondateur.
 **On change d'avis si** BUR-009, BUD-003 ou BUD-008 ne sont pas tenus après retrait des reflets et des vagues.
 **Remplace.** ADR-016 : la Barre flottante, à 12 du bord, de rayon 22. ADR-019 : la référence pour les surfaces de la spec GOU.
 **Ne change pas.** La constitution, ADR-003, ADR-012, ADR-022, MOU-001 à MOU-012, la grammaire bleue, rouge et hachurée, BUD-002 à BUD-008.
-**Reste ouvert.** La licence du code repris de Goutte. Aucun code de Goutte n'entre dans le dépôt avant la réponse du fondateur.
+**Licence.** Le 28 décembre 2026, le fondateur, auteur de Goutte, a accepté que son code entre dans ABIB sous la licence du dépôt, GPL-3.0-or-later. À cette date, aucun fichier de Goutte n'y est repris : la matière d'ABIB est écrite à part.
 
 ## ADR-082 : des ambiances et une couleur
 
