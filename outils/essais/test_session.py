@@ -103,7 +103,7 @@ class Session(unittest.TestCase):
 
 
 class Fond(unittest.TestCase):
-    IMAGES = UNITES.parents[3] / "share/backgrounds/abib"
+    IMAGES = UNITES.parents[2] / "share/backgrounds/abib"
 
     def test_gou_s1_les_deux_themes_ont_leur_ciel_des_le_compte_neuf(self):
         sys.path.insert(0, str(UNITES.parents[5] / "image/etapes"))
