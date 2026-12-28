@@ -1005,3 +1005,13 @@ Date : 28 décembre 2026. Statut : adopté par délégation du fondateur.
 Les pages « Panneau » et « Dock » des réglages de l'amont, sans effet tant que la Barre est là : elles sont choisies quand le programme est construit, et servent encore si la barre de secours la remplace.
 **Raison du reste.** Les corrections de texte vont à l'amont, avec l'accord du fondateur avant l'envoi.
 **On change d'avis si** l'amont tarde plus d'une version de Fedora.
+
+## ADR-091 : qui parle au nom de la personne
+
+Date : 28 décembre 2026. Statut : adopté par délégation du fondateur.
+
+**Choix.** Lire et effacer les avis de tous, lever une coupure du réseau, faire exécuter une proposition de l'Assistant : seule l'interface d'ABIB le demande. Le service lit l'unité systemd de l'appelant. Une unité « app-… » ou « dbus-… » dans `app.slice` est une application : refusée, sauf les Réglages. Dans le doute, refusée aussi.
+**Raison.** Ces services vérifiaient le compte, et toutes les applications ont le même. Le nom écrit dans un avis ne prouve rien non plus : il ne permet plus de remplacer l'avis d'un autre.
+**Limite dite.** Un programme sorti de tout bac à sable a déjà les droits du compte. Il peut lancer un programme hors de son unité, ou lire les mêmes fichiers. Cette garde arrête une application lancée normalement, pas un programme décidé à tromper. Une application Flatpak, elle, n'atteint pas ces services.
+**Coût.** Une commande tapée dans le Terminal est refusée aussi : il est une application.
+**On change d'avis si** le bus sait un jour donner l'identité signée d'un programme.

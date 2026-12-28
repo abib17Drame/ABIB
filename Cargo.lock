@@ -32,6 +32,7 @@ dependencies = [
 name = "abib-avis"
 version = "0.0.0"
 dependencies = [
+ "abib-droits",
  "abib-etat",
  "abib-machine",
  "chrono",

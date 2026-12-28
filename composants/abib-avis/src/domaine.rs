@@ -32,6 +32,9 @@ pub(crate) struct Avis {
     /// L'adresse de l'application sur le bus. Elle ne vaut plus rien après son départ (AVI-S2).
     #[serde(default)]
     pub(crate) auteur: String,
+    /// Le bus confirme qu'il vient d'un service d'ABIB. Le nom écrit dans l'avis, lui, ne prouve rien.
+    #[serde(default)]
+    pub(crate) systeme: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,7 +51,10 @@ pub(crate) struct Liste {
     pub(crate) exceptions: BTreeSet<String>,
     /// Le début de la rafale en cours de chaque application.
     #[serde(skip)]
-    rafales: BTreeMap<String, (i64, u32)>,
+    rafales: BTreeMap<(String, bool), (i64, u32)>,
+    /// Les auteurs encore sur le bus : aucun autre ne parle à leur place.
+    #[serde(skip)]
+    pub(crate) presents: BTreeSet<String>,
     #[serde(flatten)]
     pub(crate) autres: Map<String, Value>,
 }
@@ -65,9 +71,15 @@ impl Liste {
     pub(crate) fn recevoir(&mut self, mut neuf: Avis, remplace: u32, silence: bool) -> Effet {
         let maintenant = neuf.recu;
         self.oublier_les_vieux(maintenant);
-        let meme = |a: &Avis| a.id == remplace && a.application == neuf.application;
+        let presents = std::mem::take(&mut self.presents);
+        let sien = |a: &Avis| {
+            a.application == neuf.application
+                && a.systeme == neuf.systeme
+                && (a.auteur == neuf.auteur || !presents.contains(&a.auteur))
+        };
+        let meme = |a: &Avis| a.id == remplace && sien(a);
         let place = self.avis.iter().position(meme).filter(|_| remplace != 0);
-        let rafale = self.rafales.entry(neuf.application.clone()).or_insert((maintenant, 0));
+        let rafale = self.rafales.entry((neuf.application.clone(), neuf.systeme)).or_insert((maintenant, 0));
         if maintenant - rafale.0 >= MINUTE {
             *rafale = (maintenant, 0);
         }
@@ -79,10 +91,10 @@ impl Liste {
             let ancien = self.avis.remove(i);
             (neuf.id, neuf.nombre) = (ancien.id, ancien.nombre);
         } else if compte >= 3 {
-            // Le troisième de la minute ramasse les autres. Un avis qui attend une réponse reste seul (AVI-003).
-            let simple =
-                |a: &Avis| a.application == neuf.application && a.recu >= debut && a.actions.is_empty();
-            if neuf.actions.is_empty() {
+            // Le troisième de la minute ramasse les autres. Un avis qui attend une réponse reste seul (AVI-003), et
+            // chaque rappel garde son texte : il ne se retrouverait nulle part ailleurs (ECH-005).
+            let simple = |a: &Avis| sien(a) && a.recu >= debut && a.actions.is_empty();
+            if neuf.actions.is_empty() && !neuf.systeme {
                 let ramasses: Vec<_> = self.avis.extract_if(.., |a| simple(a)).collect();
                 neuf.nombre += ramasses.iter().map(|a| a.nombre).sum::<u32>();
                 neuf.id = ramasses.first().map_or(0, |a| a.id);
@@ -105,8 +117,11 @@ impl Liste {
         Effet { id, montrer, son }
     }
 
-    pub(crate) fn oublier_les_vieux(&mut self, maintenant: i64) {
+    /// Vrai s'il y en avait : l'oubli doit alors s'écrire aussi.
+    pub(crate) fn oublier_les_vieux(&mut self, maintenant: i64) -> bool {
+        let avant = self.avis.len();
         self.avis.retain(|a| maintenant - a.recu < GARDE);
+        self.avis.len() != avant
     }
 
     pub(crate) fn trouver(&self, id: u32) -> Option<&Avis> {
@@ -166,7 +181,37 @@ mod essais {
             recu,
             nombre: 1,
             auteur: String::new(),
+            systeme: false,
         }
+    }
+
+    #[test]
+    fn avi_007_un_nom_emprunte_ne_touche_pas_l_avis_d_un_autre() {
+        let mut l = Liste::default();
+        let de = |auteur: &str, systeme, recu| Avis { auteur: auteur.into(), systeme, ..avis("ABIB", recu) };
+        let vrai = l.recevoir(de(":1.1", true, 0), 0, false).id;
+        // Ni en se disant ABIB, ni en donnant son numéro, ni en parlant sans cesse.
+        for i in 1..6 {
+            l.recevoir(de(":1.9", false, i), vrai, false);
+        }
+        assert_eq!(l.trouver(vrai).map(|a| (a.recu, a.nombre)), Some((0, 1)));
+        // Deux applications ouvertes sous le même nom ne se corrigent pas non plus.
+        let sien = l.recevoir(de(":1.7", false, 70), 0, false).id;
+        l.presents = [":1.7".into()].into();
+        l.recevoir(de(":1.9", false, 71), sien, false);
+        assert_eq!(l.trouver(sien).unwrap().auteur, ":1.7");
+        // Partie, elle peut revenir corriger le sien : un script ouvre une connexion par avis.
+        l.recevoir(de(":1.8", false, 72), sien, false);
+        assert_eq!(l.trouver(sien).unwrap().auteur, ":1.8");
+    }
+
+    #[test]
+    fn trois_rappels_a_la_meme_seconde_gardent_leur_texte() {
+        let mut l = Liste::default();
+        for texte in ["pain", "gaz", "clé"] {
+            l.recevoir(Avis { titre: texte.into(), systeme: true, ..avis("ABIB", 5) }, 0, false);
+        }
+        assert_eq!(l.avis.iter().map(|a| &*a.titre).collect::<Vec<_>>(), ["pain", "gaz", "clé"]);
     }
 
     #[test]
