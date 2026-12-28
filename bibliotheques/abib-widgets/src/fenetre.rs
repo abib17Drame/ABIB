@@ -358,6 +358,8 @@ pub(crate) struct Vue<F: Fenetre> {
     tire: Option<F::Quoi>,
     /// Rang du curseur de texte, en lettres, dans le champ tenu.
     pub curseur: usize,
+    /// L'autre bout du texte choisi. Sans lui, rien n'est choisi.
+    depart: Option<usize>,
     pub menu: Option<Menu<F::Quoi>>,
     pub active: bool,
     pub grande: bool,
@@ -836,7 +838,7 @@ impl<F: Fenetre> Vue<F> {
         if self.tenue != piece.quoi {
             self.tenue.clone_from(&piece.quoi);
             if let Forme::Champ { valeur, .. } = &piece.forme {
-                self.curseur = lettres(valeur);
+                (self.curseur, self.depart) = (lettres(valeur), None);
             }
         }
         self.montrer(i);
@@ -922,7 +924,39 @@ impl<F: Fenetre> Vue<F> {
         self.suivre(suite)
     }
 
-    /// Remplace le texte du champ tenu et place le curseur.
+    /// Le texte choisi, du premier au dernier rang. `None` : seulement un curseur.
+    pub(crate) fn choisi(&self) -> Option<(usize, usize)> {
+        let depart = self.depart?;
+        (depart != self.curseur).then(|| (depart.min(self.curseur), depart.max(self.curseur)))
+    }
+
+    /// Pour le lecteur d'écran : d'où part le choix, où est le curseur.
+    pub(crate) fn bouts(&self) -> (usize, usize) {
+        (self.depart.unwrap_or(self.curseur), self.curseur)
+    }
+
+    /// Mène le curseur. Avec Majuscule, le texte parcouru est choisi.
+    fn mener(&mut self, rang: usize, choisir: bool) {
+        self.depart = choisir.then(|| self.depart.unwrap_or(self.curseur));
+        self.curseur = rang;
+    }
+
+    /// Copie le texte choisi. Un secret ne va jamais au presse-papiers.
+    fn copier(&self, forme: Option<&Forme>) -> Option<String> {
+        let Some(Forme::Champ { valeur, secret: false, .. }) = forme else { return None };
+        let (de, a) = self.choisi()?;
+        Some(couper(couper(valeur, a).0, de).1.to_owned())
+    }
+
+    /// Le texte choisi part. Sans lui, `faire` dit ce qui part.
+    fn effacer(&mut self, faire: impl FnOnce(&str, &str) -> (String, usize)) -> Task<Interne<F::Message>> {
+        if self.choisi().is_some() {
+            return self.ecrire(|a, b| (format!("{a}{b}"), lettres(a)));
+        }
+        self.ecrire(faire)
+    }
+
+    /// Remplace le texte du champ tenu et place le curseur. Le texte choisi part d'abord.
     fn ecrire(&mut self, faire: impl FnOnce(&str, &str) -> (String, usize)) -> Task<Interne<F::Message>> {
         let Some(i) = self.tenue.as_ref().and_then(|q| self.piece_de(q)) else { return Task::none() };
         let Some(Piece { forme: Forme::Champ { valeur, .. }, quoi: Some(quoi), eteint: None, .. }) =
@@ -930,11 +964,11 @@ impl<F: Fenetre> Vue<F> {
         else {
             return Task::none();
         };
-        let (avant, apres) = couper(valeur, self.curseur);
-        let (texte, curseur) = faire(avant, apres);
+        let (de, a) = self.choisi().unwrap_or((self.curseur, self.curseur));
+        let (texte, curseur) = faire(couper(valeur, de).0, couper(valeur, a).1);
         let change = texte != *valeur;
         let quoi = quoi.clone();
-        self.curseur = curseur;
+        (self.curseur, self.depart) = (curseur, None);
         if !change {
             return Task::none();
         }
@@ -1041,12 +1075,23 @@ impl<F: Fenetre> Vue<F> {
                     self.collages.push((n, champ));
                     clipboard::read().map(move |t| cosmic::Action::App(Interne::Colle(n, t)))
                 }
-                Key::Character("a") if champ => {
-                    self.curseur = usize::MAX;
-                    self.ecrire(|a, b| (format!("{a}{b}"), lettres(a) + lettres(b)))
+                Key::Character("a") => {
+                    if let Some(Forme::Champ { valeur, .. }) = &forme {
+                        (self.depart, self.curseur) = (Some(0), lettres(valeur));
+                    }
+                    Task::none()
+                }
+                Key::Character(lettre @ ("c" | "x")) if champ => {
+                    let Some(texte) = self.copier(forme.as_ref()) else { return Task::none() };
+                    let coupe = if lettre == "x" {
+                        self.effacer(|a, b| (format!("{a}{b}"), lettres(a)))
+                    } else {
+                        Task::none()
+                    };
+                    Task::batch([clipboard::write(texte), coupe])
                 }
                 Key::Character("u") if champ => self.ecrire(|_, b| (b.to_owned(), 0)),
-                Key::Named(Named::Backspace) if champ => self.ecrire(|a, b| {
+                Key::Named(Named::Backspace) if champ => self.effacer(|a, b| {
                     let garde = a.trim_end().rfind(' ').map_or("", |i| a.get(..=i).unwrap_or(""));
                     (format!("{garde}{b}"), lettres(garde))
                 }),
@@ -1060,7 +1105,6 @@ impl<F: Fenetre> Vue<F> {
                 if let Some(Forme::Champ { valeur, .. }) = &forme
                     && !valeur.is_empty()
                 {
-                    self.curseur = 0;
                     return self.ecrire(|_, _| (String::new(), 0));
                 }
                 self.tenue = None;
@@ -1110,20 +1154,33 @@ impl<F: Fenetre> Vue<F> {
                         }
                     }
                     Some(Forme::Champ { valeur, .. }) => {
-                        let n = if plus { self.curseur + 1 } else { self.curseur.saturating_sub(1) };
-                        self.curseur = n.min(lettres(&valeur));
+                        let n = match self.choisi().filter(|_| !avec.shift()) {
+                            // Sans Majuscule, la flèche va au bout du texte choisi, de son côté.
+                            Some((de, a)) => {
+                                if plus {
+                                    a
+                                } else {
+                                    de
+                                }
+                            }
+                            None if plus => self.curseur + 1,
+                            None => self.curseur.saturating_sub(1),
+                        };
+                        self.mener(n.min(lettres(&valeur)), avec.shift());
                     }
                     _ => {}
                 }
             }
             Key::Named(Named::PageDown) => self.defiler(self.visible() * 0.8),
             Key::Named(Named::PageUp) => self.defiler(self.visible() * -0.8),
-            Key::Named(Named::Home) if champ => self.curseur = 0,
+            Key::Named(Named::Home) if champ => self.mener(0, avec.shift()),
             Key::Named(Named::End) if champ => {
-                return self.ecrire(|a, b| (format!("{a}{b}"), lettres(a) + lettres(b)));
+                if let Some(Forme::Champ { valeur, .. }) = &forme {
+                    self.mener(lettres(valeur), avec.shift());
+                }
             }
             Key::Named(Named::Backspace) if champ => {
-                return self.ecrire(|a, b| {
+                return self.effacer(|a, b| {
                     let mut a = a.to_owned();
                     a.pop();
                     let n = lettres(&a);
@@ -1131,7 +1188,7 @@ impl<F: Fenetre> Vue<F> {
                 });
             }
             Key::Named(Named::Delete) if champ => {
-                return self.ecrire(|a, b| (format!("{a}{}", couper(b, 1).1), lettres(a)));
+                return self.effacer(|a, b| (format!("{a}{}", couper(b, 1).1), lettres(a)));
             }
             _ if champ => {
                 if let Some(texte) = texte {
@@ -1178,8 +1235,8 @@ impl<F: Fenetre> Vue<F> {
                         let vu = if *secret { "•".repeat(lettres(valeur)) } else { valeur.clone() };
                         let x = x - self.cadre(i).0 - 14.0;
                         let large = |n: &usize| mesurer(couper(&vu, *n).0, abib_jetons::Style::Texte);
-                        self.curseur =
-                            (0..lettres(&vu)).find(|n| large(&(n + 1)) > x + 4.0).unwrap_or(lettres(&vu));
+                        let rang = (0..lettres(&vu)).find(|n| large(&(n + 1)) > x + 4.0);
+                        (self.curseur, self.depart) = (rang.unwrap_or(lettres(&vu)), None);
                     }
                     _ => {}
                 }
@@ -1418,6 +1475,7 @@ impl<F: Fenetre> Application for Vue<F> {
             toiles: Toiles::default(),
             tire: None,
             curseur: 0,
+            depart: None,
             menu: None,
             active: !F::PLEINE,
             grande: F::PLEINE,
@@ -1688,6 +1746,48 @@ mod essais {
             let _ = vue.system_theme_mode_update(&["is_dark"], &mode);
             assert_eq!(vue.apparence.ambiance, ambiance);
         }
+    }
+
+    /// Ctrl+A puis une lettre remplace tout : une ancienne adresse ne reste pas devant la neuve.
+    #[test]
+    fn a11_001_le_texte_choisi_se_remplace() {
+        for secret in [0, 1] {
+            let mut vue = mouvante();
+            vue.app.champs[secret] = "ancien".into();
+            vue.rafraichir();
+            let i = vue.piece_de(&Quoi::Champ(secret)).unwrap();
+            vue.tenir(i);
+            let mut frapper = |touche: Key, avec: Modifiers| {
+                let texte = if let Key::Character(c) = &touche { Some(c.to_string()) } else { None };
+                let _ = vue.touche(&touche, texte.as_deref(), avec);
+                (vue.app.champs[secret].clone(), vue.choisi())
+            };
+            let lettre = |l: &str| Key::Character(l.into());
+            let (rien, maj) = (Modifiers::empty(), Modifiers::SHIFT);
+            assert_eq!(frapper(lettre("a"), Modifiers::CTRL), ("ancien".into(), Some((0, 6))));
+            assert_eq!(frapper(lettre("n"), rien), ("n".into(), None));
+            assert_eq!(frapper(lettre("é"), rien), ("né".into(), None));
+            assert_eq!(frapper(Key::Named(Named::ArrowLeft), maj).1, Some((1, 2)));
+            assert_eq!(frapper(Key::Named(Named::Delete), rien), ("n".into(), None));
+            assert_eq!(frapper(Key::Named(Named::Home), maj).1, Some((0, 1)));
+            assert_eq!(frapper(Key::Named(Named::ArrowRight), rien), ("n".into(), None));
+            assert_eq!(frapper(lettre("a"), Modifiers::CTRL).1, Some((0, 1)));
+            assert_eq!(frapper(Key::Named(Named::Backspace), rien), (String::new(), None));
+            assert_eq!(frapper(Key::Named(Named::Backspace), rien), (String::new(), None));
+        }
+    }
+
+    #[test]
+    fn un_secret_choisi_ne_se_copie_pas() {
+        let mut vue = mouvante();
+        vue.app.champs = ["secret".into(), "Awa Diop".into()];
+        vue.rafraichir();
+        (vue.depart, vue.curseur) = (Some(0), 3);
+        let copie = |i| {
+            let i = vue.piece_de(&Quoi::Champ(i)).unwrap();
+            vue.copier(Some(&vue.pieces[i].forme))
+        };
+        assert_eq!((copie(0), copie(1)), (None, Some("Awa".into())));
     }
 
     #[test]

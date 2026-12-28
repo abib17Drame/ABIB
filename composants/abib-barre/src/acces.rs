@@ -206,7 +206,9 @@ fn volet(barre: &Barre, racine: &mut Node, noeuds: &mut Vec<(NodeId, Node)>) -> 
                 let r = &tiroir.feuille.rangees[i];
                 let mut noeud = Node::new(Role::ListBoxOption);
                 noeud.set_label(format!("{} {}", r.gauche, r.milieu));
-                noeud.set_description(r.droite.clone());
+                // Entrée fait la première action : elle se dit avec la ligne.
+                let acte = r.actes.first().map_or("", |a| &a.mot);
+                noeud.set_description([&*r.droite, acte].join(" ").trim().to_owned());
                 noeud.set_selected(i == tiroir.feuille.choix);
                 noeud.set_position_in_set(i);
                 noeud.set_size_of_set(tiroir.feuille.rangees.len());
@@ -223,7 +225,13 @@ fn volet(barre: &Barre, racine: &mut Node, noeuds: &mut Vec<(NodeId, Node)>) -> 
         noeuds.push((numero(VOLET, i), noeud));
     }
     if barre.mode == Mode::Tiroir && !tiroir.feuille.rangees.is_empty() {
-        let tenu = enfants[tiroir.feuille.choix - tiroir.feuille.haut];
+        // Allé au bouton d'à côté avec les flèches : c'est lui qu'Entrée touchera.
+        let zones = tiroir.disposition(barre.mode);
+        let bouton = zones.iter().position(|(z, _)| *z == Zone::Acte(tiroir.feuille.acte));
+        let tenu = match bouton.filter(|_| tiroir.feuille.acte > 0).and_then(|i| enfants.get(i)) {
+            Some(bouton) => *bouton,
+            None => enfants[tiroir.feuille.choix - tiroir.feuille.haut],
+        };
         racine.set_children(enfants);
         return tenu;
     }
@@ -389,6 +397,33 @@ mod essais {
         assert_eq!(zone(&b, FERMER), Some(Zone::FermerAnnonce), "la fin du délai d'un avis");
         b.retirer_l_arret();
         assert_eq!(zone(&b, FERMER), None);
+    }
+
+    /// Les flèches vont d'un bouton à l'autre : le lecteur d'écran dit celui qu'Entrée va toucher.
+    #[test]
+    fn a11_001_l_action_tenue_se_dit_avant_entree() {
+        use crate::feuille::{Acte, Demande, Rangee};
+        let mut b = barre();
+        b.mode = Mode::Tiroir;
+        let actes =
+            || ["Remplacer", "Copier", "Oublier"].map(|m| Acte::nouveau(m.into(), Demande::Fermer)).to_vec();
+        b.tiroir.feuille.rangees =
+            vec![Rangee { gauche: "hier".into(), actes: actes(), ..Rangee::default() }; 2];
+        let dit = |b: &Barre| {
+            let a = arbre(b, "14:02", false);
+            let n = trouver(&a, a.focus);
+            (
+                n.role(),
+                n.label().unwrap_or_default().to_owned(),
+                n.description().unwrap_or_default().to_owned(),
+            )
+        };
+        let (role, _, detail) = dit(&b);
+        assert!(role == Role::ListBoxOption && detail.contains("Remplacer"), "{detail}");
+        b.tiroir.feuille.acte = 2;
+        assert_eq!((dit(&b).0, dit(&b).1), (Role::Button, "Oublier".into()));
+        b.tiroir.feuille.deplacer(true);
+        assert_eq!(dit(&b).0, Role::ListBoxOption);
     }
 
     #[test]

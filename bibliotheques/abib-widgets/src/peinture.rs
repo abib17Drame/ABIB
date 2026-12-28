@@ -368,6 +368,16 @@ impl<F: Fenetre> Peinture<'_, F> {
         }
         let mut montre = couper(vu, debut).1.to_owned();
         while mesurer(&montre, Style::Texte) > place + 4.0 && montre.pop().is_some() {}
+        if let Some((de, a)) = self.0.choisi().filter(|_| tenue) {
+            // La largeur du texte montré avant ce rang.
+            let ou = |rang: usize| px(mesurer(couper(&montre, rang.saturating_sub(debut)).0, Style::Texte));
+            let (de, a) = (ou(de), ou(a));
+            c.fill_rectangle(
+                Point::new(x + 14.0 + de, milieu - 12.0),
+                Size::new(a - de, 24.0),
+                pale(encre, 0.2),
+            );
+        }
         ecrit(c, &montre, Point::new(x + 14.0, milieu), Style::Texte, encre);
         if tenue && self.0.active {
             let ou = x + 14.0 + px(mesurer(couper(avant, debut).1, Style::Texte));

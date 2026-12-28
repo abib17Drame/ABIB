@@ -43,7 +43,7 @@ pub(crate) fn endroit(pieces: usize, noeud: NodeId) -> Option<Endroit> {
     apres(PIECES).filter(|i| *i < pieces).map(Endroit::Piece)
 }
 
-fn noeud<Q>(piece: &Piece<Q>, texte: NodeId, curseur: Option<usize>) -> Option<(Node, Option<Node>)> {
+fn noeud<Q>(piece: &Piece<Q>, texte: NodeId, choisi: Option<(usize, usize)>) -> Option<(Node, Option<Node>)> {
     let role = match &piece.forme {
         Forme::Tete => Role::Heading,
         Forme::Texte { style: Style::Page | Style::Titre | Style::Section, .. } => Role::Heading,
@@ -88,9 +88,9 @@ fn noeud<Q>(piece: &Piece<Q>, texte: NodeId, curseur: Option<usize>) -> Option<(
         }
         Forme::Champ { valeur, secret, .. } => {
             let vu = if *secret { "•".repeat(valeur.chars().count()) } else { valeur.clone() };
-            if let Some(rang) = curseur {
-                let fin = TextPosition { node: texte, character_index: rang };
-                n.set_text_selection(TextSelection { anchor: fin, focus: fin });
+            if let Some((depart, curseur)) = choisi {
+                let bout = |rang| TextPosition { node: texte, character_index: rang };
+                n.set_text_selection(TextSelection { anchor: bout(depart), focus: bout(curseur) });
             }
             n.set_children([texte]);
             let mut f = Node::new(Role::TextRun);
@@ -129,7 +129,7 @@ pub(crate) fn arbre<F: Fenetre>(vue: &Vue<F>, annonce: &str) -> TreeUpdate {
     for (i, piece) in vue.pieces.iter().enumerate() {
         let ici = piece.quoi.is_some() && piece.quoi == vue.tenue;
         let texte = numero(FRAPPES, i);
-        let Some((n, frappe)) = noeud(piece, texte, ici.then_some(vue.curseur)) else { continue };
+        let Some((n, frappe)) = noeud(piece, texte, ici.then(|| vue.bouts())) else { continue };
         let id = numero(PIECES, i);
         if ici {
             tenu = id;
