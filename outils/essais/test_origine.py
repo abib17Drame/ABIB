@@ -21,7 +21,7 @@ class Origine(unittest.TestCase):
         for ligne in ("RestartSteps=", "RestartMaxDelaySec=", "RuntimeDirectory=abib-applications"):
             self.assertIn(ligne, unite)
 
-    def completer(self, echec=""):
+    def completer(self, echec="", catalogue="actif"):
         """Le vrai service, avec un faux Flatpak qui note ce qu'on lui demande."""
         with tempfile.TemporaryDirectory() as lieu:
             ici = pathlib.Path(lieu)
@@ -30,6 +30,8 @@ class Origine(unittest.TestCase):
             (ici / "liste").write_text("org.mozilla.firefox\n", encoding="utf-8")
             (ici / "abib/applications-origine").write_text("org.mozilla.firefox\n", encoding="utf-8")
             (ici / "abib/applications-a-completer").write_text("org.mozilla.firefox\norg.gnome.Papers\n", encoding="utf-8")
+            # Coupé avant la fin, le dossier existe sans rien d'actif.
+            (ici / f"flatpak-var/appstream/flathub/x86_64/{'active' if catalogue == 'actif' else '.active-coupe'}").mkdir(parents=True)
             faux = ici / "flatpak"
             faux.write_text(f"""#!/bin/bash
 echo "$*" >> {ici}/appels
@@ -59,7 +61,9 @@ esac
 
     def test_app_le_catalogue_arrive_avant_la_premiere_ouverture_de_la_boutique(self):
         """Elle restait vide plusieurs minutes : elle téléchargeait le catalogue de trois dépôts avant de rien montrer."""
-        self.assertIn("enable abib-catalogue.service", (IMAGE / "lib/systemd/system-preset/10-abib.preset").read_text(encoding="utf-8"))
+        self.assertIn("update --system --noninteractive --appstream flathub", self.completer(catalogue="coupe")[2][0], "un essai coupé se refait")
+        self.assertFalse([m for m in self.completer()[2] if "--appstream" in m], "déjà là, il ne se redemande pas")
+        self.assertEqual(self.completer(echec="1", catalogue="coupe")[0], 1, "raté, il se retente")
         self.assertIn(" flatpak-add-fedora-repos.service", (IMAGE.parents[1] / "etapes/finir.sh").read_text(encoding="utf-8"))
 
     def test_la_spec_demande_un_editeur_de_texte(self):

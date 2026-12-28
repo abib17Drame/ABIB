@@ -372,6 +372,15 @@ origine-attend = Waiting for internet or space, { $rang } of { $total }. ABIB re
 # Paused by the person. $rang and $total: numbers. 120.
 origine-pause = Paused, { $rang } of { $total }. They resume at the next start.
 
+# All installed, the store catalogue or a codec is missing. 60.
+complements-avance = The catalogue and the video codecs are on their way
+
+# Same moment, no network or no space. 70.
+complements-attend = Waiting for internet or space. ABIB retries by itself.
+
+# Same moment, paused by the person. 80.
+complements-pause = Paused. The catalogue and codecs resume at the next start.
+
 # Button. 24.
 origine-arreter = Pause
 
