@@ -45,6 +45,9 @@ def _tirer(m, ici):
 
 def fond_vivant(m, session, ici, seuil, etape):
     unite = f"{session} systemctl --user"
+    # Une fenêtre posée sur le logo prendrait le geste à sa place.
+    m.touches("meta_l", "h")
+    time.sleep(1)
     etape("fond, avant", m.executer(f"{unite} is-active abib-fond abib-secours-fond")[1])
     _dans(m, session, "d=/run/user/$(id -u)/systemd/user/abib-fond.service.d; mkdir -p $d; printf \"[Service]\\nEnvironment=ABIB_FOND_MESURE=1\\n\" > $d/mesure.conf")
     m.executer(f"{unite} daemon-reload; {unite} restart abib-fond")
@@ -61,7 +64,7 @@ def fond_vivant(m, session, ici, seuil, etape):
     calcul, memoire = _repos(m, "abib-fond")
     seuil("G1 fond : centièmes de calcul en 10 s de repos", calcul, calcul == 0)
     seuil("G1 fond : mémoire au repos (Mio)", memoire, memoire <= 60)
-    mesures = m.executer("journalctl -b --no-pager -o cat USER_UNIT=abib-fond.service | grep fond_mesure")[1]
+    mesures = m.executer("journalctl -b --no-pager -o cat _SYSTEMD_USER_UNIT=abib-fond.service | grep fond_mesure")[1]
     etape("G1 fond : chaque mouvement", mesures)
     vitesses = [int(v) for n, v in re.findall(r"fond_mesure (\d+) images, (\d+) par", mesures) if int(n) >= 10]
     seuil("G1 fond : images par seconde", vitesses, bool(vitesses) and min(vitesses) >= 30)

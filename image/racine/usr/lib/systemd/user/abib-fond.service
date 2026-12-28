@@ -10,6 +10,8 @@ OnFailure=abib-secours-fond.service
 
 [Service]
 ExecStart=/usr/libexec/abib-fond
+# Une grande image rendue quitte vraiment la mémoire. Sinon la bibliothèque C garde la place : 146 Mio au lieu de 8 (G1).
+Environment=MALLOC_MMAP_THRESHOLD_=131072 MALLOC_ARENA_MAX=2
 Slice=session.slice
 Restart=on-failure
 RestartSec=1
