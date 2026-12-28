@@ -7,6 +7,7 @@
 import json
 import os
 import re
+import shlex
 import statistics
 import subprocess
 import sys
@@ -189,6 +190,51 @@ def seuil(nom, valeur, tenu):
     etape(nom, valeur)
     if not tenu:
         FAUTES.append(f"{nom} : {valeur}")
+
+
+GUETTEUR = """import glob, os, select, struct, sys
+voies = [os.open(p, os.O_RDONLY) for p in glob.glob('/dev/input/event*')]
+while True:
+    for voie in select.select(voies, [], [])[0]:
+        s, us, genre, code, valeur = struct.unpack('llHHi', os.read(voie, 24))
+        if genre == 1 and code in (125, 33) and valeur < 2:
+            print(f'{s + us / 1e6:.4f} {"super" if code == 125 else "lettre"} {valeur}', flush=True)
+"""
+
+
+def chaine(m):
+    """Le trajet des ouvertures : Super relâchée, ordre reçu, clavier pris, lettre enfoncée. En millisecondes après Super."""
+    touches = [(float(h), n, v) for h, n, v in re.findall(r"^(\S+) (super|lettre) ([01])$", m.executer("cat /run/touches.log")[1], re.M)]
+    prises = [(float(a) - float(d) / 1000, float(a)) for d, a in re.findall(r"^clavier_ms (\S+) a (\S+)$", journal(m), re.M)]
+    trajets = []
+    for h, _, _ in (t for t in touches if t[1:] == ("super", "0")):
+        lettre = next((t[0] for t in touches if t[1:] == ("lettre", "1") and t[0] > h), None)
+        prise = next((p for p in prises if p[0] > h), None)
+        if lettre and prise:
+            trajets.append(tuple(round((x - h) * 1000) for x in (*prise, lettre)))
+    return trajets
+
+
+def ouvertures_chargees(m):
+    """Une machine occupée : deux calculs par cœur, comme une application qui s'installe ou une page lourde."""
+    m.executer("printf %s " + shlex.quote(GUETTEUR) + " > /run/guetteur.py; : > /run/touches.log; nohup python3 /run/guetteur.py > /run/touches.log 2>&1 &")
+    for charge in (False, True):
+        if charge:
+            m.executer(f"for i in $(seq $(($(nproc) * 2))); do {SESSION} systemd-run --user -q --slice=app.slice --unit=charge-$i sh -c 'while :; do :; done'; done")
+            time.sleep(2)
+        rates = []
+        m.executer(": > /run/touches.log")
+        for i in range(60 if charge else 20):
+            m.touches("meta_l")
+            time.sleep(0.12)
+            m.taper("f")
+            time.sleep(0.4)
+            if etat(m)[:2] != ("Recherche", "f"):
+                rates.append(i)
+            m.touches("esc")
+            time.sleep(0.2)
+        etape(f"trajet (ordre, clavier, lettre), {'machine occupée' if charge else 'machine calme'}", f"ratées {rates}, {chaine(m)}")
+    m.executer(f"{SESSION} systemctl --user stop 'charge-*'; pkill -f guetteur.py")
 
 
 def ouvertures(m):
@@ -476,6 +522,7 @@ def main(version):
         parcours(m)
         lecteur(m)
         ouvertures(m)
+        ouvertures_chargees(m)
         volets(m)
         captures(m)
         repos(m)

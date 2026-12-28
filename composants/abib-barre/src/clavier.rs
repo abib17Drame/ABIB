@@ -194,7 +194,9 @@ impl KeyboardHandler for Clavier {
     ) {
         if self.est_a_nous(surface) {
             if let Some(debut) = self.demande.take() {
-                println!("clavier_ms {:.1}", debut.elapsed().as_secs_f64() * 1000.0);
+                // L'heure sert à l'épreuve : elle la compare à celle des touches (REC-001).
+                let heure = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_secs_f64();
+                println!("clavier_ms {:.1} a {heure:.4}", debut.elapsed().as_secs_f64() * 1000.0);
             }
             (self.dire)(Nouvelle::Tenu(true));
             self.cartographier();
