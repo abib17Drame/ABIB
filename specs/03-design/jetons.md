@@ -48,6 +48,8 @@ Mêmes jetons, autres valeurs. Tous passent 7 sur les trois fonds.
 | `irreversible` | `#7D0B13` | `#FFB3AF` |
 | `trait` | valeur d'`encre` | valeur d'`encre` |
 
+**Ambiances et couleurs.** Les deux tableaux de [Goutte](../04-fonctions/goutte.md) complètent cette table (ADR-082). Ils entrent dans `abib-jetons` avec le lot qui les livre.
+
 **Piège connu** : `ici` sur `plan` de jour ne donne que 1,5. Le soufre n'est donc jamais seul : un aplat porte du texte encre, un anneau de focus est doublé d'un filet encre.
 
 - **JET-001** : une couleur hors de cette table NE DOIT PAS être constructible hors de `abib-jetons`. → lint

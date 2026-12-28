@@ -12,6 +12,8 @@ Le Wi-Fi d'entreprise reste dans `abib-reglages`, car RES-004 interdit une case 
 
 Rubriques : Réseau, Écran, Son, Imprimantes, Clavier et langues, Énergie, Avis, Apparence, Accessibilité, Applications et accès, Comptes, Stockage et Fil, Mises à jour, Assistant, Cette machine.
 
+Apparence réunit Ambiance, Lumière, Ta couleur et Mouvement, avec la taille du texte ([Goutte](goutte.md), ADR-082).
+
 ## Exigences
 - **REG-001** : chaque réglage DOIT exister à un seul endroit. Les autres écrans y renvoient. → lint
 - **REG-002** : chaque réglage DOIT afficher sa valeur sans être ouvert. → revue

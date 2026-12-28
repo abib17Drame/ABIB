@@ -124,6 +124,7 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Raison.** Décision explicite du fondateur, le 26 décembre 2026. Il a refusé le premier prototype, fidèle aux specs : « c'est un système d'exploitation, pas un tableau d'administration ». Il a approuvé le second.
 **Coût accepté.** Un décor à calculer, donc dessiné seulement quand il bouge et en image fixe sur la machine Plancher. Des captures de référence à refaire. Les jetons Rust à aligner avant F2.
 **On change d'avis si** la mesure MOU-005 échoue sur la machine Plancher, ou si l'épreuve « Grammaire » descend sous son seuil.
+**Changé par** l'ADR-081 : la Barre devient une surface pleine largeur, haute de 56, posée au bord. Par l'ADR-082 : le soufre reste la couleur par défaut de « tu es ici », parmi sept. Ces deux changements s'appliquent au lot qui les livre.
 
 ## ADR-017 : la Barre parle elle-même au lecteur d'écran
 
@@ -150,6 +151,7 @@ Les autres valeurs de `jetons.md` restent. Un texte blanc sur `sort` de jour don
 **Noms.** Les applications venues de COSMIC portent leur nom d'usage et une icône d'ABIB : Fichiers, Terminal, Réglages, Applications. Leur origine est dite dans les crédits. Leurs fenêtres gardent des mentions internes de COSMIC tant que l'amont ne permet pas de les changer.
 **Coût accepté.** Une bascule s'explique moins bien qu'une ligne : chacune porte donc son état en toutes lettres.
 **On change d'avis si** l'épreuve « Grammaire » échoue ou si REG-009 n'est pas tenue.
+**Changé par** l'ADR-081 : la maquette Goutte du fondateur fait référence pour les surfaces de la spec GOU. Le prototype garde le reste.
 
 ## ADR-020 : dépendances des services
 
@@ -402,6 +404,8 @@ Date : 26 décembre 2026. Statut : décidé par le fondateur pour l'unité du th
 
 **Remplace.** Dans `direction.md` : « La Barre est encre, de jour comme de nuit ». Dans l'ADR-016 : la laque toujours sombre et les couleurs du décor.
 
+**Changé par** l'ADR-082 : le ton ardoise devient l'ambiance ABIB, une parmi sept, chacune claire ou sombre.
+
 ## ADR-045 : la souris d'ABIB
 
 Date : 26 décembre 2026. Statut : décidé par le fondateur pour le principe, par délégation pour le dessin.
@@ -622,6 +626,8 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 **Coût accepté.** À Dakar ou à Montréal, les heures sont les mêmes toute l'année. Le changement est franc, sans fondu. Un fond choisi par la personne n'est jamais remplacé.
 
 **Précision, 28 décembre 2026.** `cosmic-bg` 1.12 garde un fond pour le clair et un pour le sombre, et passe seul de l'un à l'autre. `abib-ciel` écrit les deux et ne s'éveille plus qu'aux heures. Il écrivait l'ancien réglage, lu une seule fois : le fond restait clair la nuit. Le choix ne change pas.
+
+**Changé par** l'ADR-082 : quatre images par ambiance, toujours fixes, toujours sans écraser un fond personnel.
 
 ## ADR-063 : la clé d'installation porte la signature
 
@@ -864,3 +870,26 @@ Date : 27 décembre 2026. Statut : accord explicite du fondateur, « Firefox et 
 **Limite dite.** Sans internet, une vidéo en H.264 ne se lit pas dans Firefox. Flathub efface ses anciennes versions : un vieux verrou peut cesser de se télécharger, et se refait alors avec `applications_cle.py verrouiller`.
 
 **On change d'avis si** la clé dépasse 8 Go, ou si des personnes sans connexion restent bloquées par l'absence de LibreOffice.
+
+## ADR-081 : une seule matière
+
+Date : 28 décembre 2026. Statut : décidé par le fondateur.
+
+**Choix.** Les surfaces du système sont les formes d'une même matière liquide, venue du projet Goutte du fondateur. Une bibliothèque, `abib-matiere`, calcule leur contour au processeur. Une puce graphique ajoute les reflets.
+**Raison.** Décision du fondateur, le 28 décembre 2026 : un « truc unique », et Goutte comme « moteur complet de tout le système ». La machine virtuelle d'essai n'a pas de carte graphique : la forme ne peut pas en dépendre.
+**Écarté.** Un effet seulement graphique. Un fork du compositeur. Un flou derrière les surfaces.
+**Coût accepté.** Une bibliothèque de plus à entretenir. Ce n'est pas un composant au sens de C11 : aucun nouveau service, aucun nouveau programme.
+**On change d'avis si** BUR-009, BUD-003 ou BUD-008 ne sont pas tenus après retrait des reflets et des vagues.
+**Remplace.** ADR-016 : la Barre flottante, à 12 du bord, de rayon 22. ADR-019 : la référence pour les surfaces de la spec GOU.
+**Ne change pas.** La constitution, ADR-003, ADR-012, ADR-022, MOU-001 à MOU-012, la grammaire bleue, rouge et hachurée, BUD-002 à BUD-008.
+**Reste ouvert.** La licence du code repris de Goutte. Aucun code de Goutte n'entre dans le dépôt avant la réponse du fondateur.
+
+## ADR-082 : des ambiances et une couleur
+
+Date : 28 décembre 2026. Statut : décidé par le fondateur.
+
+**Choix.** Quatre réglages : Ambiance, Lumière, Ta couleur, Mouvement. Des choix fermés et contrôlés, pas de sélecteur libre.
+**Raison.** Demande du fondateur : personnaliser vraiment, et rester « très facile à utiliser ». Une couleur libre pourrait rendre un texte illisible ou imiter le bleu et le rouge de la grammaire.
+**Coût accepté.** 98 combinaisons à contrôler, donc par une machine.
+**On change d'avis si** GOU-019 échoue ou si l'épreuve « Grammaire » descend sous son seuil.
+**Remplace.** ADR-016 et ADR-044 : le soufre seul, et le ton ardoise unique. ADR-062 : quatre images de fond en tout. `anti-generique.md` : les signes 1 et 2, pour ces ambiances seulement, jamais par défaut.

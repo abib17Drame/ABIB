@@ -24,8 +24,8 @@ Le résultat des étapes 1, 3 et 4 est joint à la revue. Dix lignes suffisent.
 ## Relevé des signes
 
 ### Couleur et matière
-1. Dégradé indigo, violet ou bleu
-2. Fond crème ou avoine avec accent terre cuite, sauge ou vert forêt
+1. Dégradé indigo, violet ou bleu. Exception : les ambiances du fondateur, jamais par défaut (ADR-082)
+2. Fond crème ou avoine avec accent terre cuite, sauge ou vert forêt. Même exception
 3. Fond noir, accent acide, grille décorative
 4. Verre dépoli, halo, ombre diffuse
 5. Texte en dégradé
