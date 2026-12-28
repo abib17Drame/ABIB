@@ -832,6 +832,26 @@ mod essais {
         assert!(i.rate && i.etape == Etape::Resume);
     }
 
+    /// Tout est juste sauf le nom du disque : c'est lui, et rien d'autre, qui retient l'ordre d'écrire.
+    #[test]
+    fn ins_s2_le_nom_seul_retient_l_effacement() {
+        let mut i = devant(vec![interne()]);
+        i.toucher(Quoi::Disque(0));
+        i.toucher(Quoi::Mode(Mode::Entier));
+        i.phrase = "canard violon pluie".into();
+        i.cle = "cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv".into();
+        i.retapee = i.cle.clone();
+        i.aller(Etape::Resume);
+        for faux in ["", "Samsung", "Windows"] {
+            i.recopie = faux.into();
+            i.toucher(Quoi::Ecrire);
+            assert_eq!((i.etape, &i.mot), (Etape::Resume, &i.t(abib_disques::Refus::Recopie.cle())), "{faux}");
+        }
+        i.recopie = interne().nom_a_recopier().to_owned();
+        i.toucher(Quoi::Ecrire);
+        assert_eq!(i.etape, Etape::Copie);
+    }
+
     /// La liste vient tout de suite, la santé plus tard : choisir vite ne cache pas la panne annoncée.
     #[test]
     fn une_panne_apprise_apres_le_choix_se_dit_quand_meme() {

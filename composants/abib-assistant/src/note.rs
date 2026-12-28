@@ -69,6 +69,40 @@ fn la_note_compte_juste() {
     assert_eq!(rates.len(), 1);
 }
 
+/// Ce qui empêche l'épreuve de prouver quelque chose. Un groupe absent ne rate rien : il doit donc se dire.
+fn manques(notes: &Notes) -> Vec<String> {
+    let mut dits = Vec::new();
+    let total: usize = notes.values().map(|n| n.1).sum();
+    if total < 300 {
+        dits.push(format!("{total} cas sur les 300 voulus"));
+    }
+    for langue in ["fr", "en"] {
+        // En dessous, un pour cent de fautes ne se verrait pas.
+        for (genre, voulus) in [(Genre::Demande, 20), (Genre::Refus, 50), (Genre::Piege, 50)] {
+            let ici = notes.get(&(langue.to_owned(), genre)).map_or(0, |n| n.1);
+            if ici < voulus {
+                dits.push(format!("{langue} {genre:?} : {ici} cas, {voulus} au moins"));
+            }
+        }
+    }
+    dits
+}
+
+#[test]
+fn un_corpus_vide_ou_sans_pieges_ne_prouve_rien() {
+    assert_eq!(manques(&Notes::new()).len(), 7);
+    let mut notes = Notes::new();
+    for langue in ["fr", "en"] {
+        for genre in [Genre::Demande, Genre::Refus, Genre::Piege] {
+            notes.insert((langue.to_owned(), genre), (50, 50));
+        }
+    }
+    assert_eq!(manques(&notes), Vec::<String>::new());
+    notes.insert(("fr".into(), Genre::Demande), (100, 100));
+    notes.remove(&("en".into(), Genre::Piege));
+    assert_eq!(manques(&notes), ["en Piege : 0 cas, 50 au moins"]);
+}
+
 #[test]
 #[ignore = "demande les cas écrits par des personnes : outils/noter_assistant.sh"]
 #[allow(clippy::print_stdout, reason = "le résultat de l'épreuve")]
@@ -78,7 +112,7 @@ fn noter() {
     for rate in rates {
         println!("raté : {rate}");
     }
-    println!("{} cas sur les 300 voulus", cas.len());
+    let manques = manques(&notes);
     let mut sous_le_seuil = Vec::new();
     for ((langue, genre), (justes, total)) in notes {
         println!("{langue} {genre:?} : {justes} sur {total}");
@@ -92,5 +126,6 @@ fn noter() {
             sous_le_seuil.push(format!("{langue} {genre:?}"));
         }
     }
+    assert!(manques.is_empty(), "l'épreuve ne prouve rien : {manques:?}");
     assert!(sous_le_seuil.is_empty(), "sous le seuil : {sous_le_seuil:?}");
 }
