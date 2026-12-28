@@ -980,7 +980,7 @@ Date : 28 décembre 2026. Statut : demandé par le fondateur : « on doit jamais
 Date : 28 décembre 2026. Statut : adopté par délégation du fondateur.
 
 **Constat.** Dans trois épreuves de suite, la carte du verrou restait claire sur un bureau sombre. Relancée, elle était sombre. Le code de cosmic-greeter 1.12 lit le clavier une seule fois, en naissant. Pourquoi les couleurs ne suivent pas : non trouvé.
-**Choix.** Quand un de ces réglages change, `abib-verrou` lance un second cosmic-greeter, attend trois secondes, puis arrête l'ancien. Verrouillé, il ne touche à rien avant l'ouverture.
+**Choix.** Quand un de ces réglages change, `abib-verrou` lance un second cosmic-greeter, attend que logind sache qu'il écoute, puis arrête l'ancien. S'il n'écoute pas en trente secondes, l'ancien reste. Verrouillé, il ne touche à rien avant l'ouverture.
 **Raison.** Arrêter puis relancer laisserait un instant sans verrou, où un ordre de verrouiller se perdrait.
 **Écarté.** Corriger cosmic-greeter : un fork, contre C5. Le relancer à chaque verrouillage : l'ordre arriverait trop tard.
 **Limite connue.** Pendant quelques secondes, les anciennes couleurs peuvent encore paraître. Les deux programmes ensemble prennent plus de mémoire pendant ce relais, non mesurée.
