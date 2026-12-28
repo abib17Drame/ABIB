@@ -9,6 +9,10 @@ case "$(gsettings get org.gnome.desktop.interface gtk-theme 2> /dev/null || true
 esac
 modele="${1:-/usr/share/abib/gtk.css}"
 feuille="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0/gtk.css"
+# Un lien vers la feuille que COSMIC génère n'est pas un choix de la personne. Elle ne suit pas la nuit dans un bac.
+case "$(readlink "$feuille" 2> /dev/null || true)" in
+  */gtk-4.0/cosmic/light.css | */gtk-4.0/cosmic/dark.css) rm "$feuille" ;;
+esac
 if [ -e "$feuille" ] || [ -L "$feuille" ]; then
   if [ "$(head -n1 "$feuille" 2> /dev/null)" != "$(head -n1 "$modele")" ]; then exit 0; fi
 fi

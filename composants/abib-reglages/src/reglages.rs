@@ -188,10 +188,14 @@ pub(crate) fn cle_valeur(d: &Definition, valeur: &str) -> String {
         .replace(['_', '/'], "-")
 }
 
+pub(crate) fn ambiance(sombre: bool) -> Ambiance {
+    if sombre { Ambiance::Nuit } else { Ambiance::Jour }
+}
+
 pub(crate) fn apparence(valeurs: &BTreeMap<&'static str, Valeur>) -> Apparence {
     let vrai = |id: &str| valeurs.get(id).is_some_and(|v| v.brute == "true");
     Apparence {
-        ambiance: if vrai("nuit") { Ambiance::Nuit } else { Ambiance::Jour },
+        ambiance: ambiance(vrai("nuit")),
         contraste: if vrai("contraste") { Contraste::Eleve } else { Contraste::Normal },
         mouvements: if vrai("calme") { Mouvements::Reduits } else { Mouvements::Vivants },
         echelle: valeurs.get("texte").and_then(|v| v.brute.parse().ok()).unwrap_or(100),
@@ -1068,6 +1072,11 @@ impl Fenetre for Reglages {
 
     fn apparence(&self) -> Apparence {
         apparence(&self.etat.valeurs)
+    }
+
+    fn nuit(&mut self, sombre: bool) {
+        let brute = sombre.to_string();
+        self.etat.valeurs.insert("nuit", Valeur { brute, abimee: false });
     }
 
     fn lieu(&self) -> usize {

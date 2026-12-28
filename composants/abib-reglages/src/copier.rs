@@ -18,7 +18,7 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
 use crate::apercu::{self, Apercu};
-use crate::reglages::apparence;
+use crate::reglages::{ambiance, apparence};
 
 abib_textes::textes!("copier");
 
@@ -487,6 +487,10 @@ impl Fenetre for Copier {
 
     fn apparence(&self) -> Apparence {
         self.apparence
+    }
+
+    fn nuit(&mut self, sombre: bool) {
+        self.apparence.ambiance = ambiance(sombre);
     }
 
     fn lieu(&self) -> usize {

@@ -170,6 +170,11 @@ def ecrire(cosmic):
     for mode, nom in (("Light", "light"), ("Dark", "dark")):
         (term / f"color_schemes_{nom}").write_text(terminal(mode), encoding="utf-8")
         (term / f"syntax_theme_{nom}").write_text('"ABIB"', encoding="utf-8")
+    # COSMIC poserait sa feuille GTK par-dessus la nôtre. Elle ne contient qu'un des deux thèmes.
+    boite = cosmic / "com.system76.CosmicTk/v1"
+    boite.mkdir(parents=True, exist_ok=True)
+    (boite / "apply_theme_global").unlink(missing_ok=True)
+    (boite / "apply_theme_global").write_text("false", encoding="utf-8")
     feuille = cosmic.parent / "abib/gtk.css"
     feuille.parent.mkdir(parents=True, exist_ok=True)
     feuille.write_text(gtk(), encoding="utf-8")

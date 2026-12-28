@@ -23,8 +23,10 @@ PORTAIL = ("gdbus call --session --dest org.freedesktop.portal.Desktop --object-
            "--method org.freedesktop.portal.Settings.ReadOne org.freedesktop.appearance color-scheme")
 DOCUMENTS = "/home/essai/Documents"
 # Ce qui s'ouvre avec un vrai document. Les autres s'ouvrent seules.
-AVEC = {"org.libreoffice.LibreOffice": f"--writer {DOCUMENTS}/lettre.odt", "org.gnome.Papers": f"{DOCUMENTS}/lettre.pdf",
-        "org.gnome.TextEditor": f"{DOCUMENTS}/lettre.txt", "org.gnome.Loupe": "/usr/share/backgrounds/abib/soir.jpg"}
+# La maison telle que la session la nomme : systemd remplace la variable, d'où les apostrophes.
+# /home est un lien, et un bac à sable ne connaît que le vrai chemin.
+AVEC = {"org.libreoffice.LibreOffice": "--writer '${HOME}/Documents/lettre.odt'", "org.gnome.Papers": "'${HOME}/Documents/lettre.pdf'",
+        "org.gnome.TextEditor": "'${HOME}/Documents/lettre.txt'", "org.gnome.Loupe": "'${HOME}/Documents/image.jpg'"}
 LIVREES = {"fichiers": "/usr/bin/cosmic-files", "terminal": "/usr/bin/cosmic-term", "boutique": "/usr/bin/cosmic-store",
            "reglages": "/usr/libexec/abib-reglages"}
 # La nuit, un écran lisible reste sombre à plus des deux tiers.
@@ -65,7 +67,11 @@ def documents(m):
     m.executer(f"{SESSION} mkdir -p {DOCUMENTS}; {SESSION} bash -c 'for i in $(seq 12); do echo \"Bonjour, voici la ligne $i de ma lettre.\"; done > {DOCUMENTS}/lettre.txt'")
     for forme in ("odt", "pdf"):
         m.executer(f"cd {DOCUMENTS} && {SESSION} flatpak run org.libreoffice.LibreOffice --headless --convert-to {forme} --outdir {DOCUMENTS} {DOCUMENTS}/lettre.txt", 180)
-    etape("documents", m.executer(f"ls -l {DOCUMENTS}")[1])
+    m.executer(f"{SESSION} cp /usr/share/backgrounds/abib/soir.jpg {DOCUMENTS}/image.jpg")
+    etape("documents", m.executer(f"ls -l {DOCUMENTS}; {SESSION} systemctl --user show-environment | grep HOME; cat /home/essai/.config/user-dirs.dirs")[1])
+    vus = m.executer(f"{SESSION} systemd-run --user -q --wait --pipe /usr/bin/flatpak run --command=ls org.libreoffice.LibreOffice '${{HOME}}/Documents'")[1]
+    seuil("documents vus depuis le bac de LibreOffice", vus, "lettre.odt" in vus)
+    etape("feuille des applications GNOME", m.executer("ls -l /home/essai/.config/gtk-4.0 /home/essai/.config/gtk-4.0/cosmic; head -n 2 /home/essai/.config/gtk-4.0/gtk.css")[1])
 
 
 def passer(m, court, ordre):

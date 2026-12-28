@@ -81,6 +81,30 @@ class Theme(unittest.TestCase):
             feuille.write_text("window { color: red }", encoding="utf-8")
             self.assertEqual(poser(f"{theme.MARQUE}\ntrois"), "window { color: red }")
 
+    def test_gou_s2_la_feuille_generee_par_cosmic_laisse_la_place(self):
+        with tempfile.TemporaryDirectory() as d:
+            modele, dossier = Path(d) / "modele.css", Path(d) / "gtk-4.0"
+            (dossier / "cosmic").mkdir(parents=True)
+            modele.write_text(f"{theme.MARQUE}\nnous", encoding="utf-8")
+            lien, perso = dossier / "gtk.css", Path(d) / "perso.css"
+            perso.write_text("window { color: red }", encoding="utf-8")
+            (dossier / "cosmic/light.css").write_text("de COSMIC", encoding="utf-8")
+            for cible, attendu in ((dossier / "cosmic/light.css", f"{theme.MARQUE}\nnous"), (perso, "window { color: red }")):
+                lien.unlink(missing_ok=True)
+                lien.symlink_to(cible)
+                subprocess.run(["bash", RACINE / "image/racine/usr/libexec/abib-style", modele], check=True, timeout=10,
+                               env={"XDG_CONFIG_HOME": d, "HOME": d, "PATH": "/usr/bin:/bin"})
+                self.assertEqual(lien.read_text(encoding="utf-8"), attendu)
+            self.assertEqual((dossier / "cosmic/light.css").read_text(encoding="utf-8"), "de COSMIC", "on retire le lien, pas la feuille")
+
+    def test_gou_s2_cosmic_n_ecrit_pas_sa_feuille_par_dessus(self):
+        with tempfile.TemporaryDirectory() as d:
+            for mode in ("Light", "Dark"):
+                (Path(d) / f"com.system76.CosmicTheme.{mode}/v2").mkdir(parents=True)
+                (Path(d) / f"com.system76.CosmicTheme.{mode}/v2/background").write_text('"#FFFFFFFF"', encoding="utf-8")
+            theme.ecrire(Path(d))
+            self.assertEqual((Path(d) / "com.system76.CosmicTk/v1/apply_theme_global").read_text(encoding="utf-8"), "false")
+
     def test_deux_fichiers_lies_ne_se_traduisent_qu_une_fois(self):
         """La construction lie les fichiers identiques : écrire dans l'un changerait l'autre avant son tour."""
         with tempfile.TemporaryDirectory() as d:

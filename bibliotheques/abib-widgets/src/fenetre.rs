@@ -137,6 +137,8 @@ pub trait Fenetre: Sized + 'static {
     fn apparence(&self) -> Apparence {
         Apparence::default()
     }
+    /// Le thème du système vient de changer, fenêtre ouverte (GOU-S1).
+    fn nuit(&mut self, _sombre: bool) {}
     /// Change quand on change de page : la nouvelle entre alors en mouvement.
     fn lieu(&self) -> usize {
         0
@@ -1454,6 +1456,17 @@ impl<F: Fenetre> Application for Vue<F> {
         Task::batch([suite, titre])
     }
 
+    fn system_theme_mode_update(
+        &mut self,
+        _: &[&'static str],
+        mode: &cosmic::cosmic_theme::ThemeMode,
+    ) -> Task<Self::Message> {
+        self.app.nuit(mode.is_dark);
+        self.rafraichir();
+        self.toiles.tout_refaire();
+        Task::none()
+    }
+
     fn on_close_requested(&self, id: window::Id) -> Option<Self::Message> {
         Some(Interne::Fermeture(id))
     }
@@ -1639,6 +1652,16 @@ mod essais {
     }
 
     #[test]
+    fn gou_s1_une_fenetre_ouverte_suit_le_theme() {
+        let (mut vue, _) = Vue::<Mouvante>::init(Core::default(), ());
+        for (is_dark, ambiance) in [(true, Ambiance::Nuit), (false, Ambiance::Jour)] {
+            let mode = cosmic::cosmic_theme::ThemeMode { is_dark, ..Default::default() };
+            let _ = vue.system_theme_mode_update(&["is_dark"], &mode);
+            assert_eq!(vue.apparence.ambiance, ambiance);
+        }
+    }
+
+    #[test]
     fn ins_s1_entree_garde_la_langue_deja_montree() {
         let (mut vue, _) = Vue::<Langues>::init(Core::default(), ());
         let _ = vue.update(Interne::Touche(Key::Named(Named::Enter), None, Modifiers::empty()));
@@ -1648,6 +1671,7 @@ mod essais {
     /// Une page dont l'état change pendant un geste.
     #[derive(Default)]
     struct Mouvante {
+        sombre: bool,
         autre: bool,
         faits: Vec<Quoi>,
         champs: [String; 2],
@@ -1671,6 +1695,13 @@ mod essais {
         }
         fn nom(&self) -> String {
             "Mouvante".into()
+        }
+        fn apparence(&self) -> Apparence {
+            let ambiance = if self.sombre { Ambiance::Nuit } else { Ambiance::Jour };
+            Apparence { ambiance, ..Apparence::default() }
+        }
+        fn nuit(&mut self, sombre: bool) {
+            self.sombre = sombre;
         }
         fn page(&self, page: &mut Page<Quoi>) {
             let quoi = if self.autre { Quoi::B } else { Quoi::A };

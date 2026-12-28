@@ -13,7 +13,7 @@ use abib_widgets::{Apparence, Dire, Fenetre, Geste, Page, Points, Suite};
 
 use crate::apercu;
 use crate::feuille::{Pose, composer};
-use crate::reglages::apparence;
+use crate::reglages::{ambiance, apparence};
 use crate::{impression, ipp};
 
 abib_textes::textes!("imprimer");
@@ -389,6 +389,10 @@ impl Fenetre for Imprimer {
 
     fn apparence(&self) -> Apparence {
         self.apparence
+    }
+
+    fn nuit(&mut self, sombre: bool) {
+        self.apparence.ambiance = ambiance(sombre);
     }
 
     fn lieu(&self) -> usize {
