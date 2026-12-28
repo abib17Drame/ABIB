@@ -190,5 +190,8 @@ Relevé du 26 décembre 2026, d'après les identifiants cités dans le code.
 | Première application installée pour une seule personne (BUR-001) | La Barre ne suit que les dossiers Flatpak présents à son départ : celle-ci n'y entre qu'à la session suivante | Machine virtuelle |
 | Deux écrans et une pièce posée (GOU-027) | Chaque écran garde son fond, le verrou montre une image sur les deux | Machine réelle à deux écrans |
 | Firefox retiré avant la première connexion (APP) | Il ne revient pas quand internet arrive | Machine virtuelle installée sans réseau |
+| Lettres tapées juste après Super, machine très chargée (GOU-006) | Deux calculs par cœur : 4 lettres sur 60 sont parties dans la fenêtre d'avant dans l'épreuve 52355084067, 0 dans la précédente. Cause non trouvée | Épreuve `bureau`, ligne « machine occupée » |
+| Relais du verrou (ADR-088) | Changer la disposition du clavier, attendre 15 s, verrouiller : la nouvelle disposition ouvre. Mesurer la mémoire des deux programmes pendant le relais | Machine virtuelle |
+| Captures en 1920 × 1080 et en anglais (C7) | Les épreuves ne photographient qu'en 1366 × 768 et en français | Épreuve `bureau` |
 
 Total : 207 tracées, 72 en tâche, 164 à confirmer.
