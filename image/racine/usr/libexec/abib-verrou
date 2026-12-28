@@ -5,11 +5,46 @@
 # L'Invité n'a pas de mot de passe : verrouillé, il ne pourrait plus revenir.
 [ "$(id -un)" = invite ] && exit 0
 actif() { systemctl --user --quiet is-active abib-compositeur.service; }
-for _ in {1..300}; do actif && break; sleep 0.2; done
-while actif; do
+ferme() { compgen -G "$XDG_RUNTIME_DIR/cosmic-greeter-*.lock" > /dev/null; }
+tenir() {
+ while actif; do
   WAYLAND_DISPLAY="$(systemctl --user show-environment | sed -n 's/^WAYLAND_DISPLAY=//p')"
   export WAYLAND_DISPLAY
   # Tué en plein verrou, il relit sa marque et reverrouille. Le compositeur garde l'écran fermé entre-temps (CPT-003).
   systemd-cat -t abib-verrou /usr/bin/cosmic-greeter
   sleep 1
+ done
+}
+# Celui qui tient d'abord : sinon il relancerait le programme aussitôt.
+lacher() {
+  local n dedans
+  for n in "$@"; do
+    dedans="$(pgrep -P "$n")"
+    # shellcheck disable=SC2086 # des numéros, un par mot
+    kill "$n" $dedans 2> /dev/null
+  done
+}
+for _ in {1..300}; do actif && break; sleep 0.2; done
+# Il ne lit le clavier et les couleurs qu'en naissant : abib-verrou-relu dit quand ils changent.
+relire=
+trap 'relire=1' USR1
+tenir &
+tenus=($!)
+while actif; do
+  [ -n "$relire" ] || wait
+  [ -n "$relire" ] || break
+  relire=
+  sleep 5
+  while ferme; do sleep 5; done
+  # Le neuf est prêt avant que l'ancien parte : un ordre de verrouiller trouve toujours quelqu'un.
+  anciens=("${tenus[@]}")
+  tenir &
+  tenus+=($!)
+  sleep 3
+  if ferme; then relire=1; continue; fi
+  lacher "${anciens[@]}"
+  tenus=("${tenus[-1]}")
+  sleep 1
+  # Fermé juste à cet instant, le neuf a pu être refusé : un autre relit la marque.
+  if ferme; then lacher "${tenus[@]}"; tenir & tenus=($!); fi
 done

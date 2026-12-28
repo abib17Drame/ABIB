@@ -974,3 +974,14 @@ Date : 28 décembre 2026. Statut : demandé par le fondateur : « on doit jamais
 **Coût accepté.** `rpm -V` signale ces programmes comme modifiés. Le script qui les modifie est public, dans ce dépôt.
 **À noter.** La spec des applications dit « COSMIC Store, sans le modifier ». Cette décision l'emporte pour ses seuls textes. Son code reste celui de l'amont.
 **On change d'avis si** une version range ses textes autrement : la construction s'arrête alors et le dit.
+
+## ADR-088 : l'écran de verrouillage est rafraîchi quand le clavier ou les couleurs changent
+
+Date : 28 décembre 2026. Statut : adopté par délégation du fondateur.
+
+**Constat.** Dans trois épreuves de suite, la carte du verrou restait claire sur un bureau sombre. Relancée, elle était sombre. Le code de cosmic-greeter 1.12 lit le clavier une seule fois, en naissant. Pourquoi les couleurs ne suivent pas : non trouvé.
+**Choix.** Quand un de ces réglages change, `abib-verrou` lance un second cosmic-greeter, attend trois secondes, puis arrête l'ancien. Verrouillé, il ne touche à rien avant l'ouverture.
+**Raison.** Arrêter puis relancer laisserait un instant sans verrou, où un ordre de verrouiller se perdrait.
+**Écarté.** Corriger cosmic-greeter : un fork, contre C5. Le relancer à chaque verrouillage : l'ordre arriverait trop tard.
+**Limite connue.** Pendant quelques secondes, les anciennes couleurs peuvent encore paraître. Les deux programmes ensemble prennent plus de mémoire pendant ce relais, non mesurée.
+**On change d'avis si** cosmic-greeter suit lui-même ces réglages.

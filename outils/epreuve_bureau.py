@@ -491,6 +491,11 @@ def verrou(m):
     nus = [points[i:i + 3] for i in range(0, len(points) - 2, 3 * 101)]
     gris = round(sum(max(abs(a - b) for a, b in zip(p, (39, 41, 42), strict=True)) <= 1 for p in nus) / len(nus), 2)
     seuil("GOU-027 le fond se voit derrière le verrou (part de gris nu)", gris, gris < 0.2)
+    # À gauche de l'heure, toujours dans la carte. Il gardait les couleurs de l'ouverture de la session.
+    sombre = "true" in m.executer("cat /home/essai/.config/cosmic/com.system76.CosmicTheme.Mode/v1/is_dark")[1]
+    l, h, points = voir(m, ICI / "verrou.ppm")
+    carte = points[(h // 2 * l + l // 4) * 3]
+    seuil("GOU-001 la carte du verrou suit le thème (sombre, clarté)", [sombre, carte], (carte < 120) == sombre)
     tue = m.executer("p=$(pgrep -u essai -x cosmic-greeter); kill -KILL $p && echo $p")[1]
     time.sleep(0.4)
     seuil("CPT-S2 sans son programme, l'écran reste fermé", "photo", vue("tue") != bureau)
