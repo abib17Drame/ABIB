@@ -277,7 +277,7 @@ m-silence = silence quiet notification
 r-avis-verrou = Hide content when locked
 
 # Search words, never shown.
-m-avis-verrou = private lock notification
+m-avis-verrou = notice private lock notification
 
 # Setting name. 40.
 r-explications = Explain new things once

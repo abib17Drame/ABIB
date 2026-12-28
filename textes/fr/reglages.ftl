@@ -277,7 +277,7 @@ m-silence = silence calme notification
 r-avis-verrou = Cacher le contenu au verrou
 
 # Mots de recherche, jamais montrés.
-m-avis-verrou = privé verrouillage notification
+m-avis-verrou = avis privé verrouillage notification
 
 # Nom d'un réglage. 40.
 r-explications = Expliquer une fois ce qui est nouveau
