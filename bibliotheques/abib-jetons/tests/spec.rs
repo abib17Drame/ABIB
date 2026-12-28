@@ -324,3 +324,23 @@ fn gou_009_l_encre_se_lit_sur_les_sept_couleurs_et_les_quatorze_plans() {
         );
     }
 }
+
+/// GOU-S7, GOU-S8 : 98 combinaisons. Le texte de la Barre et le bleu s'y lisent, et le bleu et le rouge n'ont pas bougé.
+#[test]
+fn gou_s8_le_bleu_et_le_rouge_ne_suivent_aucun_choix() {
+    for ambiance in [Ambiance::Jour, Ambiance::Nuit] {
+        let table = palette(ambiance, Contraste::Normal);
+        for (m, t) in Matiere::TOUTES.iter().flat_map(|m| Teinte::TOUTES.iter().map(move |t| (*m, *t))) {
+            let p = table.habillee(ambiance, Contraste::Normal, m, t);
+            let nom = format!("{ambiance:?} {} {}", m.nom(), t.nom());
+            assert_eq!(
+                (p.sort, p.barre_sort, p.irreversible),
+                (table.sort, table.barre_sort, table.irreversible),
+                "{nom}"
+            );
+            assert!(p.ici != p.sort && p.ici != p.barre_sort && p.ici != p.irreversible, "{nom}");
+            assert!(p.barre_sort.contraste(p.barre) >= 4.5, "{nom} : le bleu sur la Barre");
+            assert!(p.barre_texte.contraste(p.barre) >= 7.0, "{nom} : le texte de la Barre");
+        }
+    }
+}
