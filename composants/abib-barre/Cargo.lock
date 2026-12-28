@@ -34,6 +34,7 @@ dependencies = [
  "cosmic-launch",
  "image",
  "libcosmic",
+ "rustix 1.1.7",
  "serde",
  "serde_json",
  "tokio",

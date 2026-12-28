@@ -87,6 +87,8 @@ pub enum Message {
     /// Le fond d'écran a pu changer.
     Fond,
     FondLu(Option<crate::matiere::Image>),
+    /// Une application a été installée ou retirée.
+    Applications(Vec<DesktopEntryData>),
     Acces(DuLecteur),
     AccesPret(mpsc::Sender<Message>),
     FocusPerdu(u32),
@@ -175,9 +177,50 @@ fn heure() -> String {
     chrono::Local::now().format("%H:%M").to_string()
 }
 
+fn lire_les_entrees() -> Vec<DesktopEntryData> {
+    let mut entrees: Vec<_> =
+        load_applications(&fde::get_languages_from_env(), false, Some("COSMIC")).collect();
+    entrees.sort_by_key(|e| plier(&e.name));
+    entrees
+}
+
+fn application(e: &DesktopEntryData) -> Application {
+    Application {
+        id: e.id.clone(),
+        nom: e.name.clone(),
+        cherche: plier(&format!(
+            "{} {} {}",
+            e.id,
+            e.categories.join(" "),
+            crate::trouve::noms_d_ailleurs(&e.id)
+        )),
+    }
+}
+
+/// Où Flatpak pose les applications : pour tous, et pour cette personne.
+fn depots() -> Vec<std::path::PathBuf> {
+    let maison = std::env::var_os("HOME").map(|m| std::path::Path::new(&m).join(".local/share/flatpak"));
+    std::iter::once("/var/lib/flatpak".into()).chain(maison).collect()
+}
+
+/// La bibliothèque ne regarde que les dossiers d'icônes présents à son départ : celui de Flatpak naît avec la première
+/// application.
+fn icone_de_flatpak(nom: &str) -> Option<std::path::PathBuf> {
+    let tailles = ["scalable", "512x512", "256x256", "128x128", "64x64", "48x48"];
+    depots().into_iter().find_map(|d| {
+        tailles.iter().find_map(|t| {
+            let base = d.join("exports/share/icons/hicolor").join(t).join("apps");
+            ["svg", "png"].map(|e| base.join(format!("{nom}.{e}"))).into_iter().find(|c| c.exists())
+        })
+    })
+}
+
 fn icone(entree: &DesktopEntryData) -> Option<Icone> {
     let chemin = match &entree.icon {
-        fde::IconSource::Name(nom) => cosmic::widget::icon::from_name(nom.as_str()).size(64).path()?,
+        fde::IconSource::Name(nom) => cosmic::widget::icon::from_name(nom.as_str())
+            .size(64)
+            .path()
+            .or_else(|| icone_de_flatpak(nom.as_str()))?,
         fde::IconSource::Path(chemin) => chemin.clone(),
     };
     Some(Icone::lire(chemin))
@@ -206,6 +249,30 @@ impl Bureau {
         self.entrees.iter().position(|e| {
             e.id.to_lowercase() == voulue || e.wm_class.as_ref().is_some_and(|c| c.to_lowercase() == voulue)
         })
+    }
+
+    /// Une application vient d'arriver ou de partir.
+    fn relire_les_applications(&mut self, neuves: Vec<DesktopEntryData>) {
+        let choisies = systeme::preference(PLACES);
+        let voulues: Vec<&str> =
+            choisies.as_ref().map_or_else(|| EPINGLEES.to_vec(), |t| t.lines().collect());
+        self.barre.relire(neuves.iter().map(application).collect(), &voulues);
+        for neuve in neuves {
+            let image = icone(&neuve);
+            // Les mêmes rangs que dans la Barre.
+            match self.entrees.iter().position(|e| e.id == neuve.id) {
+                Some(i) => {
+                    self.entrees[i] = neuve;
+                    self.icones[i] = image;
+                }
+                None => {
+                    self.entrees.push(neuve);
+                    self.icones.push(image);
+                }
+            }
+        }
+        self.barre.web = self.barre.applications.iter().any(|a| a.id.to_lowercase().contains("firefox"));
+        eprintln!("applications relues : {}", self.entrees.len());
     }
 
     pub fn commander(&self, ordre: Ordre) {
@@ -658,6 +725,10 @@ impl Bureau {
             }
             Message::Fond => return self.relire_le_fond(),
             Message::FondLu(lu) => self.fond = lu,
+            Message::Applications(neuves) => {
+                self.relire_les_applications(neuves);
+                return self.accorder();
+            }
             // Le compositeur répète la taille à chaque réglage de la surface : y répondre ferait une boucle.
             Message::Largeur(id, _) if id != self.id => {}
             Message::Largeur(_, largeur) if !self.barre.autre_largeur(largeur.into()) => {}
@@ -747,6 +818,68 @@ fn flux_heure() -> impl Stream<Item = Message> {
     })
 }
 
+/// Dit quand un fichier de ces dossiers change. Le fil dort entre deux changements.
+fn guetter(dossiers: &[std::path::PathBuf], mut dire: impl FnMut(&str)) -> std::io::Result<()> {
+    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+    let fil = inotify::init(CreateFlags::CLOEXEC)?;
+    let quoi = WatchFlags::MOVED_TO
+        | WatchFlags::CLOSE_WRITE
+        | WatchFlags::CREATE
+        | WatchFlags::DELETE
+        | WatchFlags::ATTRIB;
+    for dossier in dossiers {
+        inotify::add_watch(&fil, dossier, quoi)?;
+    }
+    let mut tampon = [std::mem::MaybeUninit::uninit(); 4096];
+    let mut lecteur = inotify::Reader::new(&fil, &mut tampon);
+    loop {
+        let nom = lecteur.next()?.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        dire(&nom);
+    }
+}
+
+/// Le fond d'écran nomme son image dans les réglages : elle change avec l'heure, le thème, ou une pièce déplacée.
+fn flux_fond() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        let dossiers = ["Light", "Dark"].map(|theme| {
+            abib_machine::configuration().join(format!("cosmic/com.system76.CosmicBackground.{theme}/v1"))
+        });
+        let suivi = dossiers.iter().try_for_each(std::fs::create_dir_all).and_then(|()| {
+            guetter(&dossiers, |nom| {
+                if nom == "all" {
+                    dire(&mut sortie, Message::Fond);
+                }
+            })
+        });
+        if let Err(e) = suivi {
+            eprintln!("le fond d'écran n'est plus suivi : {e}");
+        }
+    })
+}
+
+/// Flatpak touche `.changed` quand une application arrive ou part.
+fn flux_applications() -> impl Stream<Item = Message> {
+    depuis_un_fil(|mut sortie| {
+        let presents: Vec<_> = depots().into_iter().filter(|d| d.is_dir()).collect();
+        let (signaler, signes) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let suivi = guetter(&presents, |nom| {
+                if nom == ".changed" {
+                    let _ = signaler.send(());
+                }
+            });
+            if let Err(e) = suivi {
+                eprintln!("les applications installées ne sont plus suivies : {e}");
+            }
+        });
+        while signes.recv().is_ok() {
+            // Plusieurs arrivent souvent à la suite : une seule lecture.
+            while signes.recv_timeout(Duration::from_secs(2)).is_ok() {}
+            dire(&mut sortie, Message::Applications(lire_les_entrees()));
+        }
+    })
+}
+
 fn flux_pouls() -> impl Stream<Item = Message> {
     depuis_un_fil(|mut sortie| {
         crate::pouls::tenir(|| {
@@ -823,22 +956,8 @@ impl cosmic::Application for Bureau {
     fn init(mut core: Core, (): ()) -> (Self, Task<Message>) {
         // Sa surface dépasse de loin ce qu'elle peint : un flou derrière elle couvrirait la moitié de l'écran (GOU-021).
         core.set_auto_blur(Default::default());
-        let langues = fde::get_languages_from_env();
-        let mut entrees: Vec<_> = load_applications(&langues, false, Some("COSMIC")).collect();
-        entrees.sort_by_key(|e| plier(&e.name));
-        let applications = entrees
-            .iter()
-            .map(|e| Application {
-                id: e.id.clone(),
-                nom: e.name.clone(),
-                cherche: plier(&format!(
-                    "{} {} {}",
-                    e.id,
-                    e.categories.join(" "),
-                    crate::trouve::noms_d_ailleurs(&e.id)
-                )),
-            })
-            .collect::<Vec<_>>();
+        let entrees = lire_les_entrees();
+        let applications: Vec<_> = entrees.iter().map(application).collect();
         let choisies = systeme::preference(PLACES);
         let voulues: Vec<&str> =
             choisies.as_ref().map_or_else(|| EPINGLEES.to_vec(), |t| t.lines().collect());
@@ -938,6 +1057,8 @@ impl cosmic::Application for Bureau {
             Subscription::run(flux_clavier),
             Subscription::run(flux_fenetres),
             Subscription::run(flux_heure),
+            Subscription::run(flux_fond),
+            Subscription::run(flux_applications),
             Subscription::run(flux_pouls),
             Subscription::run(flux_acces),
             Subscription::run(flux_systeme),

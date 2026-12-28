@@ -131,6 +131,8 @@ pub struct Ligne {
 
 pub struct Barre {
     pub applications: Vec<Application>,
+    /// Retirées pendant la session. Leur rang reste pris : tout le reste désigne une application par son rang.
+    parties: Vec<usize>,
     pub places: Vec<Place>,
     pub lignes: Vec<Ligne>,
     pub mode: Mode,
@@ -234,6 +236,7 @@ impl Barre {
             .collect();
         let mut barre = Self {
             applications,
+            parties: Vec::new(),
             places,
             lignes: Vec::new(),
             mode: Mode::Applications,
@@ -621,6 +624,7 @@ impl Barre {
                 .applications
                 .iter()
                 .enumerate()
+                .filter(|(i, _)| !self.parties.contains(i))
                 .map(|(i, a)| (note(a), Trouve::Application(i)))
                 .filter(|(n, _)| *n > 0);
             let calcul = self.resultat.iter().map(|_| (5, Trouve::Calcul));
@@ -730,6 +734,37 @@ impl Barre {
             },
             autre => trouve::nature(autre, &self.tiroir),
         }
+    }
+
+    /// La liste a changé pendant la session : les rangs déjà donnés restent, les nouvelles prennent la suite (BUR-001).
+    /// `voulues` dit celles qui ont leur place dans la Barre, dans l'ordre.
+    pub fn relire(&mut self, neuves: Vec<Application>, voulues: &[&str]) {
+        self.parties = (0..self.applications.len())
+            .filter(|i| self.applications.get(*i).is_some_and(|a| !neuves.iter().any(|n| n.id == a.id)))
+            .collect();
+        for neuve in neuves {
+            match self.applications.iter_mut().find(|a| a.id == neuve.id) {
+                Some(a) => *a = neuve,
+                None => self.applications.push(neuve),
+            }
+        }
+        for place in &mut self.places {
+            place.epinglee &= !self.parties.contains(&place.application);
+        }
+        let mut rang = 0;
+        for voulue in voulues {
+            let Some(i) = self.applications.iter().position(|a| a.id == *voulue) else { continue };
+            if self.parties.contains(&i) {
+                continue;
+            }
+            let ici = self.places.iter().position(|p| p.application == i);
+            let mut place = ici.map_or_else(|| Place::ouverte(i), |k| self.places.remove(k));
+            place.epinglee = true;
+            rang = rang.min(self.places.len());
+            self.places.insert(rang, place);
+            rang += 1;
+        }
+        self.viser();
     }
 
     pub fn epingler(&mut self, application: usize) {
@@ -1285,6 +1320,27 @@ mod essais {
         b.fenetres(&[], None);
         poser(&mut b);
         assert_eq!(b.places.iter().map(|p| p.application).collect::<Vec<_>>(), [0]);
+    }
+
+    /// BUR-001 : installée pendant la session, une application n'apparaissait qu'à la suivante.
+    #[test]
+    fn une_application_installee_ou_retiree_se_voit_aussitot() {
+        let app = |id: &str| Application { id: id.into(), nom: id.into(), cherche: String::new() };
+        let voulues = ["fichiers", "firefox", "terminal"];
+        let mut b = Barre::nouvelle(vec![app("fichiers"), app("terminal")], &[0, 1], |_| 60.0);
+        b.relire(vec![app("fichiers"), app("firefox"), app("lettres"), app("terminal")], &voulues);
+        let places =
+            |b: &Barre| b.places.iter().map(|p| b.applications[p.application].id.clone()).collect::<Vec<_>>();
+        assert_eq!(places(&b), voulues, "chacune à sa place");
+        assert_eq!(b.applications[1].id, "terminal", "un rang donné ne change pas");
+        b.basculer();
+        b.taper("lettres");
+        assert!(matches!(b.choisie(), Some(Trouve::Application(i)) if b.applications[i].id == "lettres"));
+        b.relire(vec![app("fichiers"), app("terminal")], &voulues);
+        b.requete.clear();
+        b.taper("lettres");
+        assert!(!matches!(b.choisie(), Some(Trouve::Application(_))), "retirée, elle ne se trouve plus");
+        assert!(!b.places.iter().any(|p| p.epinglee && b.applications[p.application].id == "firefox"));
     }
 
     #[test]

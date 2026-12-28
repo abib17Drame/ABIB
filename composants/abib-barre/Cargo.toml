@@ -43,6 +43,8 @@ abib-mouvement = { path = "../../bibliotheques/abib-mouvement" }
 abib-widgets = { path = "../../bibliotheques/abib-widgets" }
 abib-textes = { path = "../../bibliotheques/abib-textes" }
 abib-machine = { path = "../../bibliotheques/abib-machine" }
+# Déjà employée par le fond : suivre un dossier sans le relire (GOU-005).
+rustix = { version = "1", features = ["event", "fs"] }
 # Lire l'image derrière la Barre : la même que celle du fond d'écran (ADR-085).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = "1"

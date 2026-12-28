@@ -75,6 +75,9 @@ def arriver(m):
         m.executer("ls /var/lib/flatpak/appstream/flathub/*/active/appstream.xml* > /dev/null 2>&1 && echo oui || echo non")[1]))
     manque = [v for v in voulues if v not in [w for w, _ in vues]]
     seuil("applications jamais arrivées", manque, not manque)
+    # Arrivées pendant la session, elles restaient absentes de la Barre et de la Recherche jusqu'à la suivante.
+    lues = m.executer("cat /home/essai/barre.log | grep 'applications relues' | tail -1; journalctl -b --no-pager -o cat _SYSTEMD_USER_UNIT=abib-barre.service | grep 'applications relues' | tail -1")[1]
+    seuil("BUR-001 la Barre apprend les applications installées", lues, "relues" in lues)
     if manque:
         etape("journal des applications", m.executer("journalctl -b --no-pager -u abib-applications-origine | tail -40; df -h /var")[1])
     return [v for v, _ in vues]
