@@ -627,7 +627,7 @@ Date : 26 décembre 2026. Statut : décidé par délégation.
 
 **Précision, 28 décembre 2026.** `cosmic-bg` 1.12 garde un fond pour le clair et un pour le sombre, et passe seul de l'un à l'autre. `abib-ciel` écrit les deux et ne s'éveille plus qu'aux heures. Il écrivait l'ancien réglage, lu une seule fois : le fond restait clair la nuit. Le choix ne change pas.
 
-**Changé par** l'ADR-082 : quatre images par ambiance, toujours fixes, toujours sans écraser un fond personnel.
+**Changé par** l'ADR-082 : quatre images par ambiance, toujours fixes, toujours sans écraser un fond personnel. **Remplacé par** l'ADR-085.
 
 ## ADR-063 : la clé d'installation porte la signature
 
@@ -925,3 +925,21 @@ Date : 28 décembre 2026. Statut : décidé par le fondateur.
 **Coût accepté.** Vingt-huit images à peser et à regarder une par une. Deux calculs ne donnent pas des octets identiques d'une version de Blender à l'autre.
 **On change d'avis si** BUD-008 ou BUD-010 n'est pas tenu.
 **Change.** ADR-016 : la Barre n'est plus opaque sur ses bords, quand seul le fond est derrière. ADR-062 et ADR-082 : l'origine des images.
+
+## ADR-085 : un fond d'écran vivant
+
+Date : 28 décembre 2026. Statut : demandé par le fondateur, sous réserve de l'essai G1.
+
+**Choix.** `abib-fond` remplace `cosmic-bg` et `abib-ciel`. Il lit des couches calculées par Blender : l'image finale, le bain sans le logo, la part de chaque pièce. Au repos, l'écran montre l'image finale. Une pièce se tire, s'écarte un peu du pointeur et des fenêtres qui passent, et le logo se remonte au déverrouillage. Entre clair et sombre, une vague passe.
+**Raison.** Demande du fondateur : un fond en volume, que l'on touche. `cosmic-bg` n'affiche que des fichiers.
+**Limite de composants.** C11 en admet onze. ABIB en avait neuf, celui-ci est le dixième. `abib-ciel` part.
+**Le dessin se fait au processeur**, dans une image partagée avec le compositeur. Même résultat avec et sans carte graphique. Il n'y a d'image nouvelle que si quelque chose a changé, et une seule en attente. Douze secondes après le dernier geste, les couches quittent la mémoire.
+**Les heures** restent celles de l'ADR-062, avec un passage de quarante minutes, par pas de cinq.
+**Un fond choisi par la personne n'est jamais remplacé.** Le programme s'efface alors devant `cosmic-bg`, qu'il lance.
+**L'écran de verrouillage** lit la même image, écrite avec la couleur de la personne dans `~/.local/state/abib/fond`.
+**Bibliothèques.** `smithay-client-toolkit` et `cosmic-client-toolkit`, déjà là par la Barre. `image`, déjà là par libcosmic.
+**Essai G1, seuils fixés avant la mesure.** Dans la machine virtuelle sans carte graphique : 30 images par seconde au moins, aucun calcul en 10 s de repos, 60 Mio au plus à lui seul au repos.
+**Écarté.** Un rendu 3D en continu : énergie, et rien sans carte graphique. Un patch de `cosmic-bg` : l'ADR-083 le réserve au compositeur.
+**Coût accepté.** Un programme de plus à tenir, et environ dix mégaoctets d'images.
+**On change d'avis si** un seuil de G1 n'est pas tenu : `cosmic-bg` revient, avec les mêmes images fixes.
+**Remplace.** ADR-062.

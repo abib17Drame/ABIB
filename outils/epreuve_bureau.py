@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 
+from epreuve_fond import fond_vivant
 from image import RACINE
 from machine import Echec, Machine, exiger_jetable
 import registre
@@ -514,7 +515,7 @@ def perte(m):
 def main(version):
     exiger_jetable()
     ICI.mkdir(parents=True, exist_ok=True)
-    m = Machine(installer(version), ICI / "vm", ecrans=2)
+    m = Machine(installer(version), ICI / "vm", ecrans=2, pointeur=True)
     try:
         m.demarrer()
         m.attendre(480)
@@ -526,6 +527,7 @@ def main(version):
         volets(m)
         captures(m)
         repos(m)
+        fond_vivant(m, SESSION, ICI, seuil, etape)
         ecrans(m)
         origine(m)
         solidite(m)

@@ -229,7 +229,7 @@ def theme(m, session, sombre):
 
 
 def nuit_partout(m, session, photos):
-    """ADR-062 : le fond suit le thème, dans les deux sens, dès la première bascule d'un compte neuf. Pour les applications,
+    """ADR-085 : le fond suit le thème, dans les deux sens, dès la première bascule d'un compte neuf. Pour les applications,
     l'épreuve garde les photos et ce que le portail leur répond : 1 sombre, 2 clair, 0 sans préférence."""
     from essai_cle import clair, voir
     vue, vus = ICI / "ecran-nuit.ppm", []
@@ -245,8 +245,8 @@ def nuit_partout(m, session, photos):
             m.photo(ICI / f"{photos}-{court}-{moment}.png")
         m.executer(f"{session} systemctl --user stop nuit-{court}; sleep 1")
     if [clair_ for _, clair_, _ in vus] != [True, False, True]:
-        raise Echec("ADR-062 : le fond ne suit pas le thème\n" + m.executer(
-            f"{session} bash -c 'tail -n +1 ~/.config/cosmic/com.system76.CosmicBackground*/v1/all; systemctl --user status abib-ciel abib-fond'")[1])
+        raise Echec("ADR-085 : le fond ne suit pas le thème\n" + m.executer(
+            f"{session} bash -c 'tail -n +1 ~/.config/cosmic/com.system76.CosmicBackground*/v1/all; systemctl --user status abib-fond abib-secours-fond'")[1])
 
 
 def premiere_session(m, nom="lea"):

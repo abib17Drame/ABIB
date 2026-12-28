@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "abib-matiere"
+description = "La matière d'ABIB : sa forme, sa lumière et ses pixels"
+license = "GPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+abib-jetons = { path = "../abib-jetons" }
+
+[lints]
+workspace = true

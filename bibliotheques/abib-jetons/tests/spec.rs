@@ -3,11 +3,12 @@
 #![cfg(test)]
 
 use abib_jetons::{
-    Ambiance, Contraste, Couleur, Duree, EchelleTexte, Espace, Filet, Hachures, MARGE_BARRE, Palette,
-    Pointage, Rayon, Ressort, Style, hauteur_barre, hauteur_controle, palette,
+    Ambiance, Contraste, Couleur, Duree, EchelleTexte, Espace, Filet, Hachures, MARGE_BARRE, Matiere,
+    Palette, Pointage, Rayon, Ressort, Style, Teinte, hauteur_barre, hauteur_controle, palette,
 };
 
 const SPEC: &str = include_str!("../../../specs/03-design/jetons.md");
+const GOUTTE: &str = include_str!("../../../specs/04-fonctions/goutte.md");
 const DECISIONS: &str = include_str!("../../../specs/01-architecture/decisions.md");
 
 fn jetons(p: &Palette) -> [(&'static str, Couleur); 15] {
@@ -284,4 +285,43 @@ fn rvba_garde_la_teinte_et_borne_l_opacite() {
     let [r, v, b, a] = encre.rvba(2.0);
     assert_eq!([r, v, b].map(|c| (c * 255.0).round() as u8), encre.rvb());
     assert_eq!(a, 1.0);
+}
+
+#[test]
+fn gou_les_sept_ambiances_et_les_sept_couleurs_sont_celles_de_la_spec() {
+    let lignes = tableau_de(GOUTTE, "| Ambiance | c1 |");
+    assert_eq!(lignes.len(), Matiere::TOUTES.len());
+    for (l, m) in lignes.iter().zip(Matiere::TOUTES) {
+        assert_eq!(l[0].to_lowercase(), m.nom());
+        let r = m.reflets();
+        let lus = [r.c1, r.c2, r.plan_nuit, r.plan_jour, r.fond_nuit, r.fond_jour].map(hexa);
+        assert_eq!(l[1..], lus, "{}", m.nom());
+        assert_eq!(Matiere::nommee(m.nom()), Some(*m));
+    }
+    let phrase = GOUTTE.lines().find(|l| l.starts_with("Encre `#0D1B24` posée dessus")).unwrap();
+    for t in Teinte::TOUTES {
+        assert!(phrase.contains(&format!("{} `{}`", t.nom(), hexa(t.couleur()))), "{}", t.nom());
+    }
+}
+
+#[test]
+fn gou_009_l_encre_se_lit_sur_les_sept_couleurs_et_les_quatorze_plans() {
+    let (jour, nuit) =
+        (palette(Ambiance::Jour, Contraste::Normal), palette(Ambiance::Nuit, Contraste::Normal));
+    for t in Teinte::TOUTES {
+        assert!(jour.sur_ici.contraste(t.couleur()) >= 7.0, "{}", t.nom());
+    }
+    for m in Matiere::TOUTES {
+        let r = m.reflets();
+        assert!(
+            jour.encre.contraste(r.plan_jour) >= 7.0 && jour.encre_2.contraste(r.plan_jour) >= 4.5,
+            "{}",
+            m.nom()
+        );
+        assert!(
+            nuit.encre.contraste(r.plan_nuit) >= 7.0 && nuit.encre_2.contraste(r.plan_nuit) >= 4.5,
+            "{}",
+            m.nom()
+        );
+    }
 }

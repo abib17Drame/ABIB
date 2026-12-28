@@ -14,7 +14,7 @@ RACINE = Path(__file__).resolve().parent.parent
 SORTIE = RACINE / "sortie" / "composants"
 # L'espace de travail de l'interface vit dans le dossier de la Barre.
 INTERFACE = "abib-barre"
-FENETRES = ("abib-reglages",)
+FENETRES = ("abib-fond", "abib-reglages")
 
 
 def compiler(dossier):

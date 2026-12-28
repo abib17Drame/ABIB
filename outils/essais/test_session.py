@@ -2,6 +2,7 @@
 """SES-001 : la session n'attend jamais un programme qui l'attend. systemd couperait la boucle au hasard."""
 import collections
 import re
+import sys
 import unittest
 from pathlib import Path
 
@@ -99,6 +100,30 @@ class Session(unittest.TestCase):
             "Before=graphical-session.target xdg-desktop-autostart.target", "Before=graphical-session.target"
         )
         self.assertIn("xdg-desktop-autostart.target", boucle(self.textes))
+
+
+class Fond(unittest.TestCase):
+    IMAGES = UNITES.parents[3] / "share/backgrounds/abib"
+
+    def test_gou_s1_les_deux_themes_ont_leur_ciel_des_le_compte_neuf(self):
+        sys.path.insert(0, str(UNITES.parents[5] / "image/etapes"))
+        import session
+        for theme, ciel in (("Light", "jour"), ("Dark", "nuit")):
+            self.assertIn(f"abib/{ciel}.jpg", session.ORIGINE[f"com.system76.CosmicBackground.{theme}/v1/all"])
+            self.assertTrue((self.IMAGES / f"{ciel}.jpg").exists())
+
+    def test_gou_020_chaque_ambiance_livree_a_toutes_ses_couches(self):
+        """Une couche absente ferait tomber le fond au premier changement d'heure."""
+        ambiances = {p.name.split("-")[0] for p in self.IMAGES.glob("*-*.jpg")}
+        self.assertIn("abib", ambiances)
+        voulues = {f"{a}-{m}{c}.jpg" for a in ambiances for m in ("aube", "jour", "soir", "nuit") for c in ("", "-teinte", "-decor")}
+        self.assertEqual({p.name for p in self.IMAGES.glob("*-*.jpg")}, voulues)
+        for commune in ("pieces.png", "ombres.png"):
+            self.assertTrue((self.IMAGES / commune).exists(), commune)
+
+    def test_gou_s15_le_secours_ne_tourne_jamais_avec_le_fond(self):
+        self.assertIn("OnFailure=abib-secours-fond.service", (UNITES / "abib-fond.service").read_text(encoding="utf-8"))
+        self.assertIn("Conflicts=abib-fond.service", (UNITES / "abib-secours-fond.service").read_text(encoding="utf-8"))
 
 
 class Memoire(unittest.TestCase):

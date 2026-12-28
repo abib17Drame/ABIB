@@ -57,6 +57,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "abib-fond"
+version = "0.0.0"
+dependencies = [
+ "abib-jetons",
+ "abib-machine",
+ "abib-mouvement",
+ "chrono",
+ "cosmic-client-toolkit",
+ "image",
+ "rustix 1.1.7",
+ "smithay-client-toolkit",
+ "wayland-protocols",
+]
+
+[[package]]
 name = "abib-jetons"
 version = "0.0.0"
 

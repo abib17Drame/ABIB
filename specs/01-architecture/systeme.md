@@ -10,6 +10,7 @@ Statut : Validée. Décisions associées : [ADR-001 à ADR-012](decisions.md).
 ├──────────────────────────────────────────────────────────────┤
 │ Interface ABIB    abib-barre  abib-recherche  abib-avis      │
 │                   abib-tiroir  abib-reglages  abib-accueil   │
+│                   abib-fond                                  │
 ├──────────────────────────────────────────────────────────────┤
 │ Services ABIB     abib-fil  abib-echeance  abib-assistant    │ utilisateur
 │                   abib-temoind  abib-majd                    │ système
@@ -23,7 +24,9 @@ Statut : Validée. Décisions associées : [ADR-001 à ADR-012](decisions.md).
 └──────────────────────────────────────────────────────────────┘
 ```
 
-## Les onze composants maison
+## Les composants maison
+
+Dix programmes, onze au plus (C11). `abib-recherche` et `abib-tiroir` sont deux vues du programme `abib-barre`.
 
 | Composant | Rôle | Droits | Si on le supprime |
 |---|---|---|---|
@@ -31,6 +34,7 @@ Statut : Validée. Décisions associées : [ADR-001 à ADR-012](decisions.md).
 | `abib-recherche` | Recherche et actions | utilisateur | raccourcis et menu restent |
 | `abib-avis` | Affiche et garde les avis | utilisateur | avis perdus, rien d'autre |
 | `abib-tiroir` | Vue du Fil, du Témoin et des Échéances | utilisateur | données intactes |
+| `abib-fond` | Fond d'écran vivant | utilisateur | `cosmic-bg` montre la même image, immobile |
 | `abib-reglages` | Réglages courants | utilisateur, polkit | `cosmic-settings` reste |
 | `abib-accueil` | Premier démarrage | utilisateur | système utilisable |
 | `abib-fil` | Capture et restaure les points | utilisateur | plus de nouvel historique |
@@ -47,7 +51,7 @@ La colonne de droite est une exigence : elle décrit le comportement testé.
 - **ARC-002** : aucun composant d'interface NE DOIT tourner avec des privilèges. → lint
 - **ARC-003** : l'arrêt brutal de n'importe quel composant maison NE DOIT PAS fermer la session ni une application ouverte. → S1
 - **ARC-004** : chaque composant DOIT démarrer et rendre un état d'erreur lisible quand ses dépendances sont absentes. → S2
-- **ARC-005** : le bureau DOIT rester utilisable quand les onze composants sont désactivés, grâce aux composants COSMIC de l'image. → S3
+- **ARC-005** : le bureau DOIT rester utilisable quand les composants maison sont désactivés, grâce aux composants COSMIC de l'image. → S3
 - **ARC-006** : les appels privilégiés DOIVENT passer par polkit avec une action par opération. Une action générique du type « exécuter » est interdite. → revue
 
 ## Trajet d'une action
@@ -75,6 +79,6 @@ quand l'utilisateur ouvre le Tiroir,
 alors il lit que l'historique est arrêté, depuis quand, et peut le relancer.
 
 ### ARC-S3 : bureau sans ABIB
-Étant donné les onze composants désactivés,
+Étant donné les composants maison désactivés,
 quand la session s'ouvre,
 alors la barre et le lanceur COSMIC sont présents et le parcours P08 reste possible.

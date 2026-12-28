@@ -114,6 +114,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "abib-matiere"
+version = "0.0.0"
+dependencies = [
+ "abib-jetons",
+]
+
+[[package]]
 name = "abib-migration"
 version = "0.0.0"
 dependencies = [

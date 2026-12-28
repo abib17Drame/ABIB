@@ -119,6 +119,7 @@ Pour chaque application d'origine : une capture en clair, une en sombre, une apr
 - **GOU-024** : derrière un texte, la matière NE DOIT ni bouger ni briller. → S7
 - **GOU-025** : ABIB DOIT choisir seul entre complet, léger et simple, sans jamais le demander. → S3
 - **GOU-026** : un patch du compositeur DOIT pouvoir se couper par un réglage, et son échec DOIT rendre l'animation normale sans fermer la session. → S14
+- **GOU-027** : le fond d'écran DOIT se laisser prendre pièce par pièce, ne rien calculer quand rien ne bouge, et céder la place à une image fixe s'il tombe. → S15
 
 ## Scénarios
 ### GOU-S1 : la nuit tombe partout
@@ -149,3 +150,5 @@ Pour chaque application d'origine : une capture en clair, une en sombre, une apr
 Étant donné le mouvement Normal, quand on déverrouille, passe au sombre, puis rembobine Le Fil, alors chaque moment se voit une fois et une touche frappée pendant l'animation agit. Avec Calme, le résultat arrive sans mouvement.
 ### GOU-S14 : l'effet tombe, pas la session
 Étant donné une erreur provoquée dans l'animation des fenêtres, quand on ouvre et réduit une fenêtre, alors l'animation normale prend le relais et aucun programme ne se ferme.
+### GOU-S15 : le logo dans la main
+Étant donné un bureau vide, quand on tire le disque du fond puis qu'on le lâche, alors il reste là jusqu'au prochain déverrouillage et le programme ne calcule plus rien. Tué trois fois, il laisse une image fixe.

@@ -19,7 +19,7 @@ ORIGINE = {
     "com.system76.CosmicTheme.Mode/v1/auto_switch": "false",
     # L'heure sur 24 h, comme la Barre, dans les applications de COSMIC.
     "com.system76.CosmicAppletTime/v1/military_time": "true",
-    # cosmic-bg garde un fond par thème. Les heures viennent ensuite d'abib-ciel (ADR-062).
+    # cosmic-bg garde un fond par thème. abib-fond y écrit ensuite l'image du moment (ADR-085).
     **{f"com.system76.CosmicBackground.{theme}/v1/{cle}": valeur for theme, ciel in (("Light", "jour"), ("Dark", "nuit")) for cle, valeur in (
         ("same-on-all", "true"),
         ("all", f'(output: "all", source: Path("/usr/share/backgrounds/abib/{ciel}.jpg"), filter_by_theme: false, '

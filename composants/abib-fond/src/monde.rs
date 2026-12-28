@@ -1,0 +1,759 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Une surface par écran, tout au fond. Elle dessine quand quelque chose bouge, puis rend ses images et dort (ADR-085).
+use std::path::PathBuf;
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use abib_machine::{configuration, poser};
+use abib_mouvement::Mouvements;
+use chrono::Timelike;
+use cosmic_client_toolkit::delegate_toplevel_info;
+use cosmic_client_toolkit::toplevel_info::{ToplevelInfoHandler, ToplevelInfoState};
+use sctk::compositor::{CompositorHandler, CompositorState};
+use sctk::output::{OutputHandler, OutputInfo, OutputState};
+use sctk::reexports::calloop::channel::{self, Sender};
+use sctk::reexports::calloop::timer::{TimeoutAction, Timer};
+use sctk::reexports::calloop::{EventLoop, LoopHandle};
+use sctk::reexports::calloop_wayland_source::WaylandSource;
+use sctk::reexports::client::globals::registry_queue_init;
+use sctk::reexports::client::protocol::wl_output::{Transform, WlOutput};
+use sctk::reexports::client::protocol::wl_pointer::WlPointer;
+use sctk::reexports::client::protocol::wl_seat::WlSeat;
+use sctk::reexports::client::protocol::wl_shm::Format;
+use sctk::reexports::client::protocol::wl_surface::WlSurface;
+use sctk::reexports::client::{Connection, QueueHandle, delegate_noop};
+use sctk::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
+    Shape, WpCursorShapeDeviceV1,
+};
+use sctk::registry::{ProvidesRegistryState, RegistryState, SimpleGlobal};
+use sctk::seat::pointer::cursor_shape::CursorShapeManager;
+use sctk::seat::pointer::{BTN_LEFT, PointerEvent, PointerEventKind, PointerHandler};
+use sctk::seat::{Capability, SeatHandler, SeatState};
+use sctk::shell::WaylandSurface;
+use sctk::shell::wlr_layer::{
+    Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
+};
+use sctk::shm::slot::SlotPool;
+use sctk::shm::{Shm, ShmHandler};
+use sctk::{
+    delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
+    delegate_shm, delegate_simple, registry_handlers,
+};
+use wayland_protocols::ext::foreign_toplevel_list::v1::client::ext_foreign_toplevel_handle_v1::ExtForeignToplevelHandleV1;
+use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
+use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
+
+use crate::atelier;
+use crate::couches::{Couches, LARGEUR_MAX, Plan, recopier, vague};
+use crate::guet::{Signe, guetter};
+use crate::reglages::{Ciel, PAS, dossiers, mouvements, personnel, sombre};
+use crate::scene::{Boite, Scene};
+
+/// Les images restent prêtes un moment après le dernier geste, puis la mémoire se rend.
+const VEILLE: Duration = Duration::from_secs(12);
+
+type Fautes = Box<dyn std::error::Error>;
+
+/// Ce que les fils de travail rapportent.
+enum Nouvelle {
+    Signe(Signe),
+    Pretes { ecran: u32, ciel: Ciel, taille: (u32, u32), avant: Option<Box<Couches>>, couches: Box<Couches> },
+    Ratee(u32, String),
+}
+
+struct Toile {
+    ecran: u32,
+    sortie: WlOutput,
+    layer: LayerSurface,
+    fenetre: Option<WpViewport>,
+    logique: (u32, u32),
+    points: (u32, u32),
+    pool: Option<SlotPool>,
+    scene: Option<Scene>,
+    couches: Option<Box<Couches>>,
+    ciel: Option<Ciel>,
+    /// Les deux images entre lesquelles la vague passe.
+    houle: Option<(Plan, Plan)>,
+    demandee: bool,
+    /// Quelque chose a bougé depuis la dernière image.
+    sale: bool,
+    /// L'écran n'a pas encore montré la dernière : en préparer une autre serait du travail perdu.
+    image_attendue: bool,
+    derniere: Option<Instant>,
+    mesure: Vec<(Duration, Duration)>,
+}
+
+struct Monde {
+    registre: RegistryState,
+    sorties: OutputState,
+    sieges: SeatState,
+    composeur: CompositorState,
+    calques: LayerShell,
+    shm: Shm,
+    vues: SimpleGlobal<WpViewporter, 1>,
+    formes: Option<CursorShapeManager>,
+    pointeur: Option<(WlPointer, Option<WpCursorShapeDeviceV1>)>,
+    fenetres: Option<ToplevelInfoState>,
+    vues_fenetres: Vec<(ExtForeignToplevelHandleV1, u32, Boite)>,
+    toiles: Vec<Toile>,
+    qh: QueueHandle<Self>,
+    boucle: LoopHandle<'static, Self>,
+    dire: Sender<Nouvelle>,
+    /// Le programme de COSMIC, quand la personne a choisi son propre fond.
+    autre: Option<Child>,
+    mouvements: Mouvements,
+    etat: PathBuf,
+    mesurer: bool,
+    /// Sans image, ce programme ne sert à rien : systemd met alors celui de COSMIC à sa place.
+    panne: Option<String>,
+}
+
+pub(crate) fn vivre() -> Result<(), Fautes> {
+    let conn = Connection::connect_to_env()?;
+    let (globals, file) = registry_queue_init(&conn)?;
+    let qh = file.handle();
+    let mut boucle: EventLoop<'static, Monde> = EventLoop::try_new()?;
+    WaylandSource::new(conn, file).insert(boucle.handle())?;
+    let (dire, entendre) = channel::channel();
+    boucle.handle().insert_source(entendre, |e, (), monde: &mut Monde| {
+        if let channel::Event::Msg(n) = e {
+            monde.entendre(n);
+        }
+    })?;
+    // La lumière avance par pas de cinq minutes.
+    let attendre = |pas: u32| {
+        let ici = chrono::Local::now();
+        let passees = (ici.minute() % pas) * 60 + ici.second();
+        TimeoutAction::ToDuration(Duration::from_secs(u64::from(pas * 60 - passees + 1)))
+    };
+    boucle.handle().insert_source(Timer::immediate(), move |_, (), monde: &mut Monde| {
+        monde.relire();
+        attendre(PAS)
+    })?;
+    let etat = std::env::var_os("XDG_STATE_HOME")
+        .map_or_else(
+            || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"),
+            PathBuf::from,
+        )
+        .join("abib/fond");
+    let signes = dire.clone();
+    std::thread::Builder::new().name("guet".into()).spawn(move || {
+        let session = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        let rendu = guetter(&dossiers(), session, |s| signes.send(Nouvelle::Signe(s)).is_ok());
+        if let Err(e) = rendu {
+            crate::journal(&format!("le guet s'arrête : {e}"));
+        }
+    })?;
+    let registre = RegistryState::new(&globals);
+    let mut monde = Monde {
+        sorties: OutputState::new(&globals, &qh),
+        sieges: SeatState::new(&globals, &qh),
+        composeur: CompositorState::bind(&globals, &qh)?,
+        calques: LayerShell::bind(&globals, &qh)?,
+        shm: Shm::bind(&globals, &qh)?,
+        vues: SimpleGlobal::bind(&globals, &qh)?,
+        formes: CursorShapeManager::bind(&globals, &qh).ok(),
+        pointeur: None,
+        fenetres: ToplevelInfoState::try_new(&registre, &qh),
+        vues_fenetres: Vec::new(),
+        toiles: Vec::new(),
+        boucle: boucle.handle(),
+        dire,
+        autre: None,
+        mouvements: mouvements(),
+        etat,
+        mesurer: std::env::var_os("ABIB_FOND_MESURE").is_some(),
+        panne: None,
+        registre,
+        qh,
+    };
+    loop {
+        boucle.dispatch(None, &mut monde)?;
+        if let Some(panne) = monde.panne {
+            return Err(panne.into());
+        }
+    }
+}
+
+fn ciel() -> Ciel {
+    let ici = chrono::Local::now();
+    Ciel::maintenant(sombre(), ici.hour() * 60 + ici.minute())
+}
+
+/// Les points de l'écran, tournés comme lui, sans dépasser l'image d'origine.
+fn points(info: Option<&OutputInfo>, logique: (u32, u32)) -> (u32, u32) {
+    let mode = info.and_then(|i| {
+        let (l, h) = i.modes.iter().find(|m| m.current)?.dimensions;
+        let couche = matches!(
+            i.transform,
+            Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270
+        );
+        let (l, h) = if couche { (h, l) } else { (l, h) };
+        Some((u32::try_from(l).ok()?, u32::try_from(h).ok()?))
+    });
+    let (l, h) = mode.filter(|(l, h)| *l > 0 && *h > 0).unwrap_or(logique);
+    let grand = l.max(h);
+    if grand <= LARGEUR_MAX { (l, h) } else { (l * LARGEUR_MAX / grand, h * LARGEUR_MAX / grand) }
+}
+
+impl Monde {
+    /// Un réglage a changé, ou l'heure.
+    fn relire(&mut self) {
+        self.mouvements = mouvements();
+        for t in &mut self.toiles {
+            if let Some(s) = t.scene.as_mut() {
+                s.mouvements = self.mouvements;
+            }
+        }
+        if personnel(sombre(), &self.etat) {
+            self.toiles.clear();
+            if self.autre.is_none() {
+                self.autre = Command::new("/usr/bin/cosmic-bg")
+                    .spawn()
+                    .map_err(|e| crate::journal(&format!("cosmic-bg : {e}")))
+                    .ok();
+            }
+            return;
+        }
+        if let Some(mut autre) = self.autre.take() {
+            // Déjà parti ou non, il ne doit rester ni programme ni trace.
+            autre
+                .kill()
+                .and_then(|()| autre.wait())
+                .map_or_else(|e| crate::journal(&format!("cosmic-bg : {e}")), |_| ());
+        }
+        let voulu = ciel();
+        for sortie in self.sorties.outputs().collect::<Vec<_>>() {
+            self.tendre(&sortie);
+        }
+        for i in 0..self.toiles.len() {
+            if self.toiles.get(i).is_some_and(|t| t.ciel.is_some_and(|c| c != voulu)) {
+                self.demander(i);
+            }
+        }
+    }
+
+    fn tendre(&mut self, sortie: &WlOutput) {
+        let Some(info) = self.sorties.info(sortie) else { return };
+        if self.autre.is_some()
+            || self.toiles.iter().any(|t| t.ecran == info.id)
+            || personnel(sombre(), &self.etat)
+        {
+            return;
+        }
+        let surface = self.composeur.create_surface(&self.qh);
+        let fenetre = self.vues.get().ok().map(|v| v.get_viewport(&surface, &self.qh, ()));
+        let layer = self.calques.create_layer_surface(
+            &self.qh,
+            surface,
+            Layer::Background,
+            Some("abib-fond"),
+            Some(sortie),
+        );
+        layer.set_anchor(Anchor::all());
+        layer.set_exclusive_zone(-1);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.commit();
+        self.toiles.push(Toile {
+            ecran: info.id,
+            sortie: sortie.clone(),
+            layer,
+            fenetre,
+            logique: (0, 0),
+            points: (0, 0),
+            pool: None,
+            scene: None,
+            couches: None,
+            ciel: None,
+            houle: None,
+            demandee: false,
+            sale: false,
+            image_attendue: false,
+            derniere: None,
+            mesure: Vec::new(),
+        });
+    }
+
+    /// Prépare les images dans un autre fil : l'écran n'attend jamais un décodage.
+    fn demander(&mut self, i: usize) {
+        let voulu = ciel();
+        let Some(t) = self.toiles.get_mut(i).filter(|t| !t.demandee && t.points.0 > 0) else { return };
+        t.demandee = true;
+        let (ecran, taille, dire, etat) = (t.ecran, t.points, self.dire.clone(), self.etat.clone());
+        // Il faut l'image d'avant pour en partir, si elle a déjà été rendue.
+        let ancien = t.ciel.filter(|c| *c != voulu && t.couches.is_none());
+        let travail = move || {
+            let racine = atelier::racine();
+            let lu = ancien
+                .map(|c| atelier::couches(&c, &racine, taille))
+                .transpose()
+                .and_then(|a| Ok((a, atelier::couches(&voulu, &racine, taille)?)));
+            let nouvelle = match lu {
+                Ok((avant, couches)) => Nouvelle::Pretes {
+                    ecran,
+                    ciel: voulu,
+                    taille,
+                    avant: avant.map(Box::new),
+                    couches: Box::new(couches),
+                },
+                Err(e) => Nouvelle::Ratee(ecran, e.to_string()),
+            };
+            if dire.send(nouvelle).is_ok() && ancien != Some(voulu) {
+                retenir(&voulu, &etat);
+            }
+        };
+        if let Err(e) = std::thread::Builder::new().name("atelier".into()).spawn(travail) {
+            crate::journal(&format!("atelier : {e}"));
+        }
+    }
+
+    fn entendre(&mut self, nouvelle: Nouvelle) {
+        match nouvelle {
+            Nouvelle::Signe(Signe::Reglage) => self.relire(),
+            Nouvelle::Signe(Signe::Deverrouille) => {
+                for i in 0..self.toiles.len() {
+                    if let Some(s) = self.toiles.get_mut(i).and_then(|t| t.scene.as_mut()) {
+                        s.monter();
+                    }
+                    self.reveiller(i);
+                }
+            }
+            Nouvelle::Ratee(ecran, e) => {
+                match self.toiles.iter_mut().find(|t| t.ecran == ecran) {
+                    // Une image est déjà à l'écran : elle reste.
+                    Some(t) if t.pool.is_some() => {
+                        t.demandee = false;
+                        crate::journal(&format!("les images du fond ne se lisent pas : {e}"));
+                    }
+                    _ => self.panne = Some(e),
+                }
+            }
+            Nouvelle::Pretes { ecran, ciel: lu, taille, avant, couches } => {
+                let Some(i) = self.toiles.iter().position(|t| t.ecran == ecran) else { return };
+                let mouvements = self.mouvements;
+                let Some(t) = self.toiles.get_mut(i) else { return };
+                t.demandee = false;
+                if taille != t.points {
+                    self.demander(i);
+                    return;
+                }
+                t.recevoir(lu, avant, couches, mouvements);
+                self.reveiller(i);
+                if lu != ciel() {
+                    self.demander(i);
+                }
+            }
+        }
+    }
+
+    /// Une image de plus, s'il y a de quoi la dessiner. Sinon les couches se préparent d'abord.
+    fn reveiller(&mut self, i: usize) {
+        let Some(t) = self.toiles.get_mut(i) else { return };
+        if t.couches.is_none() {
+            if t.scene.as_ref().is_some_and(|s| !s.au_repos()) {
+                self.demander(i);
+            }
+            return;
+        }
+        t.sale = true;
+        if !t.image_attendue {
+            t.derniere = None;
+            self.dessiner(i);
+        }
+    }
+
+    fn dessiner(&mut self, i: usize) {
+        let (mesurer, ecran) = (self.mesurer, self.toiles.get(i).map(|t| t.ecran));
+        let Some(t) = self.toiles.get_mut(i) else { return };
+        if let Err(e) = t.peindre(&self.shm, &self.qh, mesurer) {
+            crate::journal(&format!("une image du fond manque : {e}"));
+            t.sale = false;
+        }
+        if t.image_attendue {
+            return;
+        }
+        t.raconter();
+        // Au repos. Les couches attendent un peu le geste suivant.
+        let depuis = Instant::now();
+        t.derniere = Some(depuis);
+        let veille =
+            self.boucle.insert_source(Timer::from_duration(VEILLE), move |_, (), monde: &mut Self| {
+                if let Some(t) =
+                    monde.toiles.iter_mut().find(|t| Some(t.ecran) == ecran && t.derniere == Some(depuis))
+                {
+                    t.dormir();
+                }
+                TimeoutAction::Drop
+            });
+        if let Err(e) = veille {
+            crate::journal(&format!("veille : {e}"));
+        }
+    }
+
+    fn indice(&self, surface: &WlSurface) -> Option<usize> {
+        self.toiles.iter().position(|t| t.layer.wl_surface() == surface)
+    }
+
+    fn curseur(&self, serie: u32, forme: Shape) {
+        if let Some((_, Some(c))) = &self.pointeur {
+            c.set_shape(serie, forme);
+        }
+    }
+
+    fn fenetre_bougee(&mut self, fenetre: &ExtForeignToplevelHandleV1) {
+        let Some(info) = self.fenetres.as_ref().and_then(|f| f.info(fenetre)) else { return };
+        let lieux: Vec<_> = info
+            .geometry
+            .iter()
+            .map(|(s, g)| (s.clone(), [g.x, g.y, g.x + g.width, g.y + g.height].map(f64::from)))
+            .collect();
+        for (sortie, boite) in lieux {
+            let Some(i) = self.toiles.iter().position(|t| t.sortie == sortie) else { continue };
+            let ecran = self.toiles.get(i).map_or(0, |t| t.ecran);
+            let connue = self.vues_fenetres.iter_mut().find(|(f, e, _)| f == fenetre && *e == ecran);
+            let bouge = match connue {
+                Some((_, _, b)) => std::mem::replace(b, boite) != boite,
+                None => {
+                    self.vues_fenetres.push((fenetre.clone(), ecran, boite));
+                    false
+                }
+            };
+            if bouge && let Some(t) = self.toiles.get_mut(i) {
+                let place = t.vers_l_image((boite[0], boite[1]));
+                let fin = t.vers_l_image((boite[2], boite[3]));
+                if let Some(s) = t.scene.as_mut() {
+                    s.fenetre([place.0, place.1, fin.0, fin.1]);
+                }
+                self.reveiller(i);
+            }
+        }
+    }
+}
+
+/// Pour l'écran de verrouillage : la même image, au même moment. Un fond choisi n'arrive jamais jusqu'ici.
+fn retenir(ciel: &Ciel, etat: &std::path::Path) {
+    let theme = if sombre() { "Dark" } else { "Light" };
+    let ecrit = atelier::garder(ciel, &atelier::racine(), etat).map_err(|e| e.to_string()).and_then(|image| {
+        let nom = format!("cosmic/com.system76.CosmicBackground.{theme}/v1/all");
+        let voulu = format!(
+            "(output: \"all\", source: Path(\"{}\"), filter_by_theme: false, rotation_frequency: 3600, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)",
+            image.display()
+        );
+        let actuel = std::fs::read_to_string(configuration().join(&nom)).unwrap_or_default();
+        if actuel == voulu || personnel(theme == "Dark", etat) {
+            return Ok(());
+        }
+        poser(&nom, &voulu).map_err(|e| e.to_string())
+    });
+    if let Err(e) = ecrit {
+        crate::journal(&format!("l'écran de verrouillage garde l'ancienne image : {e}"));
+    }
+}
+
+impl Toile {
+    fn vers_l_image(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        let part = |points: u32, logique: u32| f64::from(points) / f64::from(logique.max(1));
+        (x * part(self.points.0, self.logique.0), y * part(self.points.1, self.logique.1))
+    }
+
+    fn recevoir(
+        &mut self,
+        ciel: Ciel,
+        avant: Option<Box<Couches>>,
+        couches: Box<Couches>,
+        mouvements: Mouvements,
+    ) {
+        let places = self.scene.as_ref().map(Scene::places);
+        let ancienne = avant.or_else(|| self.couches.take());
+        // Une nouvelle heure se glisse sans bruit. Un nouveau thème ou une nouvelle matière arrive en vague.
+        let autre = self.ciel.is_some_and(|c| {
+            (c.matiere, c.teinte) != (ciel.matiere, ciel.teinte) || clair(&c) != clair(&ciel)
+        });
+        if self.scene.is_none() {
+            let mut s = Scene::nouvelle(couches.boites, f64::from(self.points.1), mouvements);
+            s.monter();
+            self.scene = Some(s);
+        } else if autre
+            && mouvements == Mouvements::Vivants
+            && let (Some(a), Some(p), Some(s)) = (ancienne, places, self.scene.as_mut())
+        {
+            self.houle = Some((a.figer(&p), couches.figer(&p)));
+            s.lancer_la_vague();
+        }
+        self.couches = Some(couches);
+        self.ciel = Some(ciel);
+    }
+
+    /// Dessine l'instant présent, s'il a changé.
+    fn peindre(&mut self, shm: &Shm, qh: &QueueHandle<Monde>, mesurer: bool) -> Result<(), Fautes> {
+        let (true, Some(scene), Some(couches)) = (self.sale, self.scene.as_mut(), self.couches.as_ref())
+        else {
+            return Ok(());
+        };
+        let debut = Instant::now();
+        let ecoule = self.derniere.map_or(Duration::from_millis(16), |d| debut - d);
+        self.derniere = Some(debut);
+        scene.avancer(ecoule);
+        let (l, h) = (i32::try_from(self.points.0)?, i32::try_from(self.points.1)?);
+        let taille = usize::try_from(l)? * usize::try_from(h)? * 4;
+        if self.pool.is_none() {
+            self.pool = Some(SlotPool::new(taille, shm)?);
+        }
+        let Some(pool) = self.pool.as_mut() else { return Ok(()) };
+        let (tampon, toile) = pool.create_buffer(l, h, l * 4, Format::Xrgb8888)?;
+        match (scene.vague(), self.houle.as_ref()) {
+            #[allow(clippy::cast_possible_truncation, reason = "entre 0 et 1")]
+            (Some(front), Some((avant, apres))) => vague(toile, avant, apres, front as f32),
+            _ if scene.chez_elles() => recopier(toile, &couches.finale),
+            _ => couches.peindre(toile, &scene.places()),
+        }
+        if scene.vague().is_none() {
+            self.houle = None;
+        }
+        self.sale = !scene.au_repos();
+        let surface = self.layer.wl_surface();
+        if let Some(v) = &self.fenetre {
+            v.set_destination(i32::try_from(self.logique.0)?, i32::try_from(self.logique.1)?);
+        }
+        surface.frame(qh, surface.clone());
+        self.image_attendue = true;
+        surface.damage_buffer(0, 0, l, h);
+        tampon.attach_to(surface)?;
+        self.layer.commit();
+        if mesurer {
+            self.mesure.push((ecoule, debut.elapsed()));
+        }
+        Ok(())
+    }
+
+    fn raconter(&mut self) {
+        let vues = std::mem::take(&mut self.mesure);
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        let (Some(calcul), Some(pire)) =
+            (vues.iter().map(|(_, c)| *c).max(), vues.iter().skip(1).map(|(e, _)| *e).max())
+        else {
+            return;
+        };
+        let duree: Duration = vues.iter().skip(1).map(|(e, _)| *e).sum();
+        let par_seconde = f64::from(u32::try_from(vues.len()).unwrap_or(0)) / duree.as_secs_f64().max(0.001);
+        let mut calculs: Vec<_> = vues.iter().map(|(_, c)| *c).collect();
+        calculs.sort_unstable();
+        let milieu = calculs.get(calculs.len() / 2).copied().unwrap_or_default();
+        crate::journal(&format!(
+            "fond_mesure {} images, {par_seconde:.0} par seconde, la plus lente {:.0} ms, calcul {:.1} ms au milieu et {:.1} au pire",
+            vues.len(),
+            ms(pire),
+            ms(milieu),
+            ms(calcul)
+        ));
+    }
+
+    /// Rend tout ce qui ne sert qu'au mouvement. L'écran garde sa dernière image.
+    fn dormir(&mut self) {
+        self.couches = None;
+        self.houle = None;
+    }
+}
+
+fn clair(ciel: &Ciel) -> bool {
+    matches!(ciel.moment, "jour" | "aube")
+}
+
+impl CompositorHandler for Monde {
+    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlSurface, _: i32) {}
+    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlSurface, _: Transform) {}
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &WlSurface, _: u32) {
+        if let Some(i) = self.indice(surface) {
+            if let Some(t) = self.toiles.get_mut(i) {
+                t.image_attendue = false;
+            }
+            self.dessiner(i);
+        }
+    }
+    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlSurface, _: &WlOutput) {}
+    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlSurface, _: &WlOutput) {}
+}
+
+impl OutputHandler for Monde {
+    fn output_state(&mut self) -> &mut OutputState {
+        &mut self.sorties
+    }
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, sortie: WlOutput) {
+        self.tendre(&sortie);
+    }
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, sortie: WlOutput) {
+        let info = self.sorties.info(&sortie);
+        let Some(i) = self.toiles.iter().position(|t| t.sortie == sortie) else { return };
+        if let Some(t) = self.toiles.get_mut(i) {
+            t.retailler(points(info.as_ref(), t.logique));
+        }
+        self.demander(i);
+    }
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, sortie: WlOutput) {
+        self.toiles.retain(|t| t.sortie != sortie);
+    }
+}
+
+impl Toile {
+    /// Un écran d'une autre taille repart d'images neuves.
+    fn retailler(&mut self, points: (u32, u32)) {
+        if points != self.points {
+            self.points = points;
+            self.pool = None;
+            self.scene = None;
+            self.dormir();
+        }
+    }
+}
+
+impl LayerShellHandler for Monde {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        self.toiles.retain(|t| &t.layer != layer);
+    }
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        layer: &LayerSurface,
+        voulu: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        let Some(i) = self.toiles.iter().position(|t| &t.layer == layer) else { return };
+        if let Some(t) = self.toiles.get_mut(i) {
+            t.logique = voulu.new_size;
+            t.retailler(points(self.sorties.info(&t.sortie).as_ref(), voulu.new_size));
+        }
+        self.demander(i);
+    }
+}
+
+impl SeatHandler for Monde {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.sieges
+    }
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        siege: WlSeat,
+        capacite: Capability,
+    ) {
+        if capacite == Capability::Pointer && self.pointeur.is_none() {
+            self.pointeur = self.sieges.get_pointer(qh, &siege).ok().map(|p| {
+                let forme = self.formes.as_ref().map(|f| f.get_shape_device(&p, qh));
+                (p, forme)
+            });
+        }
+    }
+    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat, capacite: Capability) {
+        if capacite == Capability::Pointer
+            && let Some((p, forme)) = self.pointeur.take()
+        {
+            if let Some(f) = forme {
+                f.destroy();
+            }
+            p.release();
+        }
+    }
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
+}
+
+impl PointerHandler for Monde {
+    fn pointer_frame(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlPointer,
+        evenements: &[PointerEvent],
+    ) {
+        for e in evenements {
+            let Some(i) = self.indice(&e.surface) else { continue };
+            let Some(t) = self.toiles.get_mut(i) else { continue };
+            let place = t.vers_l_image(e.position);
+            let Some(scene) = t.scene.as_mut() else { continue };
+            // Sans mouvement, rien ne s'attrape : la main ne le promet pas.
+            let dessous = t
+                .couches
+                .as_ref()
+                .filter(|_| scene.mouvements == Mouvements::Vivants)
+                .and_then(|c| c.sous(place.0, place.1, &scene.places()));
+            let mut forme = None;
+            match e.kind {
+                PointerEventKind::Enter { serial } => {
+                    scene.pointer(Some(place));
+                    forme = Some((serial, Shape::Default));
+                }
+                PointerEventKind::Motion { .. } => scene.pointer(Some(place)),
+                PointerEventKind::Leave { .. } => {
+                    scene.lacher();
+                    scene.pointer(None);
+                }
+                PointerEventKind::Press { button: BTN_LEFT, serial, .. } => {
+                    if let Some(k) = dessous {
+                        scene.prendre(k, place);
+                        forme = Some((serial, Shape::Grabbing));
+                    }
+                }
+                PointerEventKind::Release { button: BTN_LEFT, serial, .. } if scene.tient() => {
+                    scene.lacher();
+                    forme = Some((serial, Shape::Default));
+                }
+                _ => {}
+            }
+            // La main tient la pièce : elle bouge même quand son ressort est posé.
+            if t.scene.as_ref().is_some_and(|s| !s.au_repos() || s.tient()) {
+                self.reveiller(i);
+            }
+            if let Some((serie, forme)) = forme {
+                self.curseur(serie, forme);
+            }
+        }
+    }
+}
+
+impl ToplevelInfoHandler for Monde {
+    #[allow(clippy::expect_used, reason = "n'est appelé que si la liste existe : c'est elle qui l'appelle")]
+    fn toplevel_info_state(&mut self) -> &mut ToplevelInfoState {
+        self.fenetres.as_mut().expect("la liste des fenêtres")
+    }
+    fn new_toplevel(&mut self, _: &Connection, _: &QueueHandle<Self>, f: &ExtForeignToplevelHandleV1) {
+        self.fenetre_bougee(f);
+    }
+    fn update_toplevel(&mut self, _: &Connection, _: &QueueHandle<Self>, f: &ExtForeignToplevelHandleV1) {
+        self.fenetre_bougee(f);
+    }
+    fn toplevel_closed(&mut self, _: &Connection, _: &QueueHandle<Self>, f: &ExtForeignToplevelHandleV1) {
+        self.vues_fenetres.retain(|(g, ..)| g != f);
+    }
+}
+
+impl ShmHandler for Monde {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
+    }
+}
+
+impl ProvidesRegistryState for Monde {
+    fn registry(&mut self) -> &mut RegistryState {
+        &mut self.registre
+    }
+    registry_handlers!(OutputState, SeatState);
+}
+
+impl AsMut<SimpleGlobal<WpViewporter, 1>> for Monde {
+    fn as_mut(&mut self) -> &mut SimpleGlobal<WpViewporter, 1> {
+        &mut self.vues
+    }
+}
+
+delegate_compositor!(Monde);
+delegate_output!(Monde);
+delegate_layer!(Monde);
+delegate_seat!(Monde);
+delegate_pointer!(Monde);
+delegate_shm!(Monde);
+delegate_registry!(Monde);
+delegate_simple!(Monde, WpViewporter, 1);
+delegate_toplevel_info!(Monde);
+delegate_noop!(Monde: ignore WpViewport);

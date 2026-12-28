@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "abib-fond"
+description = "Le fond d'écran vivant"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+# Avec la Barre : les liaisons de COSMIC et de Wayland ne se compilent qu'une fois.
+workspace = "../abib-barre"
+
+[dependencies]
+abib-jetons = { path = "../../bibliotheques/abib-jetons" }
+abib-mouvement = { path = "../../bibliotheques/abib-mouvement" }
+abib-machine = { path = "../../bibliotheques/abib-machine" }
+chrono.workspace = true
+# Les mêmes que celles de la Barre (ADR-085). Les fenêtres disent où elles passent par la liaison de COSMIC.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+sctk = { package = "smithay-client-toolkit", version = "0.20" }
+cosmic-client-toolkit = { git = "https://github.com/pop-os/cosmic-protocols" }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+rustix = { version = "1", features = ["event", "fs"] }
+
+[lints]
+workspace = true

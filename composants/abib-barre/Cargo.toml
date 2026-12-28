@@ -9,7 +9,7 @@ edition = "2024"
 publish = false
 
 [workspace]
-members = ["../../bibliotheques/abib-widgets", "../abib-reglages"]
+members = ["../../bibliotheques/abib-widgets", "../abib-reglages", "../abib-fond"]
 
 [workspace.dependencies]
 # Révision utilisée par cosmic-launcher 1.12.0.
