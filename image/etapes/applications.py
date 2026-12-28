@@ -52,11 +52,22 @@ def visibles_nommees(dossier):
     return restes
 
 
+def presenter(texte, en, fr, dit_en, dit_fr, _icone):
+    """La fiche que montre la page des applications. L'auteur, la licence et les liens ne changent pas."""
+    texte = re.sub(r"(?s)[ \t]*<(name|summary|description)( [^>]*)?>.*?</\1>\n?", "", texte)
+    neuf = (f"  <name>{en}</name>\n  <name xml:lang=\"fr\">{fr}</name>\n  <summary>{dit_en}</summary>\n"
+            f"  <summary xml:lang=\"fr\">{dit_fr}</summary>\n")
+    return re.sub(r"(</id>\n)", lambda t: t[1] + neuf, texte, count=1)
+
+
 def main(dossier=DOSSIER):
+    fiches = dossier.parent / "metainfo"
     for nom, valeurs in APPLICATIONS.items():
         fichier = dossier / f"{nom}.desktop"
         if fichier.exists():
             fichier.write_text(habiller(fichier.read_text(encoding="utf-8"), *valeurs), encoding="utf-8")
+        for fiche in fiches.glob(f"{nom}.*.xml"):
+            fiche.write_text(presenter(fiche.read_text(encoding="utf-8"), *valeurs), encoding="utf-8")
     for nom in CACHEES:
         fichier = dossier / f"{nom}.desktop"
         if fichier.exists():
