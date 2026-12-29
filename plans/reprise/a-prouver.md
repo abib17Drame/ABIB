@@ -6,15 +6,14 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 
 | Sujet | Ce qu'il faut voir | Où |
 |---|---|---|
-| Verrouillage | Vu le 28 décembre : COSMIC ne pose pas `LockedHint`. `abib-verrou-dit` le pose à sa place, à voir en machine virtuelle | `abib-verrou-dit`, `usb.rs`, `famille.rs` |
-| USB | Un clavier branché session verrouillée n'écrit rien, puis marche après l'ouverture | `usb.rs` |
+| USB | Un clavier branché session verrouillée n'écrit rien, puis marche après l'ouverture. L'épreuve 52496899620 s'est arrêtée avant de le mesurer | `usb.rs` |
 | Batterie | Limite de charge, réveil par l'horloge, arrêt à 3 % | `batterie.rs`, `10-abib.conf` d'UPower |
 | Écrans | Syntaxe réelle de `cosmic-randr` pour dupliquer et placer | `ecrans.rs` |
 | Son | Réglages WirePlumber, casque arraché, casque Bluetooth en appel | `wireplumber.conf.d` |
 | Impression | Une vraie imprimante, trouvée par le réseau | `impression.rs` |
-| Famille | `malcontent-client` accepte notre écriture, Flatpak refuse au-dessus de l'âge, l'avis paraît chez l'enfant | `famille.rs` |
+| Famille | Flatpak refuse au-dessus de l'âge, l'avis paraît chez l'enfant, trente minutes de plus rouvrent l'écran, une console arrêtée repart | `famille.rs` |
 | Comptes | Phrase de disque par personne, session Invité | `comptes.rs`, `abib-invite-fin` |
-| VPN strict | Aucun paquet ne sort hors du tunnel, tunnel réellement monté, partage de connexion | `connexions.rs` |
+| VPN strict | Le partage de connexion. Au démarrage, une annonce de groupe IPv6 est sortie vers le réseau local : son genre exact n'est pas vérifié | `connexions.rs` |
 | Réseau | DNS chiffré, fenêtre du portail d'hôtel, rejoindre un Wi-Fi | `connexions.rs`, `abib-portail` |
 | Clés USB | NTFS et règles udev, éjection sans perte | `cles.rs` |
 | Applications | Retrait réel, paquet étranger, fermeture forcée | `applis.rs` |
@@ -29,10 +28,10 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Épreuve de l'Assistant | 300 cas écrits par des personnes | `essais/assistant` |
 | Programmes Windows | Le vrai Wine en Wayland seul, un installateur `.msi`, les raccourcis trouvés, le retrait | `windows.rs` |
 | Diagnostic | « Agir » puis « Défaire » sur la vraie machine | `abib-assistant` |
-| Secours | Sur une vraie machine. En machine virtuelle : tenu (épreuve 52071801695), sauf « démarrer la version précédente », jamais lancé depuis le Secours | `epreuve_secours.py` |
+| Secours | Sur une vraie machine. En machine virtuelle : tenu (épreuve 52071801695). La copie, revue depuis, a échoué en 52496899620 au moment de rendre la clé : corrigé, à revoir. Jamais lancé non plus : « démarrer la version précédente » | `epreuve_secours.py` |
 | Sauvegarde | Un stockage S3 | `sauvegarde` |
 | Affichage | Fenêtre étroite, texte à 200 %, contraste élevé, lecteur d'écran sur chaque page | `abib-widgets` |
-| Chiffrement | Changer la phrase, relier la puce avec `swtpm`, code demandé au démarrage, effacement puis disque qui ne s'ouvre plus | `chiffre.rs`, CHI-S4 et CHI-S6 |
+| Chiffrement | Une vraie puce. Et l'écran de la phrase dit pourquoi la puce a refusé (CHI-S4) : aujourd'hui il ne le dit pas | `chiffre.rs`, CHI-S4 et CHI-S6 |
 | Thunderbolt | Une station d'accueil attend l'ouverture de la session | `usb.rs` |
 | Appareil muet | L'avis paraît quand on branche un appareil USB sans pilote, et le compte peut lire le journal du noyau | `materiel.rs`, `82-abib-materiel.rules` |
 | Wi-Fi refusé | Le diagnostic distingue la clé fausse du signal trop faible | `services.rs`, `pannes.json` |
@@ -48,6 +47,17 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 | Permissions | Une vraie application isolée qui propose des choix avec sa question | `accord.rs` |
 
 ## Déjà prouvé
+
+Le 29 décembre 2026, en machine virtuelle, sur des versions un peu plus anciennes que la dernière :
+
+- Puce imitée (52496899620) : elle se relie, le code seul ouvre le disque, elle refuse quand Secure Boot change et la phrase ouvre alors. La phrase se change, l'effacement ne laisse aucune clé.
+- VPN strict (52496899620) : rien ne sort à côté, tunnel ouvert, serveur tombé, tunnel fermé, ni après un redémarrage.
+- Famille (52496899620) : la limite tient malgré l'horloge reculée et le programme relancé, le document reste ouvert, les règles se retirent.
+- Verrou (52502829897) : la machine sait que l'écran est fermé, aucune lettre n'arrive au bureau quand son programme tombe, et il revient.
+- Mises à jour (52502829715) : signature absente ou étrangère refusée, version cassée essayée trois fois puis retour seul, comptes et mots de passe gardés à jour.
+- Capture d'écran sans l'avis affiché (52502829897).
+
+Avant :
 
 - Image construite, démarrée, mise à jour et revenue en arrière, en machine virtuelle.
 - Coupures de courant virtuelles : épreuve 51927860555.

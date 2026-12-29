@@ -2,7 +2,7 @@
 
 Ce fichier suffit à une IA ou à une personne qui n'a jamais vu le projet. Lis-le en entier, puis [AGENTS.md](AGENTS.md) et [la constitution](specs/constitution.md).
 
-**Tout est sur la branche `main`.** Elle a reçu le travail entier le 27 décembre 2026, par une seule grosse demande de fusion. Les branches `claude/…` sont des ateliers : si l'une a de l'avance sur `main`, commence par la lire.
+**Projet arrêté le 29 décembre 2026, à la demande du fondateur.** Le travail le plus récent est sur la branche `claude/adoring-keller-uy5o2t`, qui a 45 commits d'avance sur `main`. Il n'est pas fusionné : lis « Point d'arrêt » plus bas avant de reprendre.
 
 ```bash
 git clone https://github.com/abib17Drame/ABIB && cd ABIB
@@ -25,6 +25,33 @@ ABIB est bâti sur Fedora bootc et le bureau COSMIC. L'image se construit et dé
 | 4 Confiance : Sauvegarde, Diagnostic, Migration, Famille | codé. L'audit extérieur attend une personne |
 | 5 Ouverture : Assistant, Windows, pilotes | codé. À essayer sur du vrai matériel |
 
+## Point d'arrêt, le 29 décembre 2026
+
+Les trois épreuves finales étaient lancées sur `e485117`. Elles ont été annulées à l'arrêt : **la version finale n'est donc pas prouvée**. Voici le dernier résultat lu de chacune, sur des versions un peu plus anciennes.
+
+| Épreuve | Dernier résultat | Ce qui reste |
+|---|---|---|
+| `controler` | vert sur `e485117` | rien de connu |
+| `image` | [verte](https://github.com/abib17Drame/ABIB/actions/runs/52502829715) | la relancer sur la version finale |
+| `bureau` | [rouge](https://github.com/abib17Drame/ABIB/actions/runs/52502829897), un seul seuil | pendant la panne du verrou, l'épreuve est restée 0,76 s sans regarder. Rien du bureau n'a paru. Elle refait maintenant l'observation |
+| `installation` | [rouge](https://github.com/abib17Drame/ABIB/actions/runs/52496899620), six ratés | la copie du Secours gardait un fichier ouvert : corrigé. Les cinq autres viennent de l'épreuve, corrigée aussi. Rien de cela n'est revu en machine virtuelle |
+
+**Pour reprendre**, dans cet ordre :
+
+1. Ajouter une ligne dans `essais/lancements/bureau.txt`, `image.txt` et `installation.txt`, puis pousser. Lire les trois résultats.
+2. Tout est vert : ouvrir une demande de fusion vers `main`. Un rouge : trouver la cause d'abord.
+
+**Écarts d'écran connus, pas corrigés** :
+
+- La Recherche vide montre les applications de la Barre, au lieu des cinq derniers éléments utilisés.
+- L'agenda ne montre pas les avis.
+- Le verrou dit « Password: » en anglais et n'a pas de bouton « Invité ».
+- Quand la puce refuse, l'écran de la phrase ne dit pas pourquoi (CHI-S4).
+- Les icônes d'ABIB ont du soufre même quand l'application est fermée.
+- Aucune photo d'épreuve en anglais, en 1920 × 1080 ou en grand texte.
+
+**À trancher par le fondateur** : quand le modèle de l'Assistant propose autre chose que la phrase, ASS-S3 demande de le montrer. Faut-il plutôt le refuser ?
+
 Codé ne veut pas dire prouvé sur une vraie machine. La différence est tenue dans [ce qui reste à prouver](plans/reprise/a-prouver.md).
 
 ## Les quatre fichiers à connaître
@@ -34,7 +61,7 @@ Codé ne veut pas dire prouvé sur une vraie machine. La différence est tenue d
 3. [Essayer](plans/reprise/essayer.md) : compiler, voir un écran sans machine réelle, lancer les épreuves lourdes, lire leurs résultats.
 4. [Ce qui reste à prouver](plans/reprise/a-prouver.md) : ce qui est codé sans preuve, et l'état de chaque exigence.
 
-Les raisons des choix sont dans [les décisions](specs/01-architecture/decisions.md) (79 ADR). Ne les rediscute pas sans fait nouveau.
+Les raisons des choix sont dans [les décisions](specs/01-architecture/decisions.md) (92 ADR). Ne les rediscute pas sans fait nouveau.
 
 ## Ce que le fondateur veut
 
