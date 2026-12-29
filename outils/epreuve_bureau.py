@@ -540,17 +540,22 @@ def verrou(m):
     l, h, points = voir(m, ICI / "verrou.ppm")
     carte = points[(h // 2 * l + l // 4) * 3]
     seuil("GOU-001 la carte du verrou suit le thème (sombre, clarté)", [sombre, carte], (carte < 120) == sombre)
-    tue = m.executer("p=$(pgrep -u essai -x cosmic-greeter); kill -KILL $p && echo $p")[1]
-    # Pendant toute la panne : la fenêtre témoin ne paraît jamais, et ne reçoit aucune lettre.
-    montre, trous, dernier, debut = 0, 0, time.monotonic(), time.monotonic()
-    m.touches("a")
-    m.touches("ret")
-    while time.monotonic() - debut < 6:
-        montre = max(montre, juges.part_temoin(voir(m, ICI / "verrou.ppm")[2]))
-        trous, dernier = max(trous, time.monotonic() - dernier), time.monotonic()
+    # Pendant toute la panne : la fenêtre témoin ne paraît jamais, et ne reçoit aucune lettre. Une demi-seconde sans
+    # regarder ne prouve rien : la panne se refait alors en entier. Ce qui s'est vu une fois compte toujours.
+    montre, releves = 0, []
+    while len(releves) < 3 and (not releves or releves[-1][0] >= 0.5):
+        tue = m.executer("p=$(pgrep -u essai -x cosmic-greeter); kill -KILL $p && echo $p")[1]
+        trou, quand, dernier, debut = 0, 0, time.monotonic(), time.monotonic()
+        m.touches("a")
+        m.touches("ret")
+        while time.monotonic() - debut < 6:
+            montre = max(montre, juges.part_temoin(voir(m, ICI / "verrou.ppm")[2]))
+            ici = time.monotonic()
+            trou, quand, dernier = max((trou, quand), (ici - dernier, ici - debut)) + (ici,)
+        releves.append((round(trou, 3), round(quand, 1)))
     vue("tue")
     seuil("CPT-S2 sans son programme, rien du bureau (part de l'écran)", montre, montre == 0)
-    seuil("CPT-S2 le plus long moment sans regarder, en secondes", round(trous, 3), trous < 0.5)
+    seuil("CPT-S2 le plus long moment sans regarder, et quand, en secondes", releves, releves[-1][0] < 0.5)
     seuil("CPT-S2 aucune lettre n'arrive au bureau", *(lambda s: (s, s == "vu"))(m.executer(lues)[1]))
     neuf = m.executer("pgrep -u essai -x cosmic-greeter")[1]
     seuil("CPT-S2 le verrou revient", f"{tue} puis {neuf}", neuf not in ("", tue) and vue("revenu") != bureau)

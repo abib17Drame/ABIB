@@ -18,3 +18,4 @@ image : la dernière version du lot Goutte
 image : les refus de signature jugés sur leur cause
 image : le réseau attend le pare-feu, l'écran fermé se dit
 image : l'épreuve attend le réseau avant de demander une version
+image : la version finale, Barre et Secours corrigés
