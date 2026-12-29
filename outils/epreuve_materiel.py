@@ -207,8 +207,9 @@ def usb(m):
     """PER-S2 : session fermée à clé, un appareil neuf attend. Celui que l'on vient de retirer revient."""
     lancer("truncate", "-s", "64M", ICI / "cle.raw")
     m.qmp("blockdev-add", **{"driver": "raw", "node-name": "cle", "file": {"driver": "file", "filename": str(ICI / "cle.raw")}})
-    brancher = {"clavier": lambda: m.qmp("device_add", driver="usb-kbd", id="clavier", bus="prises.0", port="1"),
-                "cle": lambda: m.qmp("device_add", driver="usb-storage", id="cle", drive="cle", serial="ABIB1", bus="prises.0", port="5")}
+    # QEMU donne nos touches au dernier clavier branché, et ABIB le refuse. Lié à l'écran, il ne les reçoit pas.
+    brancher = {"clavier": lambda: m.qmp("device_add", driver="usb-kbd", id="clavier", bus="prises.0", port="1", display="ecran"),
+                "cle": lambda: m.qmp("device_add", driver="usb-storage", id="cle", drive="cle", serial="ABIB1", bus="prises.0", port="2")}
     clavier = "grep -c 'QEMU USB Keyboard' /proc/bus/input/devices"
     seuil("USB : fermer à clé se sait (LockedHint)", dit := verrouiller(m), dit == "yes")
     brancher["clavier"]()
@@ -453,7 +454,7 @@ def puce(m, couche, phrase, neuve="papyrus vortex cupide colibri"):
     seuil("CHI-S4 la phrase ouvre, Secure Boot est bien éteint, la puce est toujours inscrite", vu, "disabled" in vu.splitlines()[0] and "\n1\n" in vu)
     if not relier(m, phrase):
         return
-    seuil("CHI-S4 une seule place de puce, l'ancienne est partie", dit := m.executer(luks)[1], dit == "1")
+    seuil("CHI-S4 une seule place de puce, l'ancienne est partie", dit := m.executer(luks)[1], dit.splitlines()[-1:] == ["1"])
     dit = accueil(m, "chiffrement", {"acte": "changer", "phrase": phrase, "neuve": neuve}, 180)
     seuil("CHI-009 la phrase change", vu := (dit, essayer(m, phrase), essayer(m, neuve)), vu == ({"fait": "changee"}, False, True))
     m.eteindre()

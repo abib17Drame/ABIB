@@ -65,7 +65,7 @@ class Machine:
             "-drive", f"if=pflash,format=raw,unit=1,file={self.variables}",
             "-drive", f"file={self.disque},format={self.forme},if=virtio,cache=none",
             *(["-netdev", "user,id=r", "-device", "virtio-net-pci,netdev=r"] if self.reseau else ["-nic", "none"]), "-device", "virtio-rng-pci",
-            "-device", f"virtio-vga,xres=1366,yres=768,max_outputs={self.ecrans}", *(["-device", "virtio-tablet-pci"] if self.pointeur else []), "-display", "none", "-device", "virtio-serial",
+            "-device", f"virtio-vga,id=ecran,xres=1366,yres=768,max_outputs={self.ecrans}", *(["-device", "virtio-tablet-pci"] if self.pointeur else []), "-display", "none", "-device", "virtio-serial",
             "-chardev", f"socket,id=c,path={self.dossier / 'commande'},server=on,wait=off",
             "-device", "virtserialport,chardev=c,name=abib.essai",
             "-serial", f"file:{self.dossier / 'console.txt'}", "-qmp", f"unix:{self.dossier / 'qmp'},server=on,wait=off", *cle, *self.plus])

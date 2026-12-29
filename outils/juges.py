@@ -70,7 +70,7 @@ def points_changes(a, b, largeur, haut, bas):
 
 
 # Ce que le noyau dit à ses voisins pour trouver la box, en IPv6 : routeurs, adresses, groupes. Aucune donnée.
-VOISINS = {133, 134, 135, 136, 143}
+VOISINS = {131, 132, 133, 134, 135, 136, 143}
 
 
 def dehors(trames, carte, permis):
@@ -92,7 +92,7 @@ def dehors(trames, carte, permis):
             proto, adresse, suite = t[20], ipaddress.ip_address(t[38:54]), t[54:]
             if proto == 0:
                 proto, suite = suite[0], suite[(suite[1] + 1) * 8:]
-            if proto == 58 and suite[0] in VOISINS:
+            if proto == 58 and suite[0] in VOISINS and (suite[0] > 132 or adresse.is_multicast):
                 continue
         else:
             vues.add(f"trame {genre.hex()}")

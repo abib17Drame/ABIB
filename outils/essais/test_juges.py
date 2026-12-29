@@ -166,6 +166,12 @@ class Reseau(unittest.TestCase):
         for nom, trame in fuites.items():
             self.assertEqual(juges.dehors(capture(quatre(17, "10.0.2.2", 51820), trame), MOI, self.VPN), [nom])
 
+    def test_un_groupe_quitte_ou_rejoint_n_est_pas_une_fuite(self):
+        """Le noyau l'annonce aussi dans l'ancienne forme (MLD v1), à ses voisins seulement."""
+        groupe = lambda genre, vers: six(0, vers, bytes([58, 0, 5, 2, 0, 0, 1, 0, genre, 0]))
+        self.assertEqual(juges.dehors(capture(groupe(131, "ff02::1:ff12:3456"), groupe(132, "ff02::2")), MOI, self.VPN), [])
+        self.assertEqual(juges.dehors(capture(groupe(131, "2001:db8::1")), MOI, self.VPN), ["58 2001:db8::1 0"])
+
     def test_une_capture_illisible_arrete(self):
         with self.assertRaises(ValueError):
             juges.dehors(b"", MOI, self.VPN)

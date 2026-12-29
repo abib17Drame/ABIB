@@ -41,3 +41,4 @@
 43 : le verrou relayé seulement quand le neuf écoute
 44 : une épreuve du matériel imité, prises, VPN, puce et cadre d'un enfant
 45 : prises, cadre, pare-feu au démarrage et puce reliée, corrigés
+46 : copie du Secours rendue, touches gardées quand un clavier est refusé, console et avis
