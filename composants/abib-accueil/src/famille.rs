@@ -251,6 +251,24 @@ fn geler(id: &str, oui: bool) {
     tenter(Command::new("/usr/bin/loginctl"), &["kill-session", signal, id]);
 }
 
+/// Les consoles arrêtées. Un garde relancé ne sait pas ce que celui d'avant avait arrêté : une console jamais vue
+/// compte comme arrêtée, et un signal de trop ne lui fait rien.
+#[derive(Debug, Default)]
+struct Geles {
+    vues: HashSet<String>,
+    arretees: HashSet<String>,
+}
+
+impl Geles {
+    /// Faut-il la faire repartir ? `tenue` : ses règles la veulent encore fermée.
+    fn relacher(&mut self, id: &str, tenue: bool) -> bool {
+        if self.vues.insert(id.to_owned()) {
+            self.arretees.insert(id.to_owned());
+        }
+        !tenue && self.arretees.remove(id)
+    }
+}
+
 /// L'avis et la page parlent la langue de l'enfant : ils partent de sa session.
 fn montrer(s: &Session, unite: &str) {
     let machine = format!("--machine={}@.host", s.numero);
@@ -317,7 +335,7 @@ pub(crate) fn tenir() {
     // Le compteur du jour, lui, se refait : perdu, il repart de zéro et cela se dit au journal.
     let mut compte: Compte = lire(COMPTE).unwrap_or_default();
     let (mut regles, mut accords) = (Table::<Regles>::new(), Table::<i64>::new());
-    let mut geles: HashSet<String> = HashSet::new();
+    let mut geles = Geles::default();
     let mut suivis: HashMap<String, Suivi> = HashMap::new();
     let (mut avant, mut ecrit) = (boottime(), 0);
     if compte.vu == 0 {
@@ -330,7 +348,9 @@ pub(crate) fn tenir() {
         let lues = suivre(REGLES, &mut regles).is_ok();
         if regles.is_empty() && lues {
             abib_etat::oter(RESTES);
-            geles.iter().for_each(|id| geler(id, false));
+            for s in sessions().iter().filter(|s| s.texte && geles.relacher(&s.id, false)) {
+                geler(&s.id, false);
+            }
             return;
         }
         // Raté, la dernière table connue sert encore. La panne est au journal.
@@ -340,7 +360,7 @@ pub(crate) fn tenir() {
         let horloge = chrono::Utc::now().timestamp();
         let sure = premier || (horloge > compte.vu + passe + SAUT && a_l_heure_du_reseau());
         compte.vu = heure(compte.vu, passe, horloge, sure);
-        let depart = std::mem::take(&mut premier);
+        premier = false;
         let Some(ici) = Local.timestamp_opt(compte.vu, 0).single() else { return };
         let jour = ici.format("%F").to_string();
         if jour != compte.jour {
@@ -355,7 +375,13 @@ pub(crate) fn tenir() {
             refermee = compte.vu;
         }
         for s in sessions() {
-            let Some(r) = regles.get(&s.compte) else { continue };
+            let Some(r) = regles.get(&s.compte) else {
+                // Ses règles sont parties, celles d'un autre restent (FAM-007).
+                if s.texte && geles.relacher(&s.id, false) {
+                    geler(&s.id, false);
+                }
+                continue;
+            };
             let accord = accords.get(&s.compte).map_or(0, |fin| (fin - compte.vu).max(0));
             let passees = compte.passees.entry(s.compte.clone()).or_default();
             // Une veille, longue, n'est pas du temps passé devant l'écran.
@@ -368,8 +394,7 @@ pub(crate) fn tenir() {
                 journal(&format!("temps restant : {e}"));
             }
             serre |= reste.is_some_and(|n| n < 2 * PREVENIR);
-            // Au premier tour, on ne sait plus qui le garde d'avant avait gelé.
-            if s.texte && reste != Some(0) && (geles.remove(&s.id) || depart) {
+            if s.texte && geles.relacher(&s.id, reste == Some(0)) {
                 geler(&s.id, false);
             }
             if refermer && s.fermee && s.devant && !s.texte {
@@ -386,7 +411,7 @@ pub(crate) fn tenir() {
                     // Rien n'est fermé : les documents attendent derrière l'écran (FAM-003).
                     if s.texte {
                         geler(&s.id, true);
-                        geles.insert(s.id.clone());
+                        geles.arretees.insert(s.id.clone());
                     } else {
                         tenter(Command::new("/usr/bin/loginctl"), &["lock-session", &s.id]);
                     }
@@ -429,6 +454,19 @@ mod essais {
         assert_eq!(t.get("awa"), Some(&5));
         std::fs::remove_file(&f).unwrap();
         assert!(suivre(chemin, &mut t).is_ok() && t.is_empty(), "retirées pour de vrai");
+    }
+
+    #[test]
+    fn fam_003_une_console_arretee_repart_toujours() {
+        let mut g = Geles::default();
+        // Un garde relancé pendant l'arrêt : trente minutes de plus la font repartir, une fois.
+        assert!(!g.relacher("3", true));
+        assert!(!g.relacher("3", true));
+        assert!(g.relacher("3", false));
+        assert!(!g.relacher("3", false));
+        // Arrêtée par lui, puis règles retirées.
+        g.arretees.insert("3".into());
+        assert!(g.relacher("3", false));
     }
 
     #[test]
