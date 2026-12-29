@@ -263,7 +263,7 @@ impl Peinture<'_> {
             }
             let nature = tenir(&self.barre.nature(ligne.quoi), 260.0, Style::Note);
             let droite = l - 28.0 - px(mesurer(&nature, Style::Note));
-            ecrit(cadre, &nature, Point::new(droite, y), Style::Note, pale(self.barre.pale(0.7) * o));
+            ecrit(cadre, &nature, Point::new(droite, y), Style::Note, pale(self.barre.note(ligne.quoi) * o));
             let nom = tenir(&self.barre.nom(ligne.quoi), f64::from(droite) - 98.0, Style::Texte);
             ecrit(cadre, &nom, Point::new(82.0, y), Style::Texte, pale(o));
         }

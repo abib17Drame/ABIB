@@ -27,6 +27,7 @@ const ANNONCE: NodeId = NodeId(6);
 const SUITE: NodeId = NodeId(7);
 const ETAT: NodeId = NodeId(8);
 const FERMER: NodeId = NodeId(9);
+const HEURE: NodeId = NodeId(10);
 /// Film, micro, caméra, envois, échéances : ce que la Barre montre à gauche du réseau.
 const MARQUES: u64 = 500;
 /// Sous les places : un volet a une dizaine d'éléments.
@@ -110,6 +111,8 @@ pub fn arbre(barre: &Barre, etat: &str, parcouru: bool) -> TreeUpdate {
             noeud.set_description(TEXTES.rapides);
             enfants.push(ETAT);
             noeuds.push((ETAT, noeud));
+            enfants.push(HEURE);
+            noeuds.push((HEURE, bouton(TEXTES.agenda)));
             racine.set_children(enfants);
             RACINE
         }
@@ -190,6 +193,9 @@ fn volet(barre: &Barre, racine: &mut Node, noeuds: &mut Vec<(NodeId, Node)>) -> 
                 noeud.set_numeric_value(f64::from(tiroir.valeur(quoi).unwrap_or(0)));
                 noeud.set_min_numeric_value(0.0);
                 noeud.set_max_numeric_value(100.0);
+                noeud.set_numeric_value_step(5.0);
+                noeud.add_action(Action::Increment);
+                noeud.add_action(Action::Decrement);
                 noeud
             }
             Zone::Bascule(quoi) => {
@@ -251,6 +257,9 @@ pub fn zone(barre: &Barre, cible: NodeId) -> Option<Zone> {
     if cible == ETAT {
         return Some(Zone::Etats);
     }
+    if cible == HEURE {
+        return Some(Zone::Heure);
+    }
     if barre.mode == Mode::Applications && barre.annonce.is_some() {
         if cible == ANNONCE {
             return Some(Zone::Annonce);
@@ -280,6 +289,8 @@ pub enum DuLecteur {
     /// Un lecteur d'écran vient d'arriver : il faut lui envoyer l'arbre.
     Lire,
     Toucher(NodeId),
+    /// Un curseur, un cran plus haut si vrai.
+    Regler(NodeId, bool),
 }
 
 struct Relais<F>(F);
@@ -293,8 +304,12 @@ impl<F: FnMut(DuLecteur)> ActivationHandler for Relais<F> {
 
 impl<F: FnMut(DuLecteur)> ActionHandler for Relais<F> {
     fn do_action(&mut self, demande: ActionRequest) {
-        if demande.action == Action::Click {
-            (self.0)(DuLecteur::Toucher(demande.target_node));
+        let cible = demande.target_node;
+        match demande.action {
+            Action::Click => (self.0)(DuLecteur::Toucher(cible)),
+            Action::Increment => (self.0)(DuLecteur::Regler(cible, true)),
+            Action::Decrement => (self.0)(DuLecteur::Regler(cible, false)),
+            _ => {}
         }
     }
 }
@@ -321,6 +336,26 @@ mod essais {
 
     fn trouver(arbre: &TreeUpdate, id: NodeId) -> &Node {
         &arbre.nodes.iter().find(|(n, _)| *n == id).expect("nœud présent").1
+    }
+
+    /// A11-001 : l'heure ouvre l'agenda, et un curseur se règle, sans la souris.
+    #[test]
+    fn a11_001_l_agenda_et_les_curseurs_sont_au_lecteur_aussi() {
+        let mut b = barre();
+        let a = arbre(&b, "14:02", false);
+        let ouvre = |nom: &str| {
+            let (id, _) = a.nodes.iter().find(|(_, n)| n.label() == Some(nom)).expect("un bouton");
+            zone(&b, *id)
+        };
+        assert_eq!(ouvre(TEXTES.agenda), Some(Zone::Heure));
+        b.tiroir.systeme.son = Some((40, false));
+        b.mode = Mode::Reglages;
+        let a = arbre(&b, "14:02", false);
+        let curseurs: Vec<_> = a.nodes.iter().filter(|(_, n)| n.role() == Role::Slider).collect();
+        assert!(!curseurs.is_empty());
+        for (_, n) in curseurs {
+            assert!(n.supports_action(Action::Increment) && n.supports_action(Action::Decrement));
+        }
     }
 
     #[test]

@@ -424,6 +424,11 @@ impl Barre {
         if self.contraste == Contraste::Eleve { part.max(0.85) } else { part }
     }
 
+    /// L'opacité du mot à droite d'un résultat. Le bleu, plus clair que l'encre, reste entier pour se lire (A11-004).
+    pub fn note(&self, quoi: Trouve) -> f32 {
+        if quoi == Trouve::Web { 1.0 } else { self.pale(0.7) }
+    }
+
     fn viser(&mut self) {
         let active = self.active.filter(|a| self.places.iter().any(|p| p.application == *a));
         let nom = active.map_or(0.0, |a| self.largeur_active(a));
@@ -1095,6 +1100,20 @@ mod essais {
     use super::*;
 
     /// A11-005 : à 200 %, la Barre grandit avec le texte, et son plus grand volet reste dans l'écran.
+    /// Mesuré sur une photo : « Sort de l'ordinateur » ne donnait que 3,2.
+    #[test]
+    fn a11_004_les_notes_de_la_recherche_se_lisent() {
+        for nuit in [false, true] {
+            let mut b = barre();
+            b.nuit(nuit, true);
+            let p = b.palette();
+            for (quoi, encre) in [(Trouve::Web, p.barre_sort), (Trouve::Application(0), p.barre_texte)] {
+                let vu = p.barre.vers(encre, b.note(quoi)).contraste(p.barre);
+                assert!(vu >= 4.5, "{quoi:?}, nuit {nuit} : {vu:.1}");
+            }
+        }
+    }
+
     #[test]
     fn a11_005_la_barre_suit_la_taille_du_texte() {
         let mut b = barre();

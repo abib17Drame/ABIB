@@ -40,6 +40,12 @@ impl Bureau {
         }
     }
 
+    /// Au clavier et par le lecteur d'écran.
+    pub fn d_un_cran(&mut self, quoi: Curseur, plus: bool) {
+        let valeur = self.barre.tiroir.valeur(quoi).unwrap_or(0);
+        self.regler(quoi, if plus { valeur.saturating_add(5).min(100) } else { valeur.saturating_sub(5) });
+    }
+
     fn cadre_de(&self, zone: Zone) -> Option<Cadre> {
         self.barre.tiroir.disposition(self.barre.mode).into_iter().find(|(z, _)| *z == zone).map(|(_, c)| c)
     }
@@ -153,12 +159,7 @@ impl Bureau {
             (Frappe::Echap, _) if self.barre.mode == Mode::Menu => self.barre.quitter_le_menu(),
             (Frappe::Echap, _) => self.barre.refermer(),
             (Frappe::Gauche | Frappe::Droite, Some(Zone::Curseur(quoi))) => {
-                let valeur = self.barre.tiroir.valeur(quoi).unwrap_or(0);
-                let droite = *frappe == Frappe::Droite;
-                self.regler(
-                    quoi,
-                    if droite { valeur.saturating_add(5).min(100) } else { valeur.saturating_sub(5) },
-                );
+                self.d_un_cran(quoi, *frappe == Frappe::Droite);
             }
             (Frappe::Gauche | Frappe::Droite, _) if self.barre.mode == Mode::Agenda => {
                 self.barre.tiroir.decalage += if *frappe == Frappe::Droite { 1 } else { -1 };

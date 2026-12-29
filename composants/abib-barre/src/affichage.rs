@@ -756,6 +756,11 @@ impl Bureau {
                 let zone = acces::zone(&self.barre, cible);
                 return self.traiter(Message::Clic(zone));
             }
+            Message::Acces(DuLecteur::Regler(cible, plus)) => {
+                if let Some(Zone::Curseur(quoi)) = acces::zone(&self.barre, cible) {
+                    self.d_un_cran(quoi, plus);
+                }
+            }
             Message::Clavier(Nouvelle::Frappe(_)) | Message::FocusPerdu(_) => {}
         }
         Task::none()
