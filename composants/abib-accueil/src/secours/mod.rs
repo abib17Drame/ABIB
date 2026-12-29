@@ -60,11 +60,10 @@ impl Montage {
 }
 
 impl Montage {
-    /// Tout est écrit et le disque est rendu. Une panne ici se dit : « fait » serait faux (C12).
-    fn finir(self) -> Issue<()> {
+    /// Tout est écrit et le disque est rendu. Une panne ici se dit, avec `perdu` : « fait » serait faux (C12).
+    fn finir(self, perdu: &'static str) -> Issue<()> {
         let point = self.0.to_str().ok_or("rate")?;
-        faire(Command::new("/usr/bin/sync"), &["--file-system", point])
-            .map_err(deja_dit("rate-pas-ecrit"))?;
+        faire(Command::new("/usr/bin/sync"), &["--file-system", point]).map_err(deja_dit(perdu))?;
         faire(Command::new("/usr/bin/umount"), &["--recursive", point])
             .map_err(deja_dit("rate-pas-rendu"))?;
         std::mem::forget(self);
@@ -532,7 +531,7 @@ impl Secours {
             copie.bilan.etendue_inconnue = true;
             drop(copie);
             let bilan = Self::fouiller(m, comptes, &arrivee, nom)?;
-            montage.finir().and(ecriture.finir())?;
+            montage.finir("rate-pas-ecrit").and(ecriture.finir())?;
             return Ok(Reponse::Copie(bilan));
         }
         let mut bilan = copie.bilan;
@@ -540,7 +539,7 @@ impl Secours {
             abib_etat::oter(arrivee.join("Fichiers illisibles.txt"));
         }
         bilan.dossier = nom;
-        montage.finir().and(ecriture.finir())?;
+        montage.finir("rate-pas-ecrit").and(ecriture.finir())?;
         Ok(Reponse::Copie(bilan))
     }
 
@@ -576,7 +575,7 @@ impl Secours {
         let montage = Montage::nouveau(&dev(&boot.noyau).ok_or("rate")?, "boot", "rw,nosuid,nodev,noexec")
             .ok_or("rate-boot")?;
         demarrage::precedente(&montage.0)?;
-        montage.finir().and(ecriture.finir())
+        montage.finir("rate-ecriture").and(ecriture.finir())
     }
 
     fn reparer(&self) -> Issue<()> {
@@ -593,7 +592,7 @@ impl Secours {
             let montage = Montage::nouveau(&dev(&esp.noyau).ok_or("rate")?, "esp", "rw,nosuid,nodev,noexec")
                 .ok_or("rate-esp")?;
             let programme = demarrage::esp(&systeme, &montage.0, &boot.uuid, &libre)?;
-            montage.finir()?;
+            montage.finir("rate-ecriture")?;
             programme
         };
         let disque = dev(&m.volume.disque).ok_or("rate")?;
@@ -648,7 +647,7 @@ impl Secours {
         );
         demarrage::poser(&montage.0.join(format!("ABIB, rapport du {date}.txt")), texte.as_bytes())
             .map_err(crate::perdu("rapport", "rate-sortie"))?;
-        montage.finir().and(ecriture.finir())
+        montage.finir("rate-pas-ecrit").and(ecriture.finir())
     }
 
     /// Un système neuf autour des mêmes documents. Les anciens sous-volumes partent en dernier.
@@ -979,7 +978,7 @@ fn rendre_le_demarrage(lieu: &Path, coffre: &Coffre) -> Issue<()> {
         faire(Command::new("/usr/sbin/mkfs.ext4"), &refaire).map_err(deja_dit("rate-retour"))?;
         let montage = Montage::nouveau(&part, "boot", "rw,nosuid,nodev,noexec").ok_or("rate-retour")?;
         recopier(&copie, &montage.0).map_err(ecriture)?;
-        montage.finir()?;
+        montage.finir("rate-retour")?;
         if !bonne() {
             return Err("rate-retour");
         }
@@ -988,7 +987,7 @@ fn rendre_le_demarrage(lieu: &Path, coffre: &Coffre) -> Issue<()> {
     let esp = Montage::nouveau(&dev(&coffre.esp).ok_or("rate")?, "esp", "rw,nosuid,nodev,noexec")
         .ok_or("rate-esp")?;
     demarrage::esp(&systeme, &esp.0, uuid, &coffre.libre)?;
-    esp.finir()?;
+    esp.finir("rate-retour")?;
     // Elle prend la place de la personne, et le démarrage est revenu.
     abib_etat::oter(lieu.join(DEMARRAGE));
     Ok(())
