@@ -91,12 +91,18 @@ impl Liste {
             let ancien = self.avis.remove(i);
             (neuf.id, neuf.nombre) = (ancien.id, ancien.nombre);
         } else if compte >= 3 {
-            // Le troisième de la minute ramasse les autres. Un avis qui attend une réponse reste seul (AVI-003), et
-            // chaque rappel garde son texte : il ne se retrouverait nulle part ailleurs (ECH-005).
+            // Le troisième de la minute ramasse les autres. Un avis qui attend une réponse reste seul (AVI-003).
             let simple = |a: &Avis| sien(a) && a.recu >= debut && a.actions.is_empty();
-            if neuf.actions.is_empty() && !neuf.systeme {
+            if neuf.actions.is_empty() {
                 let ramasses: Vec<_> = self.avis.extract_if(.., |a| simple(a)).collect();
                 neuf.nombre += ramasses.iter().map(|a| a.nombre).sum::<u32>();
+                // Un rappel ne se retrouve nulle part ailleurs : le groupe garde le texte de chacun.
+                if neuf.systeme {
+                    let textes = std::iter::once(neuf.corps.as_str())
+                        .chain(ramasses.iter().rev().flat_map(|a| [a.titre.as_str(), a.corps.as_str()]))
+                        .filter(|t| !t.is_empty());
+                    neuf.corps = textes.collect::<Vec<_>>().join("\n");
+                }
                 neuf.id = ramasses.first().map_or(0, |a| a.id);
             }
         }
@@ -208,10 +214,11 @@ mod essais {
     #[test]
     fn trois_rappels_a_la_meme_seconde_gardent_leur_texte() {
         let mut l = Liste::default();
-        for texte in ["pain", "gaz", "clé"] {
+        for texte in ["pain", "gaz", "clé", "bus"] {
             l.recevoir(Avis { titre: texte.into(), systeme: true, ..avis("ABIB", 5) }, 0, false);
         }
-        assert_eq!(l.avis.iter().map(|a| &*a.titre).collect::<Vec<_>>(), ["pain", "gaz", "clé"]);
+        let lus: Vec<_> = l.avis.iter().map(|a| (&*a.titre, &*a.corps, a.nombre)).collect();
+        assert_eq!(lus, [("bus", "clé\ngaz\npain", 4)], "un seul avis, et tous les textes");
     }
 
     #[test]
