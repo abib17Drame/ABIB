@@ -145,7 +145,6 @@ def documents(m, attendus):
 def refus(m, nom):
     etat = "bootc status --format=json"
     avant = juges.prete(m.executer(etat)[1])
-    reseau(m)
     code, sortie = m.executer("bootc upgrade 2>&1 | tail -3; exit ${PIPESTATUS[0]}", 600)
     etape(f"refus, {nom}", sortie[-300:])
     faute = juges.refuse(nom, code, sortie, avant, juges.prete(m.executer(etat)[1]))
@@ -370,6 +369,7 @@ def main(version, mode="", nombre="20", graine="1"):
         preparer(version, "F")
         publier("F")
         attente_perimee(m)
+        reseau(m)
         preparer(version, "D")
         publier("D", None)
         refus(m, "image non signée")
