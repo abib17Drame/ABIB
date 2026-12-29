@@ -803,12 +803,15 @@ pub(crate) fn secondes(fin: Option<&str>, maintenant: NaiveDateTime) -> Option<u
 /// La proposition du modèle est-elle celle de la phrase ? Il lit mieux que nous des mots libres, mais il se trompe
 /// aussi d'action : ce que la phrase nomme, et ce que nos règles y lisent, l'emportent toujours (ASS-004).
 pub(crate) fn concorde(phrase: &str, demande: &Demande, contexte: &Contexte<'_>) -> bool {
+    // Une coupure se montre toujours, avec son vrai nom, et la personne tranche (ASS-S3).
+    if matches!(demande, Demande::Couper { .. }) {
+        return true;
+    }
     if let Some(lue) = comprendre(phrase, contexte) {
         return match (&lue, demande) {
             (Demande::Regler { cle, valeur, .. }, Demande::Regler { cle: c, valeur: v, .. }) => {
                 (cle, valeur) == (c, v)
             }
-            (Demande::Couper { application, .. }, Demande::Couper { application: a, .. }) => application == a,
             (Demande::Ouvrir { quoi }, Demande::Ouvrir { quoi: q }) => quoi == q,
             (lue, _) => std::mem::discriminant(lue) == std::mem::discriminant(demande),
         };
@@ -816,11 +819,6 @@ pub(crate) fn concorde(phrase: &str, demande: &Demande, contexte: &Contexte<'_>)
     let mots = decouper(phrase);
     let dit = |p: &[&str]| (0..mots.len()).any(|i| premiere(apres(&mots, i), p).is_some());
     match demande {
-        // Couper le réseau demande de la nommer.
-        Demande::Couper { application, .. } => {
-            let nom = contexte.applications.iter().find(|a| a.cle == *application).map(|a| plier(&a.nom));
-            nom.is_some_and(|n| n.split_whitespace().any(|n| n.len() > 2 && mots.iter().any(|m| m.plat == n)))
-        }
         Demande::Regler { cle, valeur, .. } => {
             let Some(voulu) = Reglage::trouver(cle) else { return false };
             let sien = if voulu == Reglage::Muet { Reglage::Volume } else { voulu };

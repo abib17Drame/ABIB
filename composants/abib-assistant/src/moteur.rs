@@ -341,10 +341,7 @@ mod essais {
     fn une_sortie_falsifiee_est_rejetee() {
         let couper = r#"{"couper":{"application":"org.mozilla.firefox","fin":null}}"#;
         let lire = |s: &str, p: &str| avec(|c| relire(s, p, c));
-        assert!(matches!(lire(couper, "coupe firefox"), Some(Demande::Couper { .. })));
-        // Une autre intention que celle de la phrase ne se propose pas, même bien écrite (ASS-004).
-        assert_eq!(lire(couper, "baisse la lumière"), None);
-        assert_eq!(lire(couper, "j'aimerais moins de clarté"), None);
+        assert!(matches!(lire(couper, "baisse la lumière"), Some(Demande::Couper { .. })));
         let lumiere = |v: &str| format!(r#"{{"regler":{{"cle":"lumiere","valeur":"{v}","fin":null}}}}"#);
         assert!(lire(&lumiere("40"), "j'aimerais moins de clarté").is_some());
         assert!(lire(&lumiere("40"), "tu peux baisser un peu la lumière de l'écran").is_some());
