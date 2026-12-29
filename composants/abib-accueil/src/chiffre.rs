@@ -15,7 +15,7 @@ use crate::comptes::{
     JETON, ajouter_une_phrase, balayer, entete, nommer_la_place, partition, retirer_la_place, seul,
 };
 use crate::secours::outils::{deja_dit, faire, lancer, lancer_avec};
-use crate::secours::ouvrir_luks;
+use crate::secours::{SANS_PUCE, ouvrir_luks};
 use crate::{Issue, journal, rate};
 
 /// Lisible par tous : les Réglages disent ainsi si la puce sert, sans demander un administrateur.
@@ -64,7 +64,7 @@ fn place_ouverte(dit: &str) -> Option<u32> {
 }
 
 fn trouver_la_place(partition: &str, phrase: &str) -> Issue<u32> {
-    let mots = ["open", "--test-passphrase", "--verbose", "--key-file", "-", partition];
+    let mots = ["open", "--test-passphrase", "--verbose", SANS_PUCE, "--key-file", "-", partition];
     let dit = lancer(Command::new("/usr/sbin/cryptsetup"), &mots, phrase).map_err(deja_dit("rate-phrase"))?;
     place_ouverte(&dit).ok_or("rate-entete")
 }
@@ -346,6 +346,9 @@ mod essais {
             assert_eq!(faux::voir().puce.as_deref(), Some("482193"), "la puce n'ouvre pas sans son code");
             assert_eq!(phrases(), [LONGUE, CLE]);
             assert!(Path::new(MARQUE).exists());
+            // CHI-S4 : les mesures ont changé, la même phrase relie de nouveau.
+            assert_eq!(relier("p", tape, "739105"), Ok(json!({ "fait": "reliee" })));
+            assert_eq!(faux::voir().puce.as_deref(), Some("739105"));
             delier("p").unwrap();
             assert!(faux::voir().puce.is_none() && !Path::new(MARQUE).exists());
         }

@@ -316,10 +316,13 @@ fn deploiement(racine: &Path) -> Option<PathBuf> {
         .max_by_key(|p| p.join("etc").metadata().and_then(|m| m.modified()).ok())
 }
 
+/// On essaie une phrase, pas la puce : inscrite, elle s'en mêlerait avant.
+pub(crate) const SANS_PUCE: &str = "--disable-external-tokens";
+
 /// `nom` : le volume clair à créer. Sans nom, la phrase est seulement essayée.
 pub(crate) fn ouvrir_luks(partition: &str, secret: &str, nom: Option<&str>) -> Issue<()> {
     let essayer = |secret: &str| {
-        let mut arguments = vec!["open", "--readonly", "--key-file", "-"];
+        let mut arguments = vec!["open", "--readonly", SANS_PUCE, "--key-file", "-"];
         match nom {
             Some(nom) => arguments.extend([partition, nom]),
             None => arguments.extend(["--test-passphrase", partition]),
@@ -694,7 +697,7 @@ impl Secours {
         let cle = cle_tapee(secret).filter(|c| {
             lancer(
                 Command::new("/usr/sbin/cryptsetup"),
-                &["open", "--test-passphrase", "--key-file", "-", &partition],
+                &["open", "--test-passphrase", SANS_PUCE, "--key-file", "-", &partition],
                 c,
             )
             .is_ok()
@@ -789,7 +792,7 @@ impl Coffre {
         if let Some(nom) = noms_ouverts(&self.noyau).into_iter().next() {
             return Ok(nom);
         }
-        let arguments = ["open", "--key-file", "-", &self.partition, CLAIR];
+        let arguments = ["open", SANS_PUCE, "--key-file", "-", &self.partition, CLAIR];
         lancer(Command::new("/usr/sbin/cryptsetup"), &arguments, &self.secret)
             .map_err(deja_dit("rate-ecriture"))?;
         Ok(CLAIR.to_owned())

@@ -58,6 +58,13 @@ impl Coffre {
         let apres = |mot: &str| mots.iter().position(|m| *m == mot).and_then(|i| mots.get(i + 1)).copied();
         let nombre = |mot: Option<&str>| mot.unwrap().parse::<u32>().unwrap();
         match *mots.first().unwrap() {
+            // Vu en machine virtuelle : une puce à code inscrite, la phrase ouvre mais sa place ne se lit plus.
+            "open"
+                if self.puce.as_ref().is_some_and(|code| !code.is_empty())
+                    && !mots.contains(&"--disable-external-tokens") =>
+            {
+                self.place(entree).map(|_| String::new()).ok_or(Some(2))
+            }
             "open" => self.place(entree).map(|n| format!("Key slot {n} unlocked.\n")).ok_or(Some(2)),
             "luksDump" => {
                 let places: Value = self.places.keys().map(|n| (n.to_string(), json!({}))).collect();
