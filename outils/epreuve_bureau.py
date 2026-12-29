@@ -340,6 +340,9 @@ def captures(m):
         for touche in touches:
             m.touches(touche)
             time.sleep(0.8)
+        return ranger(nom)
+
+    def ranger(nom):
         # Attendre le fichier, pas une durée. La première prise paraît plus lente (cause non vérifiée), le temps se note.
         attente = m.executer(f'd="{images}"; for i in $(seq 100); do f="$(ls -t "$d" 2> /dev/null | head -n1)"; [ -n "$f" ] && ! pgrep -u essai -x gst-launch-1.0 > /dev/null && '
                              f'mv "$d/$f" /tmp/{nom}.png && echo $(( i * 2 )) && exit 0; sleep 0.2; done; echo jamais; exit 1')[1]
@@ -356,19 +359,27 @@ def captures(m):
 
     entiere = prendre("entiere", "ret")
     seuil("capture de l'écran", entiere, entiere == "1366 768")
+    # L'annonce « image rangée » prend la place d'un avis, six secondes. On part d'un écran sans elle.
+    time.sleep(7)
     largeur, haut, vide = voir(m, ICI / "avis.ppm")
-    envoi = m.executer(f"{SESSION} gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications "
-               "--method org.freedesktop.Notifications.Notify essai 0 '' 'Un avis privé' 'Il ne doit pas être dans l image' '[]' '{}' 20000")
+    envoi, debut = m.executer(f"{SESSION} gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications "
+               "--method org.freedesktop.Notifications.Notify essai 0 '' 'Un avis privé' 'Il ne doit pas être dans l image' '[]' '{}' 20000"), time.monotonic()
     time.sleep(1.5)
     m.photo(ICI / "ecran-8-avis.png")
-    prendre("sans-avis", "ret")
+    montre = juges.points_changes(vide, voir(m, ICI / "avis.ppm")[2], largeur, 0, haut - BARRE)
+    m.touches("print")
+    time.sleep(1)
+    m.touches("ret")
+    depuis = time.monotonic() - debut
+    time.sleep(0.8)
+    ranger("sans-avis")
     # La Barre compte les avis et dit l'heure : elle change sans rien livrer. Au-dessus d'elle, pas un point ne bouge.
     sans_barre = f"videocrop bottom={BARRE} !"
     vu = ecart("entiere", "sans-avis", sans_barre, sans_barre)
     seuil("AUD-S3 capture sans l'avis (octets différents)", vu[1], vu == (0, "0"))
-    # Un avis jamais montré, ou déjà parti, rendrait la capture propre pour rien.
-    seuil("AUD-S3 l'avis est encore à l'écran", *(lambda n: (n, envoi[0] == 0 and n > 5000))(
-        juges.points_changes(vide, voir(m, ICI / "avis.ppm")[2], largeur, 0, haut - BARRE)))
+    # Un avis jamais montré, ou déjà parti, rendrait la capture propre pour rien. Il reste six secondes.
+    seuil("AUD-S3 l'avis était à l'écran à la prise (points, secondes)", f"{montre}, {depuis:.1f}",
+          envoi[0] == 0 and montre > 5000 and depuis < 5.5)
     zone = prendre("zone", "down", "ret", "ret")
     vu = ecart("sans-avis", "zone", "videocrop left=342 right=341 top=192 bottom=192 !")
     seuil("AUD-S3 zone au clavier, exacte (taille, octets différents)", f"{zone}, {vu[1]}", zone == "683 384" and vu == (0, "0"))
