@@ -133,7 +133,7 @@ def peupler(m):
     code, sortie = m.executer(r"""set -e
 for i in $(seq 60); do grep -q abib-secours /boot/grub2/custom.cfg && break; sleep 2; done
 useradd -m -G wheel -c Awa awa > /dev/null; useradd -m -c Moussa moussa > /dev/null
-echo awa:motdepasse | chpasswd > /dev/null
+echo awa:motdepasse | chpasswd > /dev/null 2>&1
 for c in awa moussa; do install -d -o $c -g $c /var/home/$c/Documents; done
 cd /var/home/awa/Documents
 for i in $(seq 400); do head -c $((i * 37)) /dev/urandom > "note $i.txt"; done

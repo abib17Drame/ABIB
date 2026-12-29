@@ -171,7 +171,7 @@ def tete(couche, secret):
     fichier.unlink(missing_ok=True)
     lancer("qemu-img", "dd", "-f", "qcow2", "-O", "raw", "bs=1M", f"skip={debut}", f"count={debut + 32}", f"if={couche}", f"of={fichier}")
     dit = json.loads(subprocess.run(["cryptsetup", "luksDump", "--dump-json-metadata", fichier], check=True, capture_output=True, text=True).stdout)
-    ouvre = subprocess.run(["cryptsetup", "open", "--test-passphrase", "--key-file", "-", fichier], input=secret.encode(), capture_output=True)
+    ouvre = subprocess.run(["cryptsetup", "open", "--test-passphrase", "--disable-external-tokens", "--key-file", "-", fichier], input=secret.encode(), capture_output=True)
     fichier.unlink()
     return len(dit["keyslots"]), ouvre.returncode == 0
 
@@ -244,7 +244,9 @@ def reste(m):
 def famille(m):
     """FAM-S1 et FAM-S2 : la fin arrive malgré l'horloge reculée, rien ne se ferme, et trente minutes rouvrent."""
     ouvert = "systemctl --user show -P ActiveState banc-document"
-    m.executer(f"{SESSION} systemd-run --user --unit=banc-document /usr/bin/cosmic-edit; systemctl stop chronyd")
+    m.executer(f"{SESSION} systemd-run --user --unit=banc-document /usr/bin/cosmic-term; systemctl stop chronyd")
+    time.sleep(5)
+    seuil("FAM : un programme est ouvert avant la fin", dit := m.executer(f"{SESSION} {ouvert}")[1], dit == "active")
     minute = int(m.executer("date '+%-H %-M'")[1].split()[0]) * 60 + int(m.executer("date '+%-H %-M'")[1].split()[1])
     regles = {"debut": (minute - 60) % 1440, "fin": (minute + 4) % 1440, "minutes": 0, "age": 12}
     dit = accueil(m, "famille", {"acte": "regler", "compte": NOM, "regles": regles})
@@ -253,8 +255,9 @@ def famille(m):
     time.sleep(20)
     avant = reste(m)
     seuil("FAM-001 le temps qui reste se lit, en secondes", avant, avant is not None and 100 < avant <= 240)
-    avis = m.executer(f"{SESSION} systemctl --user show -P Result -P ExecMainStartTimestampMonotonic abib-famille-avis")[1].split()
-    seuil("FAM-003 la prévenance est partie chez l'enfant", avis, "success" in avis and "0" not in avis)
+    # Finie, l'unité s'oublie et ses dates avec elle : le journal, lui, garde son passage.
+    avis = m.executer("journalctl -b --no-pager -o cat USER_UNIT=abib-famille-avis.service | tail -5; journalctl -b --no-pager -o cat -u abib-famille | tail -5")[1]
+    seuil("FAM-003 la prévenance est partie chez l'enfant", avis, "Finished" in avis)
     m.photo(ICI / "ecran-famille-avis.png")
     m.executer("date -s '1 hour ago'")
     time.sleep(20)
@@ -382,6 +385,7 @@ def vpn(m, serveur):
 
 def vpn_au_demarrage(m):
     octets = m.trames.read_bytes()
+    etape("RES-S4 l'ordre du démarrage", m.executer("journalctl -b --no-pager -o short-monotonic -u firewalld -u NetworkManager | grep -E 'Start(ing|ed)|state change|pare-feu' | cut -c1-200 | head -20")[1])
     seuil("RES-S4 rien n'est sorti pendant le démarrage", vus := juges.dehors(octets, CARTE, (HOTE, PORT)), len(octets) > 2000 and not vus)
     seuil("RES-S4 après un redémarrage, le blocage tient", vus := fuites(m), not vus)
     seuil("RES-007 après un redémarrage, le VPN marche", dit := par_le_vpn(m), dit == "bonjour")
@@ -394,7 +398,7 @@ def vpn_au_demarrage(m):
 
 def essayer(m, secret):
     """Ce secret ouvre-t-il le disque, demandé au programme d'origine ?"""
-    return m.executer(f"p=$(blkid -t TYPE=crypto_LUKS -o device); printf %s '{secret}' | cryptsetup open --test-passphrase --key-file - $p")[0] == 0
+    return m.executer(f"p=$(blkid -t TYPE=crypto_LUKS -o device); printf %s '{secret}' | cryptsetup open --test-passphrase --disable-external-tokens --key-file - $p")[0] == 0
 
 
 def se_connecter(m):

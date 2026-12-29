@@ -489,7 +489,7 @@ def solidite(m):
 def temoin(m, lues):
     """Une fenêtre d'une couleur unique, qui note chaque ligne tapée. Elle prouve d'abord qu'elle se voit et qu'elle entend."""
     m.executer("""printf '%s\\n' 'printf "\\033[48;2;255;0;255m\\033[2J"' 'cat > /home/essai/frappes' > /home/essai/temoin""")
-    m.executer(f"{SESSION} setsid cosmic-term > /dev/null 2>&1 &")
+    m.executer(f"cd /home/essai; {SESSION} setsid cosmic-term > /dev/null 2>&1 &")
     time.sleep(5)
     m.taper("bash temoin")
     m.touches("ret")
@@ -514,6 +514,8 @@ def verrou(m):
     bureau = vue("bureau")
     m.touches("meta_l", "l")
     time.sleep(4)
+    dit = m.executer("loginctl show-session $(loginctl show-seat seat0 -P ActiveSession) -P LockedHint")[1]
+    seuil("PER-003 la machine sait que l'écran est fermé", dit, dit == "yes")
     seuil("CPT-003 l'ordre de verrouiller est suivi", m.executer(marque)[1], m.executer(marque)[0] == 0 and vue("verrou") != bureau)
     fonds = m.executer("cat /home/essai/.local/state/cosmic/com.system76.CosmicBackground/v1/wallpapers")[1]
     seuil("GOU-027 le verrou connaît l'image de l'écran", fonds, ".local/state/abib/fond/" in fonds)

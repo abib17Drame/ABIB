@@ -35,3 +35,4 @@ bureau : la vague sans écriture à côté, et le verrou aux couleurs du thème
 bureau : le verrou relayé, l'icône du câble et le mot des avis
 bureau : plus de trait jaune après une fenêtre réduite
 bureau : le verrou jugé avec une fenêtre témoin, les pannes avalées se disent
+bureau : la fenêtre témoin dans son dossier, l'écran fermé se dit à la machine
