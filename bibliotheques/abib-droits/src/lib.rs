@@ -50,11 +50,13 @@ pub async fn d_une_application(bus: &zbus::Connection, entete: &Header<'_>) -> z
     Ok(!present || lieu.map_or(true, |l| application(&l)))
 }
 
-/// Le bureau donne à chaque application une unité « app-… », et le bus une unité « dbus-… ».
+/// Le bureau donne à chaque application une unité « app-… », le bus une unité « dbus-… », et `systemd-run` une unité
+/// « run-… » à ce qu'il ouvre sans la nommer. Les Réglages, eux, portent leur nom.
 fn application(cgroup: &str) -> bool {
     let unite = |l: &str| Some(l.split_once("/app.slice/")?.1.split('/').next()?.to_owned());
     cgroup.lines().filter_map(unite).any(|u| {
-        (u.starts_with("app-") || u.starts_with("dbus-")) && !u.contains("io.github.abib17drame.Abib")
+        ["app-", "dbus-", "run-"].iter().any(|d| u.starts_with(d))
+            && !u.contains("io.github.abib17drame.Abib")
     })
 }
 
@@ -77,7 +79,11 @@ mod essais {
         assert!(de("app.slice/app-cosmic-com.system76.CosmicTerm-9.scope/enfant"));
         assert!(de("app.slice/dbus-:1.9-org.exemple.App@0.service"));
         assert!(!de("app.slice/app-cosmic-io.github.abib17drame.Abib.Reglages-9.scope"));
-        assert!(!de("app.slice/run-r12.service"), "les Réglages ouverts par la Barre");
+        assert!(de("app.slice/run-r12.service"), "un document ouvert par la Barre");
+        assert!(
+            !de("app.slice/app-io.github.abib17drame.Abib.Reglages@1f.service"),
+            "les Réglages par la Barre"
+        );
         assert!(!de("session.slice/abib-barre.service"));
         assert!(!application("1:cpu:/\n0::/system.slice/essai.service\n"));
     }

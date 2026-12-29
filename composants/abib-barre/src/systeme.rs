@@ -128,9 +128,11 @@ fn ouvrir(quoi: &Path) {
     }
 }
 
-/// Une page précise des Réglages, dans sa propre unité.
+/// Une page précise des Réglages, dans sa propre unité. Son nom la distingue d'une application (ADR-091).
 fn ouvrir_les_reglages(mots: &[String]) {
-    let suite = ["--user", "--collect", "--quiet", "--slice=app.slice", "/usr/libexec/abib-reglages"];
+    let unique = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos());
+    let unite = format!("--unit=app-io.github.abib17drame.Abib.Reglages@{unique:x}.service");
+    let suite = ["--user", "--collect", "--quiet", "--slice=app.slice", &unite, "/usr/libexec/abib-reglages"];
     laisser(Outil::SystemdRun.commande().args(suite).args(mots));
 }
 
