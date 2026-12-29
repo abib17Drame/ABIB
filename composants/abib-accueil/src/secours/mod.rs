@@ -534,7 +534,7 @@ impl Secours {
             montage.finir("rate-pas-ecrit").and(ecriture.finir())?;
             return Ok(Reponse::Copie(bilan));
         }
-        let mut bilan = copie.bilan;
+        let mut bilan = copie.finie();
         if bilan.illisibles == 0 && bilan.incomplets == 0 {
             abib_etat::oter(arrivee.join("Fichiers illisibles.txt"));
         }

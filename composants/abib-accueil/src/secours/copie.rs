@@ -55,6 +55,11 @@ pub(super) fn plein(e: &std::io::Error) -> bool {
 }
 
 impl<'a> Copie<'a> {
+    /// Ferme la liste et rend le compte. Un fichier encore ouvert empêcherait de rendre le disque.
+    pub(super) fn finie(self) -> Bilan {
+        self.bilan
+    }
+
     pub(super) fn nouvelle(
         arrivee: &'a Path,
         suivi: &'a mut dyn FnMut(u64, u64) -> bool,
@@ -267,6 +272,11 @@ mod essais {
         assert_eq!(fs::read_to_string(cle.join("awa/Documents/lettre.txt")).unwrap(), "bonjour");
         assert!(cle.join("awa/Documents/a_b_.txt").exists());
         assert!(!cle.join("awa/.cache").exists());
+        let tenus = || {
+            let tous = fs::read_dir("/proc/self/fd").unwrap().flatten();
+            tous.filter(|f| fs::read_link(f.path()).is_ok_and(|l| l.starts_with(&cle))).count()
+        };
+        assert_eq!((tenus(), copie.finie().fichiers, tenus()), (1, 3, 0), "le disque peut être rendu");
         fs::remove_dir_all(lieu).unwrap();
     }
 
