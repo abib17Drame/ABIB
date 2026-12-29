@@ -1,0 +1,24 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Dit à logind si l'écran est fermé à clé (ADR-092). cosmic-greeter pose une marque et l'ôte, mais ne le dit pas : sans
+# lui, les prises USB resteraient ouvertes (PER-003) et le cadre d'un enfant croirait l'écran ouvert (FAM-003).
+ferme() { compgen -G "$XDG_RUNTIME_DIR/cosmic-greeter-*.lock" > /dev/null; }
+su=
+dire() {
+  local vu=false
+  ferme && vu=true
+  [ "$vu" = "$su" ] && return
+  busctl --quiet call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session \
+    SetLockedHint b "$vu" && su="$vu"
+}
+exec 3< <(GIO_USE_VFS=local exec gio monitor --dir="$XDG_RUNTIME_DIR")
+# Le guet met un instant à naître : on relit aussi au bout d'une seconde, trois fois.
+tours=3
+while :; do
+  delai=()
+  if ! dire || [ "$tours" -gt 0 ]; then delai=(-t 1); tours=$((tours - 1)); fi
+  read -r -u 3 "${delai[@]}" _
+  # Au-dessus de 128, c'est le délai. Une autre erreur : le guet est mort, systemd relance.
+  issue=$?
+  [ "$issue" -eq 0 ] || [ "$issue" -gt 128 ] || exit 1
+done

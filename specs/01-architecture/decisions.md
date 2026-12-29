@@ -1015,3 +1015,13 @@ Date : 28 décembre 2026. Statut : adopté par délégation du fondateur.
 **Limite dite.** Un programme sorti de tout bac à sable a déjà les droits du compte. Il peut lancer un programme hors de son unité, ou lire les mêmes fichiers. Cette garde arrête une application lancée normalement, pas un programme décidé à tromper. Une application Flatpak, elle, n'atteint pas ces services.
 **Coût.** Une commande tapée dans le Terminal est refusée aussi : il est une application.
 **On change d'avis si** le bus sait un jour donner l'identité signée d'un programme.
+
+## ADR-092 : la machine sait que l'écran est fermé, et le réseau attend le pare-feu
+
+Date : 29 décembre 2026. Statut : adopté par délégation du fondateur.
+
+**Choix.** `abib-verrou-dit` regarde la marque que cosmic-greeter pose dans la session, et le répète à logind (`LockedHint`). Le réseau attend que firewalld ait posé ses règles, vingt secondes au plus.
+**Raison.** L'épreuve en machine virtuelle a vu les deux manques. cosmic-greeter ferme l'écran sans le dire à logind : les prises USB et le cadre d'un enfant n'en savaient rien. firewalld se disait prêt avant ses règles : au démarrage, des paquets partaient à côté d'un VPN strict.
+**Limite dite.** Un programme de la personne, hors bac à sable, peut dire à logind que l'écran est ouvert. Cette garde vise un appareil branché par quelqu'un d'autre, pas un programme déjà dans la session. Si le pare-feu ne répond pas en vingt secondes, la machine démarre quand même, et le journal le dit.
+**Coût.** Un petit guet par session, qui dort tant que rien ne bouge. Le réseau arrive un peu plus tard au démarrage. Le retard reste à mesurer.
+**On change d'avis si** cosmic-greeter le dit lui-même, ou si firewalld prévient systemd quand ses règles sont là.

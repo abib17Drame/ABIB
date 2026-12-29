@@ -6,7 +6,7 @@ Chaque ligne est du code écrit et essayé avec de faux outils, ou pas essayé d
 
 | Sujet | Ce qu'il faut voir | Où |
 |---|---|---|
-| Verrouillage | L'écran verrouillé de COSMIC pose-t-il `LockedHint` ? USB bloqué et Famille en dépendent | `usb.rs`, `famille.rs` |
+| Verrouillage | Vu le 28 décembre : COSMIC ne pose pas `LockedHint`. `abib-verrou-dit` le pose à sa place, à voir en machine virtuelle | `abib-verrou-dit`, `usb.rs`, `famille.rs` |
 | USB | Un clavier branché session verrouillée n'écrit rien, puis marche après l'ouverture | `usb.rs` |
 | Batterie | Limite de charge, réveil par l'horloge, arrêt à 3 % | `batterie.rs`, `10-abib.conf` d'UPower |
 | Écrans | Syntaxe réelle de `cosmic-randr` pour dupliquer et placer | `ecrans.rs` |
