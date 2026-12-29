@@ -101,8 +101,15 @@ def polices(m):
             raise Echec(f"MIG-006 : {office} devient « {dit} » au lieu de {ici}")
 
 
+def reseau(m):
+    """La console répond avant le réseau, qui attend le pare-feu (ADR-092)."""
+    if m.executer("nm-online -q -t 60", 70)[0]:
+        raise Echec("pas de réseau une minute après le démarrage")
+
+
 def mettre_a_jour(m, attendue, oubli=0):
     """« oubli » : secondes entre la mise à jour prête et l'arrêt. Personne n'éteint sa machine dans la seconde."""
+    reseau(m)
     debut = time.monotonic()
     code, sortie = m.executer("bootc upgrade 2>&1 | tail -5; exit ${PIPESTATUS[0]}", 900)
     if code:
@@ -198,6 +205,7 @@ def identites(m):
 
 def casser(m):
     """MAJ-S3 : la version E ne montre jamais son écran de connexion. La machine doit revenir seule à C."""
+    reseau(m)
     code, sortie = m.executer("bootc upgrade 2>&1", 900)
     if code:
         raise Echec(f"version cassée non préparée : {sortie[-500:]}")
